@@ -17,6 +17,7 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import coil.ImageLoader
 import coil.request.ImageRequest
+import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
@@ -36,7 +37,7 @@ suspend fun shareTitleCard(
     full: Boolean
 ) {
     val poster = loadPosterBitmap(context, item.poster)
-    val bitmap = renderShareTitleCard(item, profileName, poster, full)
+    val bitmap = renderShareTitleCard(context, item, profileName, poster, full)
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
     val file = File(dir, "seriee-title-${item.id.hashCode()}.png")
     FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
@@ -47,7 +48,7 @@ suspend fun shareTitleCard(
         putExtra(Intent.EXTRA_TEXT, item.title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Bagikan kartu"))
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_card_share)))
 }
 
 /** Best-effort poster decode: Coil for remote/local URIs, direct file decode as fallback. */
@@ -69,6 +70,7 @@ private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? 
 }
 
 fun renderShareTitleCard(
+    context: Context,
     item: MediaItem,
     profileName: String,
     poster: Bitmap?,
@@ -193,12 +195,23 @@ fun renderShareTitleCard(
 
     // Progress line + bar.
     val progressText = if (item.type == MediaType.Movie) {
-        if (item.watchedEpisodes > 0) "Sudah ditonton" else "Belum ditonton"
+        if (item.watchedEpisodes > 0) context.getString(R.string.movie_watched)
+        else context.getString(R.string.movie_not_watched)
     } else {
         val activeSeason = item.effectiveSeasons.firstOrNull { it.currentEp < it.totalEp }
             ?: item.effectiveSeasons.lastOrNull()
-        val seasonLabel = activeSeason?.let { "S${it.number} " } ?: ""
-        "${seasonLabel}Episode ${item.watchedEpisodes}/${item.totalEpisodes} • ${item.percent}%"
+        val activeNumber = activeSeason?.number
+        if (activeNumber != null) {
+            context.getString(
+                R.string.share_series_progress_season,
+                activeNumber, item.watchedEpisodes, item.totalEpisodes, item.percent
+            )
+        } else {
+            context.getString(
+                R.string.share_series_progress,
+                item.watchedEpisodes, item.totalEpisodes, item.percent
+            )
+        }
     }
     canvas.drawText(progressText, 104f, y + 40f, bodyPaint)
     y += 66f

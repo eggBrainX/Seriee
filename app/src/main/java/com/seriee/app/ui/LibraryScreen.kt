@@ -332,7 +332,7 @@ fun LibraryScreen(
                         .horizontalScroll(rememberScrollState())
                 ) {
                     FilterChip(
-                        label = "Semua Daftar",
+                        label = stringResource(R.string.all_lists),
                         selected = listFilter == null,
                         onClick = { listFilter = null }
                     )

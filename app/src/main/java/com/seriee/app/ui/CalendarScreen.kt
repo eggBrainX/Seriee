@@ -20,8 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import java.time.Instant
 import java.time.LocalDate
@@ -59,7 +61,7 @@ fun CalendarScreen(
     ) {
         item {
             Text(
-                "Kalender Tayang",
+                stringResource(R.string.calendar_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -68,7 +70,7 @@ fun CalendarScreen(
         if (grouped.isEmpty()) {
             item {
                 Text(
-                    "Belum ada jadwal tayang. Judul yang sedang tayang (airing) atau Coming Soon akan muncul di sini.",
+                    stringResource(R.string.calendar_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
@@ -77,8 +79,8 @@ fun CalendarScreen(
         grouped.forEach { (date, dayEntries) ->
             item(key = "day-$date") {
                 val label = when (date) {
-                    today -> "Hari ini • ${date.format(dayFmt)}"
-                    today.plusDays(1) -> "Besok • ${date.format(dayFmt)}"
+                    today -> stringResource(R.string.calendar_today, date.format(dayFmt))
+                    today.plusDays(1) -> stringResource(R.string.calendar_tomorrow, date.format(dayFmt))
                     else -> date.format(dayFmt)
                 }
                 Text(
@@ -106,10 +108,12 @@ fun CalendarScreen(
                     Column(Modifier.weight(1f)) {
                         Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         val epLabel = if (item.nextEpisode != null) {
-                            "Episode ${item.nextEpisode}" +
-                                (item.nextEpisodeSeason?.let { " • Season $it" } ?: "")
+                            stringResource(R.string.calendar_episode_label, item.nextEpisode) +
+                                (item.nextEpisodeSeason?.let { season ->
+                                    " " + stringResource(R.string.calendar_season_suffix, season)
+                                } ?: "")
                         } else {
-                            "Rilis"
+                            stringResource(R.string.calendar_released)
                         }
                         Text(
                             "$epLabel • ${Instant.ofEpochMilli(at).atZone(zone).format(timeFmt)}",

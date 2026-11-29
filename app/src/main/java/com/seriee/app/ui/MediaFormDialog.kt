@@ -1543,7 +1543,7 @@ fun MediaFormDialog(
                                             ) { episodePageBySeason[draft.number] = (safePage - 1).coerceAtLeast(0) }
                                             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
-                                                    if (pageEps.isEmpty()) "0 of $visibleTotal"
+                                                    if (pageEps.isEmpty()) stringResource(R.string.episode_page_empty, visibleTotal)
                                                     else stringResource(
                                                         R.string.episode_page_range,
                                                         pageEps.first(), pageEps.last(), visibleTotal

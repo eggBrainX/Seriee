@@ -772,7 +772,7 @@
     <string name="calendar_today">Today • %1$s</string>
     <string name="calendar_tomorrow">Tomorrow • %1$s</string>
     <string name="calendar_episode_label">Episode %1$d</string>
-    <string name="calendar_season_suffix"> • Season %1$d</string>
+    <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Released</string>
 
     <string name="all_lists">All Lists</string>

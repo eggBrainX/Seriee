@@ -1176,7 +1176,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             // Files and data are applied as one unit: if any write
                             // fails, the staged files (and their originals) are put back.
-                            staged.commitFiles()
+                            try {
+                                staged.commitFiles()
+                            } catch (error: BackupArchiveException) {
+                                throw IllegalStateException(app.getString(R.string.error_read_backup), error)
+                            }
                             try {
                                 commit(finalItems)
                                 val restoredHistory = if (replace) {

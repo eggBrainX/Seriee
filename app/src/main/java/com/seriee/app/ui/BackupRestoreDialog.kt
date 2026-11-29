@@ -501,7 +501,7 @@ fun BackupRestoreDialog(
                         color = p.muted
                     )
                     TextButton(onClick = { autoBackupFolderLauncher.launch(null) }) {
-                        Text("Pilih Folder Backup")
+                        Text(stringResource(R.string.auto_backup_pick_folder))
                     }
                 }
 
