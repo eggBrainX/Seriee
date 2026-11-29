@@ -204,7 +204,7 @@ fun renderShareTitleCard(
         if (activeNumber != null) {
             context.getString(
                 R.string.share_series_progress_season,
-                activeNumber, item.watchedEpisodes, item.totalEpisodes, item.percent
+                activeNumber.toInt(), item.watchedEpisodes, item.totalEpisodes, item.percent
             )
         } else {
             context.getString(
