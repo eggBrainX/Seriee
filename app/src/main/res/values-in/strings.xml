@@ -9,6 +9,14 @@
     <string name="nav_discover">Jelajah</string>
     <string name="add">Tambah</string>
 
+    <!-- Jelajah -->
+    <string name="discover_trending">Trending</string>
+    <string name="discover_this_season">Musim Ini</string>
+    <string name="discover_add">+ Tambah</string>
+    <string name="discover_already_added">Sudah Ada</string>
+    <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
+    <string name="discover_retry">Coba Lagi</string>
+
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>
     <string name="theme">Tema</string>

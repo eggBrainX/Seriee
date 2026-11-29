@@ -27,8 +27,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
@@ -47,7 +49,7 @@ fun DiscoverScreen(
     val p = LocalPalette.current
     val repo = remember { MetadataRepository() }
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf(0) } // 0 = Trending, 1 = Musim ini
+    var mode by remember { mutableStateOf(0) } // 0 = Trending, 1 = this season
     var results by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -71,7 +73,7 @@ fun DiscoverScreen(
     ) {
         item {
             Text(
-                "Discover",
+                stringResource(R.string.nav_discover),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = p.text,
@@ -81,8 +83,16 @@ fun DiscoverScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(label = "Trending", selected = mode == 0, onClick = { mode = 0 })
-                FilterChip(label = "Musim Ini", selected = mode == 1, onClick = { mode = 1 })
+                FilterChip(
+                    label = stringResource(R.string.discover_trending),
+                    selected = mode == 0,
+                    onClick = { mode = 0 }
+                )
+                FilterChip(
+                    label = stringResource(R.string.discover_this_season),
+                    selected = mode == 1,
+                    onClick = { mode = 1 }
+                )
             }
         }
         if (loading) {
@@ -96,13 +106,13 @@ fun DiscoverScreen(
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(
-                        "Gagal memuat dari AniList. Periksa koneksi internet.",
+                        stringResource(R.string.discover_load_failed),
                         style = MaterialTheme.typography.bodyMedium,
                         color = p.text
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { load() }) {
-                        Text("Coba Lagi", color = p.text)
+                        Text(stringResource(R.string.discover_retry), color = p.text)
                     }
                 }
             }
@@ -143,7 +153,9 @@ fun DiscoverScreen(
                     enabled = !alreadyAdded
                 ) {
                     Text(
-                        if (alreadyAdded) "Ada" else "+ Tambah",
+                        stringResource(
+                            if (alreadyAdded) R.string.discover_already_added else R.string.discover_add
+                        ),
                         color = if (alreadyAdded) p.muted else p.onAccent
                     )
                 }

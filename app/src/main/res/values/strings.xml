@@ -13,6 +13,14 @@
     <string name="nav_discover">Discover</string>
     <string name="add">Add</string>
 
+    <!-- Discover -->
+    <string name="discover_trending">Trending</string>
+    <string name="discover_this_season">This Season</string>
+    <string name="discover_add">+ Add</string>
+    <string name="discover_already_added">Added</string>
+    <string name="discover_load_failed">Failed to load from AniList. Check your internet connection.</string>
+    <string name="discover_retry">Try Again</string>
+
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>
     <string name="theme">Theme</string>
