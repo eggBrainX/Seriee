@@ -1174,8 +1174,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 val importedIds = imported.map { it.id }.toSet()
                                 imported + items.filterNot { it.id in importedIds }
                             }
-                            // Files and data are applied as one unit: if any write
-                            // fails, the staged files (and their originals) are put back.
+                            // Rollback covers bundled app-owned files only. Collection
+                            // items, history, streak, theme extras, reminders and
+                            // in-memory state are not restored after a data-write
+                            // failure; see narrowed guarantee in `staged.rollbackFiles()`.
                             try {
                                 staged.commitFiles()
                             } catch (error: BackupArchiveException) {

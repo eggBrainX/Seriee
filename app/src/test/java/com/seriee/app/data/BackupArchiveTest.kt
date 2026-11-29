@@ -51,23 +51,6 @@ class BackupArchiveTest {
         *extra
     )
 
-    /** ZipOutputStream refuses duplicate names, so patch a same-length alias. */
-    private fun zipWithDuplicate(alias: String, name: String, vararg entries: Pair<String, ByteArray>): ByteArray {
-        val bytes = zip(*entries)
-        val from = alias.toByteArray()
-        val to = name.toByteArray()
-        require(from.size == to.size)
-        var replacements = 0
-        for (i in 0..bytes.size - from.size) {
-            if (bytes.copyOfRange(i, i + from.size).contentEquals(from)) {
-                to.copyInto(bytes, i)
-                replacements++
-            }
-        }
-        require(replacements == 2) { "Expected the alias in the local and central headers" }
-        return bytes
-    }
-
     @Test
     fun `archive is fully staged before any app file is written`() {
         val f = fixture()
@@ -149,11 +132,12 @@ class BackupArchiveTest {
     @Test
     fun `duplicate json entries are rejected`() {
         val f = fixture()
-        val archive = zipWithDuplicate(
-            "backupXjson", "backup.json",
-            "backup.json" to "{}".toByteArray(),
-            "theme_extras.json" to "{}".toByteArray(),
-            "backupXjson" to "{}".toByteArray()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), "{}".toByteArray()),
+                RawEntry(THEME_EXTRAS_ENTRY_NAME.toByteArray(), "{}".toByteArray()),
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), "{}".toByteArray())
+            )
         )
 
         try {
@@ -167,11 +151,12 @@ class BackupArchiveTest {
     @Test
     fun `duplicate destinations are rejected`() {
         val f = fixture()
-        val archive = zipWithDuplicate(
-            "p1Xjpg", "p1.jpg",
-            "backup.json" to "{}".toByteArray(),
-            "files/posters/p1.jpg" to "first".toByteArray(),
-            "files/posters/p1Xjpg" to "second".toByteArray()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), "{}".toByteArray()),
+                RawEntry("files/posters/p1.jpg".toByteArray(), "first".toByteArray()),
+                RawEntry("files/posters/p1.jpg".toByteArray(), "second".toByteArray())
+            )
         )
 
         try {
@@ -277,6 +262,128 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `unsafe files entry decompressed bytes count towards global budget`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry("files/../escape.bin".toByteArray(), "x".repeat(200).toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive, BackupArchiveLimits(maxTotalBytes = 100))
+            fail("Expected unsafe entry bytes to count towards the global budget")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `oversized unsafe files entry is rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry("files/../escape.bin".toByteArray(), "x".repeat(200).toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive, BackupArchiveLimits(maxUnknownEntryBytes = 100))
+            fail("Expected oversized unsafe entry to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(File(f.filesDir.parentFile, "escape.bin").exists())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `nul in raw zip header entry name is rejected`() {
+        val f = fixture()
+        val nameBytes = byteArrayOf(0x66, 0x69, 0x6c, 0x65, 0x73, 0x2f, 0x70, 0x6f, 0x73, 0x74, 0x65, 0x72, 0x73, 0x2f, 0x00, 0x70, 0x31, 0x2e, 0x6a, 0x70, 0x67)
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry(nameBytes, "x".toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected NUL in entry name to be rejected")
+        } catch (_: Throwable) {
+            // expected: rejected or rejected by the ZIP layer; never restored
+        }
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `duplicate theme_extras json entries are rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry(THEME_EXTRAS_ENTRY_NAME.toByteArray(), "{}".toByteArray()),
+                RawEntry(THEME_EXTRAS_ENTRY_NAME.toByteArray(), "{}".toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected duplicate theme_extras.json to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `duplicate directory entries are rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry("files/posters/".toByteArray(), ByteArray(0), directory = true),
+                RawEntry("files/posters/".toByteArray(), ByteArray(0), directory = true)
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected duplicate directory entries to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `duplicate normalized destinations are rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry("files/posters/p1.jpg".toByteArray(), "first".toByteArray()),
+                RawEntry("files/posters/P1.jpg".toByteArray(), "second".toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected duplicate normalized destinations to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+        assertFalse(File(f.filesDir, "posters/P1.jpg").exists())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
     fun `plain json backup has no staged files`() {
         val staged = StagedBackup.plain("{}")
         staged.commitFiles()
@@ -284,5 +391,46 @@ class BackupArchiveTest {
         assertNotNull(staged.backupJson)
         assertEquals("{}", staged.backupJson)
         assertFalse(staged.isCommitted)
+    }
+
+    private data class RawEntry(val nameBytes: ByteArray, val data: ByteArray = ByteArray(0), val directory: Boolean = false)
+
+    /** Builds a raw ZIP without ZipOutputStream's duplicate-name and name validation. */
+    private fun rawZip(entries: List<RawEntry>): ByteArray {
+        fun intLE(value: Int): ByteArray = byteArrayOf(
+            (value and 0xFF).toByte(),
+            ((value ushr 8) and 0xFF).toByte(),
+            ((value ushr 16) and 0xFF).toByte(),
+            ((value ushr 24) and 0xFF).toByte()
+        )
+        fun shortLE(value: Int): ByteArray = byteArrayOf(
+            (value and 0xFF).toByte(),
+            ((value ushr 8) and 0xFF).toByte()
+        )
+
+        val local = ByteArrayOutputStream()
+        val central = ByteArrayOutputStream()
+        for (entry in entries) {
+            val crc = java.util.zip.CRC32().apply { update(entry.data) }.value.toInt()
+            val localOffset = local.size()
+            val method = 0
+            local.write(intLE(0x04034b50)); local.write(shortLE(20)); local.write(shortLE(0)); local.write(shortLE(method))
+            local.write(shortLE(0)); local.write(shortLE(0)); local.write(intLE(crc)); local.write(intLE(entry.data.size)); local.write(intLE(entry.data.size))
+            local.write(shortLE(entry.nameBytes.size)); local.write(shortLE(0)); local.write(entry.nameBytes); local.write(entry.data)
+
+            central.write(intLE(0x02014b50)); central.write(shortLE(20)); central.write(shortLE(20)); central.write(shortLE(0)); central.write(shortLE(method))
+            central.write(shortLE(0)); central.write(shortLE(0)); central.write(intLE(crc)); central.write(intLE(entry.data.size)); central.write(intLE(entry.data.size))
+            central.write(shortLE(entry.nameBytes.size)); central.write(shortLE(0)); central.write(shortLE(0)); central.write(shortLE(0)); central.write(shortLE(0))
+            central.write(intLE(if (entry.directory) 0x10 shl 16 else 0)); central.write(intLE(localOffset)); central.write(entry.nameBytes)
+        }
+
+        val out = ByteArrayOutputStream()
+        out.write(local.toByteArray())
+        val cdOffset = out.size()
+        out.write(central.toByteArray())
+        val cdSize = central.size()
+        out.write(intLE(0x06054b50)); out.write(shortLE(0)); out.write(shortLE(0)); out.write(shortLE(entries.size)); out.write(shortLE(entries.size))
+        out.write(intLE(cdSize)); out.write(intLE(cdOffset)); out.write(shortLE(0))
+        return out.toByteArray()
     }
 }

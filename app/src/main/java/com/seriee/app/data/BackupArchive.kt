@@ -33,6 +33,10 @@ private data class AppliedFile(val destination: File, val original: File?)
  * An archive that has been fully read and validated, but whose files have not
  * touched app storage yet. [commitFiles] moves them into place; [rollbackFiles]
  * undoes a commit after a later failure; [discard] removes the staging area.
+ *
+ * Rollback covers app-owned files only. It does not restore SharedPreferences,
+ * collection items, history, streak, theme extras, reminders, or in-memory
+ * state changed after a successful file commit.
  */
 internal class StagedBackup internal constructor(
     val backupJson: String,
@@ -137,6 +141,8 @@ internal fun stageBackupArchive(
     var entryCount = 0
     val stagedFiles = mutableListOf<StagedFile>()
     val seenNames = mutableSetOf<String>()
+    val seenDirectories = mutableSetOf<String>()
+    val seenDestinations = mutableSetOf<String>()
 
     try {
         ZipInputStream(input.buffered()).use { zip ->
@@ -149,6 +155,12 @@ internal fun stageBackupArchive(
                 val name = entry.name
                 if (name.contains('\\') || name.contains('\u0000')) {
                     throw BackupArchiveException("Unsupported backup entry name")
+                }
+                if (entry.isDirectory) {
+                    val directoryName = name.trimEnd('/')
+                    if (!seenDirectories.add(directoryName)) {
+                        throw BackupArchiveException("Duplicate backup directory: $name")
+                    }
                 }
 
                 when {
@@ -177,23 +189,33 @@ internal fun stageBackupArchive(
                     }
 
                     name.startsWith("files/") && !entry.isDirectory -> {
-                        if (!seenNames.add(name)) {
+                        val destination = resolveBackupDestination(filesDir, name)
+                        if (destination != null &&
+                            !seenDestinations.add(
+    destination.canonicalFile.toPath().normalize().toString().lowercase(java.util.Locale.ROOT)
+)
+                        ) {
                             throw BackupArchiveException("Duplicate backup destination: $name")
                         }
-                        // Unsafe names are ignored, as before, rather than failing
-                        // the whole restore of an otherwise useful backup.
-                        val destination = resolveBackupDestination(filesDir, name) ?: run {
-                            zip.closeEntry()
-                            continue
-                        }
-                        checkDeclaredSize(entry, limits.maxRestoredFileBytes)
-                        val stagedFile = File(stagingDir, "staged_${stagedFiles.size}")
-                        stagedFile.outputStream().use { out ->
+                        if (destination == null) {
+                            // Unsafe names are not restored, but their decompressed
+                            // bytes still count towards the global budget and a
+                            // sane per-entry ceiling.
+                            checkDeclaredSize(entry, limits.maxUnknownEntryBytes)
                             totalBytes += zip.copyLimitedTo(
-                                out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes
+                                NullOutputStream, limits.maxUnknownEntryBytes,
+                                limits.maxTotalBytes - totalBytes
                             )
+                        } else {
+                            checkDeclaredSize(entry, limits.maxRestoredFileBytes)
+                            val stagedFile = File(stagingDir, "staged_${stagedFiles.size}")
+                            stagedFile.outputStream().use { out ->
+                                totalBytes += zip.copyLimitedTo(
+                                    out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes
+                                )
+                            }
+                            stagedFiles += StagedFile(name, stagedFile)
                         }
-                        stagedFiles += StagedFile(name, stagedFile)
                     }
 
                     else -> {
