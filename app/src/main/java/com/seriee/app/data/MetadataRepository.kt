@@ -94,13 +94,12 @@ internal fun parseAniListPage(json: JSONObject, query: String): List<MetadataRes
 }
 
 internal fun mapAniListMedia(media: JSONObject, query: String): MetadataResult? {
-    val id = media.stringOrEmpty("id").takeIf { it.isNotEmpty() } ?: return null
+    val id = media.optString("id").trim().takeIf { it.isNotEmpty() } ?: return null
     val titleObj = media.optJSONObject("title")
-    val english = titleObj?.stringOrEmpty("english").orEmpty()
-    val romaji = titleObj?.stringOrEmpty("romaji").orEmpty()
-    val native = titleObj?.stringOrEmpty("native").orEmpty()
-    val title = english.ifBlank { romaji.ifBlank { native } }
-    if (title.isBlank()) return null
+    val english = titleObj?.optString("english").orEmpty()
+    val romaji = titleObj?.optString("romaji").orEmpty()
+    val native = titleObj?.optString("native").orEmpty()
+    val title = english.takeIf { it.isNotBlank() } ?: romaji
     val altTitles = mutableListOf<String>()
     listOf(english, romaji, native).forEach { addAltTitle(altTitles, it) }
     media.optJSONArray("synonyms")?.let { arr ->
@@ -180,11 +179,6 @@ internal fun mapAniListMedia(media: JSONObject, query: String): MetadataResult? 
         nextAirAt = info.nextAirAt,
         episodeDurationMin = media.optInt("duration", 0).coerceAtLeast(0),
     )
-}
-
-private fun JSONObject.stringOrEmpty(key: String): String {
-    if (!has(key) || isNull(key)) return ""
-    return optString(key).trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
 }
 
 /**

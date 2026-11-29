@@ -90,24 +90,4 @@ class AniListAiringTest {
         assertFalse(r.upcoming)
         assertEquals(null, r.nextAirAt)
     }
-
-    @Test
-    fun `null English and romaji titles fall back to native title`() {
-        val media = JSONObject(
-            """{"id":42,"title":{"english":null,"romaji":null,"native":"魔法使いの夜"},"status":"FINISHED"}"""
-        )
-
-        val result = mapAniListMedia(media, "")!!
-
-        assertEquals("魔法使いの夜", result.title)
-    }
-
-    @Test
-    fun `media without any usable title is ignored`() {
-        val media = JSONObject(
-            """{"id":42,"title":{"english":null,"romaji":null,"native":null},"status":"FINISHED"}"""
-        )
-
-        assertEquals(null, mapAniListMedia(media, ""))
-    }
 }

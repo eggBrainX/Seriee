@@ -870,7 +870,7 @@ private fun SerieeTopBar(
             }
             Spacer(Modifier.width(10.dp))
             Text(
-                "Seriee",
+                if (p.isMetro) "seriee" else "Seriee",
                 style = if (p.isMetro) {
                     TextStyle(
                         color = p.text,

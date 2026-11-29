@@ -10,7 +10,6 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.core.content.FileProvider
 import com.seriee.app.data.Insights
-import com.seriee.app.R
 import java.io.File
 import java.io.FileOutputStream
 
@@ -51,20 +50,19 @@ fun shareStatsCard(context: Context, insights: Insights) {
     }
 
     canvas.drawText("Seriee", 72f, 150f, title)
-    canvas.drawText(context.getString(R.string.insights_share_card_title), 72f, 225f, label)
+    canvas.drawText("Statistik Tontonan Saya", 72f, 225f, label)
 
     val hours = insights.estimatedMinutes / 60
     val rows = listOf(
-        context.getString(R.string.insights_share_library_titles) to insights.totalTitles.toString(),
-        context.getString(R.string.insights_share_episodes_watched) to insights.watchedEpisodes.toString(),
-        context.getString(R.string.insights_share_movies_watched) to insights.moviesWatched.toString(),
-        context.getString(R.string.insights_share_estimated_time) to
-            context.getString(R.string.insights_share_hours_value, hours),
-        context.getString(R.string.insights_share_completed_titles) to insights.completedTitles.toString(),
-        context.getString(R.string.insights_share_completion_rate) to "${insights.completionRate}%",
-        context.getString(R.string.insights_share_average_rating) to if (insights.ratedTitles > 0) {
-            context.getString(R.string.insights_share_rating_value, insights.averageRating)
-        } else "—"
+        "Judul di library" to insights.totalTitles.toString(),
+        "Episode ditonton" to insights.watchedEpisodes.toString(),
+        "Film selesai" to insights.moviesWatched.toString(),
+        "Perkiraan waktu" to "$hours jam",
+        "Judul tamat" to insights.completedTitles.toString(),
+        "Tingkat penyelesaian" to "${insights.completionRate}%",
+        "Rating rata-rata" to if (insights.ratedTitles > 0) {
+            String.format(java.util.Locale.US, "%.1f / 5", insights.averageRating)
+        } else "-"
     )
     var y = 380f
     rows.forEach { (k, v) ->
@@ -80,8 +78,8 @@ fun shareStatsCard(context: Context, insights: Insights) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.insights_share_intent_text))
+        putExtra(Intent.EXTRA_TEXT, "Statistik tontonan saya dari Seriee")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.insights_share_button)))
+    context.startActivity(Intent.createChooser(intent, "Bagikan statistik"))
 }

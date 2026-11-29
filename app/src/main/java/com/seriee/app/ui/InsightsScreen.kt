@@ -97,7 +97,7 @@ fun InsightsScreen(
         item(key = "insights-header") {
             Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    stringResource(R.string.insights_title),
+                    stringResource(R.string.insights_title).let { if (p.isMetro) it.lowercase() else it },
                     fontSize = if (p.isMetro) 40.sp else 24.sp,
                     fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
                     color = p.text
@@ -111,7 +111,7 @@ fun InsightsScreen(
                 // F8: share the stats as an image card.
                 val shareContext = LocalContext.current
                 TextButton(onClick = { shareStatsCard(shareContext, insights) }) {
-                    Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                    Text("Bagikan Statistik", fontSize = 13.sp)
                 }
             }
         }

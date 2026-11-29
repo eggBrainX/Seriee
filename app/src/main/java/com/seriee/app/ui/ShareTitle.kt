@@ -21,6 +21,8 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.min
+
 /**
  * Vetro P1a: render ONE title as a frosted-glass share card (1080x1350 PNG)
  * and open the system share sheet with it.
@@ -133,8 +135,7 @@ fun renderShareTitleCard(
     }
 
     // Poster (centre-cropped into a rounded slot) or a colour block with the initial.
-    val posterHeight = if (full && item.shareComment.isNotBlank()) 360f else 560f
-    val posterRect = RectF(104f, y, width - 104f, y + posterHeight)
+    val posterRect = RectF(104f, y, width - 104f, y + 560f)
     if (poster != null) {
         // Centre-crop the poster into the rounded slot.
         val scale = maxOf(
@@ -241,7 +242,7 @@ fun renderShareTitleCard(
             .setEllipsize(android.text.TextUtils.TruncateAt.END)
             .build()
         val bubbleHeight = commentLayout.height + 56f
-        val bubble = RectF(104f, y, width - 104f, minOf(y + bubbleHeight, height - 120f))
+        val bubble = RectF(104f, y, width - 104f, min(y + bubbleHeight, height - 120f))
         canvas.drawRoundRect(bubble, 36f, 36f, bubblePaint)
         // Little tail pointing down-left.
         val tail = android.graphics.Path().apply {

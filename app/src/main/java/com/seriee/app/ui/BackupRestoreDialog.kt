@@ -41,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +58,6 @@ import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +67,6 @@ fun BackupRestoreDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     var replaceMode by remember { mutableStateOf(false) }
 
     // Export launcher
@@ -135,15 +132,11 @@ fun BackupRestoreDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            coroutineScope.launch {
-                vm.importBackup(context, uri, replace = replaceMode) { result ->
-                    result.onSuccess { count ->
-                        Toast.makeText(context, context.getString(R.string.restore_success, count), Toast.LENGTH_LONG).show()
-                        onDismiss()
-                    }.onFailure { err ->
-                        Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                    }
-                }
+            vm.importBackup(context, uri, replace = replaceMode).onSuccess { count ->
+                Toast.makeText(context, context.getString(R.string.restore_success, count), Toast.LENGTH_LONG).show()
+                onDismiss()
+            }.onFailure { err ->
+                Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
             }
         }
     }

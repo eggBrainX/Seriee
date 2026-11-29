@@ -500,18 +500,6 @@
     <!-- Insights -->
     <string name="insights_title">Wawasan</string>
     <string name="insights_subtitle">Ringkasan aktivitas menontonmu</string>
-    <string name="insights_share_button">Bagikan statistik</string>
-    <string name="insights_share_card_title">Statistik Tontonan Saya</string>
-    <string name="insights_share_library_titles">Judul di pustaka</string>
-    <string name="insights_share_episodes_watched">Episode ditonton</string>
-    <string name="insights_share_movies_watched">Film selesai</string>
-    <string name="insights_share_estimated_time">Perkiraan waktu</string>
-    <string name="insights_share_hours_value">%1$d jam</string>
-    <string name="insights_share_completed_titles">Judul tamat</string>
-    <string name="insights_share_completion_rate">Tingkat penyelesaian</string>
-    <string name="insights_share_average_rating">Rata-rata rating</string>
-    <string name="insights_share_rating_value">%1$.1f / 5</string>
-    <string name="insights_share_intent_text">Statistik tontonan saya dari Seriee</string>
     <string name="insights_stat_episodes">Episode ditonton</string>
     <string name="insights_stat_hours">Perkiraan jam</string>
     <string name="insights_stat_completion">Selesai</string>
