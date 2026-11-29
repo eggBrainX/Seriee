@@ -641,11 +641,19 @@ fun BackupRestoreDialog(
                         }
                     }
 
+                    if (vm.backupImportInProgress) {
+                        Text(
+                            stringResource(R.string.restore_in_progress),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    }
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = {
                                 importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                             },
+                            enabled = !vm.backupImportInProgress,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Mint,
                             borderColor = p.border,
@@ -680,7 +688,7 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(p.success)
-                                .clickable {
+                                .clickable(enabled = !vm.backupImportInProgress) {
                                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                                 }
                                 .padding(vertical = 12.dp),

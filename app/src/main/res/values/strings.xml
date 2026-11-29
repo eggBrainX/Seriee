@@ -429,6 +429,8 @@
     <string name="error_open_output">Could not open output stream</string>
     <string name="error_read_backup">Could not read backup file</string>
     <string name="error_empty_backup">Backup file is empty or format is not supported</string>
+    <string name="error_import_in_progress">Another restore is still running</string>
+    <string name="restore_in_progress">Restoring backup…</string>
 
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">On Hold</string>

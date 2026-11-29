@@ -1,0 +1,287 @@
+package com.seriee.app.data
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import kotlin.io.path.Path
+
+internal const val BACKUP_ENTRY_NAME = "backup.json"
+internal const val THEME_EXTRAS_ENTRY_NAME = "theme_extras.json"
+
+/** Thrown for any archive that violates the backup format or extraction limits. */
+internal class BackupArchiveException(message: String) : Exception(message)
+
+/** Limits applied while reading a full (.zip) backup. */
+internal data class BackupArchiveLimits(
+    val maxEntries: Int = 1000,
+    val maxTotalBytes: Long = 500L * 1024 * 1024,
+    val maxBackupJsonBytes: Long = 64L * 1024 * 1024,
+    val maxExtrasJsonBytes: Long = 1024L * 1024,
+    val maxRestoredFileBytes: Long = 50L * 1024 * 1024,
+    val maxUnknownEntryBytes: Long = 1024L * 1024
+)
+
+internal data class StagedFile(val entryName: String, val stagedFile: File)
+
+private data class AppliedFile(val destination: File, val original: File?)
+
+/**
+ * An archive that has been fully read and validated, but whose files have not
+ * touched app storage yet. [commitFiles] moves them into place; [rollbackFiles]
+ * undoes a commit after a later failure; [discard] removes the staging area.
+ */
+internal class StagedBackup internal constructor(
+    val backupJson: String,
+    val extrasJson: String?,
+    private val stagingDir: File?,
+    private val stagedFiles: List<StagedFile>,
+    private val filesDir: File?
+) {
+    private val appliedFiles = mutableListOf<AppliedFile>()
+    private var committed = false
+
+    companion object {
+        /** Plain .json backups have no bundled files to stage. */
+        fun plain(json: String): StagedBackup = StagedBackup(json, null, null, emptyList(), null)
+    }
+
+    fun commitFiles() {
+        val staging = stagingDir ?: return
+        val appFiles = filesDir ?: return
+        if (stagedFiles.isEmpty()) {
+            committed = true
+            return
+        }
+        try {
+            stagedFiles.forEachIndexed { index, staged ->
+                // Re-resolve immediately before writing: the destination may
+                // have become a symlink or a directory since staging.
+                val destination = resolveBackupDestination(appFiles, staged.entryName)
+                    ?: throw BackupArchiveException("Unsafe backup destination: ${staged.entryName}")
+                val parent = destination.parentFile
+                    ?: throw BackupArchiveException("Missing backup destination parent")
+                if (!parent.isDirectory && !parent.mkdirs()) {
+                    throw BackupArchiveException("Cannot create backup destination parent")
+                }
+                val canonicalParent = parent.canonicalFile.toPath()
+                if (destination.canonicalFile.toPath().parent != canonicalParent) {
+                    throw BackupArchiveException("Backup destination escaped its directory")
+                }
+                if (Files.isSymbolicLink(parent.toPath()) || Files.isSymbolicLink(destination.toPath())) {
+                    throw BackupArchiveException("Backup destination is a symbolic link")
+                }
+                if (destination.isDirectory) {
+                    throw BackupArchiveException("Backup destination is a directory")
+                }
+
+                // Move the old file aside first so a failed commit can be undone.
+                val original = if (destination.exists()) {
+                    File(staging, "original_$index").also { backup ->
+                        if (!destination.renameTo(backup)) {
+                            throw BackupArchiveException("Cannot back up existing destination")
+                        }
+                    }
+                } else {
+                    null
+                }
+                if (!staged.stagedFile.renameTo(destination)) {
+                    original?.renameTo(destination)
+                    throw BackupArchiveException("Cannot restore bundled file")
+                }
+                appliedFiles += AppliedFile(destination, original)
+            }
+            committed = true
+        } catch (error: Throwable) {
+            rollbackFiles()
+            throw error
+        }
+    }
+
+    fun rollbackFiles() {
+        for (applied in appliedFiles.asReversed()) {
+            applied.destination.delete()
+            applied.original?.renameTo(applied.destination)
+        }
+        appliedFiles.clear()
+        committed = false
+    }
+
+    fun discard() {
+        stagingDir?.deleteRecursively()
+    }
+
+    val isCommitted: Boolean get() = committed
+}
+
+/**
+ * Reads and validates a whole ZIP backup before returning anything that can
+ * modify app storage. Bundled files are written to [stagingDir] and only moved
+ * into [filesDir] by [StagedBackup.commitFiles].
+ */
+internal fun stageBackupArchive(
+    input: InputStream,
+    filesDir: File,
+    stagingDir: File,
+    limits: BackupArchiveLimits = BackupArchiveLimits()
+): StagedBackup {
+    stagingDir.deleteRecursively()
+    if (!stagingDir.mkdirs()) throw BackupArchiveException("Cannot create backup staging directory")
+
+    var backupJson: String? = null
+    var extrasJson: String? = null
+    var totalBytes = 0L
+    var entryCount = 0
+    val stagedFiles = mutableListOf<StagedFile>()
+    val seenNames = mutableSetOf<String>()
+
+    try {
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entryCount++
+                if (entryCount > limits.maxEntries) {
+                    throw BackupArchiveException("Backup archive has too many entries")
+                }
+                val name = entry.name
+                if (name.contains('\\') || name.contains('\u0000')) {
+                    throw BackupArchiveException("Unsupported backup entry name")
+                }
+
+                when {
+                    name == BACKUP_ENTRY_NAME -> {
+                        if (entry.isDirectory || !seenNames.add(name)) {
+                            throw BackupArchiveException("Duplicate or invalid backup.json entry")
+                        }
+                        checkDeclaredSize(entry, limits.maxBackupJsonBytes)
+                        val (data, used) = zip.readLimitedBytes(
+                            limits.maxBackupJsonBytes, limits.maxTotalBytes - totalBytes
+                        )
+                        totalBytes += used
+                        backupJson = data.toString(Charsets.UTF_8)
+                    }
+
+                    name == THEME_EXTRAS_ENTRY_NAME -> {
+                        if (entry.isDirectory || !seenNames.add(name)) {
+                            throw BackupArchiveException("Duplicate or invalid theme_extras.json entry")
+                        }
+                        checkDeclaredSize(entry, limits.maxExtrasJsonBytes)
+                        val (data, used) = zip.readLimitedBytes(
+                            limits.maxExtrasJsonBytes, limits.maxTotalBytes - totalBytes
+                        )
+                        totalBytes += used
+                        extrasJson = data.toString(Charsets.UTF_8)
+                    }
+
+                    name.startsWith("files/") && !entry.isDirectory -> {
+                        if (!seenNames.add(name)) {
+                            throw BackupArchiveException("Duplicate backup destination: $name")
+                        }
+                        // Unsafe names are ignored, as before, rather than failing
+                        // the whole restore of an otherwise useful backup.
+                        val destination = resolveBackupDestination(filesDir, name) ?: run {
+                            zip.closeEntry()
+                            continue
+                        }
+                        checkDeclaredSize(entry, limits.maxRestoredFileBytes)
+                        val stagedFile = File(stagingDir, "staged_${stagedFiles.size}")
+                        stagedFile.outputStream().use { out ->
+                            totalBytes += zip.copyLimitedTo(
+                                out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes
+                            )
+                        }
+                        stagedFiles += StagedFile(name, stagedFile)
+                    }
+
+                    else -> {
+                        // Unknown entries (including directories) still count
+                        // towards the global decompressed-byte budget.
+                        checkDeclaredSize(entry, limits.maxUnknownEntryBytes)
+                        totalBytes += zip.copyLimitedTo(
+                            NullOutputStream, limits.maxUnknownEntryBytes,
+                            limits.maxTotalBytes - totalBytes
+                        )
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+
+        val json = backupJson ?: throw BackupArchiveException("Backup archive has no backup.json")
+        return StagedBackup(json, extrasJson, stagingDir, stagedFiles, filesDir)
+    } catch (error: Throwable) {
+        stagingDir.deleteRecursively()
+        throw error
+    }
+}
+
+/** Restricts an archive entry to the exact `files/(posters|theme)/<name>` shape. */
+internal fun resolveBackupDestination(filesDir: File, entryName: String): File? {
+    if (!entryName.startsWith("files/") || entryName.contains('\\')) return null
+    val relativePath = entryName.removePrefix("files/")
+    val separator = relativePath.indexOf('/')
+    if (separator <= 0 || separator != relativePath.lastIndexOf('/')) return null
+    val directoryName = when (relativePath.substring(0, separator)) {
+        "posters" -> "posters"
+        "theme" -> "theme"
+        else -> return null
+    }
+    val fileName = relativePath.substring(separator + 1)
+    if (!SAFE_BACKUP_FILE_NAME.matches(fileName)) return null
+
+    val root = filesDir.canonicalFile.toPath()
+    val destination = File(root.toFile(), "$directoryName/$fileName")
+        .canonicalFile
+        .toPath()
+        .normalize()
+    if (!destination.startsWith(root)) return null
+    val directory = File(root.toFile(), directoryName).canonicalFile.toPath()
+    if (destination.parent != directory) return null
+    return destination.toFile()
+}
+
+private val SAFE_BACKUP_FILE_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,255}")
+
+private fun checkDeclaredSize(entry: ZipEntry, limit: Long) {
+    // A size of -1 means the ZIP uses a data descriptor; the streaming limit
+    // below still bounds how many bytes we actually read.
+    if (entry.size >= 0 && entry.size > limit) {
+        throw BackupArchiveException("Backup entry ${entry.name} is too large")
+    }
+}
+
+/** Reads a plain .json backup under the same streaming limit as ZIP entries. */
+internal fun InputStream.readPlainBackup(limit: Long): ByteArray {
+    val output = ByteArrayOutputStream()
+    copyLimitedTo(output, limit, limit)
+    return output.toByteArray()
+}
+
+private fun InputStream.readLimitedBytes(perEntryLimit: Long, globalRemaining: Long): Pair<ByteArray, Long> {
+    val output = ByteArrayOutputStream()
+    val used = copyLimitedTo(output, perEntryLimit, globalRemaining)
+    return output.toByteArray() to used
+}
+
+private fun InputStream.copyLimitedTo(out: OutputStream, perEntryLimit: Long, globalRemaining: Long): Long {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var copied = 0L
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        copied += count
+        if (copied > perEntryLimit || copied > globalRemaining) {
+            throw BackupArchiveException("Backup entry exceeds extraction limits")
+        }
+        out.write(buffer, 0, count)
+    }
+    return copied
+}
+
+private object NullOutputStream : OutputStream() {
+    override fun write(byte: Int) = Unit
+    override fun write(bytes: ByteArray, offset: Int, length: Int) = Unit
+}

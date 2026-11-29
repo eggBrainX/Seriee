@@ -1,5 +1,6 @@
 package com.seriee.app
 
+import com.seriee.app.data.resolveBackupDestination
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
