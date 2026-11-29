@@ -109,13 +109,13 @@ class SerieeRepository(context: Context) {
 
     /**
      * Visual style, migrated from the legacy flat theme list when needed.
-     * With nothing stored at all (fresh install) the default style is Metro;
+     * With nothing stored at all (fresh install) the default style is Classic;
      * any style the user picked is stored and always wins.
      */
     fun loadThemeStyle(): AppThemeStyle {
         val stored = prefs.getString(KEY_THEME_STYLE, null)
         if (stored != null) return AppThemeStyle.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Metro
+        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Classic
         return LegacyThemeMap.migrate(legacy).second
     }
 

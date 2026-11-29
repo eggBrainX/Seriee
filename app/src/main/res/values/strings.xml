@@ -744,4 +744,66 @@
     <string name="metro_accent_steel">Steel</string>
     <string name="metro_accent_mauve">Mauve</string>
     <string name="metro_accent_taupe">Taupe</string>
+
+    <!-- Localized UI text that used to be hardcoded. -->
+    <string name="detail_episode_rating_title">Episode ratings • Season %1$d</string>
+    <string name="detail_note_short">Note</string>
+    <string name="detail_note_saved">Note ✓</string>
+    <string name="detail_rewatch_count">Rewatched: %1$d×</string>
+    <string name="detail_rewatch_add">+ Rewatch</string>
+    <string name="detail_my_lists">My Lists</string>
+    <string name="detail_new_list_short">+ New</string>
+    <string name="detail_create_list">+ Create List</string>
+    <string name="detail_note_dialog_title">Note S%1$dE%2$d</string>
+    <string name="detail_note_label">Episode note</string>
+    <string name="detail_new_list_title">New List</string>
+    <string name="detail_list_name_label">List name</string>
+    <string name="detail_create">Create</string>
+
+    <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
+    <string name="auto_backup_title">Daily automatic backup</string>
+    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once a day).</string>
+    <string name="auto_backup_folder_set">Folder: selected</string>
+    <string name="auto_backup_folder_unset">Folder: not selected</string>
+    <string name="auto_backup_pick_folder">Choose backup folder</string>
+
+    <string name="calendar_title">Airing Calendar</string>
+    <string name="calendar_empty">No airing schedule yet. Titles that are currently airing or Coming Soon will appear here.</string>
+    <string name="calendar_today">Today • %1$s</string>
+    <string name="calendar_tomorrow">Tomorrow • %1$s</string>
+    <string name="calendar_episode_label">Episode %1$d</string>
+    <string name="calendar_season_suffix"> • Season %1$d</string>
+    <string name="calendar_released">Released</string>
+
+    <string name="all_lists">All Lists</string>
+
+    <string name="popular_genre_action">Action</string>
+    <string name="popular_genre_scifi">Sci-Fi</string>
+    <string name="popular_genre_drama">Drama</string>
+    <string name="popular_genre_comedy">Comedy</string>
+    <string name="popular_genre_fantasy">Fantasy</string>
+    <string name="popular_genre_anime">Anime</string>
+    <string name="popular_genre_horror">Horror</string>
+    <string name="popular_genre_romance">Romance</string>
+    <string name="popular_genre_thriller">Thriller</string>
+    <string name="popular_genre_adventure">Adventure</string>
+    <string name="popular_genre_mystery">Mystery</string>
+
+    <string name="notification_in_days">in %1$dd</string>
+    <string name="notification_today">today</string>
+    <string name="notification_paused_detail">Paused %1$dd • %2$d/%3$d episodes</string>
+
+    <string name="episode_page_empty">0 of %1$d</string>
+
+    <string name="share_series_progress">Episode %1$d/%2$d • %3$d%%</string>
+    <string name="share_series_progress_season">S%1$d Episode %2$d/%3$d • %4$d%%</string>
+
+    <string name="pdf_title">Seriee — My Collection</string>
+    <string name="pdf_item_count">%1$d titles</string>
+    <string name="pdf_watched">Watched</string>
+    <string name="pdf_not_watched">Not watched</string>
+    <string name="pdf_series_progress">%1$d/%2$d ep (%3$d%%)</string>
+    <string name="pdf_rating">★ %1$d/5</string>
+    <string name="pdf_rating_none">★ -</string>
+    <string name="pdf_share_text">My Seriee collection</string>
 </resources>

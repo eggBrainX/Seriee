@@ -718,4 +718,66 @@
     <string name="metro_accent_steel">Baja</string>
     <string name="metro_accent_mauve">Mauve</string>
     <string name="metro_accent_taupe">Taupe</string>
+
+    <!-- Teks UI yang dulu ditulis langsung di kode. -->
+    <string name="detail_episode_rating_title">Rating Episode • Season %1$d</string>
+    <string name="detail_note_short">Catatan</string>
+    <string name="detail_note_saved">Catatan ✓</string>
+    <string name="detail_rewatch_count">Ditonton ulang: %1$d×</string>
+    <string name="detail_rewatch_add">+ Tonton ulang</string>
+    <string name="detail_my_lists">Daftar Saya</string>
+    <string name="detail_new_list_short">+ Baru</string>
+    <string name="detail_create_list">+ Buat Daftar</string>
+    <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>
+    <string name="detail_note_label">Catatan episode</string>
+    <string name="detail_new_list_title">Daftar Baru</string>
+    <string name="detail_list_name_label">Nama daftar</string>
+    <string name="detail_create">Buat</string>
+
+    <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
+    <string name="auto_backup_title">Backup Otomatis Harian</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x sehari).</string>
+    <string name="auto_backup_folder_set">Folder: sudah dipilih</string>
+    <string name="auto_backup_folder_unset">Folder: belum dipilih</string>
+    <string name="auto_backup_pick_folder">Pilih Folder Backup</string>
+
+    <string name="calendar_title">Kalender Tayang</string>
+    <string name="calendar_empty">Belum ada jadwal tayang. Judul yang sedang tayang (airing) atau Coming Soon akan muncul di sini.</string>
+    <string name="calendar_today">Hari ini • %1$s</string>
+    <string name="calendar_tomorrow">Besok • %1$s</string>
+    <string name="calendar_episode_label">Episode %1$d</string>
+    <string name="calendar_season_suffix"> • Season %1$d</string>
+    <string name="calendar_released">Rilis</string>
+
+    <string name="all_lists">Semua Daftar</string>
+
+    <string name="popular_genre_action">Aksi</string>
+    <string name="popular_genre_scifi">Fiksi Ilmiah</string>
+    <string name="popular_genre_drama">Drama</string>
+    <string name="popular_genre_comedy">Komedi</string>
+    <string name="popular_genre_fantasy">Fantasi</string>
+    <string name="popular_genre_anime">Anime</string>
+    <string name="popular_genre_horror">Horor</string>
+    <string name="popular_genre_romance">Romantis</string>
+    <string name="popular_genre_thriller">Thriller</string>
+    <string name="popular_genre_adventure">Petualangan</string>
+    <string name="popular_genre_mystery">Misteri</string>
+
+    <string name="notification_in_days">dalam %1$d hari</string>
+    <string name="notification_today">hari ini</string>
+    <string name="notification_paused_detail">Dijeda %1$d hari • %2$d/%3$d episode</string>
+
+    <string name="episode_page_empty">0 dari %1$d</string>
+
+    <string name="share_series_progress">Episode %1$d/%2$d • %3$d%%</string>
+    <string name="share_series_progress_season">S%1$d Episode %2$d/%3$d • %4$d%%</string>
+
+    <string name="pdf_title">Seriee — Koleksi Saya</string>
+    <string name="pdf_item_count">%1$d judul</string>
+    <string name="pdf_watched">Ditonton</string>
+    <string name="pdf_not_watched">Belum ditonton</string>
+    <string name="pdf_series_progress">%1$d/%2$d ep (%3$d%%)</string>
+    <string name="pdf_rating">★ %1$d/5</string>
+    <string name="pdf_rating_none">★ -</string>
+    <string name="pdf_share_text">Koleksi Seriee saya</string>
 </resources>

@@ -393,7 +393,7 @@ fun DetailDialog(
                     if (activeSeason != null && activeSeason.currentEp > 0) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Rating Episode \u2022 Season ${activeSeason.number}",
+                            stringResource(R.string.detail_episode_rating_title, activeSeason.number),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.text
@@ -416,7 +416,13 @@ fun DetailDialog(
                                 )
                                 if (onEpisodeNote != null) {
                                     TextButton(onClick = { noteEditTarget = activeSeason.number to ep }) {
-                                        Text(if (item.episodeNotes[key].isNullOrBlank()) "Catatan" else "Catatan \u2713", fontSize = 12.sp)
+                                        Text(
+                                            stringResource(
+                                                if (item.episodeNotes[key].isNullOrBlank()) R.string.detail_note_short
+                                                else R.string.detail_note_saved
+                                            ),
+                                            fontSize = 12.sp
+                                        )
                                     }
                                 }
                             }
@@ -432,19 +438,21 @@ fun DetailDialog(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Ditonton ulang: ${item.rewatchCount}\u00d7",
+                            stringResource(R.string.detail_rewatch_count, item.rewatchCount),
                             fontSize = 13.sp,
                             color = p.text,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = onAddRewatch) { Text("+ Rewatch", fontSize = 13.sp) }
+                        TextButton(onClick = onAddRewatch) {
+                            Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
+                        }
                     }
                 }
 
                 // F6: custom lists membership.
                 if (onToggleList != null && (allListNames.isNotEmpty() || item.lists.isNotEmpty())) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Daftar Saya", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                    Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -458,13 +466,23 @@ fun DetailDialog(
                                 onClick = { onToggleList(name) }
                             )
                         }
-                        TextButton(onClick = { newListOpen = true }) { Text("+ Baru", fontSize = 13.sp) }
+                        TextButton(onClick = { newListOpen = true }) {
+                            Text(stringResource(R.string.detail_new_list_short), fontSize = 13.sp)
+                        }
                     }
                 } else if (onToggleList != null) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Daftar Saya", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { newListOpen = true }) { Text("+ Buat Daftar", fontSize = 13.sp) }
+                        Text(
+                            stringResource(R.string.detail_my_lists),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { newListOpen = true }) {
+                            Text(stringResource(R.string.detail_create_list), fontSize = 13.sp)
+                        }
                     }
                 }
 
@@ -1455,12 +1473,12 @@ fun DetailDialog(
         var noteText by remember(noteEditTarget) { mutableStateOf(item.episodeNotes[key] ?: "") }
         AlertDialog(
             onDismissRequest = { noteEditTarget = null },
-            title = { Text("Catatan S${seasonNo}E${epNo}") },
+            title = { Text(stringResource(R.string.detail_note_dialog_title, seasonNo, epNo)) },
             text = {
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Catatan episode") },
+                    label = { Text(stringResource(R.string.detail_note_label)) },
                     minLines = 2
                 )
             },
@@ -1468,10 +1486,10 @@ fun DetailDialog(
                 TextButton(onClick = {
                     onEpisodeNote?.invoke(seasonNo, epNo, noteText)
                     noteEditTarget = null
-                }) { Text("Simpan") }
+                }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { noteEditTarget = null }) { Text("Batal") }
+                TextButton(onClick = { noteEditTarget = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -1481,12 +1499,12 @@ fun DetailDialog(
         var listName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { newListOpen = false },
-            title = { Text("Daftar Baru") },
+            title = { Text(stringResource(R.string.detail_new_list_title)) },
             text = {
                 OutlinedTextField(
                     value = listName,
                     onValueChange = { listName = it },
-                    label = { Text("Nama daftar") },
+                    label = { Text(stringResource(R.string.detail_list_name_label)) },
                     singleLine = true
                 )
             },
@@ -1494,10 +1512,10 @@ fun DetailDialog(
                 TextButton(onClick = {
                     if (listName.isNotBlank()) onToggleList?.invoke(listName.trim())
                     newListOpen = false
-                }) { Text("Buat") }
+                }) { Text(stringResource(R.string.detail_create)) }
             },
             dismissButton = {
-                TextButton(onClick = { newListOpen = false }) { Text("Batal") }
+                TextButton(onClick = { newListOpen = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }

@@ -129,7 +129,7 @@ fun ProgressScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    stringResource(R.string.active_progress).let { if (p.isMetro) it.lowercase() else it },
+                    stringResource(R.string.active_progress),
                     fontSize = if (p.isMetro) 40.sp else 24.sp,
                     fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
                     color = p.text

@@ -126,7 +126,7 @@ fun BackupRestoreDialog(
             }
             vm.setAutoBackupFolder(uri.toString())
             vm.updateAutoBackupEnabled(true)
-            Toast.makeText(context, "Backup otomatis aktif", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.auto_backup_enabled_toast), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -475,7 +475,7 @@ fun BackupRestoreDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Backup Otomatis Harian",
+                            stringResource(R.string.auto_backup_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.text,
@@ -487,13 +487,16 @@ fun BackupRestoreDialog(
                         )
                     }
                     Text(
-                        "Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x sehari).",
+                        stringResource(R.string.auto_backup_desc),
                         fontSize = 12.sp,
                         color = p.muted,
                         lineHeight = 17.sp
                     )
                     Text(
-                        if (vm.autoBackupFolderUri.isBlank()) "Folder: belum dipilih" else "Folder: sudah dipilih",
+                        stringResource(
+                            if (vm.autoBackupFolderUri.isBlank()) R.string.auto_backup_folder_unset
+                            else R.string.auto_backup_folder_set
+                        ),
                         fontSize = 12.sp,
                         color = p.muted
                     )

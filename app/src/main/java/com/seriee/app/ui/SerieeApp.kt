@@ -255,7 +255,7 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .semantics {
