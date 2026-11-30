@@ -683,6 +683,7 @@
     <string name="share_card_receipt">Struk</string>
     <string name="share_card_magazine">Majalah</string>
     <string name="share_card_preview">Pratinjau</string>
+    <string name="share_card_style">Gaya</string>
     <string name="share_caption_rating">★ %1$d/5</string>
     <string name="share_caption_comment">💬 “%1$s”</string>
     <string name="share_caption_via">— via Seriee</string>

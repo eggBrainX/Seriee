@@ -27,7 +27,7 @@ dialog is generated from the `changelog_*` strings in
   full-bleed background, with the title, status, rating, progress and comment
   over a dark gradient at the bottom. The status chip and the progress bar
   take their accent colour from the poster itself. The card now comes in
-  eight modes chosen in the detail dialog — Full, Minimal, Quote, Square,
+  eight modes chosen from a single Style menu in the detail dialog — Full, Minimal, Quote, Square,
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
