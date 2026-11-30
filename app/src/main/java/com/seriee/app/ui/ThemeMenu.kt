@@ -1,5 +1,7 @@
 package com.seriee.app.ui
 
+import android.widget.Toast
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -83,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
@@ -354,6 +357,50 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onAbout()
                     }
+                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
+                    SwitchRow(
+                        title = stringResource(R.string.app_lock_title),
+                        subtitle = stringResource(R.string.app_lock_desc),
+                        checked = vm.appLockEnabled,
+                        onCheckedChange = { enable ->
+                            when {
+                                enable && !AppLock.isAvailable(context) -> {
+                                    Toast.makeText(context, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+                                }
+
+                                !enable && AppLock.isAvailable(context) -> {
+                                    // Turning the lock off must be authorized by the same
+                                    // KeyStore-backed authentication used to unlock the app.
+                                    val activity = context.findActivity() as? FragmentActivity
+                                    if (activity == null) {
+                                        Toast.makeText(
+                                            context,
+                                            R.string.app_lock_verification_failed,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        AppLock.authenticate(
+                                            activity = activity,
+                                            title = context.getString(R.string.app_lock_disable_title),
+                                            subtitle = context.getString(R.string.app_lock_disable_subtitle),
+                                            negativeButtonText = context.getString(R.string.cancel),
+                                            onSuccess = { vm.setAppLockEnabled(false) },
+                                            onError = { message ->
+                                                if (message != null) {
+                                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                else -> vm.setAppLockEnabled(enable)
+                            }
+                        },
+                        // Only the row click invokes the callback: the Switch must not
+                        // fire it a second time and stack two verification prompts.
+                        switchHandlesClick = false
+                    )
                 }
 
                 MenuPage.Language -> LanguagePage(
@@ -697,7 +744,9 @@ internal fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    /** Set false when [onCheckedChange] must be invoked exactly once (e.g. it opens a prompt). */
+    switchHandlesClick: Boolean = true
 ) {
     val p = LocalPalette.current
     Row(
@@ -719,7 +768,7 @@ internal fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = if (switchHandlesClick) onCheckedChange else null,
             colors = if (p.isNeoBrutalist) {
                 SwitchDefaults.colors(
                     checkedThumbColor = NeoBrutalistColors.Black,

@@ -6,6 +6,12 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
+  for your fingerprint, face, or device PIN when it opens, and again after it
+  has spent 30 seconds in the background.
+
 ### Fixed
 
 - **Calendar in dark themes**: the heading, day labels, titles and the empty

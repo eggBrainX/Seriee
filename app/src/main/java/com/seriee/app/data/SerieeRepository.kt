@@ -201,6 +201,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_BATTERY_AMOLED, value).apply()
     }
 
+    /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
+    fun loadAppLock(): Boolean = prefs.getBoolean(KEY_APP_LOCK, false)
+
+    fun saveAppLock(value: Boolean) {
+        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+    }
+
     fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
@@ -633,6 +640,7 @@ class SerieeRepository(context: Context) {
         const val KEY_CUSTOM_HIGH_CONTRAST = "custom_high_contrast"
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
+        const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_TMDB = "tmdb_api_key"
