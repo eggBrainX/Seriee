@@ -396,7 +396,10 @@ fun SerieeOverflowMenu(
 
                                 else -> vm.setAppLockEnabled(enable)
                             }
-                        }
+                        },
+                        // Only the row click invokes the callback: the Switch must not
+                        // fire it a second time and stack two verification prompts.
+                        switchHandlesClick = false
                     )
                 }
 
@@ -741,7 +744,9 @@ internal fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    /** Set false when [onCheckedChange] must be invoked exactly once (e.g. it opens a prompt). */
+    switchHandlesClick: Boolean = true
 ) {
     val p = LocalPalette.current
     Row(
@@ -763,7 +768,7 @@ internal fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = if (switchHandlesClick) onCheckedChange else null,
             colors = if (p.isNeoBrutalist) {
                 SwitchDefaults.colors(
                     checkedThumbColor = NeoBrutalistColors.Black,

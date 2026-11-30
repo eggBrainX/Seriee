@@ -156,21 +156,34 @@ fun SerieeApp(
 
     val context = LocalContext.current
     // Biometric app lock: starts locked, re-locks after >30 s in the background.
-    var appUnlocked by rememberSaveable { mutableStateOf(false) }
-    var backgroundedAt by remember { mutableStateOf(0L) }
-    val appLocked = vm.appLockEnabled && !appUnlocked
+    // The state lives in the ViewModel so it survives rotation but not process death.
+    val appLocked = vm.appLockEnabled && !vm.appUnlocked
     val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
     DisposableEffect(lockLifecycleOwner, vm.appLockEnabled) {
         val owner = lockLifecycleOwner ?: return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> backgroundedAt = System.currentTimeMillis()
-                Lifecycle.Event.ON_START -> if (backgroundedAt > 0L && System.currentTimeMillis() - backgroundedAt > 30_000L) appUnlocked = false
+                Lifecycle.Event.ON_STOP -> vm.markAppBackgrounded()
+                Lifecycle.Event.ON_START -> if (vm.shouldRelockOnResume()) vm.setAppUnlocked(false)
                 else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    // Dialogs are separate windows and would draw above the in-content lock gate.
+    // Clear transient UI state whenever the gate is (re)engaged.
+    LaunchedEffect(appLocked) {
+        if (appLocked) {
+            showForm = false
+            detailId = null
+            showBackupRestore = false
+            showApiKeys = false
+            showAbout = false
+            showThemeStudio = false
+            showImport = false
+            showNotifications = false
+        }
     }
     // F2: run the daily automatic backup check once per app start.
     LaunchedEffect(Unit) { vm.maybeAutoBackup(context) }
@@ -552,7 +565,7 @@ fun SerieeApp(
             DebugOverlay(onDismiss = { showDebugOverlay = false })
         }
         if (appLocked) {
-            AppLockGate(onUnlocked = { appUnlocked = true })
+            AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
         }
     }
 
@@ -623,21 +636,21 @@ fun SerieeApp(
         )
     }
 
-    if (showBackupRestore) {
+    if (showBackupRestore && !appLocked) {
         BackupRestoreDialog(
             vm = vm,
             onDismiss = { showBackupRestore = false }
         )
     }
 
-    if (showApiKeys) {
+    if (showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
             onDismiss = { showApiKeys = false }
         )
     }
 
-    if (showImport) {
+    if (showImport && !appLocked) {
         ImportSheet(
             vm = vm,
             onDismiss = { showImport = false },
@@ -648,14 +661,14 @@ fun SerieeApp(
         )
     }
 
-    if (vm.showChangelog) {
+    if (vm.showChangelog && !appLocked) {
         ChangelogDialog(
             versionName = vm.currentVersionName,
             onDismiss = { vm.dismissChangelog() }
         )
     }
 
-    if (showThemeStudio) {
+    if (showThemeStudio && !appLocked) {
         ThemeStudioDialog(
             vm = vm,
             artworkPoster = vm.items.firstOrNull { !it.poster.isNullOrBlank() }?.poster,
@@ -663,7 +676,7 @@ fun SerieeApp(
         )
     }
 
-    if (showAbout) {
+    if (showAbout && !appLocked) {
         AboutDialog(
             versionName = vm.currentVersionName,
             onDismiss = { showAbout = false }
@@ -674,21 +687,23 @@ fun SerieeApp(
         if (!appLocked) UpdateAvailableDialog(vm)
     }
 
-    pendingCrash?.let { report ->
-        CrashErrorDialog(
-            report = report,
-            onDismiss = { AppLogger.dismissPendingCrash() },
-            onOpenOverlay = {
-                AppLogger.dismissPendingCrash()
-                showDebugOverlay = true
-            },
-            onResetTheme = { vm.resetThemeToDefault() },
-            onExportBackup = {
-                crashBackupLauncher.launch(
-                    "seriee-safe-backup-${System.currentTimeMillis() / 1000}.json"
-                )
-            }
-        )
+    if (!appLocked) {
+        pendingCrash?.let { report ->
+            CrashErrorDialog(
+                report = report,
+                onDismiss = { AppLogger.dismissPendingCrash() },
+                onOpenOverlay = {
+                    AppLogger.dismissPendingCrash()
+                    showDebugOverlay = true
+                },
+                onResetTheme = { vm.resetThemeToDefault() },
+                onExportBackup = {
+                    crashBackupLauncher.launch(
+                        "seriee-safe-backup-${System.currentTimeMillis() / 1000}.json"
+                    )
+                }
+            )
+        }
     }
 }
 

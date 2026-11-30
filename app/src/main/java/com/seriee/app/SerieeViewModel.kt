@@ -3,6 +3,7 @@ package com.seriee.app
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.getValue
@@ -105,6 +106,30 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val batterySaverAmoled: Boolean get() = _batterySaverAmoled.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
+
+    // Unlock state lives in the ViewModel: it survives configuration changes but not
+    // process death, so a killed process always starts locked.
+    private val _appUnlocked = mutableStateOf(false)
+    val appUnlocked: Boolean get() = _appUnlocked.value
+
+    /** Last ON_STOP time in uptime millis; 0 while the app is foregrounded. */
+    private var backgroundedAt = 0L
+
+    fun setAppUnlocked(value: Boolean) {
+        _appUnlocked.value = value
+    }
+
+    fun markAppBackgrounded() {
+        backgroundedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Returns whether the app must re-lock, consuming the background marker. */
+    fun shouldRelockOnResume(): Boolean {
+        val started = backgroundedAt
+        backgroundedAt = 0L
+        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime())
+    }
+
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
     private val _language = mutableStateOf(repo.loadLanguage())

@@ -31,6 +31,8 @@ object AppLock {
     private const val KEY_ALIAS = "seriee_app_lock_key"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val CRYPTO_PREFS = "seriee_app_lock_crypto"
+    private const val KEY_API_BUCKET = "key_api_bucket"
 
     /** Fixed plaintext used to prove that the authenticated key can be used. */
     private val AUTH_PROBE = "seriee-app-lock".toByteArray()
@@ -64,7 +66,7 @@ object AppLock {
         onError: (CharSequence?) -> Unit
     ) {
         val cipher = try {
-            createCipher()
+            createCipher(activity)
         } catch (e: Exception) {
             onError(e.message)
             return
@@ -112,19 +114,42 @@ object AppLock {
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    private fun createCipher(): Cipher = try {
-        initCipher(getOrCreateKey())
-    } catch (e: KeyPermanentlyInvalidatedException) {
-        regenerateKey()
-    } catch (e: UnrecoverableKeyException) {
-        regenerateKey()
-    } catch (e: InvalidKeyException) {
-        if (e.cause is KeyPermanentlyInvalidatedException) regenerateKey() else throw e
+    private fun createCipher(context: Context): Cipher {
+        // A key made before API 30 only allows biometric auth. After an OS upgrade the
+        // gate also allows device credential, so such a key must be replaced or a
+        // PIN-only user could never authenticate.
+        if (keyApiBucket(context) != currentApiBucket()) {
+            deleteKey()
+            markKeyApiBucket(context)
+        }
+        return try {
+            initCipher(getOrCreateKey())
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            regenerateKey()
+        } catch (e: UnrecoverableKeyException) {
+            regenerateKey()
+        } catch (e: InvalidKeyException) {
+            if (e.cause is KeyPermanentlyInvalidatedException) regenerateKey() else throw e
+        }
     }
 
     private fun regenerateKey(): Cipher {
         deleteKey()
         return initCipher(generateKey())
+    }
+
+    private fun currentApiBucket(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) 30 else 26
+
+    private fun keyApiBucket(context: Context): Int =
+        context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_API_BUCKET, -1)
+
+    private fun markKeyApiBucket(context: Context) {
+        context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_API_BUCKET, currentApiBucket())
+            .apply()
     }
 
     private fun initCipher(key: SecretKey): Cipher =
