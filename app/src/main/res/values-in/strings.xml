@@ -783,6 +783,9 @@
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>
     <string name="app_lock_unavailable">Belum ada sidik jari, face unlock, atau PIN perangkat di HP ini</string>
+    <string name="app_lock_disable_title">Verifikasi untuk mematikan kunci biometrik</string>
+    <string name="app_lock_disable_subtitle">Konfirmasi identitasmu sebelum menonaktifkan kunci aplikasi</string>
+    <string name="app_lock_verification_failed">Gagal memverifikasi identitas</string>
     <string name="locked_message">Daftar tontonanmu bersifat pribadi. Buka kunci untuk melanjutkan.</string>
     <string name="unlock">Buka kunci</string>
     <string name="biometric_prompt_title">Buka kunci Seriee</string>

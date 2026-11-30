@@ -809,6 +809,9 @@
     <string name="app_lock_title">Biometric lock</string>
     <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>
     <string name="app_lock_unavailable">No fingerprint, face unlock, or device PIN is set up on this device</string>
+    <string name="app_lock_disable_title">Verify to turn off biometric lock</string>
+    <string name="app_lock_disable_subtitle">Confirm it\'s you before disabling app lock</string>
+    <string name="app_lock_verification_failed">Could not verify identity</string>
     <string name="locked_message">Your watchlist is private. Unlock to continue.</string>
     <string name="unlock">Unlock</string>
     <string name="biometric_prompt_title">Unlock Seriee</string>
