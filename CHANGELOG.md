@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Calendar in dark themes**: the heading, day labels, titles and the empty
+  state now use the theme's text colours instead of near-black defaults, so
+  they stay readable in every dark theme.
+- **Add (+) button visibility**: the floating add button now carries a ring and
+  a shadow (and a stronger fill on glass themes), so it no longer blends into
+  the "+ Add" buttons on the Discover tab.
+
 ## [0.6.0-stable] — 2026-11-29
 
 ### Added

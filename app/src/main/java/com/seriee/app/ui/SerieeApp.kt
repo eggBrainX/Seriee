@@ -97,6 +97,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -700,8 +702,10 @@ private fun LiquidAddOrb(
             modifier = Modifier
                 .testTag("fab_add_button")
                 .size(60.dp)
+                .shadow(12.dp, RectangleShape)
                 .metroTilt(metroInteraction)
                 .background(p.accent)
+                .border(3.dp, p.bg, RectangleShape)
                 .clickable(
                     interactionSource = metroInteraction,
                     indication = null,
@@ -736,9 +740,10 @@ private fun LiquidAddOrb(
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(16.dp, CircleShape)
             .liquidGlass(
                 shape = CircleShape,
-                tint = p.primary.copy(alpha = if (p.isGlass) 0.68f else 1f),
+                tint = p.primary.copy(alpha = if (p.isGlass) 0.92f else 1f),
                 blurRadius = 20.dp,
                 refractionHeight = 16.dp,
                 refractionAmount = 32.dp,
@@ -750,12 +755,13 @@ private fun LiquidAddOrb(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.35f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.35f else 1f)
+                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
+                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
                     )
                 ),
                 CircleShape
             )
+            .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
