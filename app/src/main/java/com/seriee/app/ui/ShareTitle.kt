@@ -22,13 +22,16 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Calendar
 /**
- * Vetro P1a: render ONE title as a frosted-glass share card (1080x1350 PNG)
- * and open the system share sheet with it.
+ * Renders ONE title as a share card (1080x1350 PNG) and opens the system
+ * share sheet with it.
  *
- * Full mode shows nickname, poster, progress, rating and the title's
- * thought-bubble comment ([MediaItem.shareComment]); minimal mode keeps only
- * the poster, title and progress.
+ * The poster fills the whole card; the title, status, rating, progress and
+ * the title's comment ([MediaItem.shareComment]) sit over a dark gradient at
+ * the bottom. The status chip and the progress bar take their accent colour
+ * from the poster itself (see [dominantAccentColor]). Minimal mode keeps
+ * only the poster, the title and the progress.
  */
 suspend fun shareTitleCard(
     context: Context,
@@ -69,6 +72,15 @@ private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? 
     }.getOrNull()
 }
 
+/** Samples a poster down to a 24x24 grid of pixels for the accent picker. */
+private fun samplePosterPixels(poster: Bitmap): IntArray {
+    val scaled = Bitmap.createScaledBitmap(poster, 24, 24, true)
+    val pixels = IntArray(24 * 24)
+    scaled.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+    if (scaled !== poster) scaled.recycle()
+    return pixels
+}
+
 fun renderShareTitleCard(
     context: Context,
     item: MediaItem,
@@ -78,122 +90,145 @@ fun renderShareTitleCard(
 ): Bitmap {
     val width = 1080
     val height = 1350
+    val margin = 64f
+    val contentWidth = width - margin * 2
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-
-    // Backdrop: deep diagonal gradient (same family as the stats card).
-    val bg = Paint().apply {
-        shader = LinearGradient(
-            0f, 0f, width.toFloat(), height.toFloat(),
-            Color.rgb(24, 24, 38), Color.rgb(58, 36, 92), Shader.TileMode.CLAMP
-        )
-    }
-    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
-
-    // Frosted-glass panel: translucent white with a bright hairline border.
-    val panel = RectF(56f, 56f, width - 56f, height - 56f)
-    val glassFill = Paint().apply {
-        color = Color.argb(38, 255, 255, 255)
-        isAntiAlias = true
-    }
-    canvas.drawRoundRect(panel, 48f, 48f, glassFill)
-    val glassBorder = Paint().apply {
-        color = Color.argb(110, 255, 255, 255)
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-        isAntiAlias = true
-    }
-    canvas.drawRoundRect(panel, 48f, 48f, glassBorder)
-
-    val namePaint = TextPaint().apply {
-        color = Color.rgb(205, 205, 225)
-        textSize = 40f
-        isAntiAlias = true
-    }
-    val titlePaint = TextPaint().apply {
-        color = Color.WHITE
-        textSize = 68f
-        isFakeBoldText = true
-        isAntiAlias = true
-    }
-    val bodyPaint = TextPaint().apply {
-        color = Color.rgb(225, 225, 240)
-        textSize = 44f
-        isAntiAlias = true
-    }
-    val mutedPaint = TextPaint().apply {
-        color = Color.rgb(175, 175, 200)
-        textSize = 38f
+    val filterPaint = Paint().apply {
+        isFilterBitmap = true
         isAntiAlias = true
     }
 
-    var y = 120f
-    if (full) {
-        val who = profileName.trim().ifBlank { "Seriee" }
-        canvas.drawText(who, 104f, y + 40f, namePaint)
-        y += 84f
+    val accent = if (poster != null) {
+        dominantAccentColor(samplePosterPixels(poster))
+    } else {
+        SHARE_ACCENT_FALLBACK
     }
 
-    // Poster (centre-cropped into a rounded slot) or a colour block with the initial.
-    val posterHeight = if (full && item.shareComment.isNotBlank()) 360f else 560f
-    val posterRect = RectF(104f, y, width - 104f, y + posterHeight)
+    // --- Background: the poster full-bleed, or a gradient with the initial.
     if (poster != null) {
-        // Centre-crop the poster into the rounded slot.
+        // Cover the whole card; anchor the crop towards the top so faces
+        // (usually in the upper two thirds of a portrait poster) survive.
         val scale = maxOf(
-            posterRect.width() / poster.width,
-            posterRect.height() / poster.height
+            width.toFloat() / poster.width,
+            height.toFloat() / poster.height
         )
         val dw = poster.width * scale
         val dh = poster.height * scale
-        val dst = RectF(
-            posterRect.left + (posterRect.width() - dw) / 2f,
-            posterRect.top + (posterRect.height() - dh) / 2f,
-            posterRect.left + (posterRect.width() - dw) / 2f + dw,
-            posterRect.top + (posterRect.height() - dh) / 2f + dh
-        )
-        val save = canvas.save()
-        val path = android.graphics.Path().apply {
-            addRoundRect(posterRect, 32f, 32f, android.graphics.Path.Direction.CW)
-        }
-        canvas.clipPath(path)
-        canvas.drawBitmap(poster, null, dst, Paint().apply { isFilterBitmap = true })
-        canvas.restoreToCount(save)
+        val dx = (width - dw) / 2f
+        val dy = -(dh - height) * 0.30f
+        canvas.drawBitmap(poster, null, RectF(dx, dy, dx + dw, dy + dh), filterPaint)
     } else {
-        val block = Paint().apply {
-            color = Color.rgb(84, 62, 128)
-            isAntiAlias = true
+        val bg = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                Color.rgb(24, 24, 38), Color.rgb(58, 36, 92), Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawRoundRect(posterRect, 32f, 32f, block)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
         val initialPaint = TextPaint().apply {
-            color = Color.WHITE
-            textSize = 260f
+            color = Color.argb(90, 255, 255, 255)
+            textSize = 420f
             isFakeBoldText = true
             isAntiAlias = true
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
             item.title.trim().take(1).uppercase().ifBlank { "?" },
-            posterRect.centerX(),
-            posterRect.centerY() + 92f,
+            width / 2f,
+            height * 0.42f,
             initialPaint
         )
     }
-    y = posterRect.bottom + 96f
 
-    // Title (wrapped, max 2 lines).
+    // --- Scrims: a light one under the header, a deep one under the info.
+    val topScrim = Paint().apply {
+        shader = LinearGradient(
+            0f, 0f, 0f, 240f,
+            Color.argb(110, 10, 8, 24), Color.argb(0, 10, 8, 24), Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, width.toFloat(), 240f, topScrim)
+    val bottomScrim = Paint().apply {
+        shader = LinearGradient(
+            0f, 470f, 0f, height.toFloat(),
+            intArrayOf(
+                Color.argb(0, 16, 13, 30),
+                Color.argb(150, 16, 13, 30),
+                Color.argb(246, 16, 13, 30)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 470f, width.toFloat(), height.toFloat(), bottomScrim)
+
+    // --- Header: the app mark + the profile name (or "Seriee").
+    val mark = BitmapFactory.decodeResource(context.resources, R.drawable.ic_seriee_mark)
+    if (mark != null) {
+        val scaledMark = Bitmap.createScaledBitmap(mark, 64, 64, true)
+        canvas.drawBitmap(scaledMark, margin, 50f, filterPaint)
+    }
+    val namePaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 44f
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(6f, 0f, 2f, Color.argb(140, 0, 0, 0))
+    }
+    val who = if (full) profileName.trim().ifBlank { "Seriee" } else "Seriee"
+    canvas.drawText(who, margin + 84f, 102f, namePaint)
+
+    // --- Paints for the info block.
+    val titlePaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 84f
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(8f, 0f, 3f, Color.argb(120, 0, 0, 0))
+    }
+    val metaPaint = TextPaint().apply {
+        color = Color.rgb(203, 198, 226)
+        textSize = 38f
+        isAntiAlias = true
+    }
+    val bodyPaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 44f
+        isAntiAlias = true
+    }
+    val chipPaint = TextPaint().apply {
+        textSize = 34f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    val commentPaint = TextPaint().apply {
+        color = Color.rgb(38, 32, 54)
+        textSize = 42f
+        isAntiAlias = true
+    }
+
+    // --- Measure the bottom block, then draw it anchored to the bottom.
     val titleLayout = StaticLayout.Builder
-        .obtain(item.title, 0, item.title.length, titlePaint, width - 208)
+        .obtain(item.title, 0, item.title.length, titlePaint, contentWidth.toInt())
         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
         .setMaxLines(2)
         .setEllipsize(android.text.TextUtils.TruncateAt.END)
         .build()
-    canvas.save()
-    canvas.translate(104f, y)
-    titleLayout.draw(canvas)
-    canvas.restore()
-    y += titleLayout.height + 28f
 
-    // Progress line + bar.
+    val metaText = if (full) {
+        val parts = mutableListOf<String>()
+        item.releaseDate?.let { millis ->
+            val cal = Calendar.getInstance().apply { timeInMillis = millis }
+            parts += cal.get(Calendar.YEAR).toString()
+        }
+        parts += context.getString(item.type.labelRes)
+        parts += item.tags.take(2)
+        parts.joinToString(" • ")
+    } else {
+        ""
+    }
+
     val progressText = if (item.type == MediaType.Movie) {
         if (item.watchedEpisodes > 0) context.getString(R.string.movie_watched)
         else context.getString(R.string.movie_not_watched)
@@ -213,59 +248,93 @@ fun renderShareTitleCard(
             )
         }
     }
-    canvas.drawText(progressText, 104f, y + 40f, bodyPaint)
-    y += 66f
-    val barBg = Paint().apply { color = Color.argb(60, 255, 255, 255); isAntiAlias = true }
-    val barRect = RectF(104f, y, width - 104f, y + 18f)
-    canvas.drawRoundRect(barRect, 9f, 9f, barBg)
-    if (item.fraction > 0f) {
-        val barFill = Paint().apply { color = Color.rgb(167, 139, 250); isAntiAlias = true }
-        val fillRect = RectF(
-            barRect.left, barRect.top,
-            barRect.left + barRect.width() * item.fraction.coerceIn(0f, 1f),
-            barRect.bottom
-        )
-        canvas.drawRoundRect(fillRect, 9f, 9f, barFill)
-    }
-    y += 64f
 
-    if (full && item.rating > 0) {
-        val stars = "★".repeat(item.rating) + "☆".repeat(5 - item.rating)
-        canvas.drawText("$stars  ${item.rating}/5", 104f, y + 40f, bodyPaint)
-        y += 84f
-    }
-
-    // Thought bubble with the saved comment.
-    if (full && item.shareComment.isNotBlank()) {
+    val commentLayout = if (full && item.shareComment.isNotBlank()) {
         val comment = item.shareComment.take(52)
-        val bubblePaint = Paint().apply {
-            color = Color.argb(235, 255, 255, 255)
-            isAntiAlias = true
-        }
-        val commentPaint = TextPaint().apply {
-            color = Color.rgb(38, 32, 54)
-            textSize = 42f
-            isAntiAlias = true
-        }
-        val commentLayout = StaticLayout.Builder
-            .obtain(comment, 0, comment.length, commentPaint, width - 208 - 64)
+        StaticLayout.Builder
+            .obtain(comment, 0, comment.length, commentPaint, (contentWidth - 56).toInt())
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setMaxLines(3)
+            .setMaxLines(2)
             .setEllipsize(android.text.TextUtils.TruncateAt.END)
             .build()
-        val bubbleHeight = commentLayout.height + 56f
-        val bubble = RectF(104f, y, width - 104f, minOf(y + bubbleHeight, height - 120f))
-        canvas.drawRoundRect(bubble, 36f, 36f, bubblePaint)
-        // Little tail pointing down-left.
-        val tail = android.graphics.Path().apply {
-            moveTo(bubble.left + 72f, bubble.bottom - 2f)
-            lineTo(bubble.left + 118f, bubble.bottom - 2f)
-            lineTo(bubble.left + 78f, bubble.bottom + 34f)
-            close()
+    } else {
+        null
+    }
+
+    val chipsHeight = if (full) 58f else 0f
+    val metaHeight = if (metaText.isNotBlank()) 46f else 0f
+    val commentHeight = if (commentLayout != null) commentLayout.height + 44f else 0f
+    // title + gap + progress line + gap + bar
+    var blockHeight = titleLayout.height + 26f + 52f + 16f + 16f
+    if (full) blockHeight += chipsHeight + 22f
+    if (metaHeight > 0f) blockHeight += metaHeight + 14f
+    if (commentLayout != null) blockHeight += commentHeight + 26f
+
+    var y = height - 60f - blockHeight
+
+    // Chips row: status in the poster accent, rating on translucent white.
+    if (full) {
+        fun drawChip(x: Float, text: String, bg: Int, fg: Int): Float {
+            chipPaint.color = fg
+            val tw = chipPaint.measureText(text)
+            val rect = RectF(x, y, x + tw + 52f, y + 58f)
+            val fill = Paint().apply { color = bg; isAntiAlias = true }
+            canvas.drawRoundRect(rect, 29f, 29f, fill)
+            canvas.drawText(text, x + 26f, y + 41f, chipPaint)
+            return rect.right
         }
-        canvas.drawPath(tail, bubblePaint)
+        val accentLuminance = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) +
+            0.114 * Color.blue(accent)) / 255.0
+        val onAccent = if (accentLuminance > 0.62) Color.rgb(26, 22, 44) else Color.WHITE
+        var chipX = drawChip(
+            margin, context.getString(item.status.labelRes), accent, onAccent
+        )
+        if (item.rating > 0) {
+            drawChip(chipX + 18f, "★ ${item.rating}/5", Color.argb(46, 255, 255, 255), Color.WHITE)
+        }
+        y += chipsHeight + 22f
+    }
+
+    // Title.
+    canvas.save()
+    canvas.translate(margin, y)
+    titleLayout.draw(canvas)
+    canvas.restore()
+    y += titleLayout.height
+
+    // Meta line: year • type • tags.
+    if (metaHeight > 0f) {
+        y += 14f
+        canvas.drawText(metaText, margin, y + 38f, metaPaint)
+        y += metaHeight
+    }
+
+    // Progress line + bar (the bar takes the poster accent).
+    y += 26f
+    canvas.drawText(progressText, margin, y + 44f, bodyPaint)
+    y += 52f + 16f
+    val barBg = Paint().apply { color = Color.argb(52, 255, 255, 255); isAntiAlias = true }
+    val barRect = RectF(margin, y, width - margin, y + 16f)
+    canvas.drawRoundRect(barRect, 8f, 8f, barBg)
+    if (item.fraction > 0f) {
+        val barFill = Paint().apply { color = accent; isAntiAlias = true }
+        val fillWidth = (barRect.width() * item.fraction.coerceIn(0f, 1f)).coerceAtLeast(16f)
+        val fillRect = RectF(barRect.left, barRect.top, barRect.left + fillWidth, barRect.bottom)
+        canvas.drawRoundRect(fillRect, 8f, 8f, barFill)
+    }
+    y += 16f
+
+    // The saved comment as a quote pill.
+    if (commentLayout != null) {
+        y += 26f
+        val bubblePaint = Paint().apply {
+            color = Color.argb(242, 255, 255, 255)
+            isAntiAlias = true
+        }
+        val bubble = RectF(margin, y, width - margin, y + commentHeight)
+        canvas.drawRoundRect(bubble, 28f, 28f, bubblePaint)
         canvas.save()
-        canvas.translate(bubble.left + 32f, bubble.top + 28f)
+        canvas.translate(bubble.left + 28f, bubble.top + 22f)
         commentLayout.draw(canvas)
         canvas.restore()
     }
