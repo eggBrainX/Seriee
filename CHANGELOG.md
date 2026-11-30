@@ -21,6 +21,13 @@ dialog is generated from the `changelog_*` strings in
   a shadow (and a stronger fill on glass themes), so it no longer blends into
   the "+ Add" buttons on the Discover tab.
 
+### Changed
+
+- **Share card redesign**: a title's share card now uses the poster as a
+  full-bleed background, with the title, status, rating, progress and comment
+  over a dark gradient at the bottom. The status chip and the progress bar
+  take their accent colour from the poster itself.
+
 ## [0.6.0-stable] — 2026-11-29
 
 ### Added
