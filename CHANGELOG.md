@@ -30,6 +30,7 @@ dialog is generated from the `changelog_*` strings in
   eight modes chosen in the detail dialog — Full, Minimal, Quote, Square,
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
+  Before sharing, a preview shows the exact card and its caption.
 
 ## [0.6.0-stable] — 2026-11-29
 

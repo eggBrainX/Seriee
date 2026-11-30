@@ -1,9 +1,11 @@
 package com.seriee.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -68,7 +70,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -126,6 +130,8 @@ fun DetailDialog(
     // Vetro P1a: share-card draft state (comment + card mode).
     var shareCommentDraft by remember(item.id) { mutableStateOf(item.shareComment) }
     var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
+    var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
+    var sharePreparing by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -570,10 +576,13 @@ fun DetailDialog(
                                 onClick = {
                                     onUpdateShareComment(shareCommentDraft)
                                     val snapshot = item.copy(shareComment = shareCommentDraft.trim().take(52))
+                                    sharePreparing = true
                                     shareScope.launch {
-                                        shareTitleCard(context, snapshot, "", shareMode)
+                                        sharePreview = prepareShareCard(context, snapshot, "", shareMode)
+                                        sharePreparing = false
                                     }
                                 },
+                                enabled = !sharePreparing,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = p.primary,
                                     contentColor = p.onAccent
@@ -1492,6 +1501,42 @@ fun DetailDialog(
             },
             dismissButton = {
                 TextButton(onClick = { noteEditTarget = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    // Share-card preview: the exact rendered card + caption before sharing.
+    sharePreview?.let { prepared ->
+        AlertDialog(
+            onDismissRequest = { sharePreview = null },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.share_card_preview)) },
+            text = {
+                Column {
+                    Image(
+                        bitmap = prepared.bitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.share_card_preview),
+                        modifier = Modifier.fillMaxWidth().aspectRatio(
+                            prepared.bitmap.width.toFloat() / prepared.bitmap.height.toFloat()
+                        ),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(prepared.caption, fontSize = 12.sp, color = p.muted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    sharePreparedCard(context, prepared)
+                    sharePreview = null
+                }) { Text(stringResource(R.string.share_card_share)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { sharePreview = null }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
             }
         )
     }

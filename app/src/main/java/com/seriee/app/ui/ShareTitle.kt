@@ -52,25 +52,50 @@ enum class ShareCardMode(@StringRes val labelRes: Int) {
  * splits poster and an editorial panel, Clean is the poster alone with a
  * small watermark, and Square is the minimal layout at 1080x1080.
  */
+/** A rendered share card plus its caption, ready to preview and then share. */
+class PreparedShareCard(
+    val bitmap: Bitmap,
+    val caption: String,
+    val item: MediaItem,
+    val mode: ShareCardMode
+)
+
+/** Renders the card and builds its caption without sharing yet (preview step). */
+suspend fun prepareShareCard(
+    context: Context,
+    item: MediaItem,
+    profileName: String,
+    mode: ShareCardMode
+): PreparedShareCard {
+    val poster = loadPosterBitmap(context, item.poster)
+    val bitmap = renderShareTitleCard(context, item, profileName, poster, mode)
+    return PreparedShareCard(bitmap, buildShareCaption(context, item), item, mode)
+}
+
+/** Writes a prepared card to the share cache and opens the share sheet. */
+fun sharePreparedCard(context: Context, prepared: PreparedShareCard) {
+    val item = prepared.item
+    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+    val file = File(dir, "seriee-title-${item.id.hashCode()}-${prepared.mode.name.lowercase()}.png")
+    FileOutputStream(file).use { out -> prepared.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, prepared.caption)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_card_share)))
+}
+
+/** One-shot convenience: render and share immediately, without a preview. */
 suspend fun shareTitleCard(
     context: Context,
     item: MediaItem,
     profileName: String,
     mode: ShareCardMode
 ) {
-    val poster = loadPosterBitmap(context, item.poster)
-    val bitmap = renderShareTitleCard(context, item, profileName, poster, mode)
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}.png")
-    FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, buildShareCaption(context, item))
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_card_share)))
+    sharePreparedCard(context, prepareShareCard(context, item, profileName, mode))
 }
 
 /** Best-effort poster decode: Coil for remote/local URIs, direct file decode as fallback. */
