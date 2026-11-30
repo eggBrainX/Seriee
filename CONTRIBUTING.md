@@ -68,7 +68,9 @@ Never remove TMDB or JustWatch attribution.
 
 ## Submitting a pull request
 
-1. Branch from `main`.
+1. Branch from `dev` when using the integration branch, otherwise branch from
+   `main`. See [docs/GIT-WORKFLOW.md](docs/GIT-WORKFLOW.md) for `dev`, release
+   branches, tags, and PR conventions.
 2. Keep commits focused; conventional prefixes (`feat:`, `fix:`, `docs:`, `ci:`)
    are appreciated.
 3. Run `./gradlew lintDebug testDebugUnitTest assembleDebug` before pushing.

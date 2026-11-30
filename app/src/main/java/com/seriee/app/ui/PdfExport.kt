@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +23,7 @@ private const val PAGE_HEIGHT = 842
 private const val MARGIN = 40f
 private const val LINE_HEIGHT = 22f
 
-private fun buildCollectionPdf(items: List<MediaItem>): PdfDocument {
+private fun buildCollectionPdf(context: Context, items: List<MediaItem>): PdfDocument {
     val document = PdfDocument()
     val titlePaint = Paint().apply {
         textSize = 20f
@@ -59,19 +60,22 @@ private fun buildCollectionPdf(items: List<MediaItem>): PdfDocument {
         y = MARGIN
     }
 
-    canvas.drawText("Seriee — Koleksi Saya", MARGIN, y, titlePaint)
+    canvas.drawText(context.getString(R.string.pdf_title), MARGIN, y, titlePaint)
     y += LINE_HEIGHT
-    canvas.drawText("${items.size} judul", MARGIN, y, mutedPaint)
+    canvas.drawText(context.getString(R.string.pdf_item_count, items.size), MARGIN, y, mutedPaint)
     y += LINE_HEIGHT + 6f
 
     sorted.forEach { item ->
         if (y > PAGE_HEIGHT - MARGIN) newPage()
         val progress = if (item.type == com.seriee.app.data.MediaType.Movie) {
-            if (item.watchedEpisodes > 0) "Ditonton" else "Belum ditonton"
+            context.getString(
+                if (item.watchedEpisodes > 0) R.string.pdf_watched else R.string.pdf_not_watched
+            )
         } else {
-            "${item.watchedEpisodes}/${item.totalEpisodes} ep (${item.percent}%)"
+            context.getString(R.string.pdf_series_progress, item.watchedEpisodes, item.totalEpisodes, item.percent)
         }
-        val rating = if (item.rating > 0) "★ ${item.rating}/5" else "★ -"
+        val rating = if (item.rating > 0) context.getString(R.string.pdf_rating, item.rating)
+            else context.getString(R.string.pdf_rating_none)
         val line = "${item.title} — ${item.status.name} • $progress • $rating"
         // Truncate defensively so a long title never runs off the page.
         val maxChars = 95
@@ -86,17 +90,17 @@ private fun buildCollectionPdf(items: List<MediaItem>): PdfDocument {
 /** Writes the collection PDF into [uri] (e.g. from a CreateDocument picker). */
 fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
     runCatching {
-        val document = buildCollectionPdf(items)
+        val document = buildCollectionPdf(context, items)
         context.contentResolver.openOutputStream(uri)?.use { out ->
             document.writeTo(out)
-        } ?: error("Could not open output stream")
+        } ?: error(context.getString(R.string.error_open_output))
         document.close()
         items.size
     }
 
 /** Renders the collection PDF into the cache and opens the share sheet. */
 fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
-    val document = buildCollectionPdf(items)
+    val document = buildCollectionPdf(context, items)
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
     val file = File(dir, "seriee-collection.pdf")
     FileOutputStream(file).use { out -> document.writeTo(out) }
@@ -105,8 +109,8 @@ fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/pdf"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, "Koleksi Seriee saya")
+        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.pdf_share_text))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_pdf_button)))
 }

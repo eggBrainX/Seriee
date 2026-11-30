@@ -11,6 +11,19 @@ data class BackupPayload(
     val history: List<WatchEvent>?
 )
 
+/** Streak values carried by v3+ backups, kept separate so restore can apply them last. */
+data class BackupStreak(
+    val days: Int,
+    val best: Int,
+    val lastWatchDay: String,
+    val watchDays: Set<String>
+)
+
+data class ParsedBackup(
+    val payload: BackupPayload,
+    val streak: BackupStreak?
+)
+
 class SerieeRepository(context: Context) {
 
     private val prefs = context.applicationContext
@@ -96,13 +109,13 @@ class SerieeRepository(context: Context) {
 
     /**
      * Visual style, migrated from the legacy flat theme list when needed.
-     * With nothing stored at all (fresh install) the default style is Metro;
+     * With nothing stored at all (fresh install) the default style is Classic;
      * any style the user picked is stored and always wins.
      */
     fun loadThemeStyle(): AppThemeStyle {
         val stored = prefs.getString(KEY_THEME_STYLE, null)
         if (stored != null) return AppThemeStyle.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Metro
+        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Classic
         return LegacyThemeMap.migrate(legacy).second
     }
 
@@ -543,32 +556,37 @@ class SerieeRepository(context: Context) {
     }
 
     /**
-     * Reads a backup without touching items or history storage. The streak side
-     * effect stays here so callers keep the existing restore behaviour.
+     * Parses a backup without touching any storage. Callers apply [ParsedBackup.streak]
+     * only after the rest of the restore has been validated and committed.
      */
-    fun importBackupJson(rawJson: String): BackupPayload {
+    fun parseBackupJson(rawJson: String): ParsedBackup {
         val json = rawJson.trim()
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
-            return BackupPayload(
-                items = (0 until arr.length())
-                    .map { fromJson(arr.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-                    .distinctBy { it.id },
-                history = null
+            return ParsedBackup(
+                BackupPayload(
+                    items = (0 until arr.length())
+                        .map { fromJson(arr.getJSONObject(it)).copy(airingCheckedAt = 0L) }
+                        .distinctBy { it.id },
+                    history = null
+                ),
+                streak = null
             )
         }
         val root = JSONObject(json)
         // Restore streak when the backup carries it (v3+); older backups keep current streak.
-        if (root.has("streakDays")) {
+        val streak = if (root.has("streakDays")) {
             val daysArr = root.optJSONArray("watchDays")
             val days = mutableSetOf<String>()
             if (daysArr != null) for (i in 0 until daysArr.length()) days.add(daysArr.optString(i))
-            saveStreak(
-                root.optInt("streakDays", 0),
-                root.optInt("bestStreak", 0),
-                root.optString("lastWatchDay"),
-                days
+            BackupStreak(
+                days = root.optInt("streakDays", 0),
+                best = root.optInt("bestStreak", 0),
+                lastWatchDay = root.optString("lastWatchDay"),
+                watchDays = days
             )
+        } else {
+            null
         }
         val history = if (root.has("history")) {
             val historyArr = root.optJSONArray("history")
@@ -586,7 +604,14 @@ class SerieeRepository(context: Context) {
         val items = (0 until itemsArray.length())
             .map { fromJson(itemsArray.getJSONObject(it)).copy(airingCheckedAt = 0L) }
             .distinctBy { it.id }
-        return BackupPayload(items = items, history = history)
+        return ParsedBackup(BackupPayload(items = items, history = history), streak)
+    }
+
+    /** Convenience wrapper for callers that only need the payload. */
+    fun importBackupJson(rawJson: String): BackupPayload {
+        val parsed = parseBackupJson(rawJson)
+        parsed.streak?.let { saveStreak(it.days, it.best, it.lastWatchDay, it.watchDays) }
+        return parsed.payload
     }
 
     private companion object {

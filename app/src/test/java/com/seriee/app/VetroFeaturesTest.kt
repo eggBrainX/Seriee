@@ -1,5 +1,10 @@
 package com.seriee.app
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.seriee.app.data.InsightsCalculator
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
@@ -13,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Vetro P1-P3: pure-logic coverage for the advanced Insights and the notification centre. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class VetroFeaturesTest {
 
     private val zone: ZoneId = ZoneId.of("UTC")
@@ -90,8 +97,9 @@ class VetroFeaturesTest {
         )
         val quiet = item("quiet", currentEp = 4, updatedAt = now - 30 * day)
         val fresh = item("fresh", currentEp = 4, updatedAt = now - day)
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val (airingEntries, quietEntries) = notificationCentreEntries(
-            listOf(airing, mutedAiring, quiet, fresh), now
+            context, listOf(airing, mutedAiring, quiet, fresh), now
         )
         assertEquals(listOf("airing"), airingEntries.map { it.item.id })
         assertEquals(listOf("quiet"), quietEntries.map { it.item.id })

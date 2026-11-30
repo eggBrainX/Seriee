@@ -717,9 +717,19 @@ fun TagInputField(
     val p = LocalPalette.current
     var input by remember { mutableStateOf("") }
 
+    // Canonical tag value first (stored in metadata), localized label second.
     val popularGenres = listOf(
-        "Action", "Sci-Fi", "Drama", "Comedy", "Fantasy",
-        "Anime", "Horror", "Romance", "Thriller", "Adventure", "Mystery"
+        "Action" to R.string.popular_genre_action,
+        "Sci-Fi" to R.string.popular_genre_scifi,
+        "Drama" to R.string.popular_genre_drama,
+        "Comedy" to R.string.popular_genre_comedy,
+        "Fantasy" to R.string.popular_genre_fantasy,
+        "Anime" to R.string.popular_genre_anime,
+        "Horror" to R.string.popular_genre_horror,
+        "Romance" to R.string.popular_genre_romance,
+        "Thriller" to R.string.popular_genre_thriller,
+        "Adventure" to R.string.popular_genre_adventure,
+        "Mystery" to R.string.popular_genre_mystery
     )
 
     fun addTag(raw: String) {
@@ -934,7 +944,8 @@ fun TagInputField(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                popularGenres.forEach { genre ->
+                popularGenres.forEach { (genre, labelRes) ->
+                    val label = stringResource(labelRes)
                     val isSelected = tags.any { it.equals(genre, ignoreCase = true) }
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
@@ -964,7 +975,7 @@ fun TagInputField(
                                     Spacer(Modifier.width(2.dp))
                                 }
                                 Text(
-                                    genre,
+                                    label,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     color = if (isSelected) NeoBrutalistColors.Black else p.text,
@@ -997,7 +1008,7 @@ fun TagInputField(
                                     Spacer(Modifier.width(2.dp))
                                 }
                                 Text(
-                                    genre,
+                                    label,
                                     fontSize = 11.sp,
                                     color = if (isSelected) p.onAccent else p.muted,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal

@@ -44,9 +44,11 @@ enum class AppThemeStyle(
     Frost(R.string.theme_style_frost, R.string.theme_style_frost_desc),
     Liquid(R.string.theme_style_liquid, R.string.theme_style_liquid_desc),
     MaterialYou(R.string.theme_style_material_you, R.string.theme_style_material_you_desc),
-    Custom(R.string.theme_style_custom, R.string.theme_style_custom_desc),
     NeoBrutalism(R.string.theme_style_neo_brutalism, R.string.theme_style_neo_brutalism_desc),
-    Metro(R.string.theme_style_metro, R.string.theme_style_metro_desc);
+    Metro(R.string.theme_style_metro, R.string.theme_style_metro_desc),
+    // Keep Custom last: the theme chooser follows enum order and places the
+    // transparency toggles directly after the style list.
+    Custom(R.string.theme_style_custom, R.string.theme_style_custom_desc);
 
     companion object {
         fun fromName(name: String?): AppThemeStyle =

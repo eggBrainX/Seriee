@@ -52,7 +52,9 @@ import kotlin.math.abs
  *  - Type: light, airy Segoe-like text; every bold weight collapses to a single
  *    medium weight ([MetroFontFamily]).
  *  - Motion: tiles tilt toward the finger ([metroTilt]) and pages swing in like
- *    a turnstile ([metroTurnstile]).
+ *    a turnstile ([metroTurnstile]); kept subtle so full-screen pagers do not
+ *    drop frames. Do not lowercase user strings here — casing belongs to copy,
+ *    not to theme code.
  */
 
 // ------------------------------------------------------------------ accents
@@ -368,7 +370,9 @@ fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier =
         val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
         val clamped = offset.coerceIn(-1f, 1f)
         transformOrigin = TransformOrigin(if (clamped > 0f) 1f else 0f, 0.5f)
-        rotationY = clamped * 55f
-        alpha = 1f - abs(clamped) * 0.85f
+        // Keep the turnstile subtle: heavy rotation + alpha on full-screen
+        // layers competes with pager scrolling and drops frames.
+        rotationY = clamped * 14f
+        alpha = 1f - abs(clamped) * 0.2f
         cameraDistance = 16f * density
     }

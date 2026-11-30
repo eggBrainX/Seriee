@@ -8,7 +8,7 @@
     "groups": [
       {
         "group": "Guide",
-        "pages": ["index"]
+        "pages": ["index", "GIT-WORKFLOW"]
       }
     ]
   }

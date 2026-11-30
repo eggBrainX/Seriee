@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,7 @@ data class NotificationEntry(
  * reminder is an unfinished title nobody has touched for over three weeks.
  */
 fun notificationCentreEntries(
+    context: Context,
     items: List<MediaItem>,
     now: Long = System.currentTimeMillis()
 ): Pair<List<NotificationEntry>, List<NotificationEntry>> {
@@ -52,7 +55,8 @@ fun notificationCentreEntries(
                     item.nextEpisode?.let { "E$it" },
                     item.nextAirAt?.let { ts ->
                         val days = ReminderScheduler.daysUntilRelease(ts, now)
-                        if (days > 0) "in ${days}d" else "today"
+                        if (days > 0) context.getString(R.string.notification_in_days, days)
+                        else context.getString(R.string.notification_today)
                     }
                 ).joinToString(" • ")
             )
@@ -70,7 +74,10 @@ fun notificationCentreEntries(
             val days = ((now - item.updatedAt) / 86_400_000L).toInt()
             NotificationEntry(
                 item = item,
-                detail = "Paused ${days}d • ${item.watchedEpisodes}/${item.totalEpisodes} episodes"
+                detail = context.getString(
+                    R.string.notification_paused_detail,
+                    days, item.watchedEpisodes, item.totalEpisodes
+                )
             )
         }
     return airing to quiet
@@ -83,7 +90,8 @@ fun NotificationCentreDialog(
     onOpen: (String) -> Unit
 ) {
     val p = LocalPalette.current
-    val (airing, quiet) = remember(items) { notificationCentreEntries(items) }
+    val context = LocalContext.current
+    val (airing, quiet) = remember(items, context) { notificationCentreEntries(context, items) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
