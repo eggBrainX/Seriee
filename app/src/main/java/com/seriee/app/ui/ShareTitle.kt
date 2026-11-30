@@ -14,6 +14,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -23,32 +24,50 @@ import com.seriee.app.data.MediaType
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
+import java.util.Random
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Layouts for the per-title share card, chosen in the detail dialog. */
+enum class ShareCardMode(@StringRes val labelRes: Int) {
+    Full(R.string.share_card_full),
+    Minimal(R.string.share_card_minimal),
+    Quote(R.string.share_card_quote),
+    Square(R.string.share_card_square),
+    Clean(R.string.share_card_clean),
+    Milestone(R.string.share_card_milestone),
+    Receipt(R.string.share_card_receipt),
+    Magazine(R.string.share_card_magazine)
+}
+
 /**
- * Renders ONE title as a share card (1080x1350 PNG) and opens the system
- * share sheet with it.
+ * Renders ONE title as a share card PNG in the chosen [mode] and opens the
+ * system share sheet with it, with a caption built by [buildShareCaption].
  *
- * The poster fills the whole card; the title, status, rating, progress and
- * the title's comment ([MediaItem.shareComment]) sit over a dark gradient at
- * the bottom. The status chip and the progress bar take their accent colour
- * from the poster itself (see [dominantAccentColor]). Minimal mode keeps
- * only the poster, the title and the progress.
+ * Most modes use the poster as a full-bleed background with the info over a
+ * dark gradient at the bottom; the status chip and the progress bar take
+ * their accent colour from the poster itself (see [dominantAccentColor]).
+ * Quote makes the title's comment ([MediaItem.shareComment]) the hero over a
+ * blurred poster, Receipt prints a paper watch receipt (no poster), Magazine
+ * splits poster and an editorial panel, Clean is the poster alone with a
+ * small watermark, and Square is the minimal layout at 1080x1080.
  */
 suspend fun shareTitleCard(
     context: Context,
     item: MediaItem,
     profileName: String,
-    full: Boolean
+    mode: ShareCardMode
 ) {
     val poster = loadPosterBitmap(context, item.poster)
-    val bitmap = renderShareTitleCard(context, item, profileName, poster, full)
+    val bitmap = renderShareTitleCard(context, item, profileName, poster, mode)
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-title-${item.id.hashCode()}.png")
+    val file = File(dir, "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}.png")
     FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, item.title)
+        putExtra(Intent.EXTRA_TEXT, buildShareCaption(context, item))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_card_share)))
@@ -72,6 +91,81 @@ private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? 
     }.getOrNull()
 }
 
+/** The text shared alongside the card image: title, status and progress, the
+ * rating and the saved comment when present, and a title hashtag. */
+fun buildShareCaption(context: Context, item: MediaItem): String {
+    val statusLine = context.getString(item.status.labelRes) + " · " +
+        shareProgressText(context, item)
+    return assembleShareCaption(
+        title = item.title,
+        statusLine = statusLine,
+        ratingLine = if (item.rating > 0) {
+            context.getString(R.string.share_caption_rating, item.rating)
+        } else {
+            null
+        },
+        commentLine = item.shareComment.trim().takeIf { it.isNotBlank() }
+            ?.let { context.getString(R.string.share_caption_comment, it) },
+        viaLine = context.getString(R.string.share_caption_via),
+        hashtag = titleHashtag(item.title)
+    )
+}
+
+/** "Angel Beats!" -> "AngelBeats" (letters and digits only). */
+fun titleHashtag(title: String): String = title.filter { it.isLetterOrDigit() }
+
+/** Pure caption assembly, kept separate from [Context] so it is unit-testable. */
+fun assembleShareCaption(
+    title: String,
+    statusLine: String,
+    ratingLine: String?,
+    commentLine: String?,
+    viaLine: String,
+    hashtag: String
+): String {
+    val lines = mutableListOf(title, statusLine)
+    if (ratingLine != null) lines += ratingLine
+    if (commentLine != null) lines += commentLine
+    lines += viaLine
+    lines += if (hashtag.isNotBlank()) "#$hashtag #Seriee" else "#Seriee"
+    return lines.joinToString("\n")
+}
+
+/** The one-line progress summary shared by the card renderers and the caption. */
+private fun shareProgressText(context: Context, item: MediaItem): String {
+    return if (item.type == MediaType.Movie) {
+        if (item.watchedEpisodes > 0) context.getString(R.string.movie_watched)
+        else context.getString(R.string.movie_not_watched)
+    } else {
+        val activeSeason = item.effectiveSeasons.firstOrNull { it.currentEp < it.totalEp }
+            ?: item.effectiveSeasons.lastOrNull()
+        val activeNumber = activeSeason?.number
+        if (activeNumber != null) {
+            context.getString(
+                R.string.share_series_progress_season,
+                activeNumber.toInt(), item.watchedEpisodes, item.totalEpisodes, item.percent
+            )
+        } else {
+            context.getString(
+                R.string.share_series_progress,
+                item.watchedEpisodes, item.totalEpisodes, item.percent
+            )
+        }
+    }
+}
+
+/** Meta parts shared by several modes: year (when known), type, up to two tags. */
+private fun metaParts(context: Context, item: MediaItem): List<String> {
+    val parts = mutableListOf<String>()
+    item.releaseDate?.let { millis ->
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        parts += cal.get(Calendar.YEAR).toString()
+    }
+    parts += context.getString(item.type.labelRes)
+    parts += item.tags.take(2)
+    return parts
+}
+
 /** Samples a poster down to a 24x24 grid of pixels for the accent picker. */
 private fun samplePosterPixels(poster: Bitmap): IntArray {
     val scaled = Bitmap.createScaledBitmap(poster, 24, 24, true)
@@ -81,51 +175,75 @@ private fun samplePosterPixels(poster: Bitmap): IntArray {
     return pixels
 }
 
-fun renderShareTitleCard(
-    context: Context,
-    item: MediaItem,
-    profileName: String,
+private fun posterAccent(poster: Bitmap?): Int =
+    if (poster != null) dominantAccentColor(samplePosterPixels(poster)) else SHARE_ACCENT_FALLBACK
+
+private fun staticLayout(
+    text: String,
+    paint: TextPaint,
+    width: Int,
+    maxLines: Int,
+    align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+): StaticLayout = StaticLayout.Builder
+    .obtain(text, 0, text.length, paint, width)
+    .setAlignment(align)
+    .setMaxLines(maxLines)
+    .setEllipsize(android.text.TextUtils.TruncateAt.END)
+    .build()
+
+private fun drawStar(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
+    val path = android.graphics.Path()
+    for (i in 0 until 10) {
+        val ang = -Math.PI / 2 + i * Math.PI / 5
+        val rad = if (i % 2 == 0) r else r * 0.45f
+        val px = cx + (rad * cos(ang)).toFloat()
+        val py = cy + (rad * sin(ang)).toFloat()
+        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    path.close()
+    canvas.drawPath(path, paint)
+}
+
+/** Poster full-bleed (cover, anchored towards the top), or the gradient +
+ * initial fallback when there is no poster. Drawn inside [clip] when given. */
+private fun drawPosterBackground(
+    canvas: Canvas,
     poster: Bitmap?,
-    full: Boolean
-): Bitmap {
-    val width = 1080
-    val height = 1350
-    val margin = 64f
-    val contentWidth = width - margin * 2
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
+    title: String,
+    width: Int,
+    height: Int,
+    clip: RectF? = null
+) {
     val filterPaint = Paint().apply {
         isFilterBitmap = true
         isAntiAlias = true
     }
-
-    val accent = if (poster != null) {
-        dominantAccentColor(samplePosterPixels(poster))
+    val region = clip ?: RectF(0f, 0f, width.toFloat(), height.toFloat())
+    val save = if (clip != null) {
+        val s = canvas.save()
+        canvas.clipRect(clip)
+        s
     } else {
-        SHARE_ACCENT_FALLBACK
+        null
     }
-
-    // --- Background: the poster full-bleed, or a gradient with the initial.
     if (poster != null) {
-        // Cover the whole card; anchor the crop towards the top so faces
-        // (usually in the upper two thirds of a portrait poster) survive.
         val scale = maxOf(
-            width.toFloat() / poster.width,
-            height.toFloat() / poster.height
+            region.width() / poster.width,
+            region.height() / poster.height
         )
         val dw = poster.width * scale
         val dh = poster.height * scale
-        val dx = (width - dw) / 2f
-        val dy = -(dh - height) * 0.30f
+        val dx = region.left + (region.width() - dw) / 2f
+        val dy = region.top - (dh - region.height()) * 0.30f
         canvas.drawBitmap(poster, null, RectF(dx, dy, dx + dw, dy + dh), filterPaint)
     } else {
         val bg = Paint().apply {
             shader = LinearGradient(
-                0f, 0f, width.toFloat(), height.toFloat(),
+                region.left, region.top, region.right, region.bottom,
                 Color.rgb(24, 24, 38), Color.rgb(58, 36, 92), Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
+        canvas.drawRect(region, bg)
         val initialPaint = TextPaint().apply {
             color = Color.argb(90, 255, 255, 255)
             textSize = 420f
@@ -134,14 +252,17 @@ fun renderShareTitleCard(
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            item.title.trim().take(1).uppercase().ifBlank { "?" },
-            width / 2f,
-            height * 0.42f,
+            title.trim().take(1).uppercase().ifBlank { "?" },
+            region.centerX(),
+            region.top + region.height() * 0.42f,
             initialPaint
         )
     }
+    if (save != null) canvas.restoreToCount(save)
+}
 
-    // --- Scrims: a light one under the header, a deep one under the info.
+/** Light scrim under the header plus the deep scrim the info block sits on. */
+private fun drawCardScrims(canvas: Canvas, width: Int, height: Int) {
     val topScrim = Paint().apply {
         shader = LinearGradient(
             0f, 0f, 0f, 240f,
@@ -149,9 +270,10 @@ fun renderShareTitleCard(
         )
     }
     canvas.drawRect(0f, 0f, width.toFloat(), 240f, topScrim)
+    val scrimStart = height * 0.35f
     val bottomScrim = Paint().apply {
         shader = LinearGradient(
-            0f, 470f, 0f, height.toFloat(),
+            0f, scrimStart, 0f, height.toFloat(),
             intArrayOf(
                 Color.argb(0, 16, 13, 30),
                 Color.argb(150, 16, 13, 30),
@@ -161,13 +283,19 @@ fun renderShareTitleCard(
             Shader.TileMode.CLAMP
         )
     }
-    canvas.drawRect(0f, 470f, width.toFloat(), height.toFloat(), bottomScrim)
+    canvas.drawRect(0f, scrimStart, width.toFloat(), height.toFloat(), bottomScrim)
+}
 
-    // --- Header: the app mark + the profile name (or "Seriee").
+/** The app mark + name header used by the poster modes. */
+private fun drawCardHeader(canvas: Canvas, context: Context, who: String) {
+    val filterPaint = Paint().apply {
+        isFilterBitmap = true
+        isAntiAlias = true
+    }
     val mark = BitmapFactory.decodeResource(context.resources, R.drawable.ic_seriee_mark)
     if (mark != null) {
         val scaledMark = Bitmap.createScaledBitmap(mark, 64, 64, true)
-        canvas.drawBitmap(scaledMark, margin, 50f, filterPaint)
+        canvas.drawBitmap(scaledMark, 64f, 50f, filterPaint)
     }
     val namePaint = TextPaint().apply {
         color = Color.WHITE
@@ -176,10 +304,47 @@ fun renderShareTitleCard(
         isAntiAlias = true
         setShadowLayer(6f, 0f, 2f, Color.argb(140, 0, 0, 0))
     }
-    val who = if (full) profileName.trim().ifBlank { "Seriee" } else "Seriee"
-    canvas.drawText(who, margin + 84f, 102f, namePaint)
+    canvas.drawText(who, 148f, 102f, namePaint)
+}
 
-    // --- Paints for the info block.
+fun renderShareTitleCard(
+    context: Context,
+    item: MediaItem,
+    profileName: String,
+    poster: Bitmap?,
+    mode: ShareCardMode
+): Bitmap = when (mode) {
+    ShareCardMode.Full -> renderPortraitCard(context, item, profileName, poster, full = true, height = 1350)
+    ShareCardMode.Minimal -> renderPortraitCard(context, item, profileName, poster, full = false, height = 1350)
+    ShareCardMode.Square -> renderPortraitCard(context, item, profileName, poster, full = false, height = 1080)
+    ShareCardMode.Milestone -> renderMilestoneCard(context, item, profileName, poster)
+    ShareCardMode.Quote -> renderQuoteCard(context, item, profileName, poster)
+    ShareCardMode.Clean -> renderCleanCard(context, item, poster)
+    ShareCardMode.Receipt -> renderReceiptCard(context, item)
+    ShareCardMode.Magazine -> renderMagazineCard(context, item, poster)
+}
+
+/** Full / Minimal / Square: poster full-bleed, info block anchored to the bottom. */
+private fun renderPortraitCard(
+    context: Context,
+    item: MediaItem,
+    profileName: String,
+    poster: Bitmap?,
+    full: Boolean,
+    height: Int
+): Bitmap {
+    val width = 1080
+    val margin = 64f
+    val contentWidth = width - margin * 2
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val accent = posterAccent(poster)
+
+    drawPosterBackground(canvas, poster, item.title, width, height)
+    drawCardScrims(canvas, width, height)
+    val who = if (full) profileName.trim().ifBlank { "Seriee" } else "Seriee"
+    drawCardHeader(canvas, context, who)
+
     val titlePaint = TextPaint().apply {
         color = Color.WHITE
         textSize = 84f
@@ -208,55 +373,11 @@ fun renderShareTitleCard(
         isAntiAlias = true
     }
 
-    // --- Measure the bottom block, then draw it anchored to the bottom.
-    val titleLayout = StaticLayout.Builder
-        .obtain(item.title, 0, item.title.length, titlePaint, contentWidth.toInt())
-        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-        .setMaxLines(2)
-        .setEllipsize(android.text.TextUtils.TruncateAt.END)
-        .build()
-
-    val metaText = if (full) {
-        val parts = mutableListOf<String>()
-        item.releaseDate?.let { millis ->
-            val cal = Calendar.getInstance().apply { timeInMillis = millis }
-            parts += cal.get(Calendar.YEAR).toString()
-        }
-        parts += context.getString(item.type.labelRes)
-        parts += item.tags.take(2)
-        parts.joinToString(" • ")
-    } else {
-        ""
-    }
-
-    val progressText = if (item.type == MediaType.Movie) {
-        if (item.watchedEpisodes > 0) context.getString(R.string.movie_watched)
-        else context.getString(R.string.movie_not_watched)
-    } else {
-        val activeSeason = item.effectiveSeasons.firstOrNull { it.currentEp < it.totalEp }
-            ?: item.effectiveSeasons.lastOrNull()
-        val activeNumber = activeSeason?.number
-        if (activeNumber != null) {
-            context.getString(
-                R.string.share_series_progress_season,
-                activeNumber.toInt(), item.watchedEpisodes, item.totalEpisodes, item.percent
-            )
-        } else {
-            context.getString(
-                R.string.share_series_progress,
-                item.watchedEpisodes, item.totalEpisodes, item.percent
-            )
-        }
-    }
-
+    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val metaText = if (full) metaParts(context, item).joinToString(" • ") else ""
+    val progressText = shareProgressText(context, item)
     val commentLayout = if (full && item.shareComment.isNotBlank()) {
-        val comment = item.shareComment.take(52)
-        StaticLayout.Builder
-            .obtain(comment, 0, comment.length, commentPaint, (contentWidth - 56).toInt())
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setMaxLines(2)
-            .setEllipsize(android.text.TextUtils.TruncateAt.END)
-            .build()
+        staticLayout(item.shareComment.take(52), commentPaint, (contentWidth - 56).toInt(), 2)
     } else {
         null
     }
@@ -272,7 +393,6 @@ fun renderShareTitleCard(
 
     var y = height - 60f - blockHeight
 
-    // Chips row: status in the poster accent, rating on translucent white.
     if (full) {
         fun drawChip(x: Float, text: String, bg: Int, fg: Int): Float {
             chipPaint.color = fg
@@ -286,30 +406,25 @@ fun renderShareTitleCard(
         val accentLuminance = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) +
             0.114 * Color.blue(accent)) / 255.0
         val onAccent = if (accentLuminance > 0.62) Color.rgb(26, 22, 44) else Color.WHITE
-        var chipX = drawChip(
-            margin, context.getString(item.status.labelRes), accent, onAccent
-        )
+        var chipX = drawChip(margin, context.getString(item.status.labelRes), accent, onAccent)
         if (item.rating > 0) {
             drawChip(chipX + 18f, "★ ${item.rating}/5", Color.argb(46, 255, 255, 255), Color.WHITE)
         }
         y += chipsHeight + 22f
     }
 
-    // Title.
     canvas.save()
     canvas.translate(margin, y)
     titleLayout.draw(canvas)
     canvas.restore()
     y += titleLayout.height
 
-    // Meta line: year • type • tags.
     if (metaHeight > 0f) {
         y += 14f
         canvas.drawText(metaText, margin, y + 38f, metaPaint)
         y += metaHeight
     }
 
-    // Progress line + bar (the bar takes the poster accent).
     y += 26f
     canvas.drawText(progressText, margin, y + 44f, bodyPaint)
     y += 52f + 16f
@@ -324,7 +439,6 @@ fun renderShareTitleCard(
     }
     y += 16f
 
-    // The saved comment as a quote pill.
     if (commentLayout != null) {
         y += 26f
         val bubblePaint = Paint().apply {
@@ -338,6 +452,558 @@ fun renderShareTitleCard(
         commentLayout.draw(canvas)
         canvas.restore()
     }
+
+    return bitmap
+}
+
+/** Milestone: the portrait card as a progress flex — giant percent, full bar. */
+private fun renderMilestoneCard(
+    context: Context,
+    item: MediaItem,
+    profileName: String,
+    poster: Bitmap?
+): Bitmap {
+    val width = 1080
+    val height = 1350
+    val margin = 64f
+    val contentWidth = width - margin * 2
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val accent = posterAccent(poster)
+
+    drawPosterBackground(canvas, poster, item.title, width, height)
+    drawCardScrims(canvas, width, height)
+    drawCardHeader(canvas, context, profileName.trim().ifBlank { "Seriee" })
+
+    val titlePaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 84f
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(8f, 0f, 3f, Color.argb(120, 0, 0, 0))
+    }
+    val metaPaint = TextPaint().apply {
+        color = Color.rgb(203, 198, 226)
+        textSize = 38f
+        isAntiAlias = true
+    }
+    val bodyPaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 44f
+        isAntiAlias = true
+    }
+    val chipPaint = TextPaint().apply {
+        textSize = 34f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    val percentPaint = TextPaint().apply {
+        color = accent
+        textSize = 92f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+
+    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val metaText = metaParts(context, item).joinToString(" • ")
+    val progressText = shareProgressText(context, item)
+    val footText = buildString {
+        if (item.rating > 0) append("★ ${item.rating}/5")
+        if (item.shareComment.isNotBlank()) {
+            if (isNotEmpty()) append(" — ")
+            append("“").append(item.shareComment.take(52)).append("”")
+        }
+    }
+    val footLayout = if (footText.isNotBlank()) {
+        staticLayout(footText, TextPaint(bodyPaint).apply { textSize = 38f }, contentWidth.toInt(), 1)
+    } else {
+        null
+    }
+
+    // chips + title + meta + progress row (percent height) + bar + foot line
+    var blockHeight = 58f + 22f + titleLayout.height + 14f + 46f + 26f + 92f + 16f + 16f
+    if (footLayout != null) blockHeight += 26f + footLayout.height
+    var y = height - 60f - blockHeight
+
+    chipPaint.color = run {
+        val lum = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) +
+            0.114 * Color.blue(accent)) / 255.0
+        if (lum > 0.62) Color.rgb(26, 22, 44) else Color.WHITE
+    }
+    val statusText = context.getString(item.status.labelRes)
+    val chipRect = RectF(margin, y, margin + chipPaint.measureText(statusText) + 52f, y + 58f)
+    canvas.drawRoundRect(chipRect, 29f, 29f, Paint().apply { color = accent; isAntiAlias = true })
+    canvas.drawText(statusText, margin + 26f, y + 41f, chipPaint)
+    y += 58f + 22f
+
+    canvas.save()
+    canvas.translate(margin, y)
+    titleLayout.draw(canvas)
+    canvas.restore()
+    y += titleLayout.height + 14f
+
+    canvas.drawText(metaText, margin, y + 38f, metaPaint)
+    y += 46f + 26f
+
+    canvas.drawText(progressText, margin, y + 62f, bodyPaint)
+    val percentText = "${item.percent}%"
+    canvas.drawText(
+        percentText,
+        width - margin - percentPaint.measureText(percentText),
+        y + 80f,
+        percentPaint
+    )
+    y += 92f + 16f
+
+    val barBg = Paint().apply { color = Color.argb(52, 255, 255, 255); isAntiAlias = true }
+    val barRect = RectF(margin, y, width - margin, y + 16f)
+    canvas.drawRoundRect(barRect, 8f, 8f, barBg)
+    if (item.fraction > 0f) {
+        val fillWidth = (barRect.width() * item.fraction.coerceIn(0f, 1f)).coerceAtLeast(16f)
+        val fillRect = RectF(barRect.left, barRect.top, barRect.left + fillWidth, barRect.bottom)
+        canvas.drawRoundRect(fillRect, 8f, 8f, Paint().apply { color = accent; isAntiAlias = true })
+    }
+    y += 16f
+
+    if (footLayout != null) {
+        y += 26f
+        canvas.save()
+        canvas.translate(margin, y)
+        footLayout.draw(canvas)
+        canvas.restore()
+    }
+
+    return bitmap
+}
+
+/** Quote: the saved comment (or the title) as the hero over a blurred poster. */
+private fun renderQuoteCard(
+    context: Context,
+    item: MediaItem,
+    profileName: String,
+    poster: Bitmap?
+): Bitmap {
+    val width = 1080
+    val height = 1350
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val accent = posterAccent(poster)
+    val filterPaint = Paint().apply {
+        isFilterBitmap = true
+        isAntiAlias = true
+    }
+
+    if (poster != null) {
+        // Cheap blur: shrink the poster right down, then scale it back up.
+        val tiny = Bitmap.createScaledBitmap(poster, 90, 113, true)
+        val blurred = Bitmap.createScaledBitmap(tiny, width, height, true)
+        canvas.drawBitmap(blurred, 0f, 0f, filterPaint)
+        canvas.drawRect(
+            0f, 0f, width.toFloat(), height.toFloat(),
+            Paint().apply { color = Color.argb(110, 10, 8, 24) }
+        )
+    } else {
+        drawPosterBackground(canvas, null, item.title, width, height)
+    }
+    drawCardHeader(canvas, context, profileName.trim().ifBlank { "Seriee" })
+
+    val comment = item.shareComment.trim()
+    val heroText = if (comment.isNotBlank()) "“$comment”" else item.title
+    val heroPaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 80f
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(10f, 0f, 4f, Color.argb(140, 0, 0, 0))
+    }
+    val heroLayout = staticLayout(
+        heroText, heroPaint, width - 160, 5, Layout.Alignment.ALIGN_CENTER
+    )
+    val heroY = (height - heroLayout.height) / 2f - 130f
+    canvas.save()
+    canvas.translate(80f, heroY)
+    heroLayout.draw(canvas)
+    canvas.restore()
+
+    var y = heroY + heroLayout.height + 52f
+    val divider = RectF(width / 2f - 70f, y, width / 2f + 70f, y + 12f)
+    canvas.drawRoundRect(divider, 6f, 6f, Paint().apply { color = accent; isAntiAlias = true })
+    y += 12f + 40f
+
+    if (comment.isNotBlank()) {
+        val titlePaint = TextPaint().apply {
+            color = Color.WHITE
+            textSize = 54f
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+        val titleLayout = staticLayout(
+            item.title, titlePaint, width - 160, 2, Layout.Alignment.ALIGN_CENTER
+        )
+        canvas.save()
+        canvas.translate(80f, y)
+        titleLayout.draw(canvas)
+        canvas.restore()
+        y += titleLayout.height + 18f
+    }
+
+    val subPaint = TextPaint().apply {
+        color = Color.rgb(203, 198, 226)
+        textSize = 38f
+        isAntiAlias = true
+    }
+    val subText = context.getString(item.status.labelRes) + " • " + shareProgressText(context, item)
+    val subLayout = staticLayout(subText, subPaint, width - 160, 1, Layout.Alignment.ALIGN_CENTER)
+    canvas.save()
+    canvas.translate(80f, y)
+    subLayout.draw(canvas)
+    canvas.restore()
+    y += subLayout.height + 30f
+
+    if (item.rating > 0) {
+        val ratingPaint = TextPaint().apply {
+            color = Color.WHITE
+            textSize = 44f
+            isAntiAlias = true
+        }
+        val ratingText = "${item.rating}/5"
+        val totalWidth = 50f + ratingPaint.measureText(ratingText)
+        val startX = (width - totalWidth) / 2f
+        drawStar(
+            canvas, startX + 22f, y + 24f, 22f,
+            Paint().apply { color = accent; isAntiAlias = true }
+        )
+        canvas.drawText(ratingText, startX + 50f, y + 40f, ratingPaint)
+    }
+
+    return bitmap
+}
+
+/** Clean: the poster alone with a small Seriee watermark. */
+private fun renderCleanCard(context: Context, item: MediaItem, poster: Bitmap?): Bitmap {
+    val width = 1080
+    val height = 1350
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val filterPaint = Paint().apply {
+        isFilterBitmap = true
+        isAntiAlias = true
+    }
+    if (poster != null) {
+        drawPosterBackground(canvas, poster, item.title, width, height)
+    } else {
+        drawPosterBackground(canvas, null, item.title, width, height)
+        val titlePaint = TextPaint().apply {
+            color = Color.WHITE
+            textSize = 84f
+            isFakeBoldText = true
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+        }
+        val titleLayout = staticLayout(
+            item.title, titlePaint, width - 160, 3, Layout.Alignment.ALIGN_CENTER
+        )
+        canvas.save()
+        canvas.translate(80f, (height - titleLayout.height) / 2f)
+        titleLayout.draw(canvas)
+        canvas.restore()
+    }
+    val mark = BitmapFactory.decodeResource(context.resources, R.drawable.ic_seriee_mark)
+    if (mark != null) {
+        val scaledMark = Bitmap.createScaledBitmap(mark, 44, 44, true)
+        canvas.drawBitmap(scaledMark, width - 196f, height - 92f, filterPaint)
+    }
+    val wmPaint = TextPaint().apply {
+        color = Color.argb(235, 255, 255, 255)
+        textSize = 34f
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(6f, 0f, 2f, Color.argb(140, 0, 0, 0))
+    }
+    canvas.drawText("Seriee", width - 140f, height - 58f, wmPaint)
+    return bitmap
+}
+
+/** Receipt: a paper watch receipt — rows of stats, the comment, a barcode. */
+private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
+    val width = 1080
+    val height = 1350
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val ink = Color.rgb(30, 27, 45)
+    val grey = Color.rgb(110, 105, 125)
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply {
+        color = Color.rgb(247, 243, 234)
+    })
+    val cx = width / 2f
+
+    // Header: the mark in a dark rounded square, then the wordmark.
+    val badge = RectF(cx - 46f, 70f, cx + 46f, 162f)
+    canvas.drawRoundRect(badge, 20f, 20f, Paint().apply { color = ink; isAntiAlias = true })
+    val mark = BitmapFactory.decodeResource(context.resources, R.drawable.ic_seriee_mark)
+    if (mark != null) {
+        val scaledMark = Bitmap.createScaledBitmap(mark, 64, 64, true)
+        canvas.drawBitmap(
+            scaledMark, cx - 32f, 84f,
+            Paint().apply { isFilterBitmap = true; isAntiAlias = true }
+        )
+    }
+    val wordPaint = TextPaint().apply {
+        color = ink
+        textSize = 44f
+        isFakeBoldText = true
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText("S E R I E E", cx, 240f, wordPaint)
+    val subPaint = TextPaint().apply {
+        color = grey
+        textSize = 32f
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText(context.getString(R.string.share_receipt_title), cx, 292f, subPaint)
+
+    val dashPaint = Paint().apply {
+        color = Color.rgb(150, 145, 160)
+        strokeWidth = 3f
+    }
+    fun dashedLine(y: Float) {
+        var x = 70f
+        while (x < width - 70f) {
+            canvas.drawLine(x, y, x + 22f, y, dashPaint)
+            x += 40f
+        }
+    }
+
+    var y = 330f
+    dashedLine(y)
+    y += 26f
+
+    val titlePaint = TextPaint().apply {
+        color = ink
+        textSize = 64f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    val titleLayout = staticLayout(
+        item.title, titlePaint, width - 140, 2, Layout.Alignment.ALIGN_CENTER
+    )
+    canvas.save()
+    canvas.translate(70f, y)
+    titleLayout.draw(canvas)
+    canvas.restore()
+    y += titleLayout.height + 12f
+
+    val metaPaint = TextPaint().apply {
+        color = grey
+        textSize = 34f
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText(metaParts(context, item).joinToString(" • "), cx, y + 34f, metaPaint)
+    y += 62f
+    dashedLine(y)
+    y += 56f
+
+    val rows = mutableListOf<Pair<String, String>>()
+    rows += context.getString(R.string.status_label) to context.getString(item.status.labelRes)
+    if (item.type == MediaType.Series) {
+        rows += context.getString(R.string.share_receipt_progress) to shareProgressText(context, item)
+        if (item.watchedEpisodes > 0) {
+            val perEpisode = if (item.episodeDurationMin > 0) item.episodeDurationMin else 24
+            val totalMinutes = item.watchedEpisodes * perEpisode
+            val timeText = if (totalMinutes >= 60) {
+                context.getString(
+                    R.string.share_receipt_watch_time_value, totalMinutes / 60, totalMinutes % 60
+                )
+            } else {
+                context.getString(R.string.share_receipt_watch_time_minutes, totalMinutes)
+            }
+            rows += context.getString(R.string.share_receipt_watch_time) to timeText
+        }
+    }
+    if (item.rating > 0) {
+        rows += context.getString(R.string.share_receipt_rating) to
+            context.getString(R.string.share_receipt_rating_value, item.rating)
+    }
+    if (item.type == MediaType.Series) {
+        rows += context.getString(R.string.season) to item.effectiveSeasons.size.toString()
+    }
+    rows += context.getString(R.string.share_receipt_rewatches) to
+        context.getString(R.string.share_receipt_rewatches_value, item.rewatchCount)
+
+    val labelPaint = TextPaint().apply {
+        color = Color.rgb(90, 86, 105)
+        textSize = 40f
+        isAntiAlias = true
+    }
+    val valuePaint = TextPaint().apply {
+        color = ink
+        textSize = 40f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    for ((label, value) in rows) {
+        canvas.drawText(label, 70f, y + 40f, labelPaint)
+        canvas.drawText(value, width - 70f - valuePaint.measureText(value), y + 40f, valuePaint)
+        y += 74f
+    }
+    dashedLine(y + 8f)
+    y += 66f
+
+    if (item.shareComment.isNotBlank()) {
+        val commentPaint = TextPaint().apply {
+            color = ink
+            textSize = 42f
+            isAntiAlias = true
+            textSkewX = -0.18f
+        }
+        val commentLayout = staticLayout(
+            "“${item.shareComment.take(52)}”", commentPaint, width - 140, 2,
+            Layout.Alignment.ALIGN_CENTER
+        )
+        canvas.save()
+        canvas.translate(70f, y)
+        commentLayout.draw(canvas)
+        canvas.restore()
+        y += commentLayout.height + 34f
+    }
+
+    // A playful barcode, deterministic per title.
+    val rnd = Random(item.id.hashCode().toLong())
+    val barPaint = Paint().apply { color = ink }
+    var bx = 190f
+    val barWidths = intArrayOf(4, 6, 10, 14)
+    val gapWidths = intArrayOf(6, 9, 13)
+    while (bx < width - 190f) {
+        val bw = barWidths[rnd.nextInt(barWidths.size)].toFloat()
+        canvas.drawRect(bx, y, bx + bw, y + 110f, barPaint)
+        bx += bw + gapWidths[rnd.nextInt(gapWidths.size)]
+    }
+    y += 110f + 48f
+    val thanksPaint = TextPaint().apply {
+        color = grey
+        textSize = 30f
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText(context.getString(R.string.share_receipt_thanks), cx, y, thanksPaint)
+
+    return bitmap
+}
+
+/** Magazine: poster on the left, an editorial panel on the right. */
+private fun renderMagazineCard(context: Context, item: MediaItem, poster: Bitmap?): Bitmap {
+    val width = 1080
+    val height = 1350
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val accent = posterAccent(poster)
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply {
+        color = Color.rgb(20, 17, 38)
+    })
+    drawPosterBackground(
+        canvas, poster, item.title, width, height,
+        clip = RectF(0f, 0f, 610f, height.toFloat())
+    )
+
+    val px = 664f
+    val panelWidth = (width - 56 - px).toInt()
+    var y = 84f
+
+    val pickPaint = TextPaint().apply {
+        color = accent
+        textSize = 30f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    canvas.drawText(context.getString(R.string.share_magazine_pick), px, y + 30f, pickPaint)
+    y += 66f
+
+    val titlePaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 76f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    val titleLayout = staticLayout(item.title, titlePaint, panelWidth, 3)
+    canvas.save()
+    canvas.translate(px, y)
+    titleLayout.draw(canvas)
+    canvas.restore()
+    y += titleLayout.height + 26f
+
+    val metaPaint = TextPaint().apply {
+        color = Color.rgb(203, 198, 226)
+        textSize = 34f
+        isAntiAlias = true
+    }
+    val metaLayout = staticLayout(
+        metaParts(context, item).joinToString(" • "), metaPaint, panelWidth, 2
+    )
+    canvas.save()
+    canvas.translate(px, y)
+    metaLayout.draw(canvas)
+    canvas.restore()
+    y += metaLayout.height + 44f
+
+    if (item.rating > 0) {
+        val starPaint = Paint().apply { isAntiAlias = true }
+        for (i in 0 until 5) {
+            starPaint.color = if (i < item.rating) accent else Color.argb(60, 255, 255, 255)
+            drawStar(canvas, px + 26f + i * 62f, y + 24f, 24f, starPaint)
+        }
+        y += 48f + 36f
+    }
+
+    val bodyPaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 36f
+        isAntiAlias = true
+    }
+    canvas.drawText(shareProgressText(context, item), px, y + 36f, bodyPaint)
+    y += 56f
+    val barBg = Paint().apply { color = Color.argb(52, 255, 255, 255); isAntiAlias = true }
+    val barRect = RectF(px, y, width - 56f, y + 14f)
+    canvas.drawRoundRect(barRect, 7f, 7f, barBg)
+    if (item.fraction > 0f) {
+        val fillWidth = (barRect.width() * item.fraction.coerceIn(0f, 1f)).coerceAtLeast(14f)
+        val fillRect = RectF(barRect.left, barRect.top, barRect.left + fillWidth, barRect.bottom)
+        canvas.drawRoundRect(fillRect, 7f, 7f, Paint().apply { color = accent; isAntiAlias = true })
+    }
+    y += 14f + 48f
+
+    if (item.shareComment.isNotBlank()) {
+        val commentPaint = TextPaint().apply {
+            color = Color.rgb(232, 229, 245)
+            textSize = 38f
+            isAntiAlias = true
+        }
+        val commentLayout = staticLayout(
+            "“${item.shareComment.take(52)}”", commentPaint, panelWidth, 3
+        )
+        canvas.save()
+        canvas.translate(px, y)
+        commentLayout.draw(canvas)
+        canvas.restore()
+    }
+
+    val mark = BitmapFactory.decodeResource(context.resources, R.drawable.ic_seriee_mark)
+    if (mark != null) {
+        val scaledMark = Bitmap.createScaledBitmap(mark, 52, 52, true)
+        canvas.drawBitmap(
+            scaledMark, px, height - 130f,
+            Paint().apply { isFilterBitmap = true; isAntiAlias = true }
+        )
+    }
+    val namePaint = TextPaint().apply {
+        color = Color.WHITE
+        textSize = 38f
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    canvas.drawText("Seriee", px + 68f, height - 92f, namePaint)
 
     return bitmap
 }

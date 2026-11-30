@@ -123,9 +123,9 @@ fun DetailDialog(
     var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var noteEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var newListOpen by remember { mutableStateOf(false) }
-    // Vetro P1a: share-card draft state (comment + full/minimal mode).
+    // Vetro P1a: share-card draft state (comment + card mode).
     var shareCommentDraft by remember(item.id) { mutableStateOf(item.shareComment) }
-    var shareFull by remember { mutableStateOf(true) }
+    var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -545,19 +545,21 @@ fun DetailDialog(
                             )
                         )
                         Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ShareCardMode.entries.forEach { mode ->
+                                FilterChip(
+                                    label = stringResource(mode.labelRes),
+                                    selected = shareMode == mode,
+                                    onClick = { shareMode = mode }
+                                )
+                            }
+                        }
+                        Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
-                                label = stringResource(R.string.share_card_full),
-                                selected = shareFull,
-                                onClick = { shareFull = true }
-                            )
-                            FilterChip(
-                                label = stringResource(R.string.share_card_minimal),
-                                selected = !shareFull,
-                                onClick = { shareFull = false }
-                            )
                             Spacer(Modifier.weight(1f))
                             TextButton(
                                 onClick = { onUpdateShareComment(shareCommentDraft) }
@@ -569,7 +571,7 @@ fun DetailDialog(
                                     onUpdateShareComment(shareCommentDraft)
                                     val snapshot = item.copy(shareComment = shareCommentDraft.trim().take(52))
                                     shareScope.launch {
-                                        shareTitleCard(context, snapshot, "", shareFull)
+                                        shareTitleCard(context, snapshot, "", shareMode)
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(

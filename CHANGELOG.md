@@ -26,7 +26,10 @@ dialog is generated from the `changelog_*` strings in
 - **Share card redesign**: a title's share card now uses the poster as a
   full-bleed background, with the title, status, rating, progress and comment
   over a dark gradient at the bottom. The status chip and the progress bar
-  take their accent colour from the poster itself.
+  take their accent colour from the poster itself. The card now comes in
+  eight modes chosen in the detail dialog — Full, Minimal, Quote, Square,
+  Clean, Milestone, Receipt and Magazine — and the text shared with the card
+  includes the status, progress, rating and comment next to the title.
 
 ## [0.6.0-stable] — 2026-11-29
 
