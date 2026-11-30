@@ -1,20 +1,55 @@
 package com.seriee.app.ui
 
 import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import java.security.InvalidKeyException
+import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 /**
  * Biometric app lock helpers: fingerprint / face with the device PIN,
  * pattern or password as fallback, via AndroidX BiometricPrompt.
+ *
+ * The prompt is bound to a [BiometricPrompt.CryptoObject] backed by an
+ * AndroidKeyStore AES key that requires per-use user authentication. A
+ * successful callback is only accepted after the authenticated key actually
+ * performs a cryptographic operation, so a caller cannot unlock the app by
+ * simply invoking the success callback.
  */
 object AppLock {
 
+    private const val KEY_ALIAS = "seriee_app_lock_key"
+    private const val KEYSTORE = "AndroidKeyStore"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    /** Fixed plaintext used to prove that the authenticated key can be used. */
+    private val AUTH_PROBE = "seriee-app-lock".toByteArray()
+
+    /**
+     * Authenticators usable together with a [BiometricPrompt.CryptoObject].
+     * Android only supports a crypto object with device credential on API 30+;
+     * older releases must use strong biometrics only.
+     */
     private val authenticators: Int
-        get() = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
+
+    private val deviceCredentialAllowed: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     /** True when the device can actually prompt (a biometric enrolled or a device credential set). */
     fun isAvailable(context: Context): Boolean =
@@ -24,27 +59,112 @@ object AppLock {
         activity: FragmentActivity,
         title: String,
         subtitle: String,
+        negativeButtonText: String,
         onSuccess: () -> Unit,
-        onError: (CharSequence) -> Unit
+        onError: (CharSequence?) -> Unit
     ) {
+        val cipher = try {
+            createCipher()
+        } catch (e: Exception) {
+            onError(e.message)
+            return
+        }
+
         val prompt = BiometricPrompt(
             activity,
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    onSuccess()
+                    val authenticatedCipher = result.cryptoObject?.cipher
+                    if (authenticatedCipher == null) {
+                        onError(null)
+                        return
+                    }
+                    try {
+                        // Only unlock once the authenticated key has actually been used.
+                        authenticatedCipher.doFinal(AUTH_PROBE)
+                        onSuccess()
+                    } catch (e: Exception) {
+                        onError(e.message)
+                    }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    onError(errString)
+                    val dismissed = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    onError(if (dismissed) null else errString)
                 }
             }
         )
+
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
             .setAllowedAuthenticators(authenticators)
+            .apply {
+                // A negative button is required for biometric-only prompts and forbidden
+                // when device credential is part of the allowed authenticators.
+                if (!deviceCredentialAllowed) setNegativeButtonText(negativeButtonText)
+            }
             .build()
-        prompt.authenticate(info)
+
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+
+    private fun createCipher(): Cipher = try {
+        initCipher(getOrCreateKey())
+    } catch (e: KeyPermanentlyInvalidatedException) {
+        regenerateKey()
+    } catch (e: UnrecoverableKeyException) {
+        regenerateKey()
+    } catch (e: InvalidKeyException) {
+        if (e.cause is KeyPermanentlyInvalidatedException) regenerateKey() else throw e
+    }
+
+    private fun regenerateKey(): Cipher {
+        deleteKey()
+        return initCipher(generateKey())
+    }
+
+    private fun initCipher(key: SecretKey): Cipher =
+        Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.ENCRYPT_MODE, key)
+        }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        return existing ?: generateKey()
+    }
+
+    private fun generateKey(): SecretKey {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setUserAuthenticationRequired(true)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setUserAuthenticationParameters(
+                        0,
+                        KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    setUserAuthenticationValidityDurationSeconds(-1)
+                }
+            }
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun deleteKey() {
+        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
     }
 }

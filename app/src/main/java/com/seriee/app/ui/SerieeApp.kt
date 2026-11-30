@@ -1171,16 +1171,20 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     val context = LocalContext.current
     val promptTitle = stringResource(R.string.biometric_prompt_title)
     val promptSubtitle = stringResource(R.string.biometric_prompt_subtitle)
+    val negativeButtonText = stringResource(R.string.cancel)
     var promptShown by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
     fun authenticate() {
         val activity = context.findActivity() as? FragmentActivity ?: return
+        errorText = null
         AppLock.authenticate(
             activity = activity,
             title = promptTitle,
             subtitle = promptSubtitle,
+            negativeButtonText = negativeButtonText,
             onSuccess = onUnlocked,
-            onError = { }
+            onError = { message -> errorText = message?.toString() }
         )
     }
 
@@ -1230,6 +1234,15 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             Spacer(Modifier.height(28.dp))
             Button(onClick = { authenticate() }) {
                 Text(stringResource(R.string.unlock))
+            }
+            errorText?.let { message ->
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    message,
+                    color = p.muted,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
     }
