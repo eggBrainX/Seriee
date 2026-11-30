@@ -38,6 +38,24 @@ class BackupArchiveTest {
         return bytes.toByteArray()
     }
 
+    /** Produces a raw DEFLATE stream that expands to [totalSize] without holding it in memory. */
+    private fun deflatedRepeating(value: Byte, totalSize: Long): ByteArray {
+        val compressed = ByteArrayOutputStream()
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)
+        val out = java.util.zip.DeflaterOutputStream(compressed, deflater)
+        val chunk = ByteArray(64 * 1024) { value }
+        var remaining = totalSize
+        while (remaining > 0L) {
+            val n = minOf(chunk.size.toLong(), remaining).toInt()
+            out.write(chunk, 0, n)
+            remaining -= n
+        }
+        out.finish()
+        out.close()
+        deflater.end()
+        return compressed.toByteArray()
+    }
+
     /** Real DEFLATE-compressed entries (not raw stored ZIP) for zip-bomb coverage. */
     private fun deflateZip(vararg entries: Pair<String, ByteArray>): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -400,6 +418,35 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `raw deflate bomb beyond global budget with mismatched declared size`() {
+        val f = fixture()
+        val limits = BackupArchiveLimits()
+        val totalUncompressed = limits.maxTotalBytes + 1L
+        val compressed = deflatedRepeating('x'.code.toByte(), totalUncompressed)
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry(
+                    "bomb.bin".toByteArray(),
+                    ByteArray(0),
+                    method = 8,
+                    compressedData = compressed,
+                    declaredUncompressedSize = 1L,
+                    declaredCompressedSize = compressed.size.toLong()
+                )
+            )
+        )
+
+        try {
+            stage(f, archive, limits)
+            fail("Expected raw DEFLATE bomb to exceed global budget")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
     fun `real deflate bomb is rejected by decompressed limits`() {
         val f = fixture()
         val archive = deflateZip(
@@ -429,7 +476,15 @@ class BackupArchiveTest {
         assertFalse(staged.isCommitted)
     }
 
-    private data class RawEntry(val nameBytes: ByteArray, val data: ByteArray = ByteArray(0), val directory: Boolean = false)
+    private data class RawEntry(
+        val nameBytes: ByteArray,
+        val data: ByteArray = ByteArray(0),
+        val directory: Boolean = false,
+        val method: Int = 0,
+        val compressedData: ByteArray? = null,
+        val declaredUncompressedSize: Long? = null,
+        val declaredCompressedSize: Long? = null
+    )
 
     /** Builds a raw ZIP without ZipOutputStream's duplicate-name and name validation. */
     private fun rawZip(entries: List<RawEntry>): ByteArray {
@@ -449,13 +504,16 @@ class BackupArchiveTest {
         for (entry in entries) {
             val crc = java.util.zip.CRC32().apply { update(entry.data) }.value.toInt()
             val localOffset = local.size()
-            val method = 0
+            val method = entry.method
+            val outputData = entry.compressedData ?: entry.data
+            val uncompressedSize = (entry.declaredUncompressedSize ?: entry.data.size.toLong()).toInt()
+            val compressedSize = (entry.declaredCompressedSize ?: outputData.size.toLong()).toInt()
             local.write(intLE(0x04034b50)); local.write(shortLE(20)); local.write(shortLE(0)); local.write(shortLE(method))
-            local.write(shortLE(0)); local.write(shortLE(0)); local.write(intLE(crc)); local.write(intLE(entry.data.size)); local.write(intLE(entry.data.size))
-            local.write(shortLE(entry.nameBytes.size)); local.write(shortLE(0)); local.write(entry.nameBytes); local.write(entry.data)
+            local.write(shortLE(0)); local.write(shortLE(0)); local.write(intLE(crc)); local.write(intLE(compressedSize)); local.write(intLE(uncompressedSize))
+            local.write(shortLE(entry.nameBytes.size)); local.write(shortLE(0)); local.write(entry.nameBytes); local.write(outputData)
 
             central.write(intLE(0x02014b50)); central.write(shortLE(20)); central.write(shortLE(20)); central.write(shortLE(0)); central.write(shortLE(method))
-            central.write(shortLE(0)); central.write(shortLE(0)); central.write(intLE(crc)); central.write(intLE(entry.data.size)); central.write(intLE(entry.data.size))
+            central.write(shortLE(0)); central.write(shortLE(0)); central.write(intLE(crc)); central.write(intLE(compressedSize)); central.write(intLE(uncompressedSize))
             central.write(shortLE(entry.nameBytes.size)); central.write(shortLE(0)); central.write(shortLE(0)); central.write(shortLE(0)); central.write(shortLE(0))
             central.write(intLE(if (entry.directory) 0x10 shl 16 else 0)); central.write(intLE(localOffset)); central.write(entry.nameBytes)
         }

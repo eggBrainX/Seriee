@@ -93,25 +93,46 @@ internal class StagedBackup internal constructor(
                     null
                 }
                 if (!staged.stagedFile.renameTo(destination)) {
-                    original?.renameTo(destination)
-                    throw BackupArchiveException("Cannot restore bundled file")
+                    val cannotRestore = BackupArchiveException("Cannot restore bundled file")
+                    if (original != null && !original.renameTo(destination)) {
+                        cannotRestore.addSuppressed(
+                            BackupArchiveException("Cannot restore original destination after failed commit")
+                        )
+                    }
+                    throw cannotRestore
                 }
                 appliedFiles += AppliedFile(destination, original)
             }
             committed = true
         } catch (error: Throwable) {
-            rollbackFiles()
+            try {
+                rollbackFiles()
+            } catch (rollbackError: Throwable) {
+                error.addSuppressed(rollbackError)
+            }
             throw error
         }
     }
 
     fun rollbackFiles() {
+        val rollbackErrors = mutableListOf<Throwable>()
         for (applied in appliedFiles.asReversed()) {
-            applied.destination.delete()
-            applied.original?.renameTo(applied.destination)
+            if (applied.destination.exists() && !applied.destination.delete()) {
+                rollbackErrors += BackupArchiveException("Cannot remove restored file during rollback")
+            }
+            applied.original?.let { original ->
+                if (!original.renameTo(applied.destination)) {
+                    rollbackErrors += BackupArchiveException("Cannot restore original file during rollback")
+                }
+            }
         }
         appliedFiles.clear()
         committed = false
+        if (rollbackErrors.isNotEmpty()) {
+            throw BackupArchiveException("Rollback failed").also { error ->
+                rollbackErrors.forEach(error::addSuppressed)
+            }
+        }
     }
 
     fun discard() {
