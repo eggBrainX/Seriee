@@ -103,6 +103,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val reduceTransparency: Boolean get() = _reduceTransparency.value
     private val _batterySaverAmoled = mutableStateOf(repo.loadBatterySaverAmoled())
     val batterySaverAmoled: Boolean get() = _batterySaverAmoled.value
+    private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
+    val appLockEnabled: Boolean get() = _appLockEnabled.value
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
     private val _language = mutableStateOf(repo.loadLanguage())
@@ -801,6 +803,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setBatterySaverAmoled(value: Boolean) {
         _batterySaverAmoled.value = value
         repo.saveBatterySaverAmoled(value)
+    }
+
+    fun setAppLockEnabled(value: Boolean) {
+        _appLockEnabled.value = value
+        repo.saveAppLock(value)
     }
 
     /** Portable text snapshot of the current theme, shared through the clipboard. */

@@ -806,4 +806,11 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">My Seriee collection</string>
+    <string name="app_lock_title">Biometric lock</string>
+    <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>
+    <string name="app_lock_unavailable">No fingerprint, face unlock, or device PIN is set up on this device</string>
+    <string name="locked_message">Your watchlist is private. Unlock to continue.</string>
+    <string name="unlock">Unlock</string>
+    <string name="biometric_prompt_title">Unlock Seriee</string>
+    <string name="biometric_prompt_subtitle">Verify it\'s you to continue</string>
 </resources>

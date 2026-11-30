@@ -60,10 +60,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -99,6 +101,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -147,6 +153,23 @@ fun SerieeApp(
     }
 
     val context = LocalContext.current
+    // Biometric app lock: starts locked, re-locks after >30 s in the background.
+    var appUnlocked by rememberSaveable { mutableStateOf(false) }
+    var backgroundedAt by remember { mutableStateOf(0L) }
+    val appLocked = vm.appLockEnabled && !appUnlocked
+    val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
+    DisposableEffect(lockLifecycleOwner, vm.appLockEnabled) {
+        val owner = lockLifecycleOwner ?: return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> backgroundedAt = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> if (backgroundedAt > 0L && System.currentTimeMillis() - backgroundedAt > 30_000L) appUnlocked = false
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     // F2: run the daily automatic backup check once per app start.
     LaunchedEffect(Unit) { vm.maybeAutoBackup(context) }
     // In-app update check: automatic, at most once a day, silent unless newer.
@@ -526,9 +549,12 @@ fun SerieeApp(
         ) {
             DebugOverlay(onDismiss = { showDebugOverlay = false })
         }
+        if (appLocked) {
+            AppLockGate(onUnlocked = { appUnlocked = true })
+        }
     }
 
-    if (showForm) {
+    if (showForm && !appLocked) {
         MediaFormDialog(
             initial = editingId?.let { id -> vm.items.find { it.id == id } },
             existing = vm.items,
@@ -542,7 +568,7 @@ fun SerieeApp(
 
     detailId?.let { id ->
         val item = vm.items.find { it.id == id }
-        if (item != null) {
+        if (item != null && !appLocked) {
             DetailDialog(
                 item = item,
                 onDismiss = { detailId = null },
@@ -584,7 +610,7 @@ fun SerieeApp(
         }
     }
 
-    if (showNotifications) {
+    if (showNotifications && !appLocked) {
         NotificationCentreDialog(
             items = vm.items,
             onDismiss = { showNotifications = false },
@@ -643,7 +669,7 @@ fun SerieeApp(
     }
 
     if (vm.updateInfo != null) {
-        UpdateAvailableDialog(vm)
+        if (!appLocked) UpdateAvailableDialog(vm)
     }
 
     pendingCrash?.let { report ->
@@ -1132,6 +1158,78 @@ private fun SerieeNavBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/** Full-screen biometric lock gate drawn over the whole app while locked. */
+@Composable
+private fun AppLockGate(onUnlocked: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val promptTitle = stringResource(R.string.biometric_prompt_title)
+    val promptSubtitle = stringResource(R.string.biometric_prompt_subtitle)
+    var promptShown by remember { mutableStateOf(false) }
+
+    fun authenticate() {
+        val activity = context.findActivity() as? FragmentActivity ?: return
+        AppLock.authenticate(
+            activity = activity,
+            title = promptTitle,
+            subtitle = promptSubtitle,
+            onSuccess = onUnlocked,
+            onError = { }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        // Fail open if the device no longer has any biometric/PIN: never trap the user.
+        if (!AppLock.isAvailable(context)) {
+            onUnlocked()
+        } else if (!promptShown) {
+            promptShown = true
+            authenticate()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.bg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp)
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_seriee_mark),
+                contentDescription = null,
+                tint = p.text,
+                modifier = Modifier.size(84.dp)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Seriee",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.locked_message),
+                color = p.muted,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(28.dp))
+            Button(onClick = { authenticate() }) {
+                Text(stringResource(R.string.unlock))
             }
         }
     }

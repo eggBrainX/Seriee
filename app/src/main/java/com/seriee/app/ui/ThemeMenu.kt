@@ -1,5 +1,7 @@
 package com.seriee.app.ui
 
+import android.widget.Toast
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -354,6 +356,19 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onAbout()
                     }
+                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
+                    SwitchRow(
+                        title = stringResource(R.string.app_lock_title),
+                        subtitle = stringResource(R.string.app_lock_desc),
+                        checked = vm.appLockEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable && !AppLock.isAvailable(context)) {
+                                Toast.makeText(context, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+                            } else {
+                                vm.setAppLockEnabled(enable)
+                            }
+                        }
+                    )
                 }
 
                 MenuPage.Language -> LanguagePage(
