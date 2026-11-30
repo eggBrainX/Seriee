@@ -42,6 +42,9 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,6 +135,7 @@ fun DetailDialog(
     var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
+    var shareModeMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -551,21 +555,32 @@ fun DetailDialog(
                             )
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ShareCardMode.entries.forEach { mode ->
-                                FilterChip(
-                                    label = stringResource(mode.labelRes),
-                                    selected = shareMode == mode,
-                                    onClick = { shareMode = mode }
-                                )
-                            }
-                        }
-                        Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Box {
+                                OutlinedButton(onClick = { shareModeMenuOpen = true }) {
+                                    Text(
+                                        stringResource(R.string.share_card_style) + ": " +
+                                            stringResource(shareMode.labelRes) + " \u25BE",
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = shareModeMenuOpen,
+                                    onDismissRequest = { shareModeMenuOpen = false }
+                                ) {
+                                    ShareCardMode.entries.forEach { mode ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(mode.labelRes)) },
+                                            onClick = {
+                                                shareMode = mode
+                                                shareModeMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(Modifier.weight(1f))
                             TextButton(
                                 onClick = { onUpdateShareComment(shareCommentDraft) }

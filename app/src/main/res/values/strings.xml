@@ -709,6 +709,7 @@
     <string name="share_card_receipt">Receipt</string>
     <string name="share_card_magazine">Magazine</string>
     <string name="share_card_preview">Preview</string>
+    <string name="share_card_style">Style</string>
     <string name="share_caption_rating">★ %1$d/5</string>
     <string name="share_caption_comment">💬 “%1$s”</string>
     <string name="share_caption_via">— via Seriee</string>
