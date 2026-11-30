@@ -41,6 +41,7 @@ fun CalendarScreen(
     padding: PaddingValues,
     onOpen: (MediaItem) -> Unit
 ) {
+    val p = LocalPalette.current
     val zone = remember { ZoneId.systemDefault() }
     val grouped = remember(list) {
         val entries = list.mapNotNull { item ->
@@ -64,6 +65,7 @@ fun CalendarScreen(
                 stringResource(R.string.calendar_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
+                color = p.text,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
@@ -72,6 +74,7 @@ fun CalendarScreen(
                 Text(
                     stringResource(R.string.calendar_empty),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = p.muted,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -87,6 +90,7 @@ fun CalendarScreen(
                     label,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = p.text,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
@@ -106,7 +110,7 @@ fun CalendarScreen(
                     Poster(item.poster, Modifier.size(width = 42.dp, height = 62.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.text)
                         val epLabel = if (item.nextEpisode != null) {
                             stringResource(R.string.calendar_episode_label, item.nextEpisode) +
                                 (item.nextEpisodeSeason?.let { season ->
@@ -118,7 +122,7 @@ fun CalendarScreen(
                         Text(
                             "$epLabel • ${Instant.ofEpochMilli(at).atZone(zone).format(timeFmt)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = p.muted
                         )
                     }
                 }
