@@ -141,6 +141,8 @@ internal fun stageBackupArchive(
     var entryCount = 0
     val stagedFiles = mutableListOf<StagedFile>()
     val seenNames = mutableSetOf<String>()
+    val seenEntryNames = mutableSetOf<String>()
+    val seenNormalizedEntryNames = mutableSetOf<String>()
     val seenDirectories = mutableSetOf<String>()
     val seenDestinations = mutableSetOf<String>()
 
@@ -156,8 +158,14 @@ internal fun stageBackupArchive(
                 if (name.contains('\\') || name.contains('\u0000')) {
                     throw BackupArchiveException("Unsupported backup entry name")
                 }
+                if (!seenEntryNames.add(name)) {
+                    throw BackupArchiveException("Duplicate backup entry: $name")
+                }
+                if (!seenNormalizedEntryNames.add(normalizedEntryName(name))) {
+                    throw BackupArchiveException("Duplicate normalized backup entry: $name")
+                }
                 if (entry.isDirectory) {
-                    val directoryName = name.trimEnd('/')
+                    val directoryName = normalizedEntryName(name)
                     if (!seenDirectories.add(directoryName)) {
                         throw BackupArchiveException("Duplicate backup directory: $name")
                     }
@@ -190,10 +198,10 @@ internal fun stageBackupArchive(
 
                     name.startsWith("files/") && !entry.isDirectory -> {
                         val destination = resolveBackupDestination(filesDir, name)
-                        if (destination != null &&
-                            !seenDestinations.add(
-    destination.canonicalFile.toPath().normalize().toString().lowercase(java.util.Locale.ROOT)
-)
+                        if (destination != null && !seenDestinations.add(
+                                destination.canonicalFile.toPath().normalize().toString()
+                                    .lowercase(java.util.Locale.ROOT)
+                            )
                         ) {
                             throw BackupArchiveException("Duplicate backup destination: $name")
                         }
@@ -266,6 +274,17 @@ internal fun resolveBackupDestination(filesDir: File, entryName: String): File? 
 }
 
 private val SAFE_BACKUP_FILE_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,255}")
+
+/** ZIP-name equivalence, separate from canonical filesystem destination checks. */
+private fun normalizedEntryName(name: String): String {
+    val forwardSlashes = name.replace('\\', '/')
+    val normalized = try {
+        java.nio.file.Paths.get(forwardSlashes).normalize().toString()
+    } catch (_: java.nio.file.InvalidPathException) {
+        forwardSlashes
+    }.replace('\\', '/')
+    return normalized.trimEnd('/').lowercase(java.util.Locale.ROOT)
+}
 
 private fun checkDeclaredSize(entry: ZipEntry, limit: Long) {
     // A size of -1 means the ZIP uses a data descriptor; the streaming limit

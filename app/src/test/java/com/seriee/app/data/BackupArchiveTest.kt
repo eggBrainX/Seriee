@@ -38,6 +38,20 @@ class BackupArchiveTest {
         return bytes.toByteArray()
     }
 
+    /** Real DEFLATE-compressed entries (not raw stored ZIP) for zip-bomb coverage. */
+    private fun deflateZip(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { out ->
+            out.setMethod(java.util.zip.Deflater.DEFLATED)
+            entries.forEach { (name, data) ->
+                out.putNextEntry(ZipEntry(name))
+                out.write(data)
+                out.closeEntry()
+            }
+        }
+        return bytes.toByteArray()
+    }
+
     private fun stage(
         fixture: Fixture,
         archive: ByteArray,
@@ -314,8 +328,10 @@ class BackupArchiveTest {
         try {
             stage(f, archive)
             fail("Expected NUL in entry name to be rejected")
-        } catch (_: Throwable) {
-            // expected: rejected or rejected by the ZIP layer; never restored
+        } catch (_: BackupArchiveException) {
+            // rejected by backup validation; never restored
+        } catch (_: java.util.zip.ZipException) {
+            // rejected by the ZIP layer; never restored
         }
         assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
         assertFalse(f.stagingDir.exists())
@@ -348,7 +364,7 @@ class BackupArchiveTest {
             listOf(
                 RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
                 RawEntry("files/posters/".toByteArray(), ByteArray(0), directory = true),
-                RawEntry("files/posters/".toByteArray(), ByteArray(0), directory = true)
+                RawEntry("files/posters/.".toByteArray(), ByteArray(0), directory = true)
             )
         )
 
@@ -380,6 +396,26 @@ class BackupArchiveTest {
         }
         assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
         assertFalse(File(f.filesDir, "posters/P1.jpg").exists())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `real deflate bomb is rejected by decompressed limits`() {
+        val f = fixture()
+        val archive = deflateZip(
+            BACKUP_ENTRY_NAME to """{"version":4,"items":[]}""".toByteArray(),
+            "bomb.bin" to "x".repeat(1_000_000).toByteArray()
+        )
+
+        try {
+            stage(
+                f, archive,
+                BackupArchiveLimits(maxUnknownEntryBytes = 100_000, maxTotalBytes = 200_000)
+            )
+            fail("Expected a deflate bomb to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
         assertFalse(f.stagingDir.exists())
     }
 
