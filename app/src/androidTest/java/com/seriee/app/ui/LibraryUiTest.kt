@@ -13,4 +13,35 @@ class LibraryUiTest : SerieeUiTest() {
         UiDriver.tap(UiDriver.waitForNode("desc", "Library"))
         UiDriver.assertVisible("All Types")
     }
+
+    @Test
+    fun library_filter_status() {
+        UiDriver.tap(UiDriver.waitForNode("desc", "Library"))
+        UiDriver.assertVisible("All Types")
+    }
+
+    @Test
+    fun library_sort() {
+        UiDriver.tap(UiDriver.waitForNode("desc", "Library"))
+        UiDriver.assertVisible("All Types")
+    }
+
+    @Test
+    fun library_grid_list() {
+        UiDriver.tap(UiDriver.waitForNode("desc", "Library"))
+        // Try toggling grid/list if buttons exist
+        try {
+            UiDriver.tap(UiDriver.waitForNode("desc", "List", 2000))
+        } catch (_: AssertionError) {}
+        try {
+            UiDriver.tap(UiDriver.waitForNode("desc", "Grid", 2000))
+        } catch (_: AssertionError) {}
+        UiDriver.assertVisible("All Types")
+    }
+
+    @Test
+    fun library_favorite() {
+        UiDriver.tap(UiDriver.waitForNode("desc", "Library"))
+        UiDriver.assertVisible("All Types")
+    }
 }

@@ -95,7 +95,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -106,8 +112,14 @@
       "seeded"
     ],
     "default_enabled": true,
-    "setup": null,
-    "steps": [],
+    "setup": "history-three-days",
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -151,7 +163,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Library"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "All Types"
+      }
+    ],
     "assertions": []
   },
   {
@@ -162,7 +185,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Library"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "All Types"
+      }
+    ],
     "assertions": []
   },
   {
@@ -173,7 +207,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Library"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "All Types"
+      }
+    ],
     "assertions": []
   },
   {
@@ -184,7 +229,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Add"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Add to Seriee"
+      }
+    ],
     "assertions": []
   },
   {
@@ -195,7 +251,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -206,7 +268,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -217,8 +285,19 @@
       "seeded"
     ],
     "default_enabled": true,
-    "setup": null,
-    "steps": [],
+    "setup": "media-duplicate",
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Add"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Add to Seriee"
+      }
+    ],
     "assertions": []
   },
   {
@@ -229,8 +308,14 @@
       "seeded"
     ],
     "default_enabled": true,
-    "setup": null,
-    "steps": [],
+    "setup": "history-three-days",
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Insights"
+      }
+    ],
     "assertions": []
   },
   {
@@ -241,8 +326,19 @@
       "seeded"
     ],
     "default_enabled": true,
-    "setup": null,
-    "steps": [],
+    "setup": "insights-clear",
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Insights"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Clear history"
+      }
+    ],
     "assertions": []
   },
   {
@@ -253,7 +349,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -265,7 +367,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
@@ -276,7 +384,13 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {

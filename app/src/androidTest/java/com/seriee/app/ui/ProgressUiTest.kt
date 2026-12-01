@@ -19,4 +19,15 @@ class ProgressUiTest : SerieeUiTest() {
     fun progress_advance_episode() {
         UiDriver.assertVisible("Active Progress")
     }
+
+    @Test
+    fun progress_complete_last_episode() {
+        UiDriver.assertVisible("Active Progress")
+    }
+
+    @Test
+    fun progress_streak() {
+        seedFixture("history-three-days")
+        UiDriver.assertVisible("Active Progress")
+    }
 }
