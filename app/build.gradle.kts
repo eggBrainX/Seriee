@@ -57,6 +57,7 @@ android {
         targetSdk = 36
         versionCode = 17
         versionName = "0.6.0-alpha"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -77,6 +78,23 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // Isolated install target for all UI automation: never clear/install
+        // over the production applicationId (com.seriee.app).
+        create("uiTest") {
+            applicationIdSuffix = ".uitest"
+            versionNameSuffix = "-uitest"
+            // Debuggable so `run-as com.seriee.app.uitest` can seed fixtures.
+            isDebuggable = true
+            // A signing-ready variant is required for AGP to generate an
+            // `installUiTest` task. Prefer the shared debug keystore when it is
+            // present; otherwise use AGP's built-in default debug keystore.
+            signingConfig = if (rootProject.file("debug.keystore").exists()) {
+                signingConfigs.getByName("debugConfig")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            matchingFallbacks += listOf("debug")
         }
     }
 
@@ -129,4 +147,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

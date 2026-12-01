@@ -23,3 +23,6 @@ gradle/gradle-daemon-jvm.properties
 *.jks.b64
 keystore.properties
 !keystore.properties.example
+# UI agent tooling: local Python venv and generated run artifacts
+.venv-ui/
+artifacts/
