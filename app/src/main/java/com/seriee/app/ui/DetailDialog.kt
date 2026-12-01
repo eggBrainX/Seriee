@@ -90,14 +90,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.seriee.app.R
+import com.seriee.app.data.AiringRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
-import com.seriee.app.data.AiringRules
 import com.seriee.app.data.Season
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
 import com.seriee.app.data.seasonKey
+import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -554,12 +556,15 @@ fun DetailDialog(
                                 unfocusedTextColor = p.text
                             )
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        // The style label can get long ("Gaya: Pencapaian") in
+                        // Indonesian, so it gets its own full-width row instead
+                        // of competing with Save / Share on one line.
+                        Column {
                             Box {
-                                OutlinedButton(onClick = { shareModeMenuOpen = true }) {
+                                OutlinedButton(
+                                    onClick = { shareModeMenuOpen = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Text(
                                         stringResource(R.string.share_card_style) + ": " +
                                             stringResource(shareMode.labelRes) + " \u25BE",
@@ -581,29 +586,48 @@ fun DetailDialog(
                                     }
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                onClick = { onUpdateShareComment(shareCommentDraft) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
                             ) {
-                                Text(stringResource(R.string.save), fontSize = 12.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    onUpdateShareComment(shareCommentDraft)
-                                    val snapshot = item.copy(shareComment = shareCommentDraft.trim().take(52))
-                                    sharePreparing = true
-                                    shareScope.launch {
-                                        sharePreview = prepareShareCard(context, snapshot, "", shareMode)
-                                        sharePreparing = false
-                                    }
-                                },
-                                enabled = !sharePreparing,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = p.primary,
-                                    contentColor = p.onAccent
-                                )
-                            ) {
-                                Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
+                                TextButton(
+                                    onClick = { onUpdateShareComment(shareCommentDraft) }
+                                ) {
+                                    Text(stringResource(R.string.save), fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        onUpdateShareComment(shareCommentDraft)
+                                        val snapshot = item.copy(
+                                            shareComment = shareCommentDraft.trim().take(52)
+                                        )
+                                        sharePreparing = true
+                                        shareScope.launch {
+                                            try {
+                                                sharePreview = prepareShareCard(
+                                                    context, snapshot, "", shareMode
+                                                )
+                                            } catch (t: Exception) {
+                                                if (t is CancellationException) throw t
+                                                AppLogger.w(
+                                                    "ShareCard",
+                                                    "Could not prepare the share card",
+                                                    t
+                                                )
+                                            } finally {
+                                                sharePreparing = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !sharePreparing,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = p.primary,
+                                        contentColor = p.onAccent
+                                    )
+                                ) {
+                                    Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -1529,7 +1553,9 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.share_card_preview)) },
             text = {
-                Column {
+                // The card is tall, so the preview scrolls on short screens
+                // (landscape) instead of pushing the caption out of reach.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Image(
                         bitmap = prepared.bitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.share_card_preview),
