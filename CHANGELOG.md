@@ -11,23 +11,22 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
-- **Detail view layout**: the detail view is reordered into one tidy
-  column — title card, description, then an Episodes section with a grid
-  of round episode buttons and a season switcher in its header, followed
-  by My Lists as a single row of chips. Share Card is now a button in
-  the bottom-right corner of the title card, opening a popup with the
-  thought bubble and the style picker. Per-title notifications are a
-  bell button in the header card: tap it to mute or unmute the title,
-  with a toast confirming the new state. The release schedule & reminder
-  now opens as a popup from an **Alarm reminder** button in the title
-  card, whose label alternates between the airing countdown and its
-  name every few seconds. The Alarm reminder and Share Card buttons
-  share one width and align on the right edge of the title card, and
-  **Finish Season** is now a compact pill. The
-  old Seasons cards are gone: the season rating and **Finish Season**
-  now live in the Episodes section under the episode grid, and the
-  section header shows the selected season's progress. Long
-  descriptions now collapse to a few lines with a More/Less toggle.
+- **Detail view layout**: the detail view is one tidy single column.
+  The title card carries a mute bell in its top-right corner, a
+  **Share Card** button at its bottom-right (opening a popup with the
+  thought bubble and the style picker) and an **Alarm reminder**
+  button whose label alternates between the airing countdown and its
+  name every few seconds, opening the schedule & reminder popup; the
+  two buttons share one width and a right edge. The title's rating
+  now sits under the poster, and tapping the poster opens a large
+  preview of it. Long descriptions collapse to a few lines behind a
+  More/Less toggle. The Episodes section opens with a chip header —
+  the season's progress, an **Add to list** chip that opens the
+  custom-list popup, and the season switcher — above a grid of round
+  episode buttons paged 20 at a time with a < range / total > pager.
+  The old Seasons cards, the season rating row and the **Finish
+  Season** button are gone (tapping the last episode button finishes
+  a season).
 
 ### Fixed
 

@@ -33,14 +33,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WarningAmber
@@ -87,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -96,7 +100,6 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
-import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CancellationException
@@ -141,6 +144,8 @@ fun DetailDialog(
     var sharePopupOpen by remember { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
+    var posterPreviewOpen by remember(item.id) { mutableStateOf(false) }
+    var listPopupOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -257,7 +262,25 @@ fun DetailDialog(
                         }
                         .padding(10.dp)
                 ) {
-                    Poster(item.poster, Modifier.size(width = 112.dp, height = 144.dp))
+                    // Poster column: tapping the poster opens a large
+                    // preview, and the title's rating lives underneath it
+                    // so the title column stays compact.
+                    Column {
+                        Poster(
+                            item.poster,
+                            Modifier
+                                .size(width = 112.dp, height = 144.dp)
+                                .clickable { posterPreviewOpen = true }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        StarRatingBar(
+                            rating = item.rating,
+                            onRatingChange = onUpdateRating,
+                            starSize = 18.dp,
+                            showLabel = true,
+                            labelBelow = true
+                        )
+                    }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -407,14 +430,6 @@ fun DetailDialog(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        StarRatingBar(
-                            rating = item.rating,
-                            onRatingChange = onUpdateRating,
-                            starSize = 16.dp,
-                            showLabel = true,
-                            labelBelow = true
-                        )
                     }
                 }
 
@@ -578,43 +593,39 @@ fun DetailDialog(
                     }
                 }
 
-                // Episodes: a compact grid of round buttons for the active
-                // season; tapping one jumps progress to that episode via
-                // onSelectEpisode. With more than one season, a season
-                // switcher sits at the right of the section header and drives
-                // the same selectedSeasonIdx state the rest of the sheet
-                // uses. No ratings or notes here by design.
+                // Episodes: a chip header (season progress, Add to list,
+                // season switcher) above a paged grid of round buttons for
+                // the active season; tapping one jumps progress to that
+                // episode via onSelectEpisode. The switcher drives the same
+                // selectedSeasonIdx state the rest of the sheet uses. No
+                // ratings or notes here by design.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
                         Spacer(Modifier.height(16.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                stringResource(R.string.episodes_section_title),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.text
+                            DetailHeaderChip(
+                                text = stringResource(R.string.episodes_section_title) +
+                                    " ${activeSeason.currentEp}/${activeSeason.totalEp.coerceAtLeast(1)}"
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${activeSeason.currentEp}/${activeSeason.totalEp.coerceAtLeast(1)}",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = p.muted
-                            )
+                            if (onToggleList != null) {
+                                DetailHeaderChip(
+                                    text = stringResource(R.string.add_to_list),
+                                    icon = Icons.Filled.PlaylistAdd,
+                                    onClick = { listPopupOpen = true }
+                                )
+                            }
                             Spacer(Modifier.weight(1f))
                             if (seasons.size > 1) {
                                 Box {
-                                    OutlinedButton(onClick = { episodeSeasonMenuOpen = true }) {
-                                        Text(
-                                            stringResource(R.string.season_format, activeSeason.number) + " \u25BE",
-                                            fontSize = 12.sp
-                                        )
-                                    }
+                                    DetailHeaderChip(
+                                        text = stringResource(R.string.season_format, activeSeason.number) + " \u25BE",
+                                        onClick = { episodeSeasonMenuOpen = true }
+                                    )
                                     DropdownMenu(
                                         expanded = episodeSeasonMenuOpen,
                                         onDismissRequest = { episodeSeasonMenuOpen = false }
@@ -632,13 +643,34 @@ fun DetailDialog(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        // Paged grid: at most 20 episode buttons at a time,
+                        // with a < range / total > pager underneath when the
+                        // season runs longer. The page first shown is the one
+                        // holding the season's current episode.
+                        val episodePageSize = 20
+                        val totalEp = activeSeason.totalEp
+                        val episodePageCount =
+                            ((totalEp + episodePageSize - 1) / episodePageSize).coerceAtLeast(1)
+                        var episodePage by remember(item.id, activeSeason.number) {
+                            mutableIntStateOf(
+                                if (activeSeason.currentEp <= 0) {
+                                    0
+                                } else {
+                                    ((activeSeason.currentEp - 1) / episodePageSize)
+                                        .coerceIn(0, episodePageCount - 1)
+                                }
+                            )
+                        }
+                        val safeEpisodePage = episodePage.coerceIn(0, episodePageCount - 1)
+                        val pageFirstEp = safeEpisodePage * episodePageSize + 1
+                        val pageLastEp = minOf(pageFirstEp + episodePageSize - 1, totalEp)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            for (ep in 1..activeSeason.totalEp) {
+                            for (ep in pageFirstEp..pageLastEp) {
                                 val watched = ep <= activeSeason.currentEp
                                 val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
                                 Box(
@@ -678,65 +710,51 @@ fun DetailDialog(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        // Season rating and Finish Season for the active
-                        // season (moved here from the old season cards).
-                        if (onSeasonRating != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    stringResource(R.string.season_rating_label),
-                                    fontSize = 12.sp,
-                                    color = p.muted,
-                                    modifier = Modifier.weight(1f)
+                        if (totalEp > episodePageSize) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EpisodePagerButton(
+                                    icon = Icons.Filled.ChevronLeft,
+                                    enabled = safeEpisodePage > 0,
+                                    onClick = { episodePage = safeEpisodePage - 1 }
                                 )
-                                StarRatingBar(
-                                    rating = item.seasonRatings[seasonKey(activeSeason.number)] ?: 0,
-                                    onRatingChange = { r -> onSeasonRating(activeSeason.number, r) },
-                                    starSize = 18.dp,
-                                    showLabel = false
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "$pageFirstEp\u2013$pageLastEp / $totalEp",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.muted
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                EpisodePagerButton(
+                                    icon = Icons.Filled.ChevronRight,
+                                    enabled = safeEpisodePage < episodePageCount - 1,
+                                    onClick = { episodePage = safeEpisodePage + 1 }
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            SeasonActionButton(
-                                label = stringResource(R.string.mark_season_complete),
-                                icon = Icons.Filled.DoneAll,
-                                enabled = activeSeason.currentEp < activeSeason.totalEp,
-                                onClick = { onSelectEpisode?.invoke(activeSeason.number, activeSeason.totalEp) }
-                            )
                         }
                     }
                 }
 
-                // F6: custom lists membership. One tidy scrolling row of
-                // chips; "+ New" is the last chip in the same row instead of
-                // a separate floating button.
-                if (onToggleList != null) {
+                // F6: custom lists membership now lives in the Add to
+                // list popup, opened from the chip in the Episodes header.
+                // Titles without an episodes section (movies) keep a
+                // standalone Add to list chip here so lists stay reachable
+                // for them too.
+                if (onToggleList != null &&
+                    !(item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null)
+                ) {
                     Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
-                            FilterChip(
-                                label = name,
-                                selected = item.lists.any { it.equals(name, ignoreCase = true) },
-                                onClick = { onToggleList(name) }
-                            )
-                        }
-                        FilterChip(
-                            label = stringResource(R.string.detail_new_list_short),
-                            selected = false,
-                            onClick = { newListOpen = true }
-                        )
-                    }
+                    DetailHeaderChip(
+                        text = stringResource(R.string.add_to_list),
+                        icon = Icons.Filled.PlaylistAdd,
+                        onClick = { listPopupOpen = true }
+                    )
                 }
 
                 // F1: rewatch counter for completed titles.
@@ -888,7 +906,8 @@ fun DetailDialog(
                 val hasOffline = seasons.any { it.episodes.isNotEmpty() } || item.videoUri.isNotBlank() || item.videoPath.isNotBlank()
                 if (hasOffline) {
                     Spacer(Modifier.height(16.dp))
-                    SectionTitle(stringResource(R.string.offline_player))
+                    DetailHeaderChip(text = stringResource(R.string.offline_player).uppercase())
+                    Spacer(Modifier.height(8.dp))
 
                     if (item.type == MediaType.Series && seasons.size > 1) {
                         Row(
@@ -1668,6 +1687,107 @@ fun DetailDialog(
         )
     }
 
+    // Poster preview: tapping the header poster shows it large; tap
+    // the image or the close button (or press back) to dismiss.
+    if (posterPreviewOpen) {
+        Dialog(onDismissRequest = { posterPreviewOpen = false }) {
+            Box(Modifier.fillMaxWidth(0.92f)) {
+                Poster(
+                    item.poster,
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.7f)
+                        .clickable { posterPreviewOpen = false }
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(p.chip)
+                        .clickable { posterPreviewOpen = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.close),
+                        tint = p.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Add to list popup: one row per custom list, checked when this
+    // title belongs to it; tapping toggles membership with the same
+    // callback the old My Lists chips used. The "+ New" row hands over
+    // to the existing create-list dialog below.
+    if (listPopupOpen && onToggleList != null) {
+        AlertDialog(
+            onDismissRequest = { listPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.detail_my_lists)) },
+            text = {
+                Column {
+                    (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
+                        val isMember = item.lists.any { it.equals(name, ignoreCase = true) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggleList?.invoke(name) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                name,
+                                fontSize = 13.sp,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isMember) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = p.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                listPopupOpen = false
+                                newListOpen = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.detail_new_list_short),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { listPopupOpen = false }) {
+                    Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
     // F6: create a new custom list and add this title to it.
     if (newListOpen) {
         var listName by remember { mutableStateOf("") }
@@ -1790,37 +1910,61 @@ private fun PlayerButton(label: String, color: Color, modifier: Modifier, onClic
 }
 
 @Composable
-private fun SeasonActionButton(
-    label: String,
-    icon: ImageVector,
+private fun DetailHeaderChip(
+    text: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
     Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (enabled) p.primary else p.chip)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .background(p.chip)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = p.text,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun EpisodePagerButton(
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(p.chip)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Icon(
             icon,
             contentDescription = null,
-            tint = if (enabled) Color.White else p.muted,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (enabled) Color.White else p.muted,
-            maxLines = 1
+            tint = if (enabled) p.text else p.muted,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
