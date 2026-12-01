@@ -13,6 +13,7 @@ class WatchHistoryRulesTest {
         itemId: String = "a",
         season: Int = 1,
         episode: Int = 1,
+        count: Int = 1,
         watchedAt: Long
     ) = WatchEvent(
         itemId = itemId,
@@ -20,6 +21,7 @@ class WatchHistoryRulesTest {
         type = MediaType.Series,
         season = season,
         episode = episode,
+        count = count,
         watchedAt = watchedAt
     )
 
@@ -70,5 +72,52 @@ class WatchHistoryRulesTest {
         )
 
         assertEquals(1, WatchHistoryRules.trim(events, now).size)
+    }
+
+    @Test
+    fun removeForDecrement_countOfOneRemovesTheEvent() {
+        val events = listOf(
+            event(episode = 5, watchedAt = now),
+            event(episode = 4, watchedAt = now - day)
+        )
+
+        val result = WatchHistoryRules.removeForDecrement(events, itemId = "a", season = 1, episode = 5)
+
+        assertEquals(listOf(4), result.map { it.episode })
+    }
+
+    @Test
+    fun removeForDecrement_countAboveOneOnlyLowersTheCount() {
+        val events = listOf(event(episode = 5, count = 3, watchedAt = now))
+
+        val result = WatchHistoryRules.removeForDecrement(events, itemId = "a", season = 1, episode = 5)
+
+        assertEquals(1, result.size)
+        assertEquals(2, result.single().count)
+    }
+
+    @Test
+    fun removeForDecrement_noMatchLeavesListUnchanged() {
+        val events = listOf(
+            event(episode = 5, watchedAt = now),
+            event(itemId = "b", episode = 5, watchedAt = now - day)
+        )
+
+        assertEquals(events, WatchHistoryRules.removeForDecrement(events, itemId = "a", season = 2, episode = 5))
+        assertEquals(events, WatchHistoryRules.removeForDecrement(events, itemId = "c", season = 1, episode = 5))
+    }
+
+    @Test
+    fun removeForDecrement_onlyTheMostRecentMatchIsAffected() {
+        // Stored newest-first: the head match is the one the last + logged.
+        val events = listOf(
+            event(episode = 5, watchedAt = now),
+            event(episode = 5, watchedAt = now - day)
+        )
+
+        val result = WatchHistoryRules.removeForDecrement(events, itemId = "a", season = 1, episode = 5)
+
+        assertEquals(1, result.size)
+        assertEquals(now - day, result.single().watchedAt)
     }
 }

@@ -10,10 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -39,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
@@ -48,6 +51,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RangeSlider
@@ -107,7 +112,8 @@ fun LibraryScreen(
     onOpen: (MediaItem) -> Unit,
     onPin: (String) -> Unit,
     onUpdateRating: (MediaItem, Int) -> Unit,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -473,6 +479,7 @@ fun LibraryScreen(
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
+                            onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = SerieeMotion.enterTween(),
                                 placementSpec = SerieeMotion.PlacementSpring,
@@ -492,6 +499,7 @@ fun LibraryScreen(
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
+                            onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = SerieeMotion.enterTween(),
                                 placementSpec = SerieeMotion.PlacementSpring,
@@ -594,12 +602,47 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
     }
 }
 
+/** Long-press menu on a library card: switch status without opening the detail. */
+@Composable
+private fun QuickStatusMenu(
+    item: MediaItem,
+    expanded: Boolean,
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    if (onQuickStatus == null) return
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        WatchStatus.entries.forEach { status ->
+            DropdownMenuItem(
+                text = { Text(stringResource(status.labelRes)) },
+                onClick = {
+                    onQuickStatus(item, status)
+                    onDismiss()
+                },
+                leadingIcon = if (status == item.status) {
+                    {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    null
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridItem(
     item: MediaItem,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -613,6 +656,9 @@ private fun GridItem(
     val badgeLine = libraryBadgeLine(context, item, now).orEmpty()
     val showTopBadge = badgeLine.isNotEmpty()
     val badgeColor = if (airLabel != null) p.info else p.reminder
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    val statusLongClick: (() -> Unit)? =
+        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
 
     val posterOverlay: @Composable () -> Unit = {
         val posterShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 18.dp)
@@ -799,9 +845,17 @@ private fun GridItem(
     }
 
     if (p.isNeoBrutalist) {
+        Box(modifier = modifier) {
+        // NeoBrutalistBox applies its own clickable, so when the quick-status
+        // menu is wired the click/long-click pair moves to a combinedClickable
+        // in its modifier instead (its own onClick stays null then).
         NeoBrutalistBox(
-            modifier = modifier,
-            onClick = onClick,
+            modifier = if (onQuickStatus != null) {
+                Modifier.combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+            } else {
+                Modifier
+            },
+            onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -838,6 +892,8 @@ private fun GridItem(
                 }
             }
         }
+        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        }
         return
     }
 
@@ -848,17 +904,19 @@ private fun GridItem(
         animationSpec = SerieeMotion.PressSpring,
         label = "gridCardScale"
     )
+    Box(modifier = modifier) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .graphicsLayer {
                 scaleX = gridScale
                 scaleY = gridScale
             }
             .then(if (p.isMetro) Modifier.metroTilt(gridInteraction) else Modifier)
-            .clickable(
+            .combinedClickable(
                 interactionSource = gridInteraction,
                 indication = null,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = statusLongClick
             )
     ) {
         posterOverlay()
@@ -887,14 +945,18 @@ private fun GridItem(
             }
         }
     }
+    QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ListItem(
     item: MediaItem,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -908,6 +970,9 @@ private fun ListItem(
         ReminderScheduler.countdownShortBadge(context, item.releaseDate, now)
     }
     val airLabel = libraryBadgeLabel(context, item, now)
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    val statusLongClick: (() -> Unit)? =
+        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
 
     val rowContent: @Composable () -> Unit = {
         Row(
@@ -1086,9 +1151,17 @@ private fun ListItem(
     }
 
     if (p.isNeoBrutalist) {
+        Box(modifier = modifier.fillMaxWidth()) {
+        // See GridItem: the click/long-click pair moves to a combinedClickable
+        // in the modifier when the quick-status menu is wired.
         NeoBrutalistBox(
-            modifier = modifier.fillMaxWidth(),
-            onClick = onClick,
+            modifier = if (onQuickStatus != null) {
+                Modifier.fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+            } else {
+                Modifier.fillMaxWidth()
+            },
+            onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -1099,6 +1172,8 @@ private fun ListItem(
         ) {
             rowContent()
         }
+        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+        }
     } else {
         val listInteraction = remember { MutableInteractionSource() }
         val listPressed by listInteraction.collectIsPressedAsState()
@@ -1107,8 +1182,9 @@ private fun ListItem(
             animationSpec = SerieeMotion.PressSpring,
             label = "listCardScale"
         )
+        Box(modifier = modifier) {
         Box(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = listScale
@@ -1123,14 +1199,17 @@ private fun ListItem(
                     refractionAmount = 16.dp,
                     chromaticAberration = false
                 )
-                .clickable(
+                .combinedClickable(
                     interactionSource = listInteraction,
                     indication = null,
-                    onClick = onClick
+                    onClick = onClick,
+                    onLongClick = statusLongClick
                 )
                 .padding(12.dp)
         ) {
             rowContent()
+        }
+        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
         }
     }
 }

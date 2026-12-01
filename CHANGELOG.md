@@ -29,6 +29,21 @@ dialog is generated from the `changelog_*` strings in
   a season). The two title-card buttons now stack snugly on the right,
   and the rating stars span exactly the poster's width with the rating
   label centred beneath them.
+- **Quick status change**: tap the status chip in a title's detail view, or
+  long-press its card in the Library, to switch between Watching, Completed,
+  Plan to Watch, Coming Soon, On Hold and Dropped without opening the full
+  edit form.
+- **Progress steppers**: Progress cards now have a **−** button next to **+**
+  that takes back the last episode together with its watch-history entry, a
+  lock toggle that disables both steppers while you browse, and an **Undo**
+  snackbar after every +/− tap.
+- **Twelve new home-screen widgets**: Airing Today, Countdown, Weekly Stats
+  (with streak and a daily chart), Random Pick with a re-roll dice button,
+  Continue Watching, Quick Actions (Search / Add / Calendar / Stats), Catch-Up,
+  Mini Calendar, Backlog, Weekly Goal, On This Day and Poster Wall. All of them
+  follow the app's current theme and refresh together with the existing
+  Watching widget. The Weekly Goal widget is backed by a new **weekly episode
+  goal** stepper on the Progress screen (default 12 episodes).
 
 ### Fixed
 

@@ -13,6 +13,12 @@ data class AiringInfo(
     val nextEpisode: Int? = null,
     val nextEpisodeSeason: Int? = null,
     val nextAirAt: Long? = null,
+    /** Number of the most recently *aired* episode, when known. */
+    val lastAiredEpisode: Int? = null,
+    /** Season the most recently aired episode belongs to. */
+    val lastAiredEpisodeSeason: Int? = null,
+    /** Epoch millis when the most recently aired episode aired. */
+    val lastAiredAt: Long? = null,
 )
 
 /** Derived badge driven by airing data — never a [WatchStatus]. */
@@ -42,15 +48,35 @@ object AiringRules {
         else -> AiringBadge.None
     }
 
-    /** Copies the six [MediaItem]-suffixed aired fields and stamps the refresh time. */
-    fun withAiring(item: MediaItem, info: AiringInfo, checkedAt: Long): MediaItem = item.copy(
-        airing = info.airing,
-        airingStarted = info.airingStarted,
-        nextEpisode = info.nextEpisode,
-        nextEpisodeSeason = info.nextEpisodeSeason,
-        nextAirAt = info.nextAirAt,
-        airingCheckedAt = checkedAt,
-    )
+    /**
+     * Copies the six [MediaItem]-suffixed aired fields and stamps the refresh
+     * time. Also reconstructs the most recently *aired* episode: a source
+     * answer wins; otherwise, when the stored [MediaItem.nextAirAt] has just
+     * become overdue at [checkedAt], that stored airing is the one that
+     * aired; otherwise any previously recorded last-aired info is kept.
+     */
+    fun withAiring(item: MediaItem, info: AiringInfo, checkedAt: Long): MediaItem {
+        val oldNextAirAt = item.nextAirAt
+        // The stored "next" airing has just aired if it is now in the past.
+        val justAired = oldNextAirAt != null && oldNextAirAt <= checkedAt && item.nextEpisode != null
+        return item.copy(
+            airing = info.airing,
+            airingStarted = info.airingStarted,
+            nextEpisode = info.nextEpisode,
+            nextEpisodeSeason = info.nextEpisodeSeason,
+            nextAirAt = info.nextAirAt,
+            lastAiredEpisode = info.lastAiredEpisode
+                ?: (if (justAired) item.nextEpisode else null)
+                ?: item.lastAiredEpisode,
+            lastAiredEpisodeSeason = info.lastAiredEpisodeSeason
+                ?: (if (justAired) item.nextEpisodeSeason else null)
+                ?: item.lastAiredEpisodeSeason,
+            lastAiredAt = info.lastAiredAt
+                ?: (if (justAired) oldNextAirAt else null)
+                ?: item.lastAiredAt,
+            airingCheckedAt = checkedAt,
+        )
+    }
     /**
      * Repairs a stale [WatchStatus.ComingSoon] that the refreshed source now
      * reports as **currently airing**: the stored date is missing, past, or
