@@ -38,13 +38,13 @@
                     android:importantForAccessibility="no"
                     android:scaleType="fitXY" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/action_search_glyph"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="🔍"
-                    android:textSize="18sp" />
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_ic_search" />
             </FrameLayout>
 
             <TextView
@@ -115,13 +115,13 @@
                     android:importantForAccessibility="no"
                     android:scaleType="fitXY" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/action_calendar_glyph"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="📅"
-                    android:textSize="18sp" />
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_ic_calendar" />
             </FrameLayout>
 
             <TextView
@@ -153,13 +153,13 @@
                     android:importantForAccessibility="no"
                     android:scaleType="fitXY" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/action_stats_glyph"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="📊"
-                    android:textSize="18sp" />
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_ic_stats" />
             </FrameLayout>
 
             <TextView

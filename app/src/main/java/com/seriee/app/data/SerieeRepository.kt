@@ -413,6 +413,9 @@ class SerieeRepository(context: Context) {
         put("nextEpisode", m.nextEpisode ?: -1)
         put("nextEpisodeSeason", m.nextEpisodeSeason ?: -1)
         put("nextAirAt", m.nextAirAt ?: -1L)
+        put("lastAiredEpisode", m.lastAiredEpisode ?: -1)
+        put("lastAiredEpisodeSeason", m.lastAiredEpisodeSeason ?: -1)
+        put("lastAiredAt", m.lastAiredAt ?: -1L)
         put("airingCheckedAt", m.airingCheckedAt)
         val epRatings = JSONObject()
         m.episodeRatings.forEach { (k, v) -> epRatings.put(k, v) }
@@ -508,6 +511,9 @@ class SerieeRepository(context: Context) {
             nextEpisode = o.optInt("nextEpisode", -1).takeIf { it > 0 },
             nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1).takeIf { it > 0 },
             nextAirAt = o.optLong("nextAirAt", -1L).takeIf { it > 0L },
+            lastAiredEpisode = o.optInt("lastAiredEpisode", -1).takeIf { it > 0 },
+            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1).takeIf { it > 0 },
+            lastAiredAt = o.optLong("lastAiredAt", -1L).takeIf { it > 0L },
             airingCheckedAt = o.optLong("airingCheckedAt", 0L),
             episodeRatings = parseIntMap(o.optJSONObject("episodeRatings")),
             episodeNotes = parseStringMap(o.optJSONObject("episodeNotes")),

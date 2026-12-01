@@ -340,14 +340,14 @@
     <string name="widget_stats_description">Episodes, watch time and streak for this week</string>
     <string name="widget_stats_title">This week</string>
     <string name="widget_stats_empty">No watches logged this week</string>
-    <string name="widget_stats_streak">🔥 %1$d-day streak</string>
+    <string name="widget_stats_streak">%1$d-day streak</string>
     <string name="widget_duration_hm">%1$d h %2$d m watched</string>
     <string name="widget_duration_m">%1$d min watched</string>
 
     <string name="widget_random_description">A random pick from your Plan to Watch</string>
     <string name="widget_random_title">Random pick</string>
     <string name="widget_random_from">From your Plan to Watch</string>
-    <string name="widget_random_roll">🎲 Roll the dice</string>
+    <string name="widget_random_roll">Roll the dice</string>
     <string name="widget_random_empty">Your Plan to Watch is empty</string>
 
     <string name="widget_continue_description">Jump back into the title you watched most recently</string>

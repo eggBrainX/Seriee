@@ -87,13 +87,26 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         val appContext = context.applicationContext
         widgetExecutor.execute {
             runCatching {
-                val snapshot = loadWidgetSnapshot(appContext)
-                for (id in appWidgetIds) {
-                    appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
-                }
+                renderAll(appContext, appWidgetManager, appWidgetIds, loadWidgetSnapshot(appContext))
             }.onFailure { err ->
                 AppLogger.w("Widget", "Failed to refresh ${javaClass.simpleName}", err)
             }
+        }
+    }
+
+    /**
+     * Renders every id from one shared [snapshot]; call on [widgetExecutor].
+     * Lets a fan-out load library + history once and share it across all
+     * placed widgets instead of re-reading storage per widget.
+     */
+    internal fun renderAll(
+        appContext: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        snapshot: WidgetSnapshot,
+    ) {
+        for (id in appWidgetIds) {
+            appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
         }
     }
 
@@ -368,7 +381,7 @@ internal fun initialTile(title: String, palette: SeriePalette, widthPx: Int, hei
  */
 internal object WidgetFanout {
 
-    private val providerClasses: List<Class<out AppWidgetProvider>> = listOf(
+    private val providerClasses: List<Class<out SerieeWidgetBase>> = listOf(
         AiringTodayWidgetProvider::class.java,
         CountdownWidgetProvider::class.java,
         WeeklyStatsWidgetProvider::class.java,
@@ -384,15 +397,25 @@ internal object WidgetFanout {
     )
 
     fun notifyChanged(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        for (cls in providerClasses) {
+        val appContext = context.applicationContext
+        val manager = AppWidgetManager.getInstance(appContext)
+        widgetExecutor.execute {
             runCatching {
-                val ids = manager.getAppWidgetIds(ComponentName(context, cls))
-                if (ids.isNotEmpty()) {
-                    cls.getDeclaredConstructor().newInstance().onUpdate(context, manager, ids)
+                // Load the full library + history once and share across every
+                // placed widget; no per-widget re-read or concurrent work.
+                val snapshot = loadWidgetSnapshot(appContext)
+                for (cls in providerClasses) {
+                    runCatching {
+                        val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
+                        if (ids.isNotEmpty()) {
+                            cls.getDeclaredConstructor().newInstance().renderAll(appContext, manager, ids, snapshot)
+                        }
+                    }.onFailure { err ->
+                        AppLogger.w("Widget", "Fan-out failed for ${cls.simpleName}", err)
+                    }
                 }
             }.onFailure { err ->
-                AppLogger.w("Widget", "Fan-out failed for ${cls.simpleName}", err)
+                AppLogger.w("Widget", "Fan-out failed to load snapshot", err)
             }
         }
     }

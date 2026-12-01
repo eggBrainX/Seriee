@@ -1,6 +1,7 @@
 package com.seriee.app.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,6 +14,18 @@ import com.seriee.app.ui.SeriePalette
 
 /** Widget 10 — ring progress toward the weekly episode goal. */
 class WeeklyGoalWidgetProvider : SerieeWidgetBase() {
+
+    /**
+     * Refresh only placed Weekly Goal widgets (not every widget). The weekly
+     * goal value only affects this provider, so a stepper change needn't fan
+     * out to the whole app.
+     */
+    fun notifyChanged(context: Context) {
+        val appContext = context.applicationContext
+        val manager = AppWidgetManager.getInstance(appContext)
+        val ids = manager.getAppWidgetIds(ComponentName(appContext, WeeklyGoalWidgetProvider::class.java))
+        enqueueUpdate(appContext, manager, ids)
+    }
 
     override fun render(
         context: Context,

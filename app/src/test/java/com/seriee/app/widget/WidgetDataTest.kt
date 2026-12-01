@@ -181,6 +181,18 @@ class WidgetDataTest {
     }
 
     @Test
+    fun randomPick_excludeIdRemovesCurrentPickForReroll() {
+        val items = listOf(
+            item("a", status = WatchStatus.PlanToWatch),
+            item("b", status = WatchStatus.PlanToWatch),
+        )
+        // Excluding the only other candidate leaves a single different pick.
+        assertEquals("b", WidgetData.randomPick(items, Random(42), excludeId = "a")?.id)
+        // Excluding everything yields null (caller falls back), never re-picks excluded.
+        assertNull(WidgetData.randomPick(listOf(item("a", status = WatchStatus.PlanToWatch)), Random(42), excludeId = "a"))
+    }
+
+    @Test
     fun continueWatching_prefersLatestActivity() {
         val stale = item(
             "stale", updatedAt = ts(LocalDate.of(2026, 12, 1)),
@@ -231,6 +243,56 @@ class WidgetDataTest {
         )
         val future = catchUpItem("future", airAt = now + 86_400_000L, watchedInSeason = 7)
         assertTrue(WidgetData.catchUp(listOf(old, watched, planned, future), now).isEmpty())
+    }
+
+    @Test
+    fun catchUp_findsRecentlyAiredUnwatchedWhenNextAiringHasAdvanced() {
+        // Refreshed production data: the just-aired episode is no longer in
+        // nextAirAt; nextAirAt points at the *next* scheduled episode.
+        val item = catchUpItem("due", airAt = now + 5 * 86_400_000L, watchedInSeason = 7, nextEpisode = 9)
+            .copy(
+                lastAiredEpisode = 8,
+                lastAiredEpisodeSeason = 1,
+                lastAiredAt = now - 2 * 86_400_000L,
+            )
+        assertEquals(listOf("due"), WidgetData.catchUp(listOf(item), now).map { it.id })
+    }
+
+    @Test
+    fun catchUp_doesNotAttributeNextScheduledEpisodeToCatchUpWindow() {
+        // No last-aired evidence: a future next airing must not count as aired.
+        val item = catchUpItem("upcoming", airAt = now + 86_400_000L, watchedInSeason = 8, nextEpisode = 9)
+        assertTrue(WidgetData.catchUp(listOf(item), now).isEmpty())
+    }
+
+    @Test
+    fun catchUp_excludesAlreadyWatchedLastAiredEpisode() {
+        val item = catchUpItem("watched", airAt = now + 5 * 86_400_000L, watchedInSeason = 8, nextEpisode = 9)
+            .copy(lastAiredEpisode = 8, lastAiredEpisodeSeason = 1, lastAiredAt = now - 86_400_000L)
+        assertTrue(WidgetData.catchUp(listOf(item), now).isEmpty())
+    }
+
+    @Test
+    fun catchUp_excludesLastAiredOlderThanWeek() {
+        val item = catchUpItem("old", airAt = null, watchedInSeason = 7)
+            .copy(lastAiredEpisode = 8, lastAiredEpisodeSeason = 1, lastAiredAt = now - 8 * 86_400_000L)
+        assertTrue(WidgetData.catchUp(listOf(item), now).isEmpty())
+    }
+
+    @Test
+    fun catchUp_excludesLastAiredNotYetAired() {
+        val item = catchUpItem("future", airAt = null, watchedInSeason = 7)
+            .copy(lastAiredEpisode = 8, lastAiredEpisodeSeason = 1, lastAiredAt = now + 86_400_000L)
+        assertTrue(WidgetData.catchUp(listOf(item), now).isEmpty())
+    }
+
+    @Test
+    fun catchUp_ordersByMostRecentlyAired() {
+        val a = catchUpItem("a", airAt = null, watchedInSeason = 7)
+            .copy(lastAiredEpisode = 8, lastAiredEpisodeSeason = 1, lastAiredAt = now - 3 * 86_400_000L)
+        val b = catchUpItem("b", airAt = null, watchedInSeason = 7)
+            .copy(lastAiredEpisode = 8, lastAiredEpisodeSeason = 1, lastAiredAt = now - 1 * 86_400_000L)
+        assertEquals(listOf("b", "a"), WidgetData.catchUp(listOf(a, b), now).map { it.id })
     }
 
     // ---------------------------------------------------------------

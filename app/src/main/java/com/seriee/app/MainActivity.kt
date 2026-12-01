@@ -122,8 +122,11 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingWidgetItem.value = widgetItemFrom(intent)
-        pendingWidgetDest.value = intent.getStringExtra(EXTRA_WIDGET_DEST)
+        // A new intent without widget extras must not clear an already-pending
+        // widget destination/item before SerieeApp has consumed it; only set
+        // values that are actually present (consumption clears them).
+        widgetItemFrom(intent)?.let { pendingWidgetItem.value = it }
+        intent.getStringExtra(EXTRA_WIDGET_DEST)?.let { pendingWidgetDest.value = it }
     }
 
     /** Reads a `seriee://item/<id>` deep link from a widget row tap. */

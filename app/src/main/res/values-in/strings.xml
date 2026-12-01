@@ -339,14 +339,14 @@
     <string name="widget_stats_description">Episode, durasi tonton, dan streak minggu ini</string>
     <string name="widget_stats_title">Minggu ini</string>
     <string name="widget_stats_empty">Belum ada tontonan minggu ini</string>
-    <string name="widget_stats_streak">🔥 Streak %1$d hari</string>
+    <string name="widget_stats_streak">Streak %1$d hari</string>
     <string name="widget_duration_hm">%1$d j %2$d m ditonton</string>
     <string name="widget_duration_m">%1$d mnt ditonton</string>
 
     <string name="widget_random_description">Pilihan acak dari Rencana Tontonmu</string>
     <string name="widget_random_title">Pilihan acak</string>
     <string name="widget_random_from">Dari Rencana Tontonmu</string>
-    <string name="widget_random_roll">🎲 Putar dadu</string>
+    <string name="widget_random_roll">Putar dadu</string>
     <string name="widget_random_empty">Rencana Tontonmu kosong</string>
 
     <string name="widget_continue_description">Lanjutkan judul yang terakhir kamu tonton</string>

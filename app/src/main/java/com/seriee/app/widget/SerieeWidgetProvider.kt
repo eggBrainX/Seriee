@@ -85,8 +85,9 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun notifyChanged(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SerieeWidgetProvider::class.java))
+            // Keep the shared daily refresh armed regardless of which widgets are placed.
+            scheduleRefresh(context)
             if (ids.isNotEmpty()) {
-                scheduleRefresh(context)
                 enqueueUpdate(context, manager, ids)
             }
             // A data change refreshes every placed feature widget too.

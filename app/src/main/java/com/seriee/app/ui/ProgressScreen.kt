@@ -69,6 +69,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 import com.seriee.app.widget.SerieeWidgetProvider
+import com.seriee.app.widget.WeeklyGoalWidgetProvider
 
 @Composable
 fun ProgressScreen(
@@ -725,7 +726,7 @@ private fun WeeklyGoalRow() {
         if (clamped == goal) return
         goal = clamped
         SerieeRepository(context).saveWeeklyGoal(clamped)
-        SerieeWidgetProvider.notifyChanged(context)
+        WeeklyGoalWidgetProvider().notifyChanged(context)
     }
     Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
         Text(

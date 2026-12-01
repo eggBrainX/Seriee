@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,5 +129,39 @@ class AiringRefresherTest {
         assertEquals(9, out.nextEpisode)
         assertEquals(7, out.currentEp)
         assertEquals(NOW, out.airingCheckedAt)
+    }
+
+    @Test
+    fun `an overdue stored next airing is reconstructed as the last aired episode`() {
+        // Stored before the airing; refresh runs after it, source advances next*.
+        val airedAt = NOW - 3_600_000L
+        val item = aniItem("1").copy(
+            nextEpisode = 8, nextEpisodeSeason = 1, nextAirAt = airedAt,
+        )
+        // Source now reports episode 9 as the next future airing.
+        val applied = AiringApply.apply(
+            listOf(item),
+            AiringRefreshResult(mapOf("1" to info(nextEpisode = 9, nextAirAt = NOW + 86_400_000)), NOW),
+        )
+        val out = applied.items.single()
+        // next airing advanced...
+        assertEquals(9, out.nextEpisode)
+        assertEquals(NOW + 86_400_000, out.nextAirAt)
+        // ...and the episode that just aired is recorded.
+        assertEquals(8, out.lastAiredEpisode)
+        assertEquals(1, out.lastAiredEpisodeSeason)
+        assertEquals(airedAt, out.lastAiredAt)
+    }
+
+    @Test
+    fun `a future stored next airing is not treated as already aired`() {
+        val item = aniItem("1").copy(nextEpisode = 8, nextEpisodeSeason = 1, nextAirAt = NOW + 86_400_000)
+        val applied = AiringApply.apply(
+            listOf(item),
+            AiringRefreshResult(mapOf("1" to info(nextEpisode = 8, nextAirAt = NOW + 86_400_000)), NOW),
+        )
+        val out = applied.items.single()
+        assertNull(out.lastAiredAt)
+        assertNull(out.lastAiredEpisode)
     }
 }

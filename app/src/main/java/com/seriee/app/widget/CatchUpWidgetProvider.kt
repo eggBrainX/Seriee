@@ -66,10 +66,12 @@ class CatchUpWidgetProvider : SerieeWidgetBase() {
             views.setTextColor(titleIds[i], palette.text.toArgb())
             views.setTextColor(subIds[i], palette.muted.toArgb())
             views.setTextViewText(titleIds[i], item.title)
+            val airedEpisode = item.lastAiredEpisode ?: item.nextEpisode ?: 0
+            val airedAt = item.lastAiredAt ?: item.nextAirAt ?: System.currentTimeMillis()
             val sub = context.getString(
                 R.string.widget_catchup_row,
-                item.nextEpisode ?: 0,
-                weekdayFormat.format(Date(item.nextAirAt ?: System.currentTimeMillis())),
+                airedEpisode,
+                weekdayFormat.format(Date(airedAt)),
             )
             views.setTextViewText(subIds[i], sub)
             views.setContentDescription(rowIds[i], context.getString(R.string.widget_row_description, item.title, sub))

@@ -172,9 +172,13 @@ object WidgetData {
     // 4. Random pick
     // ------------------------------------------------------------------
 
-    /** A random Plan to Watch title, or null when the plan list is empty. */
-    fun randomPick(items: List<MediaItem>, random: Random = Random.Default): MediaItem? =
-        items.filter { it.status == WatchStatus.PlanToWatch }.randomOrNull(random)
+    /**
+     * A random Plan to Watch title, or null when the plan list is empty.
+     * [excludeId], when set, removes that title so a re-roll can pick a
+     * *different* one when possible; [random] is used once (no re-seeding).
+     */
+    fun randomPick(items: List<MediaItem>, random: Random = Random.Default, excludeId: String? = null): MediaItem? =
+        items.filter { it.status == WatchStatus.PlanToWatch && it.id != excludeId }.randomOrNull(random)
 
     fun planToWatch(items: List<MediaItem>): List<MediaItem> =
         items.filter { it.status == WatchStatus.PlanToWatch }
@@ -207,26 +211,54 @@ object WidgetData {
     // ------------------------------------------------------------------
 
     /**
-     * Watching titles whose next episode aired within the last 7 days and is
-     * still unwatched: [MediaItem.nextAirAt] is in the past week,
-     * [MediaItem.nextEpisode] exists and sits beyond the user's progress in
-     * that season, and the title can still advance via +1. Most recent first.
+     * Watching titles with an episode that **aired within the last 7 days**
+     * and is still unwatched, and the title can still advance via +1.
+     * Most recent first.
+     *
+     * The aired episode is the *previously aired* one, not the next scheduled
+     * one: [MediaItem.nextAirAt] is the **smallest future** airtime, so after
+     * an airing it points at the following episode (or is null). We use
+     * [MediaItem.lastAiredAt]/[MediaItem.lastAiredEpisode], reconstructed when
+     * airing data refreshes, and fall back to a stale stored `nextAirAt`
+     * (already in the past) for items not yet re-fetched. A *future*
+     * `nextAirAt` is never treated as evidence an episode already aired.
      */
     fun catchUp(items: List<MediaItem>, now: Long): List<MediaItem> {
         val weekAgo = now - 7L * 86_400_000L
         return items
             .filter { it.status == WatchStatus.Watching }
-            .filter { item ->
-                val airAt = item.nextAirAt ?: return@filter false
-                if (airAt >= now || airAt < weekAgo) return@filter false
-                val next = item.nextEpisode ?: return@filter false
+            .mapNotNull { item -> airedEpisodeOf(item, now)?.let { item to it } }
+            .filter { (_, aired) -> aired.airAt in weekAgo until now }
+            .filter { (item, aired) ->
                 if (!EpisodeProgressRules.canIncrement(item)) return@filter false
-                val seasonNumber = item.nextEpisodeSeason ?: item.season
-                val season = item.effectiveSeasons.firstOrNull { it.number == seasonNumber }
+                val season = item.effectiveSeasons.firstOrNull { it.number == aired.season }
                 val watchedInSeason = season?.currentEp ?: item.currentEp
-                watchedInSeason < next
+                watchedInSeason < aired.episode
             }
-            .sortedByDescending { it.nextAirAt }
+            .sortedByDescending { it.second.airAt }
+            .map { it.first }
+    }
+
+    /** One already-aired episode: which season/number, and when it aired. */
+    private data class AiredEpisode(val season: Int, val episode: Int, val airAt: Long)
+
+    /**
+     * The most recently aired episode for [item], or null when none is known.
+     * Prefers reconstructed [MediaItem.lastAiredAt]; otherwise a legacy
+     * stale `nextAirAt`/`nextEpisode` pair that is already in the past.
+     */
+    private fun airedEpisodeOf(item: MediaItem, now: Long): AiredEpisode? {
+        val lastAiredAt = item.lastAiredAt
+        val lastAiredEpisode = item.lastAiredEpisode
+        if (lastAiredEpisode != null && lastAiredAt != null && lastAiredAt <= now) {
+            return AiredEpisode(item.lastAiredEpisodeSeason ?: item.season, lastAiredEpisode, lastAiredAt)
+        }
+        val nextAirAt = item.nextAirAt
+        val nextEpisode = item.nextEpisode
+        if (nextEpisode != null && nextAirAt != null && nextAirAt < now) {
+            return AiredEpisode(item.nextEpisodeSeason ?: item.season, nextEpisode, nextAirAt)
+        }
+        return null
     }
 
     // ------------------------------------------------------------------
