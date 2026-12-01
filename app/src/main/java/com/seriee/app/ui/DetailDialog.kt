@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -81,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.seriee.app.R
 import com.seriee.app.data.AiringRules
+import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.Season
@@ -384,123 +389,226 @@ fun DetailDialog(
                     }
                 }
 
-                if (item.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item.tags.forEach { tag ->
-                            GenreTagBadge(tag)
+                // Middle band: tags, episode ratings, rewatch and lists on the
+                // left; when the Notifications & Sharing section also has content,
+                // it moves into the empty space beside them (two columns) instead
+                // of stretching the sheet below everything else.
+                val hasSharingSection = onToggleNotificationsMuted != null || onUpdateShareComment != null
+                val bandSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                val hasBandLeft = item.tags.isNotEmpty() ||
+                    (item.type == MediaType.Series && onEpisodeRating != null &&
+                        bandSeason != null && bandSeason.currentEp > 0) ||
+                    (item.status == WatchStatus.Completed && onAddRewatch != null) ||
+                    onToggleList != null
+                val twoColumnBand = hasSharingSection && hasBandLeft
+
+                val bandLeft: @Composable () -> Unit = {
+                    if (item.tags.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item.tags.forEach { tag ->
+                                GenreTagBadge(tag)
+                            }
                         }
                     }
-                }
 
-                // F1: per-episode ratings & notes for the selected season.
-                if (item.type == MediaType.Series && onEpisodeRating != null) {
-                    val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                    if (activeSeason != null && activeSeason.currentEp > 0) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            stringResource(R.string.detail_episode_rating_title, activeSeason.number),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.text
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        (1..activeSeason.currentEp).forEach { ep ->
-                            val key = episodeKey(activeSeason.number, ep)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "E$ep",
-                                    fontSize = 12.sp,
-                                    color = p.muted,
-                                    modifier = Modifier.width(34.dp)
+                    // F1: per-episode ratings & notes for the selected season.
+                    if (item.type == MediaType.Series && onEpisodeRating != null) {
+                        val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                        if (activeSeason != null && activeSeason.currentEp > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                stringResource(R.string.detail_episode_rating_title, activeSeason.number),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.text
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            var ratedOnly by remember(item.id, activeSeason.number) { mutableStateOf(false) }
+                            val ratedEpisodes = (1..activeSeason.currentEp).filter { ep ->
+                                (item.episodeRatings[episodeKey(activeSeason.number, ep)] ?: 0) > 0
+                            }.toSet()
+                            val displayedEpisodes = EpisodeProgressRules.visibleEpisodes(
+                                activeSeason.currentEp, ratedEpisodes, ratedOnly
+                            )
+                            var jumpText by remember(item.id, activeSeason.number) { mutableStateOf("") }
+                            var pendingJumpEpisode by remember(item.id, activeSeason.number) {
+                                mutableStateOf<Int?>(null)
+                            }
+                            // Start on the most recent episode: that is the one
+                            // most likely to be (re)rated.
+                            val ratingListState = remember(item.id, activeSeason.number) {
+                                LazyListState(
+                                    firstVisibleItemIndex = (displayedEpisodes.size - 1).coerceAtLeast(0)
                                 )
-                                StarRatingBar(
-                                    rating = item.episodeRatings[key] ?: 0,
-                                    onRatingChange = { r -> onEpisodeRating(activeSeason.number, ep, r) },
-                                    starSize = 18.dp,
-                                    showLabel = false
-                                )
-                                if (onEpisodeNote != null) {
-                                    TextButton(onClick = { noteEditTarget = activeSeason.number to ep }) {
-                                        Text(
-                                            stringResource(
-                                                if (item.episodeNotes[key].isNullOrBlank()) R.string.detail_note_short
-                                                else R.string.detail_note_saved
-                                            ),
-                                            fontSize = 12.sp
-                                        )
+                            }
+                            LaunchedEffect(displayedEpisodes, pendingJumpEpisode) {
+                                val target = pendingJumpEpisode
+                                if (target != null) {
+                                    val index = displayedEpisodes.indexOf(target)
+                                    if (index >= 0) {
+                                        ratingListState.animateScrollToItem(index)
+                                        pendingJumpEpisode = null
                                     }
                                 }
                             }
-                            item.episodeNotes[key]?.takeIf { it.isNotBlank() }?.let { note ->
-                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = 34.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = jumpText,
+                                    onValueChange = { jumpText = it.filter { ch -> ch.isDigit() } },
+                                    label = { Text(stringResource(R.string.episode_jump_hint)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            val target = jumpText.toIntOrNull()
+                                                ?.coerceIn(1, activeSeason.currentEp)
+                                            if (target != null) {
+                                                // A jump target hidden by the filter
+                                                // turns the filter off, then scrolls
+                                                // once the full list is back.
+                                                if (ratedOnly && target !in ratedEpisodes) {
+                                                    ratedOnly = false
+                                                }
+                                                pendingJumpEpisode = target
+                                            }
+                                        }
+                                    ),
+                                    modifier = Modifier.width(132.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = p.primary,
+                                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                                        focusedTextColor = p.text,
+                                        unfocusedTextColor = p.text
+                                    )
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                FilterChip(
+                                    label = stringResource(R.string.episode_rated_only),
+                                    selected = ratedOnly,
+                                    onClick = { ratedOnly = !ratedOnly }
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            if (ratedOnly && displayedEpisodes.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.episode_none_rated),
+                                    fontSize = 12.sp,
+                                    color = p.muted
+                                )
+                            } else {
+                                LazyColumn(
+                                    state = ratingListState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 264.dp)
+                                ) {
+                                    items(displayedEpisodes, key = { it }) { ep ->
+                                        val key = episodeKey(activeSeason.number, ep)
+                                        Column {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "E$ep",
+                                                    fontSize = 12.sp,
+                                                    color = p.muted,
+                                                    modifier = Modifier.width(34.dp)
+                                                )
+                                                StarRatingBar(
+                                                    rating = item.episodeRatings[key] ?: 0,
+                                                    onRatingChange = { r -> onEpisodeRating(activeSeason.number, ep, r) },
+                                                    starSize = 18.dp,
+                                                    showLabel = false
+                                                )
+                                                if (onEpisodeNote != null) {
+                                                    TextButton(onClick = { noteEditTarget = activeSeason.number to ep }) {
+                                                        Text(
+                                                            stringResource(
+                                                                if (item.episodeNotes[key].isNullOrBlank()) R.string.detail_note_short
+                                                                else R.string.detail_note_saved
+                                                            ),
+                                                            fontSize = 12.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            item.episodeNotes[key]?.takeIf { it.isNotBlank() }?.let { note ->
+                                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = 34.dp))
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
 
-                // F1: rewatch counter for completed titles.
-                if (item.status == WatchStatus.Completed && onAddRewatch != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.detail_rewatch_count, item.rewatchCount),
-                            fontSize = 13.sp,
-                            color = p.text,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onAddRewatch) {
-                            Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
-                        }
-                    }
-                }
-
-                // F6: custom lists membership.
-                if (onToggleList != null && (allListNames.isNotEmpty() || item.lists.isNotEmpty())) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
-                            FilterChip(
-                                label = name,
-                                selected = item.lists.any { it.equals(name, ignoreCase = true) },
-                                onClick = { onToggleList(name) }
+                    // F1: rewatch counter for completed titles.
+                    if (item.status == WatchStatus.Completed && onAddRewatch != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.detail_rewatch_count, item.rewatchCount),
+                                fontSize = 13.sp,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        TextButton(onClick = { newListOpen = true }) {
-                            Text(stringResource(R.string.detail_new_list_short), fontSize = 13.sp)
-                        }
-                    }
-                } else if (onToggleList != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.detail_my_lists),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.text,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { newListOpen = true }) {
-                            Text(stringResource(R.string.detail_create_list), fontSize = 13.sp)
+                            TextButton(onClick = onAddRewatch) {
+                                Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
+                            }
                         }
                     }
+
+                    // F6: custom lists membership.
+                    if (onToggleList != null && (allListNames.isNotEmpty() || item.lists.isNotEmpty())) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
+                                FilterChip(
+                                    label = name,
+                                    selected = item.lists.any { it.equals(name, ignoreCase = true) },
+                                    onClick = { onToggleList(name) }
+                                )
+                            }
+                            TextButton(onClick = { newListOpen = true }) {
+                                Text(stringResource(R.string.detail_new_list_short), fontSize = 13.sp)
+                            }
+                        }
+                    } else if (onToggleList != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.detail_my_lists),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { newListOpen = true }) {
+                                Text(stringResource(R.string.detail_create_list), fontSize = 13.sp)
+                            }
+                        }
+                    }
+
                 }
 
                 // Vetro P2a + P1a: per-title notification mute and share card.
-                if (onToggleNotificationsMuted != null || onUpdateShareComment != null) {
-                    Spacer(Modifier.height(16.dp))
+                // In the narrow (two-column) layout the Save / Share Card row
+                // stacks vertically so both actions fit the column width.
+                val bandSharing: @Composable (Boolean) -> Unit = { narrow ->
                     SectionTitle(stringResource(R.string.vetro_section_title))
 
                     if (onToggleNotificationsMuted != null) {
@@ -586,17 +694,9 @@ fun DetailDialog(
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    onClick = { onUpdateShareComment(shareCommentDraft) }
-                                ) {
-                                    Text(stringResource(R.string.save), fontSize = 12.sp)
-                                }
+                            if (narrow) {
                                 Button(
+                                    modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         onUpdateShareComment(shareCommentDraft)
                                         val snapshot = item.copy(
@@ -628,8 +728,75 @@ fun DetailDialog(
                                 ) {
                                     Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
                                 }
+                                TextButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { onUpdateShareComment(shareCommentDraft) }
+                                ) {
+                                    Text(stringResource(R.string.save), fontSize = 12.sp)
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = { onUpdateShareComment(shareCommentDraft) }
+                                    ) {
+                                        Text(stringResource(R.string.save), fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onUpdateShareComment(shareCommentDraft)
+                                            val snapshot = item.copy(
+                                                shareComment = shareCommentDraft.trim().take(52)
+                                            )
+                                            sharePreparing = true
+                                            shareScope.launch {
+                                                try {
+                                                    sharePreview = prepareShareCard(
+                                                        context, snapshot, "", shareMode
+                                                    )
+                                                } catch (t: Exception) {
+                                                    if (t is CancellationException) throw t
+                                                    AppLogger.w(
+                                                        "ShareCard",
+                                                        "Could not prepare the share card",
+                                                        t
+                                                    )
+                                                } finally {
+                                                    sharePreparing = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !sharePreparing,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = p.primary,
+                                            contentColor = p.onAccent
+                                        )
+                                    ) {
+                                        Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
+                                    }
+                                }
                             }
                         }
+                    }
+                }
+
+                if (twoColumnBand) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(Modifier.weight(1.15f)) { bandLeft() }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) { bandSharing(true) }
+                    }
+                } else {
+                    bandLeft()
+                    if (hasSharingSection) {
+                        Spacer(Modifier.height(16.dp))
+                        bandSharing(false)
                     }
                 }
 
