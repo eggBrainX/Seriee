@@ -264,7 +264,12 @@ fun DetailDialog(
                             item.title,
                             fontSize = 20.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
-                            color = p.text
+                            color = p.text,
+                            modifier = if (onToggleNotificationsMuted != null) {
+                                Modifier.padding(end = 44.dp)
+                            } else {
+                                Modifier
+                            }
                         )
                         Spacer(Modifier.height(6.dp))
                         FlowRow(
@@ -411,38 +416,6 @@ fun DetailDialog(
                             labelBelow = true
                         )
                     }
-                    // Per-title notification mute lives in the header now: a
-                    // bell at the top-right corner, with a toast confirming
-                    // the new state on every tap.
-                    if (onToggleNotificationsMuted != null) {
-                        Spacer(Modifier.width(8.dp))
-                        val muteToastText = stringResource(
-                            if (item.notificationsMuted) R.string.detail_notifications_on
-                            else R.string.detail_notifications_muted
-                        )
-                        Box(
-                            Modifier
-                                .align(Alignment.Top)
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(p.chip)
-                                .clickable {
-                                    Toast.makeText(context, muteToastText, Toast.LENGTH_SHORT).show()
-                                    onToggleNotificationsMuted()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
-                                contentDescription = stringResource(
-                                    if (item.notificationsMuted) R.string.detail_notifications_muted
-                                    else R.string.detail_notifications_on
-                                ),
-                                tint = if (item.notificationsMuted) p.muted else p.reminder,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
                 }
 
                 // Share Card entry point: a compact pill in the empty
@@ -473,6 +446,42 @@ fun DetailDialog(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
+                        )
+                    }
+                }
+
+                // Per-title notification mute lives in the header now: a
+                // bell overlaid at the card's top-right corner, with a toast
+                // confirming the new state on every tap. It is an overlay so
+                // it takes no layout space: the title column spans the card's
+                // full width and the Alarm reminder pill's right edge lines
+                // up with the Share Card pill's.
+                if (onToggleNotificationsMuted != null) {
+                    val muteToastText = stringResource(
+                        if (item.notificationsMuted) R.string.detail_notifications_on
+                        else R.string.detail_notifications_muted
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(p.chip)
+                            .clickable {
+                                Toast.makeText(context, muteToastText, Toast.LENGTH_SHORT).show()
+                                onToggleNotificationsMuted()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
+                            contentDescription = stringResource(
+                                if (item.notificationsMuted) R.string.detail_notifications_muted
+                                else R.string.detail_notifications_on
+                            ),
+                            tint = if (item.notificationsMuted) p.muted else p.reminder,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

@@ -22,7 +22,8 @@ dialog is generated from the `changelog_*` strings in
   now opens as a popup from an **Alarm reminder** button in the title
   card, whose label alternates between the airing countdown and its
   name every few seconds. The Alarm reminder and Share Card buttons
-  share one width, and **Finish Season** is now a compact pill. The
+  share one width and align on the right edge of the title card, and
+  **Finish Season** is now a compact pill. The
   old Seasons cards are gone: the season rating and **Finish Season**
   now live in the Episodes section under the episode grid, and the
   section header shows the selected season's progress.
