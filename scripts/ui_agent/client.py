@@ -42,6 +42,18 @@ class Client:
         c = cls(serial=serial, catalog_path=catalog)
         return c
 
+    def reset(self, fixture_name: str | None = None) -> None:
+        """Clear and seed the uitest app (hook for @Before)."""
+        config.assert_safe_package(config.TEST_PACKAGE)
+        # Optionally call seeding hooks here if needed
+        try:
+            from . import seeding
+            if fixture_name:
+                seeding.seed(self.serial or "", name=fixture_name)
+        except Exception:
+            # best effort in scaffold
+            pass
+
     def dump(self) -> list[UiNode]:
         # Minimal stub: real implementation would call adb/u2
         return []

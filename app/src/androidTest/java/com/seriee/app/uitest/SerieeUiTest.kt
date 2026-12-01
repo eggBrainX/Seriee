@@ -25,7 +25,7 @@ abstract class SerieeUiTest {
     }
 
     protected fun seedFixture(name: String?) {
-        // no-op in this task (Task 5 replaces it)
+        FixtureSeeder.seed(name)
     }
 
     @Before
