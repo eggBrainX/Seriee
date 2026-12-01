@@ -30,7 +30,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** Everything a widget render needs, loaded once per update pass. */
-internal data class WidgetSnapshot(
+data class WidgetSnapshot(
     val items: List<MediaItem>,
     val history: List<WatchEvent>,
     val palette: SeriePalette,

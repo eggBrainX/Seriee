@@ -5,7 +5,7 @@ import android.content.Context
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.R
-import java.text.DateFormat
+import android.text.format.DateFormat
 import java.util.Date
 
 /** Widget 2 — countdown to the soonest upcoming release. */
