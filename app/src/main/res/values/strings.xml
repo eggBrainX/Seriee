@@ -62,6 +62,11 @@
     <string name="movie_watched">Watched</string>
     <string name="movie_not_watched">Not watched</string>
     <string name="add_one_episode">Add 1 episode</string>
+    <string name="remove_one_episode">Remove one episode</string>
+    <string name="lock_progress">Lock progress buttons</string>
+    <string name="unlock_progress">Unlock progress buttons</string>
+    <string name="progress_updated">Progress updated</string>
+    <string name="undo">Undo</string>
     <string name="completed">Completed</string>
     <string name="reminder">Reminder</string>
 

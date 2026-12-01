@@ -58,6 +58,11 @@
     <string name="movie_watched">Sudah ditonton</string>
     <string name="movie_not_watched">Belum ditonton</string>
     <string name="add_one_episode">Tambah 1 episode</string>
+    <string name="remove_one_episode">Kurangi satu episode</string>
+    <string name="lock_progress">Kunci tombol progres</string>
+    <string name="unlock_progress">Buka kunci tombol progres</string>
+    <string name="progress_updated">Progres diperbarui</string>
+    <string name="undo">Urungkan</string>
     <string name="completed">Selesai</string>
     <string name="reminder">Pengingat</string>
 
