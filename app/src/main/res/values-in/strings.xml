@@ -119,6 +119,7 @@
     <string name="schedule_and_reminder">Jadwal Tayang &amp; Pengingat</string>
     <string name="reminder_alarm_on">Alarm Pengingat Aktif</string>
     <string name="reminder_alarm_off">Alarm Pengingat Mati</string>
+    <string name="alarm_reminder_button">Pengingat alarm</string>
     <string name="calendar">Kalender</string>
     <string name="tap_to_change_release_calendar">Ketuk untuk ubah tanggal rilis di kalender</string>
     <string name="turn_off_alarm">Matikan Alarm</string>
@@ -251,6 +252,8 @@
     <string name="api_key_saved_hint">Kunci tersimpan — ketuk ikon mata untuk melihat</string>
     <string name="api_key_visible">Terlihat</string>
     <string name="description_label">Deskripsi</string>
+    <string name="description_more">Selengkapnya</string>
+    <string name="description_less">Tutup</string>
     <string name="add_season">Tambah Season</string>
     <string name="season_number_label">Season %1$d</string>
     <string name="pick_folder">Pilih Folder</string>
@@ -756,7 +759,7 @@
     <string name="notification_centre_airing">Sedang tayang &amp; episode berikutnya</string>
     <string name="notification_centre_quiet">Pengingat senyap</string>
     <string name="notification_centre_empty">Belum ada apa-apa. Judul yang sedang tayang dan judul yang lama kamu jeda akan muncul di sini.</string>
-    <string name="vetro_section_title">Notifikasi &amp; Berbagi</string>
+    <string name="vetro_section_title">Berbagi</string>
     <string name="detail_notifications_muted">Notifikasi judul ini dibisukan</string>
     <string name="detail_notifications_on">Notifikasi judul ini aktif</string>
     <string name="detail_notifications_desc">Judul yang dibisukan dilewati pengingat dan pusat notifikasi.</string>
@@ -834,11 +837,13 @@
 
     <!-- Teks UI yang dulu ditulis langsung di kode. -->
     <string name="detail_episode_rating_title">Rating Episode • Season %1$d</string>
+    <string name="episodes_section_title">Episode</string>
     <string name="detail_note_short">Catatan</string>
     <string name="detail_note_saved">Catatan ✓</string>
     <string name="detail_rewatch_count">Ditonton ulang: %1$d×</string>
     <string name="detail_rewatch_add">+ Tonton ulang</string>
     <string name="detail_my_lists">Daftar Saya</string>
+    <string name="add_to_list">Tambah ke list</string>
     <string name="detail_new_list_short">+ Baru</string>
     <string name="detail_create_list">+ Buat Daftar</string>
     <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>

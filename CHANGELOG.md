@@ -11,6 +11,24 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Detail view layout**: the detail view is one tidy single column.
+  The title card carries a mute bell in its top-right corner, a
+  **Share Card** button at its bottom-right (opening a popup with the
+  thought bubble and the style picker) and an **Alarm reminder**
+  button whose label alternates between the airing countdown and its
+  name every few seconds, opening the schedule & reminder popup; the
+  two buttons share one width and a right edge. The title's rating
+  now sits under the poster, and tapping the poster opens a large
+  preview of it. Long descriptions collapse to a few lines behind a
+  More/Less toggle. The Episodes section opens with a chip header —
+  the season's progress, an **Add to list** chip that opens the
+  custom-list popup, and the season switcher — above a grid of round
+  episode buttons paged 20 at a time with a < range / total > pager.
+  The old Seasons cards, the season rating row and the **Finish
+  Season** button are gone (tapping the last episode button finishes
+  a season). The two title-card buttons now stack snugly on the right,
+  and the rating stars span exactly the poster's width with the rating
+  label centred beneath them.
 - **Quick status change**: tap the status chip in a title's detail view, or
   long-press its card in the Library, to switch between Watching, Completed,
   Plan to Watch, Coming Soon, On Hold and Dropped without opening the full

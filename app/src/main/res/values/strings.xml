@@ -123,6 +123,7 @@
     <string name="schedule_and_reminder">Release Schedule &amp; Reminder</string>
     <string name="reminder_alarm_on">Reminder Alarm On</string>
     <string name="reminder_alarm_off">Reminder Alarm Off</string>
+    <string name="alarm_reminder_button">Alarm reminder</string>
     <string name="calendar">Calendar</string>
     <string name="tap_to_change_release_calendar">Tap to change release date on calendar</string>
     <string name="turn_off_alarm">Turn Off Alarm</string>
@@ -253,6 +254,8 @@
     <string name="api_key_saved_hint">Key saved — tap eye to reveal</string>
     <string name="api_key_visible">Visible</string>
     <string name="description_label">Description</string>
+    <string name="description_more">More</string>
+    <string name="description_less">Less</string>
     <string name="add_season">Add Season</string>
     <string name="season_number_label">Season %1$d</string>
     <string name="pick_folder">Pick Folder</string>
@@ -782,7 +785,7 @@
     <string name="notification_centre_airing">Airing &amp; upcoming episodes</string>
     <string name="notification_centre_quiet">Quiet reminders</string>
     <string name="notification_centre_empty">Nothing here yet. Airing titles and titles you paused a while ago will show up here.</string>
-    <string name="vetro_section_title">Notifications &amp; Sharing</string>
+    <string name="vetro_section_title">Sharing</string>
     <string name="detail_notifications_muted">Notifications muted for this title</string>
     <string name="detail_notifications_on">Notifications on for this title</string>
     <string name="detail_notifications_desc">Muted titles are skipped by reminders and the notification centre.</string>
@@ -860,11 +863,13 @@
 
     <!-- Localized UI text that used to be hardcoded. -->
     <string name="detail_episode_rating_title">Episode ratings • Season %1$d</string>
+    <string name="episodes_section_title">Episodes</string>
     <string name="detail_note_short">Note</string>
     <string name="detail_note_saved">Note ✓</string>
     <string name="detail_rewatch_count">Rewatched: %1$d×</string>
     <string name="detail_rewatch_add">+ Rewatch</string>
     <string name="detail_my_lists">My Lists</string>
+    <string name="add_to_list">Add to list</string>
     <string name="detail_new_list_short">+ New</string>
     <string name="detail_create_list">+ Create List</string>
     <string name="detail_note_dialog_title">Note S%1$dE%2$d</string>
