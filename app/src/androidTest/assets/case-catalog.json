@@ -1,0 +1,344 @@
+[
+  {
+    "id": "onboarding.first_run",
+    "area": "Onboarding",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "onboarding.skip_persists",
+    "area": "Onboarding",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "progress.add_title",
+    "area": "Progress",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "progress.advance_episode",
+    "area": "Progress",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "progress.complete_last_episode",
+    "area": "Progress",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "progress.streak",
+    "area": "Progress",
+    "tags": ["full", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "library.search",
+    "area": "Library",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "library.filter_status",
+    "area": "Library",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "library.sort",
+    "area": "Library",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "library.grid_list",
+    "area": "Library",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "library.favorite",
+    "area": "Library",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "media.add",
+    "area": "Manage media",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "media.edit",
+    "area": "Manage media",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "media.delete",
+    "area": "Manage media",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "media.duplicate_guard",
+    "area": "Manage media",
+    "tags": ["full", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "insights.metrics",
+    "area": "Insights",
+    "tags": ["full", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "insights.clear_history_keeps_library",
+    "area": "Insights",
+    "tags": ["full", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "reminder.create_preset",
+    "area": "Reminders",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "reminder.test_alarm",
+    "area": "Reminders",
+    "tags": ["full", "boundary"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "reminder.skip_past",
+    "area": "Reminders",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "backup.export",
+    "area": "Backup & restore",
+    "tags": ["full", "picker", "boundary"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "backup.import_merge",
+    "area": "Backup & restore",
+    "tags": ["full", "picker", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "backup.import_replace",
+    "area": "Backup & restore",
+    "tags": ["full", "picker", "seeded"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "import.mal_xml",
+    "area": "Collection import",
+    "tags": ["full", "picker", "fixture"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "import.anilist_username",
+    "area": "Collection import",
+    "tags": ["network", "opt-in"],
+    "default_enabled": false,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "themes.appearance",
+    "area": "Themes",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "themes.style_variants",
+    "area": "Themes",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "themes.theme_studio_basics",
+    "area": "Themes",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "language.switch",
+    "area": "Language",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "about.changelog",
+    "area": "About",
+    "tags": ["smoke"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "about.report_bug",
+    "area": "About",
+    "tags": ["full", "boundary"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "share_card.modes",
+    "area": "Share card (WIP)",
+    "tags": ["full", "boundary"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "applock.enable_disable",
+    "area": "App lock",
+    "tags": ["opt-in", "manual", "biometric"],
+    "default_enabled": false,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "applock.prompt_on_resume",
+    "area": "App lock",
+    "tags": ["opt-in", "manual", "biometric"],
+    "default_enabled": false,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "widget.add_and_refresh",
+    "area": "Widget",
+    "tags": ["opt-in", "manual", "launcher"],
+    "default_enabled": false,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "discover.search",
+    "area": "Discover",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "calendar.view_and_jump",
+    "area": "Calendar",
+    "tags": ["full"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  },
+  {
+    "id": "pdf.export",
+    "area": "PDF export",
+    "tags": ["full", "picker", "boundary"],
+    "default_enabled": true,
+    "setup": null,
+    "steps": [],
+    "assertions": []
+  }
+]

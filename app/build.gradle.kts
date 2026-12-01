@@ -60,6 +60,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // AGP only creates androidTest tasks for this build type. Point it at the
+    // isolated uiTest variant so `connectedUiTestAndroidTest` targets
+    // com.seriee.app.uitest, never the production com.seriee.app package.
+    testBuildType = "uiTest"
+
     buildTypes {
         debug {
             // Use the shared debug.keystore when it is committed; otherwise fall
