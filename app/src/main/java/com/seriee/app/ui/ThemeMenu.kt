@@ -1,5 +1,8 @@
 package com.seriee.app.ui
 
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.WindowManager
 import android.widget.Toast
 
 import androidx.activity.compose.BackHandler
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -54,10 +58,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +80,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,8 +91,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.fragment.app.FragmentActivity
 import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
@@ -201,6 +213,89 @@ fun SerieeThemeMenu(
     }
 }
 
+/** Backdrop treatment for the overflow popup, following the active theme's character. */
+private data class OverflowBackdropSpec(
+    val blurRadius: Dp,
+    val dimAmount: Float,
+    val cardAlpha: Float,
+    val shape: RoundedCornerShape
+)
+
+private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
+    // Frost: the strongest blur, and the card itself turns translucent so the
+    // frosted backdrop shows through it.
+    p.isGlass -> OverflowBackdropSpec(
+        blurRadius = 28.dp,
+        dimAmount = 0.10f,
+        cardAlpha = 0.85f,
+        shape = RoundedCornerShape(24.dp)
+    )
+    // Metro is flat by character: no blur, square corners, a plain dim instead.
+    p.isMetro -> OverflowBackdropSpec(
+        blurRadius = 0.dp,
+        dimAmount = 0.45f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(0.dp)
+    )
+    // Neo-Brutalism is flat and solid too: no blur, its usual corners and border.
+    p.isNeoBrutalist -> OverflowBackdropSpec(
+        blurRadius = 0.dp,
+        dimAmount = 0.35f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(8.dp)
+    )
+    p.isLight -> OverflowBackdropSpec(
+        blurRadius = 22.dp,
+        dimAmount = 0.15f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(24.dp)
+    )
+    else -> OverflowBackdropSpec(
+        blurRadius = 22.dp,
+        dimAmount = 0.30f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(24.dp)
+    )
+}
+
+/**
+ * Applies [spec] to the overflow popup's dialog window: on Android 12+ the app
+ * content behind the popup is really blurred — whatever screen the popup was
+ * opened over — while on older versions the theme's dim is the fallback scrim.
+ * The window is transparent so the blur shows around the card, and everything
+ * is restored when the popup leaves the composition.
+ */
+@Composable
+private fun OverflowPopupBackdrop(spec: OverflowBackdropSpec) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val blurRadiusPx = with(density) { spec.blurRadius.roundToPx() }
+    DisposableEffect(view, blurRadiusPx, spec.dimAmount) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        var originalDimAmount: Float? = null
+        if (window != null) {
+            originalDimAmount = window.attributes.dimAmount
+            window.setBackgroundDrawable(ColorDrawable(Color.Transparent.toArgb()))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(blurRadiusPx)
+                window.attributes = window.attributes.apply { blurBehindRadius = blurRadiusPx }
+            }
+            window.setDimAmount(spec.dimAmount)
+        }
+        onDispose {
+            if (window != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    window.setBackgroundBlurRadius(0)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 0 }
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+                originalDimAmount?.let { window.setDimAmount(it) }
+            }
+        }
+    }
+}
+
 /**
  * Root overflow menu with the Language page.
  *
@@ -230,16 +325,36 @@ fun SerieeOverflowMenu(
         if (page == MenuPage.Root) onDismiss() else page = MenuPage.Root
     }
 
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(24.dp),
-        containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
-        tonalElevation = 0.dp,
-        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
-        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
-        modifier = Modifier.width(312.dp)
-    ) {
+    if (expanded) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            // Back presses are delivered to the popup's own window, so the same
+            // handler is registered inside the dialog too: on the Language page
+            // back returns to Root before the popup closes.
+            BackHandler {
+                if (page == MenuPage.Root) onDismiss() else page = MenuPage.Root
+            }
+            val backdrop = overflowBackdropSpec(p)
+            OverflowPopupBackdrop(backdrop)
+            val containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface
+            Surface(
+                shape = backdrop.shape,
+                color = if (backdrop.cardAlpha < 1f) {
+                    containerColor.copy(alpha = backdrop.cardAlpha)
+                } else {
+                    containerColor
+                },
+                border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+                shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+            ) {
+                Column(Modifier.padding(vertical = 8.dp)) {
         AnimatedContent(
             targetState = page,
             label = "menuPage",
@@ -408,6 +523,9 @@ fun SerieeOverflowMenu(
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
                 )
+            }
+        }
+                }
             }
         }
     }

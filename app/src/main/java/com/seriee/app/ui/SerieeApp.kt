@@ -50,7 +50,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
@@ -969,7 +969,7 @@ private fun SerieeTopBar(
             }
             Box {
                 IconPillButton(
-                    icon = Icons.Filled.MoreVert,
+                    icon = Icons.Filled.Key,
                     contentDescription = stringResource(R.string.more_options),
                     onClick = { optionsMenu = true }
                 )

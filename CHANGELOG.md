@@ -11,6 +11,10 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Settings popup**: the app-bar menu's three-dot icon is now a key icon, and
+  the menu opens as a centred popup card over a blurred backdrop that follows
+  the active theme — frosted glass on glass themes, a flat scrim on Metro and
+  Neo-Brutalism. On older Android versions the blur is replaced by a dim.
 
 ### Fixed
 
