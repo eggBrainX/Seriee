@@ -465,6 +465,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    /** Quick status change from the detail chip / Library long-press menu. */
+    fun updateStatus(id: String, status: WatchStatus) {
+        commit(items.map { m ->
+            if (m.id == id) m.copy(status = status, updatedAt = System.currentTimeMillis()) else m
+        })
+    }
+
     /** Vetro P1a: set the share-card thought-bubble comment (trimmed, max 52 chars). */
     fun setShareComment(id: String, comment: String) {
         val trimmed = comment.trim().take(52)
