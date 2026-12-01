@@ -45,6 +45,9 @@ class MainActivity : AppCompatActivity() {
     /** Item the widget asked us to open, consumed once by [SerieeApp]. */
     private val pendingWidgetItem = mutableStateOf<String?>(null)
 
+    /** Destination a Quick Actions widget asked us to open, consumed once by [SerieeApp]. */
+    private val pendingWidgetDest = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).getString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
@@ -53,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
         pendingWidgetItem.value = widgetItemFrom(intent)
+        pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
         setContent {
@@ -98,6 +102,8 @@ class MainActivity : AppCompatActivity() {
                                 vm = vm,
                                 openItemId = pendingWidgetItem.value,
                                 onOpenItemHandled = { pendingWidgetItem.value = null },
+                                widgetDest = pendingWidgetDest.value,
+                                onWidgetDestHandled = { pendingWidgetDest.value = null },
                             )
                         }
                     }
@@ -117,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingWidgetItem.value = widgetItemFrom(intent)
+        pendingWidgetDest.value = intent.getStringExtra(EXTRA_WIDGET_DEST)
     }
 
     /** Reads a `seriee://item/<id>` deep link from a widget row tap. */
@@ -156,5 +163,10 @@ class MainActivity : AppCompatActivity() {
             reduceTransparency = repo.loadReduceTransparency()
         )
         window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
+    }
+
+    companion object {
+        /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
+        const val EXTRA_WIDGET_DEST = "widget_dest"
     }
 }

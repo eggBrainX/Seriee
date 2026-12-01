@@ -127,7 +127,9 @@ import kotlin.math.roundToInt
 fun SerieeApp(
     vm: SerieeViewModel,
     openItemId: String? = null,
-    onOpenItemHandled: () -> Unit = {}
+    onOpenItemHandled: () -> Unit = {},
+    widgetDest: String? = null,
+    onWidgetDestHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -260,6 +262,22 @@ fun SerieeApp(
                 animationSpec = MotionTokens.standard()
             )
         }
+    }
+
+    // Quick Actions widget destinations: search lands on the Library tab
+    // (which hosts the library search field), stats is the Insights tab.
+    LaunchedEffect(widgetDest) {
+        val dest = widgetDest ?: return@LaunchedEffect
+        when (dest) {
+            "search" -> goToTab(1)
+            "add" -> {
+                editingId = null
+                showForm = true
+            }
+            "stats" -> goToTab(2)
+            "calendar" -> goToTab(3)
+        }
+        onWidgetDestHandled()
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
