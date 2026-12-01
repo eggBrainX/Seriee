@@ -11,6 +11,13 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Twelve new home-screen widgets**: Airing Today, Countdown, Weekly Stats
+  (with streak and a daily chart), Random Pick with a re-roll dice button,
+  Continue Watching, Quick Actions (Search / Add / Calendar / Stats), Catch-Up,
+  Mini Calendar, Backlog, Weekly Goal, On This Day and Poster Wall. All of them
+  follow the app's current theme and refresh together with the existing
+  Watching widget. The Weekly Goal widget is backed by a new **weekly episode
+  goal** stepper on the Progress screen (default 12 episodes).
 
 ### Fixed
 
