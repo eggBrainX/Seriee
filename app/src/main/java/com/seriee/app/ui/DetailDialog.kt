@@ -1,6 +1,10 @@
 package com.seriee.app.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,7 +84,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,6 +100,7 @@ import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -336,51 +340,63 @@ fun DetailDialog(
                             // Release schedule & reminder entry point: the
                             // Alarm reminder button sits in the empty right
                             // side of the title card and opens the reminder
-                            // popup; the airing countdown that used to be a
-                            // chip on the schedule card shows under it,
-                            // larger and bold.
+                            // popup. To save space its label alternates
+                            // every 3 seconds between the airing countdown
+                            // (shown first) and the button's name.
                             if (showScheduleCard(item)) {
                                 val headerNow = rememberNow()
+                                val headerUntilText = ReminderScheduler.timeUntilRelease(
+                                    context,
+                                    if (AiringRules.isOngoing(item)) item.nextAirAt else item.releaseDate,
+                                    headerNow
+                                )
+                                var showAiringLabel by remember(item.id, headerUntilText) {
+                                    mutableStateOf(true)
+                                }
+                                LaunchedEffect(item.id, headerUntilText) {
+                                    if (headerUntilText.isNotBlank()) {
+                                        while (true) {
+                                            delay(3000)
+                                            showAiringLabel = !showAiringLabel
+                                        }
+                                    }
+                                }
                                 Spacer(Modifier.width(10.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                if (item.reminderEnabled) p.reminder
-                                                else p.reminder.copy(alpha = 0.15f)
-                                            )
-                                            .clickable { reminderPopupOpen = true }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Alarm,
-                                            contentDescription = null,
-                                            tint = if (item.reminderEnabled) Color.White else p.reminder,
-                                            modifier = Modifier.size(18.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .width(180.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (item.reminderEnabled) p.reminder
+                                            else p.reminder.copy(alpha = 0.15f)
                                         )
-                                        Spacer(Modifier.width(5.dp))
+                                        .clickable { reminderPopupOpen = true }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Alarm,
+                                        contentDescription = stringResource(R.string.alarm_reminder_button),
+                                        tint = if (item.reminderEnabled) Color.White else p.reminder,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    AnimatedContent(
+                                        targetState = if (headerUntilText.isNotBlank() && showAiringLabel) {
+                                            headerUntilText
+                                        } else {
+                                            stringResource(R.string.alarm_reminder_button)
+                                        },
+                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        label = "alarmReminderLabel"
+                                    ) { labelText ->
                                         Text(
-                                            stringResource(R.string.alarm_reminder_button),
+                                            labelText,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (item.reminderEnabled) Color.White else p.reminder
-                                        )
-                                    }
-                                    val headerUntilText = ReminderScheduler.timeUntilRelease(
-                                        context,
-                                        if (AiringRules.isOngoing(item)) item.nextAirAt else item.releaseDate,
-                                        headerNow
-                                    )
-                                    if (headerUntilText.isNotBlank()) {
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            headerUntilText,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.reminder,
-                                            textAlign = TextAlign.End
+                                            color = if (item.reminderEnabled) Color.White else p.reminder,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -435,9 +451,11 @@ fun DetailDialog(
                 if (onUpdateShareComment != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(10.dp)
+                            .width(180.dp)
                             .clip(RoundedCornerShape(50))
                             .background(p.primary)
                             .clickable { sharePopupOpen = true }
@@ -1747,29 +1765,28 @@ private fun SeasonActionButton(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(if (enabled) p.surface else p.chip)
-            .border(1.2.dp, p.border.copy(alpha = if (enabled) 1f else 0.4f), shape)
+            .height(36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (enabled) p.primary else p.chip)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             icon,
             contentDescription = null,
-            tint = if (enabled) p.accent else p.muted,
-            modifier = Modifier.size(14.dp)
+            tint = if (enabled) Color.White else p.muted,
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) p.text else p.muted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) Color.White else p.muted,
             maxLines = 1
         )
     }
