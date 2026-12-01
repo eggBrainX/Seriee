@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -344,6 +345,38 @@ fun DetailDialog(
                             labelBelow = true
                         )
                     }
+                    // Per-title notification mute lives in the header now: a
+                    // bell at the top-right corner, with a toast confirming
+                    // the new state on every tap.
+                    if (onToggleNotificationsMuted != null) {
+                        Spacer(Modifier.width(8.dp))
+                        val muteToastText = stringResource(
+                            if (item.notificationsMuted) R.string.detail_notifications_on
+                            else R.string.detail_notifications_muted
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.Top)
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(p.chip)
+                                .clickable {
+                                    Toast.makeText(context, muteToastText, Toast.LENGTH_SHORT).show()
+                                    onToggleNotificationsMuted()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
+                                contentDescription = stringResource(
+                                    if (item.notificationsMuted) R.string.detail_notifications_muted
+                                    else R.string.detail_notifications_on
+                                ),
+                                tint = if (item.notificationsMuted) p.muted else p.reminder,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Vetro P2b: countdown block to the next episode.
@@ -390,10 +423,10 @@ fun DetailDialog(
                 }
 
                 // Middle band: tags, episode ratings, rewatch and lists on the
-                // left; when the Notifications & Sharing section also has content,
-                // it moves into the empty space beside them (two columns) instead
-                // of stretching the sheet below everything else.
-                val hasSharingSection = onToggleNotificationsMuted != null || onUpdateShareComment != null
+                // left; when the Sharing section also has content, it moves
+                // into the empty space beside them (two columns) instead of
+                // stretching the sheet below everything else.
+                val hasSharingSection = onUpdateShareComment != null
                 val bandSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                 val hasBandLeft = item.tags.isNotEmpty() ||
                     (item.type == MediaType.Series && onEpisodeRating != null &&
@@ -402,7 +435,7 @@ fun DetailDialog(
                     onToggleList != null
                 val twoColumnBand = hasSharingSection && hasBandLeft
 
-                val bandLeft: @Composable () -> Unit = {
+                val bandLeft: @Composable (Boolean) -> Unit = { narrow ->
                     if (item.tags.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         Row(
@@ -458,7 +491,7 @@ fun DetailDialog(
                                     }
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            val jumpField: @Composable () -> Unit = {
                                 OutlinedTextField(
                                     value = jumpText,
                                     onValueChange = { jumpText = it.filter { ch -> ch.isDigit() } },
@@ -491,12 +524,26 @@ fun DetailDialog(
                                         unfocusedTextColor = p.text
                                     )
                                 )
-                                Spacer(Modifier.width(8.dp))
+                            }
+                            val ratedOnlyChip: @Composable () -> Unit = {
                                 FilterChip(
                                     label = stringResource(R.string.episode_rated_only),
                                     selected = ratedOnly,
                                     onClick = { ratedOnly = !ratedOnly }
                                 )
+                            }
+                            if (narrow) {
+                                // Narrow column: stack the controls so neither
+                                // the field nor the chip gets clipped.
+                                jumpField()
+                                Spacer(Modifier.height(4.dp))
+                                ratedOnlyChip()
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    jumpField()
+                                    Spacer(Modifier.width(8.dp))
+                                    ratedOnlyChip()
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             if (ratedOnly && displayedEpisodes.isEmpty()) {
@@ -520,12 +567,12 @@ fun DetailDialog(
                                                     "E$ep",
                                                     fontSize = 12.sp,
                                                     color = p.muted,
-                                                    modifier = Modifier.width(34.dp)
+                                                    modifier = Modifier.width(if (narrow) 28.dp else 34.dp)
                                                 )
                                                 StarRatingBar(
                                                     rating = item.episodeRatings[key] ?: 0,
                                                     onRatingChange = { r -> onEpisodeRating(activeSeason.number, ep, r) },
-                                                    starSize = 18.dp,
+                                                    starSize = if (narrow) 16.dp else 18.dp,
                                                     showLabel = false
                                                 )
                                                 if (onEpisodeNote != null) {
@@ -541,7 +588,7 @@ fun DetailDialog(
                                                 }
                                             }
                                             item.episodeNotes[key]?.takeIf { it.isNotBlank() }?.let { note ->
-                                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = 34.dp))
+                                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = if (narrow) 28.dp else 34.dp))
                                             }
                                         }
                                     }
@@ -605,48 +652,14 @@ fun DetailDialog(
 
                 }
 
-                // Vetro P2a + P1a: per-title notification mute and share card.
-                // In the narrow (two-column) layout the Save / Share Card row
-                // stacks vertically so both actions fit the column width.
+                // Vetro P1a: share card. In the narrow (two-column) layout
+                // the section title is skipped so the thought-bubble box
+                // starts level with the genre tags, and the Save / Share
+                // Card row stacks vertically so both actions fit the
+                // column width.
                 val bandSharing: @Composable (Boolean) -> Unit = { narrow ->
-                    SectionTitle(stringResource(R.string.vetro_section_title))
-
-                    if (onToggleNotificationsMuted != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
-                                contentDescription = null,
-                                tint = if (item.notificationsMuted) p.muted else p.reminder,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    stringResource(
-                                        if (item.notificationsMuted) R.string.detail_notifications_muted
-                                        else R.string.detail_notifications_on
-                                    ),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.text
-                                )
-                                Text(
-                                    stringResource(R.string.detail_notifications_desc),
-                                    fontSize = 11.sp,
-                                    color = p.muted
-                                )
-                            }
-                            TextButton(onClick = onToggleNotificationsMuted) {
-                                Text(
-                                    stringResource(
-                                        if (item.notificationsMuted) R.string.detail_unmute_notifications
-                                        else R.string.detail_mute_notifications
-                                    ),
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
+                    if (!narrow) {
+                        SectionTitle(stringResource(R.string.vetro_section_title))
                     }
 
                     if (onUpdateShareComment != null) {
@@ -788,12 +801,12 @@ fun DetailDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column(Modifier.weight(1.15f)) { bandLeft() }
+                        Column(Modifier.weight(1.35f)) { bandLeft(true) }
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) { bandSharing(true) }
                     }
                 } else {
-                    bandLeft()
+                    bandLeft(false)
                     if (hasSharingSection) {
                         Spacer(Modifier.height(16.dp))
                         bandSharing(false)

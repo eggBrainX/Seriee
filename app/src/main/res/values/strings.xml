@@ -691,7 +691,7 @@
     <string name="notification_centre_airing">Airing &amp; upcoming episodes</string>
     <string name="notification_centre_quiet">Quiet reminders</string>
     <string name="notification_centre_empty">Nothing here yet. Airing titles and titles you paused a while ago will show up here.</string>
-    <string name="vetro_section_title">Notifications &amp; Sharing</string>
+    <string name="vetro_section_title">Sharing</string>
     <string name="detail_notifications_muted">Notifications muted for this title</string>
     <string name="detail_notifications_on">Notifications on for this title</string>
     <string name="detail_notifications_desc">Muted titles are skipped by reminders and the notification centre.</string>

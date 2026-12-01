@@ -665,7 +665,7 @@
     <string name="notification_centre_airing">Sedang tayang &amp; episode berikutnya</string>
     <string name="notification_centre_quiet">Pengingat senyap</string>
     <string name="notification_centre_empty">Belum ada apa-apa. Judul yang sedang tayang dan judul yang lama kamu jeda akan muncul di sini.</string>
-    <string name="vetro_section_title">Notifikasi &amp; Berbagi</string>
+    <string name="vetro_section_title">Berbagi</string>
     <string name="detail_notifications_muted">Notifikasi judul ini dibisukan</string>
     <string name="detail_notifications_on">Notifikasi judul ini aktif</string>
     <string name="detail_notifications_desc">Judul yang dibisukan dilewati pengingat dan pusat notifikasi.</string>
