@@ -1,0 +1,330 @@
+package com.seriee.app.widget
+
+import com.seriee.app.data.MediaItem
+import com.seriee.app.data.MediaType
+import com.seriee.app.data.Season
+import com.seriee.app.data.WatchEvent
+import com.seriee.app.data.WatchStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.random.Random
+
+class WidgetDataTest {
+
+    private val zone: ZoneId = ZoneOffset.UTC
+
+    /** Wednesday 2 Dec 2026, 12:00 UTC. Week = Mon 30 Nov .. Sun 6 Dec 2026. */
+    private val now: Long = ts(LocalDate.of(2026, 12, 2))
+
+    private fun ts(date: LocalDate, hour: Int = 12): Long =
+        date.atTime(hour, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    private fun item(
+        id: String,
+        status: WatchStatus = WatchStatus.Watching,
+        type: MediaType = MediaType.Series,
+        seasons: List<Season> = emptyList(),
+        currentEp: Int = 0,
+        totalEp: Int = 12,
+        nextEpisode: Int? = null,
+        nextEpisodeSeason: Int? = null,
+        nextAirAt: Long? = null,
+        releaseDate: Long? = null,
+        airing: Boolean = false,
+        airingStarted: Boolean = false,
+        episodeDurationMin: Int = 0,
+        rating: Int = 0,
+        shareComment: String = "",
+        updatedAt: Long = 0L,
+    ) = MediaItem(
+        id = id,
+        title = "Title $id",
+        type = type,
+        status = status,
+        poster = "",
+        currentEp = currentEp,
+        totalEp = totalEp,
+        seasons = seasons,
+        nextEpisode = nextEpisode,
+        nextEpisodeSeason = nextEpisodeSeason,
+        nextAirAt = nextAirAt,
+        releaseDate = releaseDate,
+        airing = airing,
+        airingStarted = airingStarted,
+        episodeDurationMin = episodeDurationMin,
+        rating = rating,
+        shareComment = shareComment,
+        updatedAt = updatedAt,
+    )
+
+    private fun event(itemId: String, date: LocalDate, count: Int = 1, episode: Int = 1) =
+        WatchEvent(itemId, "Title $itemId", MediaType.Series, 1, episode, count, ts(date))
+
+    // ---------------------------------------------------------------
+    // Airing today
+    // ---------------------------------------------------------------
+
+    @Test
+    fun airingToday_includesOnlyItemsAiringToday() {
+        val today = item(
+            "a", nextAirAt = ts(LocalDate.of(2026, 12, 2), 9),
+            nextEpisode = 10, nextEpisodeSeason = 3,
+        )
+        val tomorrow = item("b", nextAirAt = ts(LocalDate.of(2026, 12, 3), 9), nextEpisode = 4)
+        val noDate = item("c")
+        val rows = WidgetData.airingToday(listOf(today, tomorrow, noDate), now, zone)
+        assertEquals(1, rows.size)
+        assertEquals("a", rows[0].item.id)
+        assertEquals(3, rows[0].season)
+        assertEquals(10, rows[0].episode)
+    }
+
+    @Test
+    fun airingToday_sortedByAirTime() {
+        val late = item("late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 23))
+        val early = item("early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 8))
+        val rows = WidgetData.airingToday(listOf(late, early), now, zone)
+        assertEquals(listOf("early", "late"), rows.map { it.item.id })
+    }
+
+    // ---------------------------------------------------------------
+    // Countdown
+    // ---------------------------------------------------------------
+
+    @Test
+    fun countdown_picksSoonestFutureDate() {
+        val byRelease = item(
+            "a", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 20)),
+        )
+        val byAir = item(
+            "b", airing = true, airingStarted = false,
+            nextAirAt = ts(LocalDate.of(2026, 12, 10)),
+        )
+        val past = item(
+            "c", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 11, 1)),
+        )
+        val result = WidgetData.countdown(listOf(byRelease, byAir, past), now, zone)
+        assertEquals("b", result?.item?.id)
+        assertEquals(8L, result?.daysLeft)
+    }
+
+    @Test
+    fun countdown_nullWhenNothingUpcoming() {
+        assertNull(WidgetData.countdown(listOf(item("a")), now, zone))
+        assertNull(WidgetData.countdown(emptyList(), now, zone))
+    }
+
+    // ---------------------------------------------------------------
+    // Weekly stats + streak
+    // ---------------------------------------------------------------
+
+    @Test
+    fun weeklyStats_countsEpisodesMinutesAndDailyBars() {
+        val long = item("long", episodeDurationMin = 45)
+        val plain = item("plain")
+        val history = listOf(
+            event("long", LocalDate.of(2026, 11, 30), count = 2), // Monday
+            event("plain", LocalDate.of(2026, 12, 2), count = 1), // Wednesday (today)
+            event("plain", LocalDate.of(2026, 11, 29), count = 5), // previous week: ignored
+        )
+        val stats = WidgetData.weeklyStats(listOf(long, plain), history, now, zone)
+        assertEquals(3, stats.totalEpisodes)
+        assertEquals(2 * 45 + 24, stats.estimatedMinutes) // unknown duration falls back to 24
+        assertEquals(listOf(2, 0, 1, 0, 0, 0, 0), stats.dailyCounts)
+    }
+
+    @Test
+    fun streak_countsConsecutiveDaysEndingToday() {
+        val history = listOf(
+            event("a", LocalDate.of(2026, 11, 30)),
+            event("a", LocalDate.of(2026, 12, 1)),
+            event("a", LocalDate.of(2026, 12, 2)),
+        )
+        assertEquals(3, WidgetData.streakDays(history, now, zone))
+    }
+
+    @Test
+    fun streak_endingYesterdayStillCounts() {
+        val history = listOf(
+            event("a", LocalDate.of(2026, 11, 30)),
+            event("a", LocalDate.of(2026, 12, 1)),
+        )
+        assertEquals(2, WidgetData.streakDays(history, now, zone))
+    }
+
+    @Test
+    fun streak_brokenWhenLastWatchWasEarlier() {
+        val history = listOf(event("a", LocalDate.of(2026, 11, 29)))
+        assertEquals(0, WidgetData.streakDays(history, now, zone))
+        assertEquals(0, WidgetData.streakDays(emptyList(), now, zone))
+    }
+
+    // ---------------------------------------------------------------
+    // Random pick / continue watching
+    // ---------------------------------------------------------------
+
+    @Test
+    fun randomPick_returnsOnlyPlanToWatch() {
+        val items = listOf(
+            item("w", status = WatchStatus.Watching),
+            item("p", status = WatchStatus.PlanToWatch),
+        )
+        assertEquals("p", WidgetData.randomPick(items, Random(42))?.id)
+        assertNull(WidgetData.randomPick(listOf(item("w")), Random(42)))
+    }
+
+    @Test
+    fun continueWatching_prefersLatestActivity() {
+        val stale = item(
+            "stale", updatedAt = ts(LocalDate.of(2026, 12, 1)),
+            seasons = listOf(Season(1, currentEp = 3, totalEp = 12)),
+        )
+        val active = item(
+            "active", updatedAt = ts(LocalDate.of(2026, 11, 20)),
+            seasons = listOf(Season(1, currentEp = 5, totalEp = 12)),
+        )
+        val untouched = item("new", updatedAt = ts(LocalDate.of(2026, 12, 2)))
+        val history = listOf(event("active", LocalDate.of(2026, 12, 2)))
+        val result = WidgetData.continueWatching(listOf(stale, active, untouched), history)
+        assertEquals("active", result?.id)
+    }
+
+    // ---------------------------------------------------------------
+    // Catch-up
+    // ---------------------------------------------------------------
+
+    private fun catchUpItem(
+        id: String,
+        airAt: Long?,
+        watchedInSeason: Int,
+        nextEpisode: Int? = 8,
+        status: WatchStatus = WatchStatus.Watching,
+    ) = item(
+        id,
+        status = status,
+        seasons = listOf(Season(1, currentEp = watchedInSeason, totalEp = 12)),
+        nextEpisode = nextEpisode,
+        nextEpisodeSeason = 1,
+        nextAirAt = airAt,
+    )
+
+    @Test
+    fun catchUp_includesRecentlyAiredUnwatched() {
+        val due = catchUpItem("due", airAt = now - 3 * 86_400_000L, watchedInSeason = 7)
+        assertEquals(listOf("due"), WidgetData.catchUp(listOf(due), now).map { it.id })
+    }
+
+    @Test
+    fun catchUp_excludesOldAlreadyWatchedAndNonWatching() {
+        val old = catchUpItem("old", airAt = now - 8 * 86_400_000L, watchedInSeason = 7)
+        val watched = catchUpItem("watched", airAt = now - 1 * 86_400_000L, watchedInSeason = 8)
+        val planned = catchUpItem(
+            "planned", airAt = now - 1 * 86_400_000L, watchedInSeason = 7,
+            status = WatchStatus.PlanToWatch,
+        )
+        val future = catchUpItem("future", airAt = now + 86_400_000L, watchedInSeason = 7)
+        assertTrue(WidgetData.catchUp(listOf(old, watched, planned, future), now).isEmpty())
+    }
+
+    // ---------------------------------------------------------------
+    // Backlog + goal
+    // ---------------------------------------------------------------
+
+    @Test
+    fun backlog_sumsPlanToWatch() {
+        val series = item(
+            "s", status = WatchStatus.PlanToWatch,
+            seasons = listOf(Season(1, currentEp = 0, totalEp = 12)),
+        )
+        val movie = item("m", status = WatchStatus.PlanToWatch, type = MediaType.Movie, totalEp = 1)
+        val watching = item("w", status = WatchStatus.Watching)
+        val backlog = WidgetData.backlog(listOf(series, movie, watching))
+        assertEquals(2, backlog.titles)
+        assertEquals(13, backlog.unwatchedEpisodes)
+        assertEquals(13 * 24, backlog.estimatedMinutes)
+        assertEquals(5, backlog.estimatedHours)
+        assertEquals(1, backlog.evenings)
+    }
+
+    @Test
+    fun goalProgress_percentAndRemaining() {
+        val history = (1..6).map { event("a", LocalDate.of(2026, 11, 30)) }
+        val half = WidgetData.goalProgress(history, goal = 12, now = now, zone = zone)
+        assertEquals(6, half.done)
+        assertEquals(50, half.percent)
+        assertEquals(6, half.remaining)
+
+        val many = (1..15).map { event("a", LocalDate.of(2026, 12, 1)) }
+        val over = WidgetData.goalProgress(many, goal = 12, now = now, zone = zone)
+        assertEquals(100, over.percent)
+        assertEquals(0, over.remaining)
+    }
+
+    // ---------------------------------------------------------------
+    // On this day
+    // ---------------------------------------------------------------
+
+    @Test
+    fun onThisDay_prefersOldestAnniversaryWithExistingItem() {
+        val items = listOf(item("a"), item("b"))
+        val history = listOf(
+            event("a", LocalDate.of(2025, 12, 2)),
+            event("b", LocalDate.of(2024, 12, 2)),
+            event("gone", LocalDate.of(2023, 12, 2)),
+            event("a", LocalDate.of(2026, 6, 15)),
+        )
+        val result = WidgetData.onThisDay(items, history, now, zone)
+        assertEquals("b", result?.event?.itemId)
+        assertEquals(2, result?.yearsAgo)
+        assertEquals(false, result?.isFirstWatch)
+    }
+
+    @Test
+    fun onThisDay_fallsBackToFirstLoggedWatch() {
+        val history = listOf(
+            event("a", LocalDate.of(2026, 6, 15)),
+            event("a", LocalDate.of(2026, 1, 10)),
+        )
+        val result = WidgetData.onThisDay(listOf(item("a")), history, now, zone)
+        assertEquals(true, result?.isFirstWatch)
+        assertEquals(ts(LocalDate.of(2026, 1, 10)), result?.event?.watchedAt)
+        assertNull(WidgetData.onThisDay(emptyList(), emptyList(), now, zone))
+    }
+
+    // ---------------------------------------------------------------
+    // Poster wall + calendar
+    // ---------------------------------------------------------------
+
+    @Test
+    fun posterWall_distinctExistingInWatchOrder() {
+        val items = listOf(item("a"), item("b"), item("c"))
+        val history = listOf(
+            event("b", LocalDate.of(2026, 12, 2)),
+            event("gone", LocalDate.of(2026, 12, 1)),
+            event("a", LocalDate.of(2026, 11, 30)),
+            event("b", LocalDate.of(2026, 11, 29)),
+            event("c", LocalDate.of(2026, 11, 28)),
+        )
+        assertEquals(listOf("b", "a", "c"), WidgetData.posterWall(items, history).map { it.id })
+    }
+
+    @Test
+    fun calendarMonth_december2026() {
+        val airing = item("a", nextAirAt = ts(LocalDate.of(2026, 12, 5)))
+        val otherMonth = item("b", nextAirAt = ts(LocalDate.of(2027, 1, 5)))
+        val month = WidgetData.calendarMonth(listOf(airing, otherMonth), now, zone)
+        assertEquals(2026, month.year)
+        assertEquals(12, month.month)
+        assertEquals(31, month.daysInMonth)
+        assertEquals(1, month.startOffset) // 1 Dec 2026 is a Tuesday (Monday-first column 1)
+        assertEquals(2, month.todayDay)
+        assertEquals(setOf(5), month.airingDays)
+    }
+}
