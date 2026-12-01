@@ -361,6 +361,9 @@ fun SerieeApp(
                                 onUpdateRating = { item, rating ->
                                     vm.upsert(item.copy(rating = rating))
                                 },
+                                onQuickStatus = { item, status ->
+                                    vm.updateStatus(item.id, status)
+                                },
                                 onAdd = {
                                     editingId = null
                                     showForm = true
@@ -641,7 +644,8 @@ fun SerieeApp(
                 onSeasonRating = { seasonNo, rating ->
                     vm.setSeasonRating(item.id, seasonNo, rating)
                 },
-                onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) }
+                onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
+                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
             )
         }
     }

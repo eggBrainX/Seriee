@@ -11,6 +11,10 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Quick status change**: tap the status chip in a title's detail view, or
+  long-press its card in the Library, to switch between Watching, Completed,
+  Plan to Watch, Coming Soon, On Hold and Dropped without opening the full
+  edit form.
 - **Progress steppers**: Progress cards now have a **−** button next to **+**
   that takes back the last episode together with its watch-history entry, a
   lock toggle that disables both steppers while you browse, and an **Undo**

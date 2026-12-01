@@ -29,7 +29,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -121,7 +123,8 @@ fun DetailDialog(
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
-    onUpdateShareComment: ((String) -> Unit)? = null
+    onUpdateShareComment: ((String) -> Unit)? = null,
+    onUpdateStatus: ((WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -138,6 +141,7 @@ fun DetailDialog(
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
+    var statusMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -289,7 +293,51 @@ fun DetailDialog(
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else headerAccent
                                 )
                             }
-                            StatusBadge(item.status)
+                            if (onUpdateStatus != null) {
+                                Box {
+                                    Row(
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { statusMenuOpen = true },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        StatusBadge(item.status)
+                                        Icon(
+                                            Icons.Filled.ArrowDropDown,
+                                            contentDescription = stringResource(R.string.change_status),
+                                            tint = p.muted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = statusMenuOpen,
+                                        onDismissRequest = { statusMenuOpen = false }
+                                    ) {
+                                        WatchStatus.entries.forEach { status ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(status.labelRes)) },
+                                                onClick = {
+                                                    onUpdateStatus(status)
+                                                    statusMenuOpen = false
+                                                },
+                                                leadingIcon = if (status == item.status) {
+                                                    {
+                                                        Icon(
+                                                            Icons.Filled.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                StatusBadge(item.status)
+                            }
                             if (AiringRules.isOngoing(item)) {
                                 Box(
                                     Modifier

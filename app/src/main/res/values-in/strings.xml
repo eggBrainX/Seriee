@@ -512,6 +512,7 @@
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
+    <string name="change_status">Ubah status</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 

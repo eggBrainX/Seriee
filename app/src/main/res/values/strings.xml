@@ -533,6 +533,7 @@
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">On Hold</string>
     <string name="status_dropped">Dropped</string>
+    <string name="change_status">Change status</string>
     <string name="filter_on_hold">On Hold</string>
     <string name="filter_dropped">Dropped</string>
 
