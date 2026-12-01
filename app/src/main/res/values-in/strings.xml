@@ -58,6 +58,11 @@
     <string name="movie_watched">Sudah ditonton</string>
     <string name="movie_not_watched">Belum ditonton</string>
     <string name="add_one_episode">Tambah 1 episode</string>
+    <string name="remove_one_episode">Kurangi satu episode</string>
+    <string name="lock_progress">Kunci tombol progres</string>
+    <string name="unlock_progress">Buka kunci tombol progres</string>
+    <string name="progress_updated">Progres diperbarui</string>
+    <string name="undo">Urungkan</string>
     <string name="completed">Selesai</string>
     <string name="reminder">Pengingat</string>
 
@@ -114,6 +119,7 @@
     <string name="schedule_and_reminder">Jadwal Tayang &amp; Pengingat</string>
     <string name="reminder_alarm_on">Alarm Pengingat Aktif</string>
     <string name="reminder_alarm_off">Alarm Pengingat Mati</string>
+    <string name="alarm_reminder_button">Pengingat alarm</string>
     <string name="calendar">Kalender</string>
     <string name="tap_to_change_release_calendar">Ketuk untuk ubah tanggal rilis di kalender</string>
     <string name="turn_off_alarm">Matikan Alarm</string>
@@ -246,6 +252,8 @@
     <string name="api_key_saved_hint">Kunci tersimpan — ketuk ikon mata untuk melihat</string>
     <string name="api_key_visible">Terlihat</string>
     <string name="description_label">Deskripsi</string>
+    <string name="description_more">Selengkapnya</string>
+    <string name="description_less">Tutup</string>
     <string name="add_season">Tambah Season</string>
     <string name="season_number_label">Season %1$d</string>
     <string name="pick_folder">Pilih Folder</string>
@@ -313,6 +321,91 @@
     <string name="widget_episode_watched">%1$s · S%2$d E%3$d ditonton</string>
     <string name="widget_movie_watched">%1$s · ditonton</string>
     <string name="widget_finished">%1$s · selesai</string>
+
+    <!-- Widget fitur -->
+    <string name="widget_episode_short">S%1$d E%2$d</string>
+    <string name="widget_increment_ep">+1 EP</string>
+    <string name="widget_new_badge">BARU</string>
+    <plurals name="widget_episode_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episode</item>
+    </plurals>
+
+    <string name="widget_airing_description">Episode dari pustakamu yang tayang hari ini</string>
+    <string name="widget_airing_title">Tayang hari ini</string>
+    <string name="widget_airing_empty">Tidak ada yang tayang hari ini</string>
+    <string name="widget_airing_row">%1$s • %2$s</string>
+
+    <string name="widget_countdown_description">Hitung mundur ke rilisan berikutnya yang kamu tunggu</string>
+    <string name="widget_countdown_empty">Tidak ada rilisan mendatang</string>
+    <string name="widget_countdown_season">Musim %1$d · %2$s</string>
+    <plurals name="widget_days_left">
+        <item quantity="one">%d hari lagi</item>
+        <item quantity="other">%d hari lagi</item>
+    </plurals>
+
+    <string name="widget_stats_description">Episode, durasi tonton, dan streak minggu ini</string>
+    <string name="widget_stats_title">Minggu ini</string>
+    <string name="widget_stats_empty">Belum ada tontonan minggu ini</string>
+    <string name="widget_stats_streak">Streak %1$d hari</string>
+    <string name="widget_duration_hm">%1$d j %2$d m ditonton</string>
+    <string name="widget_duration_m">%1$d mnt ditonton</string>
+
+    <string name="widget_random_description">Pilihan acak dari Rencana Tontonmu</string>
+    <string name="widget_random_title">Pilihan acak</string>
+    <string name="widget_random_from">Dari Rencana Tontonmu</string>
+    <string name="widget_random_roll">Putar dadu</string>
+    <string name="widget_random_empty">Rencana Tontonmu kosong</string>
+
+    <string name="widget_continue_description">Lanjutkan judul yang terakhir kamu tonton</string>
+    <string name="widget_continue_title">Lanjut menonton</string>
+    <string name="widget_last_watched">Terakhir ditonton %1$s</string>
+
+    <string name="widget_actions_description">Pintasan ke pencarian, tambah, kalender, dan statistik</string>
+    <string name="widget_actions_search">Cari</string>
+    <string name="widget_actions_add">Tambah</string>
+    <string name="widget_actions_calendar">Kalender</string>
+    <string name="widget_actions_stats">Statistik</string>
+
+    <string name="widget_catchup_description">Episode yang tayang minggu ini dan belum ditonton</string>
+    <string name="widget_catchup_title">Belum ditonton minggu ini</string>
+    <string name="widget_catchup_empty">Semua sudah ditonton</string>
+    <string name="widget_catchup_row">E%1$d · tayang %2$s</string>
+
+    <string name="widget_calendar_description">Bulan ini sekilas, dengan penanda hari tayang</string>
+    <string name="widget_calendar_legend">titik = ada tayangan</string>
+
+    <string name="widget_backlog_description">Sisa Rencana Tonton yang belum kamu tonton</string>
+    <string name="widget_backlog_empty">Tidak ada tumpukan rencana</string>
+    <string name="widget_backlog_unwatched">judul belum ditonton</string>
+    <string name="widget_backlog_line">%1$d episode · ±%2$d jam</string>
+    <string name="widget_backlog_evenings">≈ %1$d malam nonton</string>
+
+    <string name="widget_goal_description">Progres menuju target episode mingguanmu</string>
+    <string name="widget_goal_empty">Mulai menonton untuk mengisi ring</string>
+    <string name="widget_goal_progress">%1$d dari %2$d</string>
+    <string name="widget_goal_caption">episode minggu ini</string>
+    <string name="widget_goal_left">Kurang %1$d lagi!</string>
+    <string name="widget_goal_done">Target tercapai!</string>
+    <string name="weekly_goal_label">Target episode mingguan</string>
+    <string name="weekly_goal_value">%1$d / minggu</string>
+    <string name="weekly_goal_decrease">Kurangi target</string>
+    <string name="weekly_goal_increase">Tambah target</string>
+
+    <string name="widget_onthisday_description">Kenangan tontonan dari riwayatmu</string>
+    <string name="widget_onthisday_empty">Belum ada kenangan tontonan</string>
+    <string name="widget_onthisday_finished">%1$s, kamu menamatkan</string>
+    <string name="widget_onthisday_first">Tontonan pertama yang tercatat</string>
+    <string name="widget_onthisday_quote">“%1$s”</string>
+    <plurals name="widget_years_ago">
+        <item quantity="one">%d tahun lalu</item>
+        <item quantity="other">%d tahun lalu</item>
+    </plurals>
+
+    <string name="widget_wall_description">Poster judul yang terakhir kamu tonton</string>
+    <string name="widget_wall_empty">Belum ada yang ditonton</string>
+    <string name="widget_wall_title">Terakhir ditonton</string>
+    <string name="widget_wall_hint">Ketuk untuk membuka Seriee</string>
 
     <!-- Pengingat cadangan -->
     <string name="backup_reminder_title">Cadangkan pustaka terbaru Anda</string>
@@ -422,6 +515,7 @@
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
+    <string name="change_status">Ubah status</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 
@@ -665,7 +759,7 @@
     <string name="notification_centre_airing">Sedang tayang &amp; episode berikutnya</string>
     <string name="notification_centre_quiet">Pengingat senyap</string>
     <string name="notification_centre_empty">Belum ada apa-apa. Judul yang sedang tayang dan judul yang lama kamu jeda akan muncul di sini.</string>
-    <string name="vetro_section_title">Notifikasi &amp; Berbagi</string>
+    <string name="vetro_section_title">Berbagi</string>
     <string name="detail_notifications_muted">Notifikasi judul ini dibisukan</string>
     <string name="detail_notifications_on">Notifikasi judul ini aktif</string>
     <string name="detail_notifications_desc">Judul yang dibisukan dilewati pengingat dan pusat notifikasi.</string>
@@ -743,11 +837,13 @@
 
     <!-- Teks UI yang dulu ditulis langsung di kode. -->
     <string name="detail_episode_rating_title">Rating Episode • Season %1$d</string>
+    <string name="episodes_section_title">Episode</string>
     <string name="detail_note_short">Catatan</string>
     <string name="detail_note_saved">Catatan ✓</string>
     <string name="detail_rewatch_count">Ditonton ulang: %1$d×</string>
     <string name="detail_rewatch_add">+ Tonton ulang</string>
     <string name="detail_my_lists">Daftar Saya</string>
+    <string name="add_to_list">Tambah ke list</string>
     <string name="detail_new_list_short">+ Baru</string>
     <string name="detail_create_list">+ Buat Daftar</string>
     <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>

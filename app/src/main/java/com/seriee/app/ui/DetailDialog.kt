@@ -1,5 +1,10 @@
 package com.seriee.app.ui
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,26 +25,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditCalendar
-import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -81,7 +90,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,13 +102,12 @@ import com.seriee.app.R
 import com.seriee.app.data.AiringRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
-import com.seriee.app.data.Season
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
-import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -121,13 +129,13 @@ fun DetailDialog(
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
-    onUpdateShareComment: ((String) -> Unit)? = null
+    onUpdateShareComment: ((String) -> Unit)? = null,
+    onUpdateStatus: ((WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var selectedSeasonIdx by remember { mutableIntStateOf(0) }
-    var jumpPickerSeason by remember { mutableStateOf<Season?>(null) }
 
     var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var noteEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -138,6 +146,12 @@ fun DetailDialog(
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
+    var sharePopupOpen by remember { mutableStateOf(false) }
+    var reminderPopupOpen by remember { mutableStateOf(false) }
+    var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
+    var posterPreviewOpen by remember(item.id) { mutableStateOf(false) }
+    var listPopupOpen by remember { mutableStateOf(false) }
+    var statusMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -235,6 +249,7 @@ fun DetailDialog(
                     }
                 }
 
+                Box(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -253,14 +268,34 @@ fun DetailDialog(
                         }
                         .padding(10.dp)
                 ) {
-                    Poster(item.poster, Modifier.size(width = 112.dp, height = 144.dp))
+                    // Poster column: tapping the poster opens a large
+                    // preview, and the title's rating lives underneath it
+                    // so the title column stays compact.
+                    Column(Modifier.width(112.dp)) {
+                        Poster(
+                            item.poster,
+                            Modifier
+                                .size(width = 112.dp, height = 144.dp)
+                                .clickable { posterPreviewOpen = true }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        PosterRatingStars(
+                            rating = item.rating,
+                            onRatingChange = onUpdateRating
+                        )
+                    }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             item.title,
                             fontSize = 20.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
-                            color = p.text
+                            color = p.text,
+                            modifier = if (onToggleNotificationsMuted != null) {
+                                Modifier.padding(end = 44.dp)
+                            } else {
+                                Modifier
+                            }
                         )
                         Spacer(Modifier.height(6.dp))
                         FlowRow(
@@ -289,7 +324,51 @@ fun DetailDialog(
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else headerAccent
                                 )
                             }
-                            StatusBadge(item.status)
+                            if (onUpdateStatus != null) {
+                                Box {
+                                    Row(
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { statusMenuOpen = true },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        StatusBadge(item.status)
+                                        Icon(
+                                            Icons.Filled.ArrowDropDown,
+                                            contentDescription = stringResource(R.string.change_status),
+                                            tint = p.muted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = statusMenuOpen,
+                                        onDismissRequest = { statusMenuOpen = false }
+                                    ) {
+                                        WatchStatus.entries.forEach { status ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(status.labelRes)) },
+                                                onClick = {
+                                                    onUpdateStatus(status)
+                                                    statusMenuOpen = false
+                                                },
+                                                leadingIcon = if (status == item.status) {
+                                                    {
+                                                        Icon(
+                                                            Icons.Filled.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                StatusBadge(item.status)
+                            }
                             if (AiringRules.isOngoing(item)) {
                                 Box(
                                     Modifier
@@ -307,38 +386,167 @@ fun DetailDialog(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            if (item.type == MediaType.Movie) {
-                                stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
-                            } else {
-                                stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
-                            },
-                            fontSize = 12.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
-                            color = p.text
-                        )
-                        if (item.type == MediaType.Series) {
-                            val active = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                            if (active != null) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    stringResource(R.string.season_format, active.number),
+                                    if (item.type == MediaType.Movie) {
+                                        stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
+                                    } else {
+                                        stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
+                                    },
                                     fontSize = 12.sp,
                                     fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                    color = p.muted
+                                    fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = p.text
+                                )
+                                if (item.type == MediaType.Series) {
+                                    val active = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                                    if (active != null) {
+                                        Text(
+                                            stringResource(R.string.season_format, active.number),
+                                            fontSize = 12.sp,
+                                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                                            color = p.muted
+                                        )
+                                    }
+                                }
+                            }
+                            // Release schedule & reminder entry point: the
+                            // Alarm reminder button sits in the empty right
+                            // side of the title card and opens the reminder
+                            // popup. To save space its label alternates
+                            // every 3 seconds between the airing countdown
+                            // (shown first) and the button's name.
+                            if (showScheduleCard(item)) {
+                                val headerNow = rememberNow()
+                                val headerUntilText = ReminderScheduler.timeUntilRelease(
+                                    context,
+                                    if (AiringRules.isOngoing(item)) item.nextAirAt else item.releaseDate,
+                                    headerNow
+                                )
+                                var showAiringLabel by remember(item.id, headerUntilText) {
+                                    mutableStateOf(true)
+                                }
+                                LaunchedEffect(item.id, headerUntilText) {
+                                    if (headerUntilText.isNotBlank()) {
+                                        while (true) {
+                                            delay(3000)
+                                            showAiringLabel = !showAiringLabel
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .width(180.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (item.reminderEnabled) p.reminder
+                                            else p.reminder.copy(alpha = 0.15f)
+                                        )
+                                        .clickable { reminderPopupOpen = true }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Alarm,
+                                        contentDescription = stringResource(R.string.alarm_reminder_button),
+                                        tint = if (item.reminderEnabled) Color.White else p.reminder,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    AnimatedContent(
+                                        targetState = if (headerUntilText.isNotBlank() && showAiringLabel) {
+                                            headerUntilText
+                                        } else {
+                                            stringResource(R.string.alarm_reminder_button)
+                                        },
+                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        label = "alarmReminderLabel"
+                                    ) { labelText ->
+                                        Text(
+                                            labelText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (item.reminderEnabled) Color.White else p.reminder,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        // Share Card entry point: a compact pill stacked
+                        // snugly under the Alarm reminder pill, sharing its
+                        // width and right edge. The thought bubble and the
+                        // style picker live in the share popup it opens.
+                        if (onUpdateShareComment != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .width(180.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(p.primary)
+                                    .clickable { sharePopupOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Share,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(R.string.share_card_share),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        StarRatingBar(
-                            rating = item.rating,
-                            onRatingChange = onUpdateRating,
-                            starSize = 16.dp,
-                            showLabel = true,
-                            labelBelow = true
+                    }
+                }
+
+                // Per-title notification mute lives in the header now: a
+                // bell overlaid at the card's top-right corner, with a toast
+                // confirming the new state on every tap. It is an overlay so
+                // it takes no layout space: the title column spans the card's
+                // full width and the Alarm reminder pill's right edge lines
+                // up with the Share Card pill's.
+                if (onToggleNotificationsMuted != null) {
+                    val muteToastText = stringResource(
+                        if (item.notificationsMuted) R.string.detail_notifications_on
+                        else R.string.detail_notifications_muted
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(p.chip)
+                            .clickable {
+                                Toast.makeText(context, muteToastText, Toast.LENGTH_SHORT).show()
+                                onToggleNotificationsMuted()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
+                            contentDescription = stringResource(
+                                if (item.notificationsMuted) R.string.detail_notifications_muted
+                                else R.string.detail_notifications_on
+                            ),
+                            tint = if (item.notificationsMuted) p.muted else p.reminder,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                }
                 }
 
                 // Vetro P2b: countdown block to the next episode.
@@ -399,50 +607,201 @@ fun DetailDialog(
                     }
                 }
 
-                // F1: per-episode ratings & notes for the selected season.
-                if (item.type == MediaType.Series && onEpisodeRating != null) {
-                    val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                    if (activeSeason != null && activeSeason.currentEp > 0) {
-                        Spacer(Modifier.height(12.dp))
+                if (item.description.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    SectionTitle(stringResource(R.string.description_label))
+                    // Long descriptions collapse to 4 lines; a More/Less
+                    // toggle appears only when the text actually overflows.
+                    var descriptionExpanded by remember(item.id, item.description) { mutableStateOf(false) }
+                    var descriptionOverflows by remember(item.id, item.description) { mutableStateOf(false) }
+                    Text(
+                        item.description,
+                        fontSize = 12.sp, color = p.text, lineHeight = 17.sp,
+                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (!descriptionExpanded) {
+                                descriptionOverflows = result.hasVisualOverflow
+                            }
+                        }
+                    )
+                    if (descriptionOverflows || descriptionExpanded) {
                         Text(
-                            stringResource(R.string.detail_episode_rating_title, activeSeason.number),
+                            stringResource(
+                                if (descriptionExpanded) R.string.description_less else R.string.description_more
+                            ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.text
+                            color = p.primary,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clickable { descriptionExpanded = !descriptionExpanded }
                         )
-                        Spacer(Modifier.height(4.dp))
-                        (1..activeSeason.currentEp).forEach { ep ->
-                            val key = episodeKey(activeSeason.number, ep)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "E$ep",
-                                    fontSize = 12.sp,
-                                    color = p.muted,
-                                    modifier = Modifier.width(34.dp)
+                    }
+                }
+
+                // Episodes: a chip header (season progress, Add to list,
+                // season switcher) above a paged grid of round buttons for
+                // the active season; tapping one jumps progress to that
+                // episode via onSelectEpisode. The switcher drives the same
+                // selectedSeasonIdx state the rest of the sheet uses. No
+                // ratings or notes here by design.
+                if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
+                    val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                    if (activeSeason != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DetailHeaderChip(
+                                text = stringResource(R.string.episodes_section_title) +
+                                    " ${activeSeason.currentEp}/${activeSeason.totalEp.coerceAtLeast(1)}"
+                            )
+                            if (onToggleList != null) {
+                                DetailHeaderChip(
+                                    text = stringResource(R.string.add_to_list),
+                                    icon = Icons.Filled.PlaylistAdd,
+                                    onClick = { listPopupOpen = true }
                                 )
-                                StarRatingBar(
-                                    rating = item.episodeRatings[key] ?: 0,
-                                    onRatingChange = { r -> onEpisodeRating(activeSeason.number, ep, r) },
-                                    starSize = 18.dp,
-                                    showLabel = false
-                                )
-                                if (onEpisodeNote != null) {
-                                    TextButton(onClick = { noteEditTarget = activeSeason.number to ep }) {
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (seasons.size > 1) {
+                                Box {
+                                    DetailHeaderChip(
+                                        text = stringResource(R.string.season_format, activeSeason.number) + " \u25BE",
+                                        onClick = { episodeSeasonMenuOpen = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = episodeSeasonMenuOpen,
+                                        onDismissRequest = { episodeSeasonMenuOpen = false }
+                                    ) {
+                                        seasons.forEachIndexed { idx, sec ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.season_format, sec.number)) },
+                                                onClick = {
+                                                    selectedSeasonIdx = idx
+                                                    episodeSeasonMenuOpen = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        // Paged grid: at most 20 episode buttons at a time,
+                        // with a < range / total > pager underneath when the
+                        // season runs longer. The page first shown is the one
+                        // holding the season's current episode.
+                        val episodePageSize = 20
+                        val totalEp = activeSeason.totalEp
+                        val episodePageCount =
+                            ((totalEp + episodePageSize - 1) / episodePageSize).coerceAtLeast(1)
+                        var episodePage by remember(item.id, activeSeason.number) {
+                            mutableIntStateOf(
+                                if (activeSeason.currentEp <= 0) {
+                                    0
+                                } else {
+                                    ((activeSeason.currentEp - 1) / episodePageSize)
+                                        .coerceIn(0, episodePageCount - 1)
+                                }
+                            )
+                        }
+                        val safeEpisodePage = episodePage.coerceIn(0, episodePageCount - 1)
+                        val pageFirstEp = safeEpisodePage * episodePageSize + 1
+                        val pageLastEp = minOf(pageFirstEp + episodePageSize - 1, totalEp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            for (ep in pageFirstEp..pageLastEp) {
+                                val watched = ep <= activeSeason.currentEp
+                                val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .then(
+                                            if (isCurrent) {
+                                                Modifier.border(2.dp, p.primary, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(if (isCurrent) 32.dp else 40.dp)
+                                            .clip(CircleShape)
+                                            .background(if (watched) p.primary else p.chip)
+                                            .then(
+                                                if (!watched) {
+                                                    Modifier.border(1.dp, p.border, CircleShape)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable { onSelectEpisode?.invoke(activeSeason.number, ep) }
+                                    ) {
                                         Text(
-                                            stringResource(
-                                                if (item.episodeNotes[key].isNullOrBlank()) R.string.detail_note_short
-                                                else R.string.detail_note_saved
-                                            ),
-                                            fontSize = 12.sp
+                                            "$ep",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (watched) Color.White else p.muted
                                         )
                                     }
                                 }
                             }
-                            item.episodeNotes[key]?.takeIf { it.isNotBlank() }?.let { note ->
-                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = 34.dp))
+                        }
+                        if (totalEp > episodePageSize) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EpisodePagerButton(
+                                    icon = Icons.Filled.ChevronLeft,
+                                    enabled = safeEpisodePage > 0,
+                                    onClick = { episodePage = safeEpisodePage - 1 }
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "$pageFirstEp\u2013$pageLastEp / $totalEp",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.muted
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                EpisodePagerButton(
+                                    icon = Icons.Filled.ChevronRight,
+                                    enabled = safeEpisodePage < episodePageCount - 1,
+                                    onClick = { episodePage = safeEpisodePage + 1 }
+                                )
                             }
                         }
                     }
+                }
+
+                // F6: custom lists membership now lives in the Add to
+                // list popup, opened from the chip in the Episodes header.
+                // Titles without an episodes section (movies) keep a
+                // standalone Add to list chip here so lists stay reachable
+                // for them too.
+                if (onToggleList != null &&
+                    !(item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null)
+                ) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailHeaderChip(
+                        text = stringResource(R.string.add_to_list),
+                        icon = Icons.Filled.PlaylistAdd,
+                        onClick = { listPopupOpen = true }
+                    )
                 }
 
                 // F1: rewatch counter for completed titles.
@@ -459,187 +818,6 @@ fun DetailDialog(
                             Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
                         }
                     }
-                }
-
-                // F6: custom lists membership.
-                if (onToggleList != null && (allListNames.isNotEmpty() || item.lists.isNotEmpty())) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
-                            FilterChip(
-                                label = name,
-                                selected = item.lists.any { it.equals(name, ignoreCase = true) },
-                                onClick = { onToggleList(name) }
-                            )
-                        }
-                        TextButton(onClick = { newListOpen = true }) {
-                            Text(stringResource(R.string.detail_new_list_short), fontSize = 13.sp)
-                        }
-                    }
-                } else if (onToggleList != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.detail_my_lists),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.text,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { newListOpen = true }) {
-                            Text(stringResource(R.string.detail_create_list), fontSize = 13.sp)
-                        }
-                    }
-                }
-
-                // Vetro P2a + P1a: per-title notification mute and share card.
-                if (onToggleNotificationsMuted != null || onUpdateShareComment != null) {
-                    Spacer(Modifier.height(16.dp))
-                    SectionTitle(stringResource(R.string.vetro_section_title))
-
-                    if (onToggleNotificationsMuted != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (item.notificationsMuted) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive,
-                                contentDescription = null,
-                                tint = if (item.notificationsMuted) p.muted else p.reminder,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    stringResource(
-                                        if (item.notificationsMuted) R.string.detail_notifications_muted
-                                        else R.string.detail_notifications_on
-                                    ),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.text
-                                )
-                                Text(
-                                    stringResource(R.string.detail_notifications_desc),
-                                    fontSize = 11.sp,
-                                    color = p.muted
-                                )
-                            }
-                            TextButton(onClick = onToggleNotificationsMuted) {
-                                Text(
-                                    stringResource(
-                                        if (item.notificationsMuted) R.string.detail_unmute_notifications
-                                        else R.string.detail_mute_notifications
-                                    ),
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-
-                    if (onUpdateShareComment != null) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = shareCommentDraft,
-                            onValueChange = { if (it.length <= 52) shareCommentDraft = it },
-                            label = { Text(stringResource(R.string.share_card_comment_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = p.primary,
-                                unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
-                                focusedTextColor = p.text,
-                                unfocusedTextColor = p.text
-                            )
-                        )
-                        // The style label can get long ("Gaya: Pencapaian") in
-                        // Indonesian, so it gets its own full-width row instead
-                        // of competing with Save / Share on one line.
-                        Column {
-                            Box {
-                                OutlinedButton(
-                                    onClick = { shareModeMenuOpen = true },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        stringResource(R.string.share_card_style) + ": " +
-                                            stringResource(shareMode.labelRes) + " \u25BE",
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = shareModeMenuOpen,
-                                    onDismissRequest = { shareModeMenuOpen = false }
-                                ) {
-                                    ShareCardMode.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(mode.labelRes)) },
-                                            onClick = {
-                                                shareMode = mode
-                                                shareModeMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    onClick = { onUpdateShareComment(shareCommentDraft) }
-                                ) {
-                                    Text(stringResource(R.string.save), fontSize = 12.sp)
-                                }
-                                Button(
-                                    onClick = {
-                                        onUpdateShareComment(shareCommentDraft)
-                                        val snapshot = item.copy(
-                                            shareComment = shareCommentDraft.trim().take(52)
-                                        )
-                                        sharePreparing = true
-                                        shareScope.launch {
-                                            try {
-                                                sharePreview = prepareShareCard(
-                                                    context, snapshot, "", shareMode
-                                                )
-                                            } catch (t: Exception) {
-                                                if (t is CancellationException) throw t
-                                                AppLogger.w(
-                                                    "ShareCard",
-                                                    "Could not prepare the share card",
-                                                    t
-                                                )
-                                            } finally {
-                                                sharePreparing = false
-                                            }
-                                        }
-                                    },
-                                    enabled = !sharePreparing,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = p.primary,
-                                        contentColor = p.onAccent
-                                    )
-                                ) {
-                                    Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (item.description.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    SectionTitle(stringResource(R.string.description_label))
-                    Text(
-                        item.description,
-                        fontSize = 12.sp, color = p.text, lineHeight = 17.sp
-                    )
                 }
 
                 val pending = pendingWatchedEpisode
@@ -701,371 +879,6 @@ fun DetailDialog(
                                 tint = p.muted,
                                 modifier = Modifier.size(16.dp)
                             )
-                        }
-                    }
-                }
-
-                if (showScheduleCard(item)) {
-                    val scheduleNow = rememberNow()
-                    Spacer(Modifier.height(16.dp))
-                    SectionTitle(stringResource(R.string.schedule_and_reminder))
-                    val scheduleCardModifier = if (p.isNeoBrutalist) {
-                        Modifier
-                            .fillMaxWidth()
-                            .neoBrutalist(
-                                backgroundColor = if (p.isLight) NeoBrutalistColors.Cream else p.card,
-                                borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
-                                borderWidth = 2.5.dp,
-                                shadowOffset = 4.dp,
-                                cornerRadius = 8.dp
-                            )
-                            .padding(14.dp)
-                    } else {
-                        Modifier
-                            .fillMaxWidth()
-                            .liquidGlass(
-                                shape = RoundedCornerShape(20.dp),
-                                tint = p.reminder.copy(alpha = if (p.isGlass) 0.14f else 0.08f),
-                                blurRadius = 12.dp,
-                                refractionHeight = 8.dp,
-                                refractionAmount = 14.dp,
-                                chromaticAberration = false,
-                                withBorder = false
-                            )
-                            .border(1.dp, p.reminder.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                            .padding(14.dp)
-                    }
-                    Column(
-                        modifier = scheduleCardModifier,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (item.reminderEnabled) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
-                                    contentDescription = null,
-                                    tint = when {
-                                        p.isNeoBrutalist -> p.text
-                                        item.reminderEnabled -> p.reminder
-                                        else -> p.muted
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    if (item.reminderEnabled) stringResource(R.string.reminder_alarm_on) else stringResource(R.string.reminder_alarm_off),
-                                    fontSize = 13.sp,
-                                    fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
-                                    color = when {
-                                        p.isNeoBrutalist -> p.text
-                                        item.reminderEnabled -> p.reminder
-                                        else -> p.muted
-                                    }
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder.copy(alpha = 0.2f))
-                                    .then(
-                                        if (p.isNeoBrutalist) {
-                                            Modifier.border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    ReminderScheduler.timeUntilRelease(
-                                        context,
-                                        if (AiringRules.isOngoing(item)) item.nextAirAt else item.releaseDate,
-                                        scheduleNow
-                                    ),
-                                    fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder
-                                )
-                            }
-                        }
-
-                        if (AiringRules.isOngoing(item)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.chip)
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.CalendarMonth,
-                                    contentDescription = stringResource(R.string.calendar),
-                                    tint = p.reminder,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        if (item.nextAirAt != null) ReminderScheduler.formatReleaseDate(context, item.nextAirAt)
-                                        else stringResource(R.string.airing_date_tba),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = p.text
-                                    )
-                                    Text(
-                                        if (item.nextAirAt != null && item.nextEpisode != null) {
-                                            stringResource(R.string.airing_episode_from_schedule, item.nextEpisode)
-                                        } else {
-                                            stringResource(R.string.airing_alarm_when_known)
-                                        },
-                                        fontSize = 10.sp,
-                                        color = p.muted
-                                    )
-                                }
-                            }
-                        } else if (p.isNeoBrutalist) {
-                            NeoBrutalistBox(
-                                onClick = {
-                                    ReminderScheduler.showDateTimePicker(context, item.releaseDate) { newDate ->
-                                        onUpdateReleaseDate?.invoke(newDate)
-                                    }
-                                },
-                                role = Role.Button,
-                                backgroundColor = p.chip,
-                                borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
-                                borderWidth = 2.dp,
-                                shadowOffset = 3.dp,
-                                cornerRadius = 8.dp,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Filled.CalendarMonth,
-                                        contentDescription = stringResource(R.string.calendar),
-                                        tint = p.text,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            ReminderScheduler.formatReleaseDate(context, item.releaseDate),
-                                            fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.text
-                                        )
-                                        Text(
-                                            stringResource(R.string.tap_to_change_release_calendar),
-                                            fontSize = 10.sp,
-                                            color = p.muted
-                                        )
-                                    }
-                                    Icon(
-                                        Icons.Filled.EditCalendar,
-                                        contentDescription = stringResource(R.string.change_date),
-                                        tint = p.text,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.chip)
-                                    .clickable {
-                                        ReminderScheduler.showDateTimePicker(context, item.releaseDate) { newDate ->
-                                            onUpdateReleaseDate?.invoke(newDate)
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.CalendarMonth,
-                                    contentDescription = stringResource(R.string.calendar),
-                                    tint = p.reminder,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        ReminderScheduler.formatReleaseDate(context, item.releaseDate),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = p.text
-                                    )
-                                    Text(
-                                        stringResource(R.string.tap_to_change_release_calendar),
-                                        fontSize = 10.sp,
-                                        color = p.muted
-                                    )
-                                }
-                                Icon(
-                                    Icons.Filled.EditCalendar,
-                                    contentDescription = stringResource(R.string.change_date),
-                                    tint = p.reminder,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (onToggleReminder != null) {
-                                if (p.isNeoBrutalist) {
-                                    NeoBrutalistBox(
-                                        onClick = onToggleReminder,
-                                        role = Role.Button,
-                                        backgroundColor = if (item.reminderEnabled) NeoBrutalistColors.OffWhite else NeoBrutalistColors.Pink,
-                                        borderColor = p.border,
-                                        shadowColor = NeoBrutalistColors.Black,
-                                        borderWidth = 2.dp,
-                                        shadowOffset = 3.dp,
-                                        cornerRadius = 6.dp,
-                                        contentPadding = PaddingValues(vertical = 9.dp, horizontal = 8.dp),
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
-                                            fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = NeoBrutalistColors.Black
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (item.reminderEnabled) p.chip else p.reminder.copy(alpha = 0.2f))
-                                            .clickable(onClick = onToggleReminder)
-                                            .padding(vertical = 9.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (item.reminderEnabled) p.muted else p.reminder
-                                        )
-                                    }
-                                }
-                            }
-                            if (onTestReminder != null) {
-                                if (p.isNeoBrutalist) {
-                                    NeoBrutalistBox(
-                                        onClick = {
-                                            onTestReminder()
-                                            android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
-                                        },
-                                        role = Role.Button,
-                                        backgroundColor = NeoBrutalistColors.Yellow,
-                                        borderColor = p.border,
-                                        shadowColor = NeoBrutalistColors.Black,
-                                        borderWidth = 2.dp,
-                                        shadowOffset = 3.dp,
-                                        cornerRadius = 6.dp,
-                                        contentPadding = PaddingValues(vertical = 9.dp, horizontal = 8.dp),
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.test_alarm_now),
-                                            fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = NeoBrutalistColors.Black
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(p.primary.copy(alpha = 0.18f))
-                                            .clickable {
-                                                onTestReminder()
-                                                android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
-                                            }
-                                            .padding(vertical = 9.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.test_alarm_now),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = p.primary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (item.reminderEnabled && !hasExactAlarmPermission) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.warning.copy(alpha = 0.16f))
-                                    .padding(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.WarningAmber,
-                                        contentDescription = null,
-                                        tint = p.warning,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.exact_alarm_disabled_hint),
-                                        fontSize = 12.sp,
-                                        color = p.text,
-                                        fontWeight = FontWeight.SemiBold,
-                                        lineHeight = 16.sp
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(p.chip)
-                                        .clickable { ReminderScheduler.openExactAlarmSettings(context) }
-                                        .padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        stringResource(R.string.enable_exact_alarm),
-                                        color = p.text,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -1137,84 +950,11 @@ fun DetailDialog(
                     }
                 }
 
-                if (item.type == MediaType.Series && seasons.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    SectionTitle(stringResource(R.string.seasons))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        seasons.forEach { sec ->
-                            val total = sec.totalEp.coerceAtLeast(1)
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.chip.copy(alpha = 0.35f))
-                                    .padding(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        stringResource(R.string.season_format, sec.number),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.text,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        "${sec.currentEp}/$total",
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.muted
-                                    )
-                                }
-                                GradientProgressBar(
-                                    fraction = sec.currentEp.toFloat() / total,
-                                    height = 6.dp
-                                )
-                                // Vetro P3c: rate the whole season.
-                                if (onSeasonRating != null) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            stringResource(R.string.season_rating_label),
-                                            fontSize = 12.sp,
-                                            color = p.muted,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        StarRatingBar(
-                                            rating = item.seasonRatings[seasonKey(sec.number)] ?: 0,
-                                            onRatingChange = { r -> onSeasonRating(sec.number, r) },
-                                            starSize = 18.dp,
-                                            showLabel = false
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SeasonActionButton(
-                                        label = stringResource(R.string.jump_to_episode),
-                                        icon = Icons.Filled.FastForward,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { jumpPickerSeason = sec }
-                                    )
-                                    SeasonActionButton(
-                                        label = stringResource(R.string.mark_season_complete),
-                                        icon = Icons.Filled.DoneAll,
-                                        enabled = sec.currentEp < sec.totalEp,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onSelectEpisode?.invoke(sec.number, sec.totalEp) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 val hasOffline = seasons.any { it.episodes.isNotEmpty() } || item.videoUri.isNotBlank() || item.videoPath.isNotBlank()
                 if (hasOffline) {
                     Spacer(Modifier.height(16.dp))
-                    SectionTitle(stringResource(R.string.offline_player))
+                    DetailHeaderChip(text = stringResource(R.string.offline_player).uppercase())
+                    Spacer(Modifier.height(8.dp))
 
                     if (item.type == MediaType.Series && seasons.size > 1) {
                         Row(
@@ -1506,17 +1246,6 @@ fun DetailDialog(
         }
     }
 
-    jumpPickerSeason?.let { sec ->
-        JumpToEpisodeDialog(
-            season = sec,
-            onDismiss = { jumpPickerSeason = null },
-            onSelectEpisode = { targetEp ->
-                onSelectEpisode?.invoke(sec.number, targetEp)
-                jumpPickerSeason = null
-            }
-        )
-    }
-
     // F1: episode note editor.
     noteEditTarget?.let { (seasonNo, epNo) ->
         val key = episodeKey(seasonNo, epNo)
@@ -1577,6 +1306,530 @@ fun DetailDialog(
             dismissButton = {
                 TextButton(onClick = { sharePreview = null }) {
                     Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
+
+    // Share popup: the thought bubble and the style picker, opened from
+    // the Share button in the title card. Save persists the comment draft;
+    // Share Card persists it too, closes the popup and prepares the card
+    // preview exactly like the old inline section did.
+    if (sharePopupOpen && onUpdateShareComment != null) {
+        AlertDialog(
+            onDismissRequest = { sharePopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.vetro_section_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = shareCommentDraft,
+                        onValueChange = { if (it.length <= 52) shareCommentDraft = it },
+                        label = { Text(stringResource(R.string.share_card_comment_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box {
+                        OutlinedButton(
+                            onClick = { shareModeMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                stringResource(R.string.share_card_style) + ": " +
+                                    stringResource(shareMode.labelRes) + " \u25BE",
+                                fontSize = 12.sp
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = shareModeMenuOpen,
+                            onDismissRequest = { shareModeMenuOpen = false }
+                        ) {
+                            ShareCardMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(mode.labelRes)) },
+                                    onClick = {
+                                        shareMode = mode
+                                        shareModeMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateShareComment(shareCommentDraft)
+                        val snapshot = item.copy(
+                            shareComment = shareCommentDraft.trim().take(52)
+                        )
+                        sharePopupOpen = false
+                        sharePreparing = true
+                        shareScope.launch {
+                            try {
+                                sharePreview = prepareShareCard(
+                                    context, snapshot, "", shareMode
+                                )
+                            } catch (t: Exception) {
+                                if (t is CancellationException) throw t
+                                AppLogger.w(
+                                    "ShareCard",
+                                    "Could not prepare the share card",
+                                    t
+                                )
+                            } finally {
+                                sharePreparing = false
+                            }
+                        }
+                    },
+                    enabled = !sharePreparing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = p.primary,
+                        contentColor = p.onAccent
+                    )
+                ) {
+                    Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onUpdateShareComment(shareCommentDraft)
+                        sharePopupOpen = false
+                    }
+                ) {
+                    Text(stringResource(R.string.save), fontSize = 12.sp)
+                }
+            }
+        )
+    }
+
+    // Release schedule & reminder popup: opened from the Alarm
+    // reminder button in the title card. It holds the old schedule
+    // card's content — alarm state, the release-date row, the alarm
+    // and test buttons and the exact-alarm permission hint — minus
+    // the airing chip, which now shows in the header under the button.
+    if (reminderPopupOpen && showScheduleCard(item)) {
+        AlertDialog(
+            onDismissRequest = { reminderPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.schedule_and_reminder)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (item.reminderEnabled) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                            contentDescription = null,
+                            tint = when {
+                                p.isNeoBrutalist -> p.text
+                                item.reminderEnabled -> p.reminder
+                                else -> p.muted
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (item.reminderEnabled) stringResource(R.string.reminder_alarm_on) else stringResource(R.string.reminder_alarm_off),
+                            fontSize = 13.sp,
+                            fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
+                            color = when {
+                                p.isNeoBrutalist -> p.text
+                                item.reminderEnabled -> p.reminder
+                                else -> p.muted
+                            }
+                        )
+                    }
+
+                    if (AiringRules.isOngoing(item)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.chip)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.CalendarMonth,
+                                contentDescription = stringResource(R.string.calendar),
+                                tint = p.reminder,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (item.nextAirAt != null) ReminderScheduler.formatReleaseDate(context, item.nextAirAt)
+                                    else stringResource(R.string.airing_date_tba),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text
+                                )
+                                Text(
+                                    if (item.nextAirAt != null && item.nextEpisode != null) {
+                                        stringResource(R.string.airing_episode_from_schedule, item.nextEpisode)
+                                    } else {
+                                        stringResource(R.string.airing_alarm_when_known)
+                                    },
+                                    fontSize = 10.sp,
+                                    color = p.muted
+                                )
+                            }
+                        }
+                    } else if (p.isNeoBrutalist) {
+                        NeoBrutalistBox(
+                            onClick = {
+                                ReminderScheduler.showDateTimePicker(context, item.releaseDate) { newDate ->
+                                    onUpdateReleaseDate?.invoke(newDate)
+                                }
+                            },
+                            role = Role.Button,
+                            backgroundColor = p.chip,
+                            borderColor = p.border,
+                            shadowColor = NeoBrutalistColors.Black,
+                            borderWidth = 2.dp,
+                            shadowOffset = 3.dp,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.CalendarMonth,
+                                    contentDescription = stringResource(R.string.calendar),
+                                    tint = p.text,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        ReminderScheduler.formatReleaseDate(context, item.releaseDate),
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.text
+                                    )
+                                    Text(
+                                        stringResource(R.string.tap_to_change_release_calendar),
+                                        fontSize = 10.sp,
+                                        color = p.muted
+                                    )
+                                }
+                                Icon(
+                                    Icons.Filled.EditCalendar,
+                                    contentDescription = stringResource(R.string.change_date),
+                                    tint = p.text,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.chip)
+                                .clickable {
+                                    ReminderScheduler.showDateTimePicker(context, item.releaseDate) { newDate ->
+                                        onUpdateReleaseDate?.invoke(newDate)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.CalendarMonth,
+                                contentDescription = stringResource(R.string.calendar),
+                                tint = p.reminder,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    ReminderScheduler.formatReleaseDate(context, item.releaseDate),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text
+                                )
+                                Text(
+                                    stringResource(R.string.tap_to_change_release_calendar),
+                                    fontSize = 10.sp,
+                                    color = p.muted
+                                )
+                            }
+                            Icon(
+                                Icons.Filled.EditCalendar,
+                                contentDescription = stringResource(R.string.change_date),
+                                tint = p.reminder,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onToggleReminder != null) {
+                            if (p.isNeoBrutalist) {
+                                NeoBrutalistBox(
+                                    onClick = onToggleReminder,
+                                    role = Role.Button,
+                                    backgroundColor = if (item.reminderEnabled) NeoBrutalistColors.OffWhite else NeoBrutalistColors.Pink,
+                                    borderColor = p.border,
+                                    shadowColor = NeoBrutalistColors.Black,
+                                    borderWidth = 2.dp,
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 6.dp,
+                                    contentPadding = PaddingValues(vertical = 9.dp, horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NeoBrutalistColors.Black
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (item.reminderEnabled) p.chip else p.reminder.copy(alpha = 0.2f))
+                                        .clickable(onClick = onToggleReminder)
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (item.reminderEnabled) p.muted else p.reminder
+                                    )
+                                }
+                            }
+                        }
+                        if (onTestReminder != null) {
+                            if (p.isNeoBrutalist) {
+                                NeoBrutalistBox(
+                                    onClick = {
+                                        onTestReminder()
+                                        android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                    role = Role.Button,
+                                    backgroundColor = NeoBrutalistColors.Yellow,
+                                    borderColor = p.border,
+                                    shadowColor = NeoBrutalistColors.Black,
+                                    borderWidth = 2.dp,
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 6.dp,
+                                    contentPadding = PaddingValues(vertical = 9.dp, horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        stringResource(R.string.test_alarm_now),
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NeoBrutalistColors.Black
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.primary.copy(alpha = 0.18f))
+                                        .clickable {
+                                            onTestReminder()
+                                            android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        stringResource(R.string.test_alarm_now),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (item.reminderEnabled && !hasExactAlarmPermission) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.warning.copy(alpha = 0.16f))
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    tint = p.warning,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.exact_alarm_disabled_hint),
+                                    fontSize = 12.sp,
+                                    color = p.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(p.chip)
+                                    .clickable { ReminderScheduler.openExactAlarmSettings(context) }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    stringResource(R.string.enable_exact_alarm),
+                                    color = p.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { reminderPopupOpen = false }) {
+                    Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
+    // Poster preview: tapping the header poster shows it large; tap
+    // the image or the close button (or press back) to dismiss.
+    if (posterPreviewOpen) {
+        Dialog(onDismissRequest = { posterPreviewOpen = false }) {
+            Box(Modifier.fillMaxWidth(0.92f)) {
+                Poster(
+                    item.poster,
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.7f)
+                        .clickable { posterPreviewOpen = false }
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(p.chip)
+                        .clickable { posterPreviewOpen = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.close),
+                        tint = p.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Add to list popup: one row per custom list, checked when this
+    // title belongs to it; tapping toggles membership with the same
+    // callback the old My Lists chips used. The "+ New" row hands over
+    // to the existing create-list dialog below.
+    if (listPopupOpen && onToggleList != null) {
+        AlertDialog(
+            onDismissRequest = { listPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.detail_my_lists)) },
+            text = {
+                Column {
+                    (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
+                        val isMember = item.lists.any { it.equals(name, ignoreCase = true) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggleList?.invoke(name) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                name,
+                                fontSize = 13.sp,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isMember) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = p.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                listPopupOpen = false
+                                newListOpen = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.detail_new_list_short),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { listPopupOpen = false }) {
+                    Text(stringResource(R.string.close))
                 }
             }
         )
@@ -1704,175 +1957,137 @@ private fun PlayerButton(label: String, color: Color, modifier: Modifier, onClic
 }
 
 @Composable
-private fun SeasonActionButton(
-    label: String,
-    icon: ImageVector,
+private fun DetailHeaderChip(
+    text: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
     Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(shape)
-            .background(if (enabled) p.surface else p.chip)
-            .border(1.2.dp, p.border.copy(alpha = if (enabled) 1f else 0.4f), shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .height(36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(p.chip)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp)
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = if (enabled) p.accent else p.muted,
-            modifier = Modifier.size(14.dp)
-        )
-        Spacer(Modifier.width(4.dp))
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = p.text,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
-            label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) p.text else p.muted,
+            text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
             maxLines = 1
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun JumpToEpisodeDialog(
-    season: Season,
-    onDismiss: () -> Unit,
-    onSelectEpisode: (Int) -> Unit
+private fun EpisodePagerButton(
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    var inputText by remember(season.number, season.currentEp) {
-        mutableStateOf(season.currentEp.toString())
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(p.chip)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (enabled) p.text else p.muted,
+            modifier = Modifier.size(20.dp)
+        )
     }
-    val total = season.totalEp.coerceAtLeast(1)
+}
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(p.surface)
-                .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, RoundedCornerShape(14.dp))
-                .padding(18.dp)
+/**
+ * Rating stars for the detail header's poster column. Unlike the shared
+ * StarRatingBar, the five stars span exactly the poster's 112.dp width —
+ * the first and last stars sit flush with the poster's edges — and the
+ * rating label is centred beneath them, using the stars as the centre
+ * reference. Star visuals and tap behaviour replicate StarRatingBar.
+ */
+@Composable
+private fun PosterRatingStars(
+    rating: Int,
+    onRatingChange: ((Int) -> Unit)? = null
+) {
+    val p = LocalPalette.current
+    val labelText = when (rating) {
+        5 -> stringResource(R.string.rating_masterpiece)
+        4 -> stringResource(R.string.rating_great)
+        3 -> stringResource(R.string.rating_good)
+        2 -> stringResource(R.string.rating_okay)
+        1 -> stringResource(R.string.rating_poor)
+        else -> stringResource(R.string.rating_none)
+    }
+    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
+
+    Column(Modifier.width(112.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "${stringResource(R.string.jump_to_episode)} · ${stringResource(R.string.season_format, season.number)}",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-
-            if (total <= 40) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    for (ep in 0..total) {
-                        val selected = ep == season.currentEp
-                        val watched = ep in 1..season.currentEp
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(width = 44.dp, height = 36.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    when {
-                                        selected -> p.accent
-                                        watched -> p.accent.copy(alpha = 0.2f)
-                                        else -> p.chip
-                                    }
-                                )
-                                .border(
-                                    1.2.dp,
-                                    if (selected) p.border else p.border.copy(alpha = 0.4f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .clickable { onSelectEpisode(ep) }
-                        ) {
-                            Text(
-                                text = "$ep",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (selected) p.onAccent else p.text
-                            )
-                        }
-                    }
-                }
-            } else {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { v -> inputText = v.filter { it.isDigit() }.take(4) },
-                    label = { Text("0 – $total", fontSize = 12.sp, color = p.muted) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = p.accent,
-                        unfocusedBorderColor = p.border,
-                        focusedTextColor = p.text,
-                        unfocusedTextColor = p.text
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(0, total / 4, total / 2, (total * 3) / 4, total).distinct().forEach { milestone ->
-                        FilterChip(
-                            label = "E$milestone",
-                            selected = season.currentEp == milestone,
-                            onClick = { onSelectEpisode(milestone) }
-                        )
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            for (i in 1..5) {
+                val isFilled = i <= rating
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(p.chip)
-                        .clickable(onClick = onDismiss)
-                        .padding(vertical = 10.dp),
+                        .size(width = 20.dp, height = 28.dp)
+                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                        .then(
+                            if (p.isNeoBrutalist && isFilled) {
+                                Modifier
+                                    .background(NeoBrutalistColors.Yellow)
+                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                            } else Modifier
+                        )
+                        .clickable(enabled = onRatingChange != null) {
+                            if (onRatingChange != null) {
+                                onRatingChange(if (rating == i) 0 else i)
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        stringResource(R.string.cancel),
-                        color = p.text,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (total > 40) {
-                    Button(
-                        onClick = {
-                            val parsed = (inputText.toIntOrNull() ?: season.currentEp).coerceIn(0, total)
-                            onSelectEpisode(parsed)
+                    Icon(
+                        imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = stringResource(R.string.rating_content_desc, i, 5),
+                        tint = if (isFilled) {
+                            if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
+                        } else {
+                            p.muted.copy(alpha = 0.45f)
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.accent,
-                            contentColor = p.onAccent
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.save), fontWeight = FontWeight.ExtraBold)
-                    }
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = labelText,
+            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontSize = 12.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = labelColor,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
+

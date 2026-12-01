@@ -135,6 +135,12 @@ data class MediaItem(
     val nextEpisodeSeason: Int? = null,
     /** Epoch millis of the next airing episode. */
     val nextAirAt: Long? = null,
+    /** Number of the most recently *aired* episode (not user progress), when known. */
+    val lastAiredEpisode: Int? = null,
+    /** Season the most recently aired episode belongs to. */
+    val lastAiredEpisodeSeason: Int? = null,
+    /** Epoch millis when the most recently aired episode aired. */
+    val lastAiredAt: Long? = null,
     /** When the airing fields were last refreshed from a metadata source. */
     val airingCheckedAt: Long = 0L,
     /** Per-episode star ratings, keyed by episodeKey(season, episode). Values 1..5. */
