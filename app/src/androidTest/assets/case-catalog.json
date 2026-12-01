@@ -398,52 +398,64 @@
     "area": "Backup & restore",
     "tags": [
       "full",
+      "manual",
       "picker",
       "boundary"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: CreateDocument (export) picker flow is device/UI-version specific and not reliably automated in current harness; requires manual verification of export to SerieeUITest folder."
+    ]
   },
   {
     "id": "backup.import_merge",
     "area": "Backup & restore",
     "tags": [
       "full",
+      "manual",
       "picker",
       "seeded"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: OpenDocument picker flow to select staged file in SerieeUITest requires system UI automation; merge/replace choice depends on dialog state. Verify manually."
+    ]
   },
   {
     "id": "backup.import_replace",
     "area": "Backup & restore",
     "tags": [
       "full",
+      "manual",
       "picker",
       "seeded"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: OpenDocument picker flow to select staged file in SerieeUITest requires system UI automation; verify replace behavior manually."
+    ]
   },
   {
     "id": "import.mal_xml",
     "area": "Collection import",
     "tags": [
       "full",
+      "manual",
       "picker",
       "fixture"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: MAL XML import picker/flow not fully mapped in this pass; verify manually if needed."
+    ]
   },
   {
     "id": "import.anilist_username",
@@ -461,80 +473,101 @@
     "id": "themes.appearance",
     "area": "Themes",
     "tags": [
+      "manual",
       "smoke"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Theme/appearance controls navigation varies by UI; verify manually."
+    ]
   },
   {
     "id": "themes.style_variants",
     "area": "Themes",
     "tags": [
-      "full"
+      "full",
+      "manual"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Style variant selection requires navigating theme menu; verify manually."
+    ]
   },
   {
     "id": "themes.theme_studio_basics",
     "area": "Themes",
     "tags": [
-      "full"
+      "full",
+      "manual"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Theme Studio flow is interactive and stateful; verify manually."
+    ]
   },
   {
     "id": "language.switch",
     "area": "Language",
     "tags": [
-      "full"
+      "full",
+      "manual"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Language switch changes locale and may require app restart; verify manually."
+    ]
   },
   {
     "id": "about.changelog",
     "area": "About",
     "tags": [
+      "manual",
       "smoke"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Opening overflow menu and Changelog dialog flow depends on menu trigger (icon/content-desc) not yet standardized in catalog steps."
+    ]
   },
   {
     "id": "about.report_bug",
     "area": "About",
     "tags": [
+      "boundary",
       "full",
-      "boundary"
+      "manual"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Report bug opens system share sheet; assert up to share sheet only."
+    ]
   },
   {
     "id": "share_card.modes",
     "area": "Share card (WIP)",
     "tags": [
+      "boundary",
       "full",
-      "boundary"
+      "manual"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: Share card modes open share sheet; assert up to share sheet only."
+    ]
   },
   {
     "id": "applock.enable_disable",
@@ -602,12 +635,15 @@
     "area": "PDF export",
     "tags": [
       "full",
+      "manual",
       "picker",
       "boundary"
     ],
-    "default_enabled": true,
+    "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual: PDF export uses CreateDocument picker; not reliably automated in current harness."
+    ]
   }
 ]
