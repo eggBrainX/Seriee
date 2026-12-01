@@ -26,7 +26,8 @@ dialog is generated from the `changelog_*` strings in
   **Finish Season** is now a compact pill. The
   old Seasons cards are gone: the season rating and **Finish Season**
   now live in the Episodes section under the episode grid, and the
-  section header shows the selected season's progress.
+  section header shows the selected season's progress. Long
+  descriptions now collapse to a few lines with a More/Less toggle.
 
 ### Fixed
 

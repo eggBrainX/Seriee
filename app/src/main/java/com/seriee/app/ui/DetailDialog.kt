@@ -548,10 +548,34 @@ fun DetailDialog(
                 if (item.description.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
                     SectionTitle(stringResource(R.string.description_label))
+                    // Long descriptions collapse to 4 lines; a More/Less
+                    // toggle appears only when the text actually overflows.
+                    var descriptionExpanded by remember(item.id, item.description) { mutableStateOf(false) }
+                    var descriptionOverflows by remember(item.id, item.description) { mutableStateOf(false) }
                     Text(
                         item.description,
-                        fontSize = 12.sp, color = p.text, lineHeight = 17.sp
+                        fontSize = 12.sp, color = p.text, lineHeight = 17.sp,
+                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (!descriptionExpanded) {
+                                descriptionOverflows = result.hasVisualOverflow
+                            }
+                        }
                     )
+                    if (descriptionOverflows || descriptionExpanded) {
+                        Text(
+                            stringResource(
+                                if (descriptionExpanded) R.string.description_less else R.string.description_more
+                            ),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.primary,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clickable { descriptionExpanded = !descriptionExpanded }
+                        )
+                    }
                 }
 
                 // Episodes: a compact grid of round buttons for the active

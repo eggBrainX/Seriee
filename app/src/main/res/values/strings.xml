@@ -249,6 +249,8 @@
     <string name="api_key_saved_hint">Key saved — tap eye to reveal</string>
     <string name="api_key_visible">Visible</string>
     <string name="description_label">Description</string>
+    <string name="description_more">More</string>
+    <string name="description_less">Less</string>
     <string name="add_season">Add Season</string>
     <string name="season_number_label">Season %1$d</string>
     <string name="pick_folder">Pick Folder</string>
