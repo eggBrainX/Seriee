@@ -274,8 +274,10 @@ private fun OverflowPopupBackdrop(spec: OverflowBackdropSpec) {
     DisposableEffect(view, blurRadiusPx, spec.dimAmount) {
         val window = (view.parent as? DialogWindowProvider)?.window
         var originalDimAmount: Float? = null
+        var originalBackground: android.graphics.drawable.Drawable? = null
         if (window != null) {
             originalDimAmount = window.attributes.dimAmount
+            originalBackground = window.decorView.getBackground()
             window.setBackgroundDrawable(ColorDrawable(Color.Transparent.toArgb()))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -292,6 +294,8 @@ private fun OverflowPopupBackdrop(spec: OverflowBackdropSpec) {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 }
                 originalDimAmount?.let { window.setDimAmount(it) }
+                // Restore the window background we made transparent for blur.
+                window.setBackgroundDrawable(originalBackground)
             }
         }
     }
