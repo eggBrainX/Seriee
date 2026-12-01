@@ -305,6 +305,13 @@ class SerieeRepository(context: Context) {
         saveStreak(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
     }
 
+    /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
+    fun loadWeeklyGoal(): Int = prefs.getInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
+
+    fun saveWeeklyGoal(goal: Int) {
+        prefs.edit().putInt(KEY_WEEKLY_GOAL, goal.coerceIn(1, 99)).apply()
+    }
+
     /** Restores the shipped appearance defaults after repeated crashes. */
     fun resetAppearanceToDefaults() {
         saveTheme(AppThemeMode.System, AppThemeStyle.Classic)
@@ -413,6 +420,9 @@ class SerieeRepository(context: Context) {
         put("nextEpisode", m.nextEpisode ?: -1)
         put("nextEpisodeSeason", m.nextEpisodeSeason ?: -1)
         put("nextAirAt", m.nextAirAt ?: -1L)
+        put("lastAiredEpisode", m.lastAiredEpisode ?: -1)
+        put("lastAiredEpisodeSeason", m.lastAiredEpisodeSeason ?: -1)
+        put("lastAiredAt", m.lastAiredAt ?: -1L)
         put("airingCheckedAt", m.airingCheckedAt)
         val epRatings = JSONObject()
         m.episodeRatings.forEach { (k, v) -> epRatings.put(k, v) }
@@ -508,6 +518,9 @@ class SerieeRepository(context: Context) {
             nextEpisode = o.optInt("nextEpisode", -1).takeIf { it > 0 },
             nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1).takeIf { it > 0 },
             nextAirAt = o.optLong("nextAirAt", -1L).takeIf { it > 0L },
+            lastAiredEpisode = o.optInt("lastAiredEpisode", -1).takeIf { it > 0 },
+            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1).takeIf { it > 0 },
+            lastAiredAt = o.optLong("lastAiredAt", -1L).takeIf { it > 0L },
             airingCheckedAt = o.optLong("airingCheckedAt", 0L),
             episodeRatings = parseIntMap(o.optJSONObject("episodeRatings")),
             episodeNotes = parseStringMap(o.optJSONObject("episodeNotes")),
@@ -661,6 +674,8 @@ class SerieeRepository(context: Context) {
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         const val KEY_PENDING_BACKUP_PROMPT = "pending_backup_prompt"
         const val KEY_BACKUP_PROMPTED_AT_COUNT = "backup_prompted_at_count"
+        const val KEY_WEEKLY_GOAL = "weekly_goal_episodes"
+        const val DEFAULT_WEEKLY_GOAL = 12
         const val KEY_STREAK_DAYS = "streak_days"
         const val KEY_BEST_STREAK = "best_streak"
         const val KEY_LAST_WATCH_DAY = "last_watch_day"

@@ -64,4 +64,26 @@ class TvmazeScheduleTest {
         assertNull(s.nextEpisode)
         assertNull(s.nextAirAt)
     }
+
+    @Test
+    fun `latest aired episode is reconstructed even when next airing has advanced`() {
+        val aired8 = OffsetDateTime.parse("2026-11-20T15:00:00+00:00")
+        val aired9 = OffsetDateTime.parse("2026-11-27T15:00:00+00:00")
+        val future = OffsetDateTime.parse("2026-12-04T15:00:00+00:00")
+        val now = aired9.plusHours(2).toInstant().toEpochMilli()
+        val s = parseTvmazeSchedule(
+            JSONArray(arrayOf(ep(3, 8, aired8), ep(3, 9, aired9), ep(3, 10, future))), now,
+        )
+        // next airing has advanced to episode 10 in the future...
+        assertEquals(10, s.nextEpisode)
+        assertEquals(future.toInstant().toEpochMilli(), s.nextAirAt)
+        // ...but the most recently aired episode (9) is reconstructed.
+        assertEquals(9, s.lastAiredEpisode)
+        assertEquals(3, s.lastAiredEpisodeSeason)
+        assertEquals(aired9.toInstant().toEpochMilli(), s.lastAiredAt)
+        // and it survives into the airing facts.
+        val info = tvmazeAiring("Running", s)
+        assertEquals(9, info.lastAiredEpisode)
+        assertEquals(aired9.toInstant().toEpochMilli(), info.lastAiredAt)
+    }
 }

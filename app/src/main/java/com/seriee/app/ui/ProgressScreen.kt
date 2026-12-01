@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,9 +75,12 @@ import com.seriee.app.R
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
+import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
+import com.seriee.app.widget.SerieeWidgetProvider
+import com.seriee.app.widget.WeeklyGoalWidgetProvider
 
 @Composable
 fun ProgressScreen(
@@ -177,6 +183,8 @@ fun ProgressScreen(
                 )
 
                 StreakCard(streakDays = streakDays, bestStreak = bestStreak, watchDays = watchDays)
+
+                WeeklyGoalRow()
 
                 SField(
                     value = query,
@@ -820,6 +828,86 @@ private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>)
             )
             StreakDays(watchDays = watchDays)
         }
+    }
+}
+
+/**
+ * Compact stepper for the weekly episode goal. The value lives in
+ * [SerieeRepository] so the Weekly Goal home-screen widget reads the same
+ * number; changing it refreshes the placed widgets.
+ */
+@Composable
+private fun WeeklyGoalRow() {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 22.dp)
+    val rowModifier = if (p.isNeoBrutalist) {
+        Modifier
+            .fillMaxWidth()
+            .neoBrutalist(
+                backgroundColor = p.card,
+                borderColor = p.border,
+                shadowColor = NeoBrutalistColors.Black,
+                borderWidth = 2.5.dp,
+                shadowOffset = 4.dp,
+                cornerRadius = 8.dp
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(p.card)
+            .border(1.dp, p.border, shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    }
+    fun update(next: Int) {
+        val clamped = next.coerceIn(1, 99)
+        if (clamped == goal) return
+        goal = clamped
+        SerieeRepository(context).saveWeeklyGoal(clamped)
+        WeeklyGoalWidgetProvider().notifyChanged(context)
+    }
+    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.weekly_goal_label),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
+            modifier = Modifier.weight(1f)
+        )
+        GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
+        Text(
+            stringResource(R.string.weekly_goal_value, goal),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            modifier = Modifier.padding(horizontal = 10.dp)
+        )
+        GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
+    }
+}
+
+@Composable
+private fun GoalStepButton(label: String, description: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 12.dp)
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(shape)
+            .background(p.primary)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.onAccent,
+            modifier = Modifier.semantics { contentDescription = description }
+        )
     }
 }
 
