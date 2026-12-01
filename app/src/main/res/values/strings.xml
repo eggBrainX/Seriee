@@ -769,9 +769,7 @@
 
     <!-- Localized UI text that used to be hardcoded. -->
     <string name="detail_episode_rating_title">Episode ratings • Season %1$d</string>
-    <string name="episode_jump_hint">Go to episode</string>
-    <string name="episode_rated_only">Rated only</string>
-    <string name="episode_none_rated">No rated episodes yet</string>
+    <string name="episodes_section_title">Episodes</string>
     <string name="detail_note_short">Note</string>
     <string name="detail_note_saved">Note ✓</string>
     <string name="detail_rewatch_count">Rewatched: %1$d×</string>

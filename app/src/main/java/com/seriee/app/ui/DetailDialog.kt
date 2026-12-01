@@ -22,13 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,6 +40,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -85,7 +82,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,7 +92,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.seriee.app.R
 import com.seriee.app.data.AiringRules
-import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.Season
@@ -144,6 +139,8 @@ fun DetailDialog(
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
+    var sharePopupOpen by remember { mutableStateOf(false) }
+    var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by remember { mutableStateOf(false) }
     var showWatchedPrompt by remember { mutableStateOf(false) }
@@ -241,6 +238,7 @@ fun DetailDialog(
                     }
                 }
 
+                Box(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -379,6 +377,37 @@ fun DetailDialog(
                     }
                 }
 
+                // Share Card entry point: a compact pill in the empty
+                // bottom-right corner of the title card. The thought bubble
+                // and the style picker live in the share popup it opens.
+                if (onUpdateShareComment != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(p.primary)
+                            .clickable { sharePopupOpen = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.share_card_share),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
+                }
+
                 // Vetro P2b: countdown block to the next episode.
                 if (AiringRules.isOngoing(item) && item.nextAirAt != null) {
                     val countdownNow = rememberNow()
@@ -422,394 +451,18 @@ fun DetailDialog(
                     }
                 }
 
-                // Middle band: tags, episode ratings, rewatch and lists on the
-                // left; when the Sharing section also has content, it moves
-                // into the empty space beside them (two columns) instead of
-                // stretching the sheet below everything else.
-                val hasSharingSection = onUpdateShareComment != null
-                val bandSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                val hasBandLeft = item.tags.isNotEmpty() ||
-                    (item.type == MediaType.Series && onEpisodeRating != null &&
-                        bandSeason != null && bandSeason.currentEp > 0) ||
-                    (item.status == WatchStatus.Completed && onAddRewatch != null) ||
-                    onToggleList != null
-                val twoColumnBand = hasSharingSection && hasBandLeft
-
-                val bandLeft: @Composable (Boolean) -> Unit = { narrow ->
-                    if (item.tags.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            item.tags.forEach { tag ->
-                                GenreTagBadge(tag)
-                            }
-                        }
-                    }
-
-                    // F1: per-episode ratings & notes for the selected season.
-                    if (item.type == MediaType.Series && onEpisodeRating != null) {
-                        val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                        if (activeSeason != null && activeSeason.currentEp > 0) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                stringResource(R.string.detail_episode_rating_title, activeSeason.number),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.text
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            var ratedOnly by remember(item.id, activeSeason.number) { mutableStateOf(false) }
-                            val ratedEpisodes = (1..activeSeason.currentEp).filter { ep ->
-                                (item.episodeRatings[episodeKey(activeSeason.number, ep)] ?: 0) > 0
-                            }.toSet()
-                            val displayedEpisodes = EpisodeProgressRules.visibleEpisodes(
-                                activeSeason.currentEp, ratedEpisodes, ratedOnly
-                            )
-                            var jumpText by remember(item.id, activeSeason.number) { mutableStateOf("") }
-                            var pendingJumpEpisode by remember(item.id, activeSeason.number) {
-                                mutableStateOf<Int?>(null)
-                            }
-                            // Start on the most recent episode: that is the one
-                            // most likely to be (re)rated.
-                            val ratingListState = remember(item.id, activeSeason.number) {
-                                LazyListState(
-                                    firstVisibleItemIndex = (displayedEpisodes.size - 1).coerceAtLeast(0)
-                                )
-                            }
-                            LaunchedEffect(displayedEpisodes, pendingJumpEpisode) {
-                                val target = pendingJumpEpisode
-                                if (target != null) {
-                                    val index = displayedEpisodes.indexOf(target)
-                                    if (index >= 0) {
-                                        ratingListState.animateScrollToItem(index)
-                                        pendingJumpEpisode = null
-                                    }
-                                }
-                            }
-                            val jumpField: @Composable () -> Unit = {
-                                OutlinedTextField(
-                                    value = jumpText,
-                                    onValueChange = { jumpText = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text(stringResource(R.string.episode_jump_hint)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Number,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = {
-                                            val target = jumpText.toIntOrNull()
-                                                ?.coerceIn(1, activeSeason.currentEp)
-                                            if (target != null) {
-                                                // A jump target hidden by the filter
-                                                // turns the filter off, then scrolls
-                                                // once the full list is back.
-                                                if (ratedOnly && target !in ratedEpisodes) {
-                                                    ratedOnly = false
-                                                }
-                                                pendingJumpEpisode = target
-                                            }
-                                        }
-                                    ),
-                                    modifier = Modifier.width(132.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = p.primary,
-                                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
-                                        focusedTextColor = p.text,
-                                        unfocusedTextColor = p.text
-                                    )
-                                )
-                            }
-                            val ratedOnlyChip: @Composable () -> Unit = {
-                                FilterChip(
-                                    label = stringResource(R.string.episode_rated_only),
-                                    selected = ratedOnly,
-                                    onClick = { ratedOnly = !ratedOnly }
-                                )
-                            }
-                            if (narrow) {
-                                // Narrow column: stack the controls so neither
-                                // the field nor the chip gets clipped.
-                                jumpField()
-                                Spacer(Modifier.height(4.dp))
-                                ratedOnlyChip()
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    jumpField()
-                                    Spacer(Modifier.width(8.dp))
-                                    ratedOnlyChip()
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            if (ratedOnly && displayedEpisodes.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.episode_none_rated),
-                                    fontSize = 12.sp,
-                                    color = p.muted
-                                )
-                            } else {
-                                LazyColumn(
-                                    state = ratingListState,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 264.dp)
-                                ) {
-                                    items(displayedEpisodes, key = { it }) { ep ->
-                                        val key = episodeKey(activeSeason.number, ep)
-                                        Column {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    "E$ep",
-                                                    fontSize = 12.sp,
-                                                    color = p.muted,
-                                                    modifier = Modifier.width(if (narrow) 28.dp else 34.dp)
-                                                )
-                                                StarRatingBar(
-                                                    rating = item.episodeRatings[key] ?: 0,
-                                                    onRatingChange = { r -> onEpisodeRating(activeSeason.number, ep, r) },
-                                                    starSize = if (narrow) 16.dp else 18.dp,
-                                                    showLabel = false
-                                                )
-                                                if (onEpisodeNote != null) {
-                                                    TextButton(onClick = { noteEditTarget = activeSeason.number to ep }) {
-                                                        Text(
-                                                            stringResource(
-                                                                if (item.episodeNotes[key].isNullOrBlank()) R.string.detail_note_short
-                                                                else R.string.detail_note_saved
-                                                            ),
-                                                            fontSize = 12.sp
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            item.episodeNotes[key]?.takeIf { it.isNotBlank() }?.let { note ->
-                                                Text(note, fontSize = 12.sp, color = p.muted, modifier = Modifier.padding(start = if (narrow) 28.dp else 34.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // F1: rewatch counter for completed titles.
-                    if (item.status == WatchStatus.Completed && onAddRewatch != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.detail_rewatch_count, item.rewatchCount),
-                                fontSize = 13.sp,
-                                color = p.text,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onAddRewatch) {
-                                Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
-                            }
-                        }
-                    }
-
-                    // F6: custom lists membership.
-                    if (onToggleList != null && (allListNames.isNotEmpty() || item.lists.isNotEmpty())) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
-                                FilterChip(
-                                    label = name,
-                                    selected = item.lists.any { it.equals(name, ignoreCase = true) },
-                                    onClick = { onToggleList(name) }
-                                )
-                            }
-                            TextButton(onClick = { newListOpen = true }) {
-                                Text(stringResource(R.string.detail_new_list_short), fontSize = 13.sp)
-                            }
-                        }
-                    } else if (onToggleList != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.detail_my_lists),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.text,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { newListOpen = true }) {
-                                Text(stringResource(R.string.detail_create_list), fontSize = 13.sp)
-                            }
-                        }
-                    }
-
-                }
-
-                // Vetro P1a: share card. In the narrow (two-column) layout
-                // the section title is skipped so the thought-bubble box
-                // starts level with the genre tags, and the Save / Share
-                // Card row stacks vertically so both actions fit the
-                // column width.
-                val bandSharing: @Composable (Boolean) -> Unit = { narrow ->
-                    if (!narrow) {
-                        SectionTitle(stringResource(R.string.vetro_section_title))
-                    }
-
-                    if (onUpdateShareComment != null) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = shareCommentDraft,
-                            onValueChange = { if (it.length <= 52) shareCommentDraft = it },
-                            label = { Text(stringResource(R.string.share_card_comment_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = p.primary,
-                                unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
-                                focusedTextColor = p.text,
-                                unfocusedTextColor = p.text
-                            )
-                        )
-                        // The style label can get long ("Gaya: Pencapaian") in
-                        // Indonesian, so it gets its own full-width row instead
-                        // of competing with Save / Share on one line.
-                        Column {
-                            Box {
-                                OutlinedButton(
-                                    onClick = { shareModeMenuOpen = true },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        stringResource(R.string.share_card_style) + ": " +
-                                            stringResource(shareMode.labelRes) + " \u25BE",
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = shareModeMenuOpen,
-                                    onDismissRequest = { shareModeMenuOpen = false }
-                                ) {
-                                    ShareCardMode.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(mode.labelRes)) },
-                                            onClick = {
-                                                shareMode = mode
-                                                shareModeMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                            if (narrow) {
-                                Button(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        onUpdateShareComment(shareCommentDraft)
-                                        val snapshot = item.copy(
-                                            shareComment = shareCommentDraft.trim().take(52)
-                                        )
-                                        sharePreparing = true
-                                        shareScope.launch {
-                                            try {
-                                                sharePreview = prepareShareCard(
-                                                    context, snapshot, "", shareMode
-                                                )
-                                            } catch (t: Exception) {
-                                                if (t is CancellationException) throw t
-                                                AppLogger.w(
-                                                    "ShareCard",
-                                                    "Could not prepare the share card",
-                                                    t
-                                                )
-                                            } finally {
-                                                sharePreparing = false
-                                            }
-                                        }
-                                    },
-                                    enabled = !sharePreparing,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = p.primary,
-                                        contentColor = p.onAccent
-                                    )
-                                ) {
-                                    Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
-                                }
-                                TextButton(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { onUpdateShareComment(shareCommentDraft) }
-                                ) {
-                                    Text(stringResource(R.string.save), fontSize = 12.sp)
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(
-                                        onClick = { onUpdateShareComment(shareCommentDraft) }
-                                    ) {
-                                        Text(stringResource(R.string.save), fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            onUpdateShareComment(shareCommentDraft)
-                                            val snapshot = item.copy(
-                                                shareComment = shareCommentDraft.trim().take(52)
-                                            )
-                                            sharePreparing = true
-                                            shareScope.launch {
-                                                try {
-                                                    sharePreview = prepareShareCard(
-                                                        context, snapshot, "", shareMode
-                                                    )
-                                                } catch (t: Exception) {
-                                                    if (t is CancellationException) throw t
-                                                    AppLogger.w(
-                                                        "ShareCard",
-                                                        "Could not prepare the share card",
-                                                        t
-                                                    )
-                                                } finally {
-                                                    sharePreparing = false
-                                                }
-                                            }
-                                        },
-                                        enabled = !sharePreparing,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = p.primary,
-                                            contentColor = p.onAccent
-                                        )
-                                    ) {
-                                        Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (twoColumnBand) {
+                if (item.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1.35f)) { bandLeft(true) }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) { bandSharing(true) }
-                    }
-                } else {
-                    bandLeft(false)
-                    if (hasSharingSection) {
-                        Spacer(Modifier.height(16.dp))
-                        bandSharing(false)
+                        item.tags.forEach { tag ->
+                            GenreTagBadge(tag)
+                        }
                     }
                 }
 
@@ -820,6 +473,144 @@ fun DetailDialog(
                         item.description,
                         fontSize = 12.sp, color = p.text, lineHeight = 17.sp
                     )
+                }
+
+                // Episodes: a compact grid of round buttons for the active
+                // season; tapping one jumps progress to that episode via
+                // onSelectEpisode. With more than one season, a season
+                // switcher sits at the right of the section header and drives
+                // the same selectedSeasonIdx state the rest of the sheet
+                // uses. No ratings or notes here by design.
+                if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
+                    val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                    if (activeSeason != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.episodes_section_title),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (seasons.size > 1) {
+                                Box {
+                                    OutlinedButton(onClick = { episodeSeasonMenuOpen = true }) {
+                                        Text(
+                                            stringResource(R.string.season_format, activeSeason.number) + " \u25BE",
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = episodeSeasonMenuOpen,
+                                        onDismissRequest = { episodeSeasonMenuOpen = false }
+                                    ) {
+                                        seasons.forEachIndexed { idx, sec ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.season_format, sec.number)) },
+                                                onClick = {
+                                                    selectedSeasonIdx = idx
+                                                    episodeSeasonMenuOpen = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            for (ep in 1..activeSeason.totalEp) {
+                                val watched = ep <= activeSeason.currentEp
+                                val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .then(
+                                            if (isCurrent) {
+                                                Modifier.border(2.dp, p.primary, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(if (isCurrent) 32.dp else 40.dp)
+                                            .clip(CircleShape)
+                                            .background(if (watched) p.primary else p.chip)
+                                            .then(
+                                                if (!watched) {
+                                                    Modifier.border(1.dp, p.border, CircleShape)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable { onSelectEpisode?.invoke(activeSeason.number, ep) }
+                                    ) {
+                                        Text(
+                                            "$ep",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (watched) Color.White else p.muted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // F6: custom lists membership. One tidy scrolling row of
+                // chips; "+ New" is the last chip in the same row instead of
+                // a separate floating button.
+                if (onToggleList != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.detail_my_lists), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
+                            FilterChip(
+                                label = name,
+                                selected = item.lists.any { it.equals(name, ignoreCase = true) },
+                                onClick = { onToggleList(name) }
+                            )
+                        }
+                        FilterChip(
+                            label = stringResource(R.string.detail_new_list_short),
+                            selected = false,
+                            onClick = { newListOpen = true }
+                        )
+                    }
+                }
+
+                // F1: rewatch counter for completed titles.
+                if (item.status == WatchStatus.Completed && onAddRewatch != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.detail_rewatch_count, item.rewatchCount),
+                            fontSize = 13.sp,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onAddRewatch) {
+                            Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
+                        }
+                    }
                 }
 
                 val pending = pendingWatchedEpisode
@@ -1757,6 +1548,109 @@ fun DetailDialog(
             dismissButton = {
                 TextButton(onClick = { sharePreview = null }) {
                     Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
+
+    // Share popup: the thought bubble and the style picker, opened from
+    // the Share button in the title card. Save persists the comment draft;
+    // Share Card persists it too, closes the popup and prepares the card
+    // preview exactly like the old inline section did.
+    if (sharePopupOpen && onUpdateShareComment != null) {
+        AlertDialog(
+            onDismissRequest = { sharePopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.vetro_section_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = shareCommentDraft,
+                        onValueChange = { if (it.length <= 52) shareCommentDraft = it },
+                        label = { Text(stringResource(R.string.share_card_comment_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box {
+                        OutlinedButton(
+                            onClick = { shareModeMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                stringResource(R.string.share_card_style) + ": " +
+                                    stringResource(shareMode.labelRes) + " \u25BE",
+                                fontSize = 12.sp
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = shareModeMenuOpen,
+                            onDismissRequest = { shareModeMenuOpen = false }
+                        ) {
+                            ShareCardMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(mode.labelRes)) },
+                                    onClick = {
+                                        shareMode = mode
+                                        shareModeMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateShareComment(shareCommentDraft)
+                        val snapshot = item.copy(
+                            shareComment = shareCommentDraft.trim().take(52)
+                        )
+                        sharePopupOpen = false
+                        sharePreparing = true
+                        shareScope.launch {
+                            try {
+                                sharePreview = prepareShareCard(
+                                    context, snapshot, "", shareMode
+                                )
+                            } catch (t: Exception) {
+                                if (t is CancellationException) throw t
+                                AppLogger.w(
+                                    "ShareCard",
+                                    "Could not prepare the share card",
+                                    t
+                                )
+                            } finally {
+                                sharePreparing = false
+                            }
+                        }
+                    },
+                    enabled = !sharePreparing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = p.primary,
+                        contentColor = p.onAccent
+                    )
+                ) {
+                    Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onUpdateShareComment(shareCommentDraft)
+                        sharePopupOpen = false
+                    }
+                ) {
+                    Text(stringResource(R.string.save), fontSize = 12.sp)
                 }
             }
         )

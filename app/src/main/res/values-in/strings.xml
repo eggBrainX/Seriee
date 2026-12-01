@@ -743,9 +743,7 @@
 
     <!-- Teks UI yang dulu ditulis langsung di kode. -->
     <string name="detail_episode_rating_title">Rating Episode • Season %1$d</string>
-    <string name="episode_jump_hint">Ke episode</string>
-    <string name="episode_rated_only">Sudah dinilai saja</string>
-    <string name="episode_none_rated">Belum ada episode yang dinilai</string>
+    <string name="episodes_section_title">Episode</string>
     <string name="detail_note_short">Catatan</string>
     <string name="detail_note_saved">Catatan ✓</string>
     <string name="detail_rewatch_count">Ditonton ulang: %1$d×</string>

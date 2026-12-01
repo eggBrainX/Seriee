@@ -15,17 +15,6 @@ data class EpisodeIncrement(
  */
 object EpisodeProgressRules {
 
-    /**
-     * Episode numbers to show in the detail view's rating list for a season
-     * with [watchedCount] watched episodes: all of them, or only the ones in
-     * [ratedEpisodes] (ascending order preserved) when [ratedOnly] is set.
-     */
-    fun visibleEpisodes(watchedCount: Int, ratedEpisodes: Set<Int>, ratedOnly: Boolean): List<Int> {
-        if (watchedCount <= 0) return emptyList()
-        val all = (1..watchedCount).toList()
-        return if (ratedOnly) all.filter { it in ratedEpisodes } else all
-    }
-
     /** True when [item] has at least one episode left to watch. */
     fun canIncrement(item: MediaItem): Boolean = when {
         item.type == MediaType.Movie -> item.currentEp < 1

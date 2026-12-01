@@ -124,59 +124,6 @@ class EpisodeProgressRulesTest {
     }
 
     @Test
-    fun visibleEpisodes_withoutFilter_returnsEveryWatchedEpisode() {
-        assertEquals(
-            listOf(1, 2, 3, 4),
-            EpisodeProgressRules.visibleEpisodes(
-                watchedCount = 4,
-                ratedEpisodes = setOf(2),
-                ratedOnly = false,
-            ),
-        )
-    }
-
-    @Test
-    fun visibleEpisodes_ratedOnly_keepsRatedEpisodesInOrder() {
-        assertEquals(
-            listOf(2, 5, 9),
-            EpisodeProgressRules.visibleEpisodes(
-                watchedCount = 10,
-                ratedEpisodes = setOf(9, 2, 5),
-                ratedOnly = true,
-            ),
-        )
-    }
-
-    @Test
-    fun visibleEpisodes_ratedOnlyWithNoRatings_isEmpty() {
-        assertTrue(
-            EpisodeProgressRules.visibleEpisodes(
-                watchedCount = 6,
-                ratedEpisodes = emptySet(),
-                ratedOnly = true,
-            ).isEmpty(),
-        )
-    }
-
-    @Test
-    fun visibleEpisodes_zeroWatched_isEmpty() {
-        assertTrue(
-            EpisodeProgressRules.visibleEpisodes(
-                watchedCount = 0,
-                ratedEpisodes = setOf(1),
-                ratedOnly = false,
-            ).isEmpty(),
-        )
-        assertTrue(
-            EpisodeProgressRules.visibleEpisodes(
-                watchedCount = 0,
-                ratedEpisodes = setOf(1),
-                ratedOnly = true,
-            ).isEmpty(),
-        )
-    }
-
-    @Test
     fun legacyItemAtTheEnd_doesNotAdvance() {
         val item = series(currentEp = 3, totalEp = 3, seasons = emptyList())
 

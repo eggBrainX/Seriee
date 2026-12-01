@@ -11,13 +11,14 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
-- **Detail view layout**: the Sharing section now sits beside the genre
-  tags, episode ratings and lists instead of below them — sharing-only,
-  starting with the thought bubble — and the per-episode rating list
-  scrolls within a fixed height, with a jump-to-episode field and a
-  "Rated only" filter, so long seasons no longer stretch the page.
-  Per-title notifications are now a bell button in the header card: tap
-  it to mute or unmute the title, with a toast confirming the new state.
+- **Detail view layout**: the detail view is reordered into one tidy
+  column — title card, description, then an Episodes section with a grid
+  of round episode buttons and a season switcher in its header, followed
+  by My Lists as a single row of chips. Share Card is now a button in
+  the bottom-right corner of the title card, opening a popup with the
+  thought bubble and the style picker. Per-title notifications are a
+  bell button in the header card: tap it to mute or unmute the title,
+  with a toast confirming the new state.
 
 ### Fixed
 
