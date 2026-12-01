@@ -244,6 +244,38 @@ private fun staticLayout(
     }
     .build()
 
+/**
+ * Title layout that always shows the whole title: shrink the text until it fits
+ * [maxLines] without ellipsizing, instead of cutting long names off.
+ */
+private fun fittedTitleLayout(
+    text: String,
+    paint: TextPaint,
+    width: Int,
+    maxLines: Int,
+    minTextSize: Float,
+    align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
+    hyphenate: Boolean = false
+): StaticLayout {
+    // StaticLayout keeps the paint it was built with, so fit against a copy:
+    // mutating the caller's paint would draw at the wrong size after fitting.
+    val fittedPaint = TextPaint(paint)
+    var size = fittedPaint.textSize
+    var layout = staticLayout(text, fittedPaint, width, maxLines, align, hyphenate)
+    while (layout.getEllipsisCount(layout.lineCount - 1) > 0 && size > minTextSize) {
+        size -= 2f
+        fittedPaint.textSize = size
+        layout = staticLayout(text, fittedPaint, width, maxLines, align, hyphenate)
+    }
+    // Extremely long names still deserve to be fully visible, even if that
+    // takes a few extra lines at the smallest size.
+    if (layout.getEllipsisCount(layout.lineCount - 1) > 0) {
+        fittedPaint.textSize = minTextSize
+        layout = staticLayout(text, fittedPaint, width, maxLines + 4, align, hyphenate)
+    }
+    return layout
+}
+
 /** Single-line text that never runs past the right margin of the card. */
 private fun ellipsize(text: String, paint: TextPaint, width: Int): String =
     TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString()
@@ -436,7 +468,7 @@ private fun renderPortraitCard(
         isAntiAlias = true
     }
 
-    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val titleLayout = fittedTitleLayout(item.title, titlePaint, contentWidth.toInt(), 3, 34f)
     val metaText = if (full) metaParts(context, item).joinToString(" • ") else ""
     val progressText = shareProgressText(context, item)
     val commentLayout = if (full && item.shareComment.isNotBlank()) {
@@ -567,7 +599,7 @@ private fun renderMilestoneCard(
         isAntiAlias = true
     }
 
-    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val titleLayout = fittedTitleLayout(item.title, titlePaint, contentWidth.toInt(), 3, 34f)
     val metaText = metaParts(context, item).joinToString(" • ")
     val progressText = shareProgressText(context, item)
     val footText = buildString {
@@ -684,8 +716,8 @@ private fun renderQuoteCard(
         isAntiAlias = true
         setShadowLayer(10f, 0f, 4f, Color.argb(140, 0, 0, 0))
     }
-    val heroLayout = staticLayout(
-        heroText, heroPaint, width - 160, 5, Layout.Alignment.ALIGN_CENTER
+    val heroLayout = fittedTitleLayout(
+        heroText, heroPaint, width - 160, 5, 34f, Layout.Alignment.ALIGN_CENTER
     )
     val heroY = (height - heroLayout.height) / 2f - 130f
     canvas.save()
@@ -705,8 +737,8 @@ private fun renderQuoteCard(
             isFakeBoldText = true
             isAntiAlias = true
         }
-        val titleLayout = staticLayout(
-            item.title, titlePaint, width - 160, 2, Layout.Alignment.ALIGN_CENTER
+        val titleLayout = fittedTitleLayout(
+            item.title, titlePaint, width - 160, 3, 30f, Layout.Alignment.ALIGN_CENTER
         )
         canvas.save()
         canvas.translate(80f, y)
@@ -768,8 +800,8 @@ private fun renderCleanCard(context: Context, item: MediaItem, poster: Bitmap?):
             isAntiAlias = true
             textAlign = Paint.Align.CENTER
         }
-        val titleLayout = staticLayout(
-            item.title, titlePaint, width - 160, 3, Layout.Alignment.ALIGN_CENTER
+        val titleLayout = fittedTitleLayout(
+            item.title, titlePaint, width - 160, 4, 34f, Layout.Alignment.ALIGN_CENTER
         )
         canvas.save()
         canvas.translate(80f, (height - titleLayout.height) / 2f)
@@ -854,8 +886,8 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
         isFakeBoldText = true
         isAntiAlias = true
     }
-    val titleLayout = staticLayout(
-        item.title, titlePaint, width - 140, 2, Layout.Alignment.ALIGN_CENTER
+    val titleLayout = fittedTitleLayout(
+        item.title, titlePaint, width - 140, 4, 30f, Layout.Alignment.ALIGN_CENTER
     )
     canvas.save()
     canvas.translate(70f, y)
@@ -1017,7 +1049,9 @@ private fun renderMagazineCard(context: Context, item: MediaItem, poster: Bitmap
         isFakeBoldText = true
         isAntiAlias = true
     }
-    val titleLayout = staticLayout(item.title, titlePaint, panelWidth, 3, hyphenate = true)
+    val titleLayout = fittedTitleLayout(
+        item.title, titlePaint, panelWidth, 5, 30f, hyphenate = true
+    )
     canvas.save()
     canvas.translate(px, y)
     titleLayout.draw(canvas)
