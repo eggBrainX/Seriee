@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -87,6 +89,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -265,7 +268,7 @@ fun DetailDialog(
                     // Poster column: tapping the poster opens a large
                     // preview, and the title's rating lives underneath it
                     // so the title column stays compact.
-                    Column {
+                    Column(Modifier.width(112.dp)) {
                         Poster(
                             item.poster,
                             Modifier
@@ -273,12 +276,9 @@ fun DetailDialog(
                                 .clickable { posterPreviewOpen = true }
                         )
                         Spacer(Modifier.height(8.dp))
-                        StarRatingBar(
+                        PosterRatingStars(
                             rating = item.rating,
-                            onRatingChange = onUpdateRating,
-                            starSize = 18.dp,
-                            showLabel = true,
-                            labelBelow = true
+                            onRatingChange = onUpdateRating
                         )
                     }
                     Spacer(Modifier.width(16.dp))
@@ -430,38 +430,38 @@ fun DetailDialog(
                                 }
                             }
                         }
-                    }
-                }
-
-                // Share Card entry point: a compact pill in the empty
-                // bottom-right corner of the title card. The thought bubble
-                // and the style picker live in the share popup it opens.
-                if (onUpdateShareComment != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .width(180.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(p.primary)
-                            .clickable { sharePopupOpen = true }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.share_card_share),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
+                        // Share Card entry point: a compact pill stacked
+                        // snugly under the Alarm reminder pill, sharing its
+                        // width and right edge. The thought bubble and the
+                        // style picker live in the share popup it opens.
+                        if (onUpdateShareComment != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .width(180.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(p.primary)
+                                    .clickable { sharePopupOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Share,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(R.string.share_card_share),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1965,6 +1965,81 @@ private fun EpisodePagerButton(
             contentDescription = null,
             tint = if (enabled) p.text else p.muted,
             modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+/**
+ * Rating stars for the detail header's poster column. Unlike the shared
+ * StarRatingBar, the five stars span exactly the poster's 112.dp width —
+ * the first and last stars sit flush with the poster's edges — and the
+ * rating label is centred beneath them, using the stars as the centre
+ * reference. Star visuals and tap behaviour replicate StarRatingBar.
+ */
+@Composable
+private fun PosterRatingStars(
+    rating: Int,
+    onRatingChange: ((Int) -> Unit)? = null
+) {
+    val p = LocalPalette.current
+    val labelText = when (rating) {
+        5 -> stringResource(R.string.rating_masterpiece)
+        4 -> stringResource(R.string.rating_great)
+        3 -> stringResource(R.string.rating_good)
+        2 -> stringResource(R.string.rating_okay)
+        1 -> stringResource(R.string.rating_poor)
+        else -> stringResource(R.string.rating_none)
+    }
+    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
+
+    Column(Modifier.width(112.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            for (i in 1..5) {
+                val isFilled = i <= rating
+                Box(
+                    modifier = Modifier
+                        .size(width = 20.dp, height = 28.dp)
+                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                        .then(
+                            if (p.isNeoBrutalist && isFilled) {
+                                Modifier
+                                    .background(NeoBrutalistColors.Yellow)
+                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                            } else Modifier
+                        )
+                        .clickable(enabled = onRatingChange != null) {
+                            if (onRatingChange != null) {
+                                onRatingChange(if (rating == i) 0 else i)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = stringResource(R.string.rating_content_desc, i, 5),
+                        tint = if (isFilled) {
+                            if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
+                        } else {
+                            p.muted.copy(alpha = 0.45f)
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = labelText,
+            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontSize = 12.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = labelColor,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

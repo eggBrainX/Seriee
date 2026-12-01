@@ -26,7 +26,9 @@ dialog is generated from the `changelog_*` strings in
   episode buttons paged 20 at a time with a < range / total > pager.
   The old Seasons cards, the season rating row and the **Finish
   Season** button are gone (tapping the last episode button finishes
-  a season).
+  a season). The two title-card buttons now stack snugly on the right,
+  and the rating stars span exactly the poster's width with the rating
+  label centred beneath them.
 
 ### Fixed
 
