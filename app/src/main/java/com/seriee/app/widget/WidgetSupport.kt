@@ -1,0 +1,399 @@
+package com.seriee.app.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
+import com.seriee.app.MainActivity
+import com.seriee.app.R
+import com.seriee.app.data.MediaItem
+import com.seriee.app.data.PosterStore
+import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.WatchEvent
+import com.seriee.app.debug.AppLogger
+import com.seriee.app.ui.SeriePalette
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Everything a widget render needs, loaded once per update pass. */
+internal data class WidgetSnapshot(
+    val items: List<MediaItem>,
+    val history: List<WatchEvent>,
+    val palette: SeriePalette,
+    val weeklyGoal: Int,
+)
+
+/** Storage reads and RemoteViews work must stay off the main thread. */
+internal val widgetExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "seriee-widget").apply { isDaemon = true }
+}
+
+internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
+    val repo = SerieeRepository(context)
+    return WidgetSnapshot(
+        items = repo.loadItems(),
+        history = repo.loadHistory(),
+        palette = loadWidgetPalette(context),
+        weeklyGoal = repo.loadWeeklyGoal(),
+    )
+}
+
+/**
+ * Base class for the feature widgets. Mirrors [SerieeWidgetProvider]: updates
+ * run on a background executor, the daily alarm is (re)armed through the main
+ * provider, and every render starts from a freshly loaded [WidgetSnapshot].
+ */
+abstract class SerieeWidgetBase : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        SerieeWidgetProvider.scheduleRefresh(context)
+        enqueueUpdate(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        enqueueUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        SerieeWidgetProvider.scheduleRefresh(context)
+    }
+
+    // onDisabled deliberately does not cancel the shared daily alarm: other
+    // widgets (including the main one) may still be placed.
+
+    protected fun enqueueUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
+        val appContext = context.applicationContext
+        widgetExecutor.execute {
+            runCatching {
+                val snapshot = loadWidgetSnapshot(appContext)
+                for (id in appWidgetIds) {
+                    appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
+                }
+            }.onFailure { err ->
+                AppLogger.w("Widget", "Failed to refresh ${javaClass.simpleName}", err)
+            }
+        }
+    }
+
+    protected abstract fun render(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+    ): RemoteViews
+
+    /**
+     * Creates the RemoteViews for [layoutRes], paints the themed surface
+     * behind [R.id.widget_surface_bg] and wires the whole surface to open the
+     * app. [minW]/[maxW]/[minH]/[maxH] are the dp clamps used to size the
+     * painted surface, mirroring the main widget's approach.
+     */
+    protected fun baseViews(
+        context: Context,
+        layoutRes: Int,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        palette: SeriePalette,
+        minW: Float = 180f,
+        maxW: Float = 320f,
+        minH: Float = 100f,
+        maxH: Float = 260f,
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, layoutRes)
+        paintSurface(context, views, appWidgetManager, appWidgetId, palette, minW, maxW, minH, maxH)
+        views.setOnClickPendingIntent(R.id.widget_surface_bg, openAppPendingIntent(context))
+        return views
+    }
+
+    /** Shows [emptyId] and hides [contentIds] (or the reverse) for the empty state. */
+    protected fun setEmpty(views: RemoteViews, empty: Boolean, emptyId: Int, vararg contentIds: Int) {
+        views.setViewVisibility(emptyId, if (empty) View.VISIBLE else View.GONE)
+        for (id in contentIds) views.setViewVisibility(id, if (empty) View.GONE else View.VISIBLE)
+    }
+}
+
+/** Paints the themed root surface of a widget, like the main widget does. */
+internal fun paintSurface(
+    context: Context,
+    views: RemoteViews,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    palette: SeriePalette,
+    minW: Float = 180f,
+    maxW: Float = 320f,
+    minH: Float = 100f,
+    maxH: Float = 260f,
+) {
+    val density = context.resources.displayMetrics.density
+    val renderDensity = density.coerceIn(1f, 1.25f)
+    fun px(value: Float): Int = (value * renderDensity).toInt().coerceAtLeast(2)
+    val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, minW.toInt())
+    val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, maxW.toInt())
+    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minH.toInt())
+    val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, maxH.toInt())
+    val widthDp = ((minWidth + maxWidth) / 2f).coerceIn(minW, maxW)
+    val heightDp = ((minHeight + maxHeight) / 2f).coerceIn(minH, maxH)
+    val neo = palette.isNeoBrutalist
+    views.setImageViewBitmap(
+        R.id.widget_surface_bg,
+        widgetSurface(
+            widthPx = px(widthDp),
+            heightPx = px(heightDp),
+            fill = palette.surface.toArgb(),
+            border = palette.border.toArgb(),
+            borderPx = if (neo) 2.5f * renderDensity else 1f * renderDensity,
+            radiusPx = if (neo) 8f * renderDensity else 16f * renderDensity,
+            shadow = if (neo) android.graphics.Color.BLACK else null,
+            shadowOffsetPx = if (neo) 3f * renderDensity else 0f,
+        ),
+    )
+}
+
+/** A palette-tinted rounded card bitmap, used behind rows and buttons. */
+internal fun cardBitmap(palette: SeriePalette, widthPx: Int, heightPx: Int, density: Float): Bitmap {
+    val neo = palette.isNeoBrutalist
+    return widgetSurface(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        fill = palette.card.toArgb(),
+        border = palette.border.toArgb(),
+        borderPx = if (neo) 2f * density else 1f * density,
+        radiusPx = if (neo) 8f * density else 10f * density,
+        shadow = if (neo) android.graphics.Color.BLACK else null,
+        shadowOffsetPx = if (neo) 2f * density else 0f,
+    )
+}
+
+/** A palette-primary rounded button bitmap (the +1 / dice buttons). */
+internal fun accentBitmap(palette: SeriePalette, widthPx: Int, heightPx: Int, density: Float): Bitmap {
+    val neo = palette.isNeoBrutalist
+    return widgetSurface(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        fill = palette.primary.toArgb(),
+        border = palette.border.toArgb(),
+        borderPx = if (neo) 2f * density else 0f,
+        radiusPx = if (neo) 6f * density else 8f * density,
+        shadow = if (neo) android.graphics.Color.BLACK else null,
+        shadowOffsetPx = if (neo) 2f * density else 0f,
+    )
+}
+
+internal fun renderDensity(context: Context): Float =
+    context.resources.displayMetrics.density.coerceIn(1f, 1.25f)
+
+internal fun dpPx(context: Context, dp: Float): Int =
+    (dp * renderDensity(context)).toInt().coerceAtLeast(2)
+
+// ---------------------------------------------------------------------
+// PendingIntents
+// ---------------------------------------------------------------------
+
+/** Unique per-item data URI so two items can never share a PendingIntent. */
+internal fun itemUri(itemId: String): Uri = Uri.parse("seriee://item/${Uri.encode(itemId)}")
+
+internal fun openAppPendingIntent(context: Context, dest: String? = null): PendingIntent {
+    val intent = Intent(context, MainActivity::class.java).apply {
+        addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+        if (dest != null) {
+            putExtra(MainActivity.EXTRA_WIDGET_DEST, dest)
+            data = Uri.parse("seriee://dest/$dest")
+        }
+    }
+    return PendingIntent.getActivity(
+        context,
+        dest?.hashCode() ?: 0,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+internal fun detailPendingIntent(context: Context, itemId: String): PendingIntent {
+    val intent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        data = itemUri(itemId)
+        addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+    }
+    return PendingIntent.getActivity(
+        context,
+        itemId.hashCode() + 101,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+/** Same +1 flow as the main widget: the non-exported [WidgetIncrementReceiver]. */
+internal fun incrementPendingIntent(context: Context, itemId: String): PendingIntent {
+    val intent = Intent(context, WidgetIncrementReceiver::class.java).apply {
+        action = SerieeWidgetProvider.ACTION_INCREMENT
+        data = itemUri(itemId)
+        putExtra(SerieeWidgetProvider.EXTRA_ITEM_ID, itemId)
+    }
+    return PendingIntent.getBroadcast(
+        context,
+        itemId.hashCode(),
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+// ---------------------------------------------------------------------
+// Posters
+// ---------------------------------------------------------------------
+
+/**
+ * The item's poster as a centre-cropped, rounded bitmap of [widthPx] x
+ * [heightPx]. Local posters (see PosterStore) are decoded from disk; anything
+ * else — remote URLs, missing files, decode failures — falls back to a
+ * palette tile with the title's initial, exactly like the in-app placeholder.
+ */
+internal fun posterBitmap(
+    context: Context,
+    item: MediaItem,
+    palette: SeriePalette,
+    widthPx: Int,
+    heightPx: Int,
+): Bitmap {
+    val file = posterFile(context, item)
+    if (file != null) {
+        runCatching { decodePoster(file, widthPx, heightPx) }.getOrNull()?.let { return it }
+    }
+    return initialTile(item.title, palette, widthPx, heightPx)
+}
+
+private fun posterFile(context: Context, item: MediaItem): File? {
+    PosterStore.fileFor(context, item.poster)?.let { return it }
+    if (item.poster.startsWith("/")) {
+        val direct = File(item.poster)
+        if (direct.isFile) return direct
+    }
+    return null
+}
+
+private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Undecodable poster" }
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= widthPx && bounds.outHeight / (sample * 2) >= heightPx) {
+        sample *= 2
+    }
+    val decoded = BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: throw IllegalStateException("Poster decode failed")
+    // Centre-crop to the target aspect, then clip to rounded corners.
+    val scale = maxOf(widthPx.toFloat() / decoded.width, heightPx.toFloat() / decoded.height)
+    val srcW = (widthPx / scale).toInt().coerceIn(1, decoded.width)
+    val srcH = (heightPx / scale).toInt().coerceIn(1, decoded.height)
+    val src = Rect(
+        (decoded.width - srcW) / 2,
+        (decoded.height - srcH) / 2,
+        (decoded.width - srcW) / 2 + srcW,
+        (decoded.height - srcH) / 2 + srcH,
+    )
+    val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val radius = minOf(widthPx, heightPx) * 0.08f
+    val clip = Path().apply {
+        addRoundRect(RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), radius, radius, Path.Direction.CW)
+    }
+    canvas.clipPath(clip)
+    canvas.drawBitmap(decoded, src, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+    if (decoded !== out) decoded.recycle()
+    return out
+}
+
+/** Palette tile with the title's first letter, drawn like a widget surface. */
+internal fun initialTile(title: String, palette: SeriePalette, widthPx: Int, heightPx: Int): Bitmap {
+    val bitmap = widgetSurface(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        fill = palette.card.toArgb(),
+        border = palette.border.toArgb(),
+        borderPx = 1f,
+        radiusPx = minOf(widthPx, heightPx) * 0.08f,
+    )
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.primary.toArgb()
+        textAlign = Paint.Align.CENTER
+        textSize = heightPx * 0.44f
+        isFakeBoldText = true
+    }
+    val letter = title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val baseline = heightPx / 2f - (paint.descent() + paint.ascent()) / 2f
+    canvas.drawText(letter, widthPx / 2f, baseline, paint)
+    return bitmap
+}
+
+// ---------------------------------------------------------------------
+// Refresh fan-out
+// ---------------------------------------------------------------------
+
+/**
+ * Triggers an update pass on every feature widget that is currently placed,
+ * so one data change (or the daily alarm) refreshes all of them at once.
+ */
+internal object WidgetFanout {
+
+    private val providerClasses: List<Class<out AppWidgetProvider>> = listOf(
+        AiringTodayWidgetProvider::class.java,
+        CountdownWidgetProvider::class.java,
+        WeeklyStatsWidgetProvider::class.java,
+        RandomPickWidgetProvider::class.java,
+        ContinueWatchingWidgetProvider::class.java,
+        QuickActionsWidgetProvider::class.java,
+        CatchUpWidgetProvider::class.java,
+        MiniCalendarWidgetProvider::class.java,
+        BacklogWidgetProvider::class.java,
+        WeeklyGoalWidgetProvider::class.java,
+        OnThisDayWidgetProvider::class.java,
+        PosterWallWidgetProvider::class.java,
+    )
+
+    fun notifyChanged(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        for (cls in providerClasses) {
+            runCatching {
+                val ids = manager.getAppWidgetIds(ComponentName(context, cls))
+                if (ids.isNotEmpty()) {
+                    cls.getDeclaredConstructor().newInstance().onUpdate(context, manager, ids)
+                }
+            }.onFailure { err ->
+                AppLogger.w("Widget", "Fan-out failed for ${cls.simpleName}", err)
+            }
+        }
+    }
+}

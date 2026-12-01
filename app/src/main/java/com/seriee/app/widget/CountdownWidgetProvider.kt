@@ -1,0 +1,62 @@
+package com.seriee.app.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
+import com.seriee.app.R
+import java.text.DateFormat
+import java.util.Date
+
+/** Widget 2 — countdown to the soonest upcoming release. */
+class CountdownWidgetProvider : SerieeWidgetBase() {
+
+    override fun render(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+    ): RemoteViews {
+        val palette = snapshot.palette
+        val views = baseViews(
+            context, R.layout.widget_countdown, appWidgetManager, appWidgetId, palette,
+            minH = 100f, maxH = 160f,
+        )
+        views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
+
+        val data = WidgetData.countdown(snapshot.items, System.currentTimeMillis())
+        setEmpty(views, data == null, R.id.widget_empty, R.id.countdown_content)
+        if (data == null) {
+            views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
+            return views
+        }
+        val item = data.item
+        views.setImageViewBitmap(
+            R.id.countdown_poster,
+            posterBitmap(context, item, palette, dpPx(context, 64f), dpPx(context, 96f)),
+        )
+        views.setTextColor(R.id.countdown_title, palette.text.toArgb())
+        views.setTextColor(R.id.countdown_sub, palette.muted.toArgb())
+        views.setTextColor(R.id.countdown_days, palette.primary.toArgb())
+        views.setTextColor(R.id.countdown_days_label, palette.muted.toArgb())
+        views.setTextViewText(R.id.countdown_title, item.title)
+        val dateText = DateFormat.getDateFormat(context).format(Date(data.targetAt))
+        val season = item.nextEpisodeSeason
+        views.setTextViewText(
+            R.id.countdown_sub,
+            if (season != null) {
+                context.getString(R.string.widget_countdown_season, season, dateText)
+            } else {
+                dateText
+            },
+        )
+        val days = data.daysLeft.toInt()
+        views.setTextViewText(R.id.countdown_days, days.toString())
+        views.setTextViewText(
+            R.id.countdown_days_label,
+            context.resources.getQuantityString(R.plurals.widget_days_left, days, days),
+        )
+        views.setOnClickPendingIntent(R.id.countdown_content, detailPendingIntent(context, item.id))
+        return views
+    }
+}

@@ -1,0 +1,424 @@
+package com.seriee.app.widget
+
+import com.seriee.app.data.AiringRules
+import com.seriee.app.data.EpisodeProgressRules
+import com.seriee.app.data.InsightsCalculator
+import com.seriee.app.data.MediaItem
+import com.seriee.app.data.MediaType
+import com.seriee.app.data.WatchEvent
+import com.seriee.app.data.WatchStatus
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/**
+ * Pure view-data rules for the home-screen widgets.
+ *
+ * Mirrors the repo's "Rules" style (see AiringRules / WatchHistoryRules):
+ * everything is derived from the persisted [MediaItem] list and the
+ * [WatchEvent] history, with `now` and `zone` injected so the logic is
+ * JVM-testable. No Android types beyond the data models.
+ */
+object WidgetData {
+
+    // ------------------------------------------------------------------
+    // 1. Airing today
+    // ------------------------------------------------------------------
+
+    /** One row of the Airing Today widget. */
+    data class AiringRow(
+        val item: MediaItem,
+        val season: Int,
+        val episode: Int,
+        val airAt: Long,
+    )
+
+    /**
+     * Episodes airing today: items whose [MediaItem.nextAirAt] falls on the
+     * current local day. Sorted by air time so the next one up comes first.
+     */
+    fun airingToday(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<AiringRow> {
+        val today = dateOf(now, zone)
+        return items.mapNotNull { item ->
+            val airAt = item.nextAirAt ?: return@mapNotNull null
+            if (dateOf(airAt, zone) != today) return@mapNotNull null
+            AiringRow(
+                item = item,
+                season = item.nextEpisodeSeason ?: item.season,
+                episode = item.nextEpisode ?: (item.watchedEpisodes + 1),
+                airAt = airAt,
+            )
+        }.sortedBy { it.airAt }
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Countdown
+    // ------------------------------------------------------------------
+
+    data class Countdown(
+        val item: MediaItem,
+        val targetAt: Long,
+        /** Whole days between today and the target day (0 = later today). */
+        val daysLeft: Long,
+    )
+
+    /**
+     * The soonest upcoming release: an [AiringRules.isComingSoon] item (or a
+     * title the user filed under [WatchStatus.ComingSoon]) with a future
+     * [MediaItem.releaseDate] or [MediaItem.nextAirAt]. The earlier of the two
+     * future dates is the countdown target.
+     */
+    fun countdown(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Countdown? {
+        val today = dateOf(now, zone)
+        return items.asSequence()
+            .filter { AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon }
+            .mapNotNull { item ->
+                val target = listOfNotNull(item.releaseDate, item.nextAirAt)
+                    .filter { it > now }
+                    .minOrNull() ?: return@mapNotNull null
+                Countdown(item, target, ChronoUnit.DAYS.between(today, dateOf(target, zone)))
+            }
+            .minByOrNull { it.targetAt }
+    }
+
+    // ------------------------------------------------------------------
+    // 3. Weekly stats
+    // ------------------------------------------------------------------
+
+    data class WeeklyStats(
+        val totalEpisodes: Int,
+        val estimatedMinutes: Int,
+        val streakDays: Int,
+        /** Episode counts for the current week, index 0 = Monday .. 6 = Sunday. */
+        val dailyCounts: List<Int>,
+    )
+
+    fun weeklyStats(
+        items: List<MediaItem>,
+        history: List<WatchEvent>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): WeeklyStats {
+        val byId = items.associateBy { it.id }
+        val counts = episodesThisWeek(history, now, zone)
+        val minutes = history
+            .filter { it.watchedAt in weekRange(now, zone) }
+            .sumOf { event ->
+                val duration = byId[event.itemId]?.episodeDurationMin?.takeIf { it > 0 }
+                    ?: InsightsCalculator.MINUTES_PER_EPISODE
+                event.count.coerceAtLeast(1) * duration
+            }
+        return WeeklyStats(
+            totalEpisodes = counts.sum(),
+            estimatedMinutes = minutes,
+            streakDays = streakDays(history, now, zone),
+            dailyCounts = counts,
+        )
+    }
+
+    /** Episodes logged per weekday (Mon..Sun) of the week containing [now]. */
+    fun episodesThisWeek(
+        history: List<WatchEvent>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<Int> {
+        val monday = dateOf(now, zone).with(DayOfWeek.MONDAY)
+        val counts = MutableList(7) { 0 }
+        history.forEach { event ->
+            val day = dateOf(event.watchedAt, zone)
+            val index = ChronoUnit.DAYS.between(monday, day).toInt()
+            if (index in 0..6) counts[index] += event.count.coerceAtLeast(1)
+        }
+        return counts
+    }
+
+    /** Total episodes logged in the current week (Mon..Sun). */
+    fun episodesThisWeekTotal(
+        history: List<WatchEvent>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int = episodesThisWeek(history, now, zone).sum()
+
+    /**
+     * Consecutive watch days ending today — or yesterday, so a streak is not
+     * shown as broken before the user has had a chance to watch today.
+     */
+    fun streakDays(
+        history: List<WatchEvent>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int {
+        if (history.isEmpty()) return 0
+        val days = history.mapTo(HashSet()) { dateOf(it.watchedAt, zone) }
+        val today = dateOf(now, zone)
+        var cursor = when {
+            today in days -> today
+            today.minusDays(1) in days -> today.minusDays(1)
+            else -> return 0
+        }
+        var streak = 0
+        while (cursor in days) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Random pick
+    // ------------------------------------------------------------------
+
+    /** A random Plan to Watch title, or null when the plan list is empty. */
+    fun randomPick(items: List<MediaItem>, random: Random = Random.Default): MediaItem? =
+        items.filter { it.status == WatchStatus.PlanToWatch }.randomOrNull(random)
+
+    fun planToWatch(items: List<MediaItem>): List<MediaItem> =
+        items.filter { it.status == WatchStatus.PlanToWatch }
+
+    // ------------------------------------------------------------------
+    // 5. Continue watching
+    // ------------------------------------------------------------------
+
+    /**
+     * The most recently active Watching title: candidates must have some
+     * progress (watched episodes or a history event) and are ranked by the
+     * later of [MediaItem.updatedAt] and their latest history event.
+     */
+    fun continueWatching(items: List<MediaItem>, history: List<WatchEvent>): MediaItem? {
+        val lastEventAt = history
+            .groupBy { it.itemId }
+            .mapValues { (_, events) -> events.maxOf { it.watchedAt } }
+        return items
+            .filter { it.status == WatchStatus.Watching }
+            .filter { it.watchedEpisodes > 0 || lastEventAt.containsKey(it.id) }
+            .maxByOrNull { maxOf(it.updatedAt, lastEventAt[it.id] ?: Long.MIN_VALUE) }
+    }
+
+    /** Epoch millis of the latest history event for [itemId], if any. */
+    fun lastWatchedAt(history: List<WatchEvent>, itemId: String): Long? =
+        history.filter { it.itemId == itemId }.maxOfOrNull { it.watchedAt }
+
+    // ------------------------------------------------------------------
+    // 7. Catch-up
+    // ------------------------------------------------------------------
+
+    /**
+     * Watching titles whose next episode aired within the last 7 days and is
+     * still unwatched: [MediaItem.nextAirAt] is in the past week,
+     * [MediaItem.nextEpisode] exists and sits beyond the user's progress in
+     * that season, and the title can still advance via +1. Most recent first.
+     */
+    fun catchUp(items: List<MediaItem>, now: Long): List<MediaItem> {
+        val weekAgo = now - 7L * 86_400_000L
+        return items
+            .filter { it.status == WatchStatus.Watching }
+            .filter { item ->
+                val airAt = item.nextAirAt ?: return@filter false
+                if (airAt >= now || airAt < weekAgo) return@filter false
+                val next = item.nextEpisode ?: return@filter false
+                if (!EpisodeProgressRules.canIncrement(item)) return@filter false
+                val seasonNumber = item.nextEpisodeSeason ?: item.season
+                val season = item.effectiveSeasons.firstOrNull { it.number == seasonNumber }
+                val watchedInSeason = season?.currentEp ?: item.currentEp
+                watchedInSeason < next
+            }
+            .sortedByDescending { it.nextAirAt }
+    }
+
+    // ------------------------------------------------------------------
+    // 8. Mini calendar
+    // ------------------------------------------------------------------
+
+    data class CalendarMonth(
+        val year: Int,
+        val month: Int,
+        val daysInMonth: Int,
+        /** Column of the 1st in a Monday-first grid (0 = Monday .. 6 = Sunday). */
+        val startOffset: Int,
+        /** Day-of-month of today, or -1 when [now] is in another month. */
+        val todayDay: Int,
+        /** Days of this month with a known next airing. */
+        val airingDays: Set<Int>,
+    )
+
+    /**
+     * The month containing [now]. Only [MediaItem.nextAirAt] dates are known,
+     * so [CalendarMonth.airingDays] reflects each title's next airing only.
+     */
+    fun calendarMonth(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): CalendarMonth {
+        val today = dateOf(now, zone)
+        val first = today.withDayOfMonth(1)
+        val airingDays = items.mapNotNull { it.nextAirAt }
+            .map { dateOf(it, zone) }
+            .filter { it.year == today.year && it.monthValue == today.monthValue }
+            .map { it.dayOfMonth }
+            .toSet()
+        return CalendarMonth(
+            year = today.year,
+            month = today.monthValue,
+            daysInMonth = today.lengthOfMonth(),
+            startOffset = first.dayOfWeek.value - 1,
+            todayDay = today.dayOfMonth,
+            airingDays = airingDays,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 9. Backlog
+    // ------------------------------------------------------------------
+
+    data class Backlog(
+        val titles: Int,
+        val unwatchedEpisodes: Int,
+        val estimatedMinutes: Int,
+        /** estimatedMinutes expressed in whole hours, rounded. */
+        val estimatedHours: Int,
+        /** Evenings of watching at ~8 hours each, rounded. */
+        val evenings: Int,
+    )
+
+    /** Plan to Watch totals: titles, episodes left, and the time they represent. */
+    fun backlog(items: List<MediaItem>): Backlog {
+        val plan = planToWatch(items)
+        var episodes = 0
+        var minutes = 0
+        plan.forEach { item ->
+            val left = (item.totalEpisodes - item.watchedEpisodes).coerceAtLeast(0)
+            episodes += left
+            val duration = item.episodeDurationMin.takeIf { it > 0 }
+                ?: InsightsCalculator.MINUTES_PER_EPISODE
+            minutes += left * duration
+        }
+        val hours = (minutes / 60.0).roundToInt()
+        return Backlog(
+            titles = plan.size,
+            unwatchedEpisodes = episodes,
+            estimatedMinutes = minutes,
+            estimatedHours = hours,
+            evenings = (minutes / 60.0 / 8.0).roundToInt(),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 10. Weekly goal
+    // ------------------------------------------------------------------
+
+    data class GoalProgress(
+        val done: Int,
+        val goal: Int,
+        /** 0..100, capped. */
+        val percent: Int,
+        val remaining: Int,
+    )
+
+    fun goalProgress(
+        history: List<WatchEvent>,
+        goal: Int,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): GoalProgress {
+        val done = episodesThisWeekTotal(history, now, zone)
+        val safeGoal = goal.coerceAtLeast(1)
+        return GoalProgress(
+            done = done,
+            goal = safeGoal,
+            percent = (done * 100 / safeGoal).coerceIn(0, 100),
+            remaining = (safeGoal - done).coerceAtLeast(0),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 11. On this day
+    // ------------------------------------------------------------------
+
+    data class OnThisDay(
+        val event: WatchEvent,
+        /** The library item, when it still exists (the event keeps a title snapshot). */
+        val item: MediaItem?,
+        /** Whole years between the event and today; 0 for the first-watch fallback. */
+        val yearsAgo: Int,
+        /** True when this is the "first logged watch" fallback, not an anniversary. */
+        val isFirstWatch: Boolean,
+    )
+
+    /**
+     * A watch event from a previous year on today's month/day — the oldest
+     * year wins, and events whose title still exists in the library are
+     * preferred. Falls back to the oldest event in history; null when the
+     * history is empty.
+     */
+    fun onThisDay(
+        items: List<MediaItem>,
+        history: List<WatchEvent>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): OnThisDay? {
+        if (history.isEmpty()) return null
+        val byId = items.associateBy { it.id }
+        val today = dateOf(now, zone)
+        val anniversaries = history.filter { event ->
+            val day = dateOf(event.watchedAt, zone)
+            day.monthValue == today.monthValue && day.dayOfMonth == today.dayOfMonth && day.year < today.year
+        }
+        if (anniversaries.isNotEmpty()) {
+            val best = anniversaries.sortedWith(
+                compareByDescending<WatchEvent> { byId.containsKey(it.itemId) }
+                    .thenBy { it.watchedAt }
+            ).first()
+            return OnThisDay(
+                event = best,
+                item = byId[best.itemId],
+                yearsAgo = today.year - dateOf(best.watchedAt, zone).year,
+                isFirstWatch = false,
+            )
+        }
+        val first = history.minByOrNull { it.watchedAt } ?: return null
+        return OnThisDay(first, byId[first.itemId], yearsAgo = 0, isFirstWatch = true)
+    }
+
+    // ------------------------------------------------------------------
+    // 12. Poster wall
+    // ------------------------------------------------------------------
+
+    /** Up to [limit] distinct, still-existing titles in latest-watch order. */
+    fun posterWall(items: List<MediaItem>, history: List<WatchEvent>, limit: Int = 5): List<MediaItem> {
+        val byId = items.associateBy { it.id }
+        val seen = HashSet<String>()
+        val result = ArrayList<MediaItem>(limit)
+        history.sortedByDescending { it.watchedAt }.forEach { event ->
+            if (result.size >= limit) return result
+            if (!seen.add(event.itemId)) return@forEach
+            byId[event.itemId]?.let { result.add(it) }
+        }
+        return result
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    /** Progress fraction (0f..1f) of the item's current season, for progress bars. */
+    fun seasonFraction(item: MediaItem): Float {
+        if (item.type == MediaType.Movie) return if (item.currentEp > 0) 1f else 0f
+        val season = item.effectiveSeasons.firstOrNull { it.number == item.season }
+            ?: item.effectiveSeasons.lastOrNull()
+            ?: return item.fraction
+        if (season.totalEp <= 0) return 0f
+        return (season.currentEp.toFloat() / season.totalEp).coerceIn(0f, 1f)
+    }
+
+    private fun dateOf(epochMillis: Long, zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+
+    /** [start of Monday, start of next Monday) in epoch millis for the week containing [now]. */
+    private fun weekRange(now: Long, zone: ZoneId): LongRange {
+        val monday = dateOf(now, zone).with(DayOfWeek.MONDAY)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = monday.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        return start until end
+    }
+}
