@@ -118,6 +118,7 @@
     <string name="schedule_and_reminder">Release Schedule &amp; Reminder</string>
     <string name="reminder_alarm_on">Reminder Alarm On</string>
     <string name="reminder_alarm_off">Reminder Alarm Off</string>
+    <string name="alarm_reminder_button">Alarm reminder</string>
     <string name="calendar">Calendar</string>
     <string name="tap_to_change_release_calendar">Tap to change release date on calendar</string>
     <string name="turn_off_alarm">Turn Off Alarm</string>

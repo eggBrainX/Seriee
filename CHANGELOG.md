@@ -18,7 +18,12 @@ dialog is generated from the `changelog_*` strings in
   the bottom-right corner of the title card, opening a popup with the
   thought bubble and the style picker. Per-title notifications are a
   bell button in the header card: tap it to mute or unmute the title,
-  with a toast confirming the new state.
+  with a toast confirming the new state. The release schedule & reminder
+  now opens as a popup from an **Alarm reminder** button in the title
+  card, with the airing countdown shown in larger bold text beneath it.
+  The old Seasons cards are gone: the season rating and **Finish Season**
+  now live in the Episodes section under the episode grid, and the
+  section header shows the selected season's progress.
 
 ### Fixed
 

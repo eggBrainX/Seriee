@@ -114,6 +114,7 @@
     <string name="schedule_and_reminder">Jadwal Tayang &amp; Pengingat</string>
     <string name="reminder_alarm_on">Alarm Pengingat Aktif</string>
     <string name="reminder_alarm_off">Alarm Pengingat Mati</string>
+    <string name="alarm_reminder_button">Pengingat alarm</string>
     <string name="calendar">Kalender</string>
     <string name="tap_to_change_release_calendar">Ketuk untuk ubah tanggal rilis di kalender</string>
     <string name="turn_off_alarm">Matikan Alarm</string>
