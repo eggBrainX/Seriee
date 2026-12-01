@@ -580,7 +580,9 @@
     "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual/opt-in: biometric prompt success and lock enable/disable cannot be reliably automated by this harness; requires manual verification."
+    ]
   },
   {
     "id": "applock.prompt_on_resume",
@@ -593,7 +595,9 @@
     "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual/opt-in: biometric prompt/resume unlock behavior cannot be reliably automated by this harness; requires manual verification."
+    ]
   },
   {
     "id": "widget.add_and_refresh",
@@ -606,7 +610,9 @@
     "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Manual/opt-in: launcher widget placement and refresh cannot be verified by this instrumentation harness; requires manual verification."
+    ]
   },
   {
     "id": "discover.search",
@@ -616,7 +622,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Discover"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Discover"
+      }
+    ],
     "assertions": []
   },
   {
@@ -627,7 +644,18 @@
     ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Calendar"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Calendar"
+      }
+    ],
     "assertions": []
   },
   {
