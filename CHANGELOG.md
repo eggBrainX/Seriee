@@ -11,6 +11,43 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Settings popup**: the app-bar menu's three-dot icon is now a key icon, and
+  the menu opens as a centred popup card over a blurred backdrop that follows
+  the active theme — frosted glass on glass themes, a flat scrim on Metro and
+  Neo-Brutalism. On older Android versions the blur is replaced by a dim.
+- **Detail view layout**: the detail view is one tidy single column.
+  The title card carries a mute bell in its top-right corner, a
+  **Share Card** button at its bottom-right (opening a popup with the
+  thought bubble and the style picker) and an **Alarm reminder**
+  button whose label alternates between the airing countdown and its
+  name every few seconds, opening the schedule & reminder popup; the
+  two buttons share one width and a right edge. The title's rating
+  now sits under the poster, and tapping the poster opens a large
+  preview of it. Long descriptions collapse to a few lines behind a
+  More/Less toggle. The Episodes section opens with a chip header —
+  the season's progress, an **Add to list** chip that opens the
+  custom-list popup, and the season switcher — above a grid of round
+  episode buttons paged 20 at a time with a < range / total > pager.
+  The old Seasons cards, the season rating row and the **Finish
+  Season** button are gone (tapping the last episode button finishes
+  a season). The two title-card buttons now stack snugly on the right,
+  and the rating stars span exactly the poster's width with the rating
+  label centred beneath them.
+- **Quick status change**: tap the status chip in a title's detail view, or
+  long-press its card in the Library, to switch between Watching, Completed,
+  Plan to Watch, Coming Soon, On Hold and Dropped without opening the full
+  edit form.
+- **Progress steppers**: Progress cards now have a **−** button next to **+**
+  that takes back the last episode together with its watch-history entry, a
+  lock toggle that disables both steppers while you browse, and an **Undo**
+  snackbar after every +/− tap.
+- **Twelve new home-screen widgets**: Airing Today, Countdown, Weekly Stats
+  (with streak and a daily chart), Random Pick with a re-roll dice button,
+  Continue Watching, Quick Actions (Search / Add / Calendar / Stats), Catch-Up,
+  Mini Calendar, Backlog, Weekly Goal, On This Day and Poster Wall. All of them
+  follow the app's current theme and refresh together with the existing
+  Watching widget. The Weekly Goal widget is backed by a new **weekly episode
+  goal** stepper on the Progress screen (default 12 episodes).
 
 ### Fixed
 

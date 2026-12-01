@@ -50,7 +50,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
@@ -127,7 +127,9 @@ import kotlin.math.roundToInt
 fun SerieeApp(
     vm: SerieeViewModel,
     openItemId: String? = null,
-    onOpenItemHandled: () -> Unit = {}
+    onOpenItemHandled: () -> Unit = {},
+    widgetDest: String? = null,
+    onWidgetDestHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -262,6 +264,22 @@ fun SerieeApp(
         }
     }
 
+    // Quick Actions widget destinations: search lands on the Library tab
+    // (which hosts the library search field), stats is the Insights tab.
+    LaunchedEffect(widgetDest) {
+        val dest = widgetDest ?: return@LaunchedEffect
+        when (dest) {
+            "search" -> goToTab(1)
+            "add" -> {
+                editingId = null
+                showForm = true
+            }
+            "stats" -> goToTab(2)
+            "calendar" -> goToTab(3)
+        }
+        onWidgetDestHandled()
+    }
+
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
     val scrollConnection = remember {
         object : NestedScrollConnection {
@@ -320,6 +338,9 @@ fun SerieeApp(
                                 padding = contentInsets,
                                 onOpen = { detailId = it.id },
                                 onIncrement = vm::incrementEpisode,
+                                onDecrement = vm::decrementEpisode,
+                                progressLocked = vm.progressLocked,
+                                onToggleProgressLock = vm::setProgressLocked,
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
@@ -339,6 +360,9 @@ fun SerieeApp(
                                 onPin = vm::togglePin,
                                 onUpdateRating = { item, rating ->
                                     vm.upsert(item.copy(rating = rating))
+                                },
+                                onQuickStatus = { item, status ->
+                                    vm.updateStatus(item.id, status)
                                 },
                                 onAdd = {
                                     editingId = null
@@ -620,7 +644,8 @@ fun SerieeApp(
                 onSeasonRating = { seasonNo, rating ->
                     vm.setSeasonRating(item.id, seasonNo, rating)
                 },
-                onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) }
+                onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
+                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
             )
         }
     }
@@ -969,7 +994,7 @@ private fun SerieeTopBar(
             }
             Box {
                 IconPillButton(
-                    icon = Icons.Filled.MoreVert,
+                    icon = Icons.Filled.Key,
                     contentDescription = stringResource(R.string.more_options),
                     onClick = { optionsMenu = true }
                 )

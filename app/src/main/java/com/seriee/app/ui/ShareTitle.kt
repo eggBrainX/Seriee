@@ -14,9 +14,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
 import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
@@ -25,6 +26,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
 import java.util.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -41,44 +44,61 @@ enum class ShareCardMode(@StringRes val labelRes: Int) {
 }
 
 /**
- * Renders ONE title as a share card PNG in the chosen [mode] and opens the
- * system share sheet with it, with a caption built by [buildShareCaption].
- *
- * Most modes use the poster as a full-bleed background with the info over a
- * dark gradient at the bottom; the status chip and the progress bar take
- * their accent colour from the poster itself (see [dominantAccentColor]).
- * Quote makes the title's comment ([MediaItem.shareComment]) the hero over a
- * blurred poster, Receipt prints a paper watch receipt (no poster), Magazine
- * splits poster and an editorial panel, Clean is the poster alone with a
- * small watermark, and Square is the minimal layout at 1080x1080.
+ * A rendered share card plus its caption and the cached PNG, ready to preview
+ * and then share.
  */
-/** A rendered share card plus its caption, ready to preview and then share. */
 class PreparedShareCard(
     val bitmap: Bitmap,
     val caption: String,
     val item: MediaItem,
-    val mode: ShareCardMode
+    val mode: ShareCardMode,
+    val file: File
 )
 
-/** Renders the card and builds its caption without sharing yet (preview step). */
+/**
+ * Renders the card and builds its caption without sharing yet (preview step).
+ *
+ * Rendering and PNG compression are heavy, so both run off the main thread;
+ * [PreparedShareCard.file] is written now and reused when the user confirms.
+ */
 suspend fun prepareShareCard(
     context: Context,
     item: MediaItem,
     profileName: String,
     mode: ShareCardMode
 ): PreparedShareCard {
-    val poster = loadPosterBitmap(context, item.poster)
-    val bitmap = renderShareTitleCard(context, item, profileName, poster, mode)
-    return PreparedShareCard(bitmap, buildShareCaption(context, item), item, mode)
+    val bitmap = withContext(Dispatchers.Default) {
+        val poster = loadPosterBitmap(context, item.poster)
+        renderShareTitleCard(context, item, profileName, poster, mode)
+    }
+    val caption = buildShareCaption(context, item)
+    val file = withContext(Dispatchers.IO) {
+        writeShareCardFile(context, item, mode, bitmap)
+    }
+    return PreparedShareCard(bitmap, caption, item, mode, file)
 }
 
-/** Writes a prepared card to the share cache and opens the share sheet. */
-fun sharePreparedCard(context: Context, prepared: PreparedShareCard) {
-    val item = prepared.item
+private fun writeShareCardFile(
+    context: Context,
+    item: MediaItem,
+    mode: ShareCardMode,
+    bitmap: Bitmap
+): File {
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-title-${item.id.hashCode()}-${prepared.mode.name.lowercase()}.png")
-    FileOutputStream(file).use { out -> prepared.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val file = File(dir, "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}.png")
+    FileOutputStream(file).use { out ->
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+            "Could not encode the share card"
+        }
+    }
+    return file
+}
+
+/** Opens the share sheet with an already prepared card (no rendering here). */
+fun sharePreparedCard(context: Context, prepared: PreparedShareCard) {
+    val uri = FileProvider.getUriForFile(
+        context, "${context.packageName}.fileprovider", prepared.file
+    )
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
@@ -107,12 +127,11 @@ private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? 
     }.getOrNull()
     if (fromFile != null) return fromFile
     return runCatching {
-        val loader = ImageLoader(context)
         val request = ImageRequest.Builder(context)
             .data(poster)
             .allowHardware(false)
             .build()
-        (loader.execute(request).drawable as? BitmapDrawable)?.bitmap
+        (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
     }.getOrNull()
 }
 
@@ -208,13 +227,58 @@ private fun staticLayout(
     paint: TextPaint,
     width: Int,
     maxLines: Int,
-    align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+    align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
+    hyphenate: Boolean = false
 ): StaticLayout = StaticLayout.Builder
     .obtain(text, 0, text.length, paint, width)
     .setAlignment(align)
     .setMaxLines(maxLines)
-    .setEllipsize(android.text.TextUtils.TruncateAt.END)
+    .setEllipsize(TextUtils.TruncateAt.END)
+    .apply {
+        if (hyphenate) {
+            // Narrow columns (Magazine) can otherwise split a long title
+            // mid-word, e.g. "Apothecar / y"; hyphenation breaks it cleanly.
+            setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+            setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
+        }
+    }
     .build()
+
+/**
+ * Title layout that always shows the whole title: shrink the text until it fits
+ * [maxLines] without ellipsizing, instead of cutting long names off.
+ */
+private fun fittedTitleLayout(
+    text: String,
+    paint: TextPaint,
+    width: Int,
+    maxLines: Int,
+    minTextSize: Float,
+    align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
+    hyphenate: Boolean = false
+): StaticLayout {
+    // StaticLayout keeps the paint it was built with, so fit against a copy:
+    // mutating the caller's paint would draw at the wrong size after fitting.
+    val fittedPaint = TextPaint(paint)
+    var size = fittedPaint.textSize
+    var layout = staticLayout(text, fittedPaint, width, maxLines, align, hyphenate)
+    while (layout.getEllipsisCount(layout.lineCount - 1) > 0 && size > minTextSize) {
+        size -= 2f
+        fittedPaint.textSize = size
+        layout = staticLayout(text, fittedPaint, width, maxLines, align, hyphenate)
+    }
+    // Extremely long names still deserve to be fully visible, even if that
+    // takes a few extra lines at the smallest size.
+    if (layout.getEllipsisCount(layout.lineCount - 1) > 0) {
+        fittedPaint.textSize = minTextSize
+        layout = staticLayout(text, fittedPaint, width, maxLines + 4, align, hyphenate)
+    }
+    return layout
+}
+
+/** Single-line text that never runs past the right margin of the card. */
+private fun ellipsize(text: String, paint: TextPaint, width: Int): String =
+    TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString()
 
 private fun drawStar(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
     val path = android.graphics.Path()
@@ -244,13 +308,8 @@ private fun drawPosterBackground(
         isAntiAlias = true
     }
     val region = clip ?: RectF(0f, 0f, width.toFloat(), height.toFloat())
-    val save = if (clip != null) {
-        val s = canvas.save()
-        canvas.clipRect(clip)
-        s
-    } else {
-        null
-    }
+    val save = if (clip != null) canvas.save() else null
+    if (clip != null) canvas.clipRect(clip)
     if (poster != null) {
         val scale = maxOf(
             region.width() / poster.width,
@@ -332,6 +391,17 @@ private fun drawCardHeader(canvas: Canvas, context: Context, who: String) {
     canvas.drawText(who, 148f, 102f, namePaint)
 }
 
+/**
+ * Renders ONE title as a share card PNG in the chosen [mode].
+ *
+ * Most modes use the poster as a full-bleed background with the info over a
+ * dark gradient at the bottom; the status chip and the progress bar take
+ * their accent colour from the poster itself (see [dominantAccentColor]).
+ * Quote makes the title's comment ([MediaItem.shareComment]) the hero over a
+ * blurred poster, Receipt prints a paper watch receipt (no poster), Magazine
+ * splits poster and an editorial panel, Clean is the poster alone with a
+ * small watermark, and Square is the minimal layout at 1080x1080.
+ */
 fun renderShareTitleCard(
     context: Context,
     item: MediaItem,
@@ -398,7 +468,7 @@ private fun renderPortraitCard(
         isAntiAlias = true
     }
 
-    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val titleLayout = fittedTitleLayout(item.title, titlePaint, contentWidth.toInt(), 3, 34f)
     val metaText = if (full) metaParts(context, item).joinToString(" • ") else ""
     val progressText = shareProgressText(context, item)
     val commentLayout = if (full && item.shareComment.isNotBlank()) {
@@ -446,12 +516,12 @@ private fun renderPortraitCard(
 
     if (metaHeight > 0f) {
         y += 14f
-        canvas.drawText(metaText, margin, y + 38f, metaPaint)
+        canvas.drawText(ellipsize(metaText, metaPaint, contentWidth.toInt()), margin, y + 38f, metaPaint)
         y += metaHeight
     }
 
     y += 26f
-    canvas.drawText(progressText, margin, y + 44f, bodyPaint)
+    canvas.drawText(ellipsize(progressText, bodyPaint, contentWidth.toInt()), margin, y + 44f, bodyPaint)
     y += 52f + 16f
     val barBg = Paint().apply { color = Color.argb(52, 255, 255, 255); isAntiAlias = true }
     val barRect = RectF(margin, y, width - margin, y + 16f)
@@ -529,7 +599,7 @@ private fun renderMilestoneCard(
         isAntiAlias = true
     }
 
-    val titleLayout = staticLayout(item.title, titlePaint, contentWidth.toInt(), 2)
+    val titleLayout = fittedTitleLayout(item.title, titlePaint, contentWidth.toInt(), 3, 34f)
     val metaText = metaParts(context, item).joinToString(" • ")
     val progressText = shareProgressText(context, item)
     val footText = buildString {
@@ -567,14 +637,19 @@ private fun renderMilestoneCard(
     canvas.restore()
     y += titleLayout.height + 14f
 
-    canvas.drawText(metaText, margin, y + 38f, metaPaint)
+    canvas.drawText(ellipsize(metaText, metaPaint, contentWidth.toInt()), margin, y + 38f, metaPaint)
     y += 46f + 26f
 
-    canvas.drawText(progressText, margin, y + 62f, bodyPaint)
     val percentText = "${item.percent}%"
+    val percentWidth = percentPaint.measureText(percentText)
+    val progressWidth = (contentWidth - percentWidth - 24f).coerceAtLeast(80f).toInt()
+    canvas.drawText(
+        ellipsize(progressText, bodyPaint, progressWidth),
+        margin, y + 62f, bodyPaint
+    )
     canvas.drawText(
         percentText,
-        width - margin - percentPaint.measureText(percentText),
+        width - margin - percentWidth,
         y + 80f,
         percentPaint
     )
@@ -641,8 +716,8 @@ private fun renderQuoteCard(
         isAntiAlias = true
         setShadowLayer(10f, 0f, 4f, Color.argb(140, 0, 0, 0))
     }
-    val heroLayout = staticLayout(
-        heroText, heroPaint, width - 160, 5, Layout.Alignment.ALIGN_CENTER
+    val heroLayout = fittedTitleLayout(
+        heroText, heroPaint, width - 160, 5, 34f, Layout.Alignment.ALIGN_CENTER
     )
     val heroY = (height - heroLayout.height) / 2f - 130f
     canvas.save()
@@ -662,8 +737,8 @@ private fun renderQuoteCard(
             isFakeBoldText = true
             isAntiAlias = true
         }
-        val titleLayout = staticLayout(
-            item.title, titlePaint, width - 160, 2, Layout.Alignment.ALIGN_CENTER
+        val titleLayout = fittedTitleLayout(
+            item.title, titlePaint, width - 160, 3, 30f, Layout.Alignment.ALIGN_CENTER
         )
         canvas.save()
         canvas.translate(80f, y)
@@ -725,8 +800,8 @@ private fun renderCleanCard(context: Context, item: MediaItem, poster: Bitmap?):
             isAntiAlias = true
             textAlign = Paint.Align.CENTER
         }
-        val titleLayout = staticLayout(
-            item.title, titlePaint, width - 160, 3, Layout.Alignment.ALIGN_CENTER
+        val titleLayout = fittedTitleLayout(
+            item.title, titlePaint, width - 160, 4, 34f, Layout.Alignment.ALIGN_CENTER
         )
         canvas.save()
         canvas.translate(80f, (height - titleLayout.height) / 2f)
@@ -811,8 +886,8 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
         isFakeBoldText = true
         isAntiAlias = true
     }
-    val titleLayout = staticLayout(
-        item.title, titlePaint, width - 140, 2, Layout.Alignment.ALIGN_CENTER
+    val titleLayout = fittedTitleLayout(
+        item.title, titlePaint, width - 140, 4, 30f, Layout.Alignment.ALIGN_CENTER
     )
     canvas.save()
     canvas.translate(70f, y)
@@ -826,10 +901,14 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
         isAntiAlias = true
         textAlign = Paint.Align.CENTER
     }
-    canvas.drawText(metaParts(context, item).joinToString(" • "), cx, y + 34f, metaPaint)
+    canvas.drawText(
+        ellipsize(metaParts(context, item).joinToString(" • "), metaPaint, width - 140),
+        cx, y + 34f, metaPaint
+    )
     y += 62f
     dashedLine(y)
-    y += 56f
+    y += 44f
+    val rowsTop = y
 
     val rows = mutableListOf<Pair<String, String>>()
     rows += context.getString(R.string.status_label) to context.getString(item.status.labelRes)
@@ -855,8 +934,10 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
     if (item.type == MediaType.Series) {
         rows += context.getString(R.string.season) to item.effectiveSeasons.size.toString()
     }
-    rows += context.getString(R.string.share_receipt_rewatches) to
-        context.getString(R.string.share_receipt_rewatches_value, item.rewatchCount)
+    if (item.rewatchCount > 0) {
+        rows += context.getString(R.string.share_receipt_rewatches) to
+            context.getString(R.string.share_receipt_rewatches_value, item.rewatchCount)
+    }
 
     val labelPaint = TextPaint().apply {
         color = Color.rgb(90, 86, 105)
@@ -869,30 +950,47 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
         isFakeBoldText = true
         isAntiAlias = true
     }
-    for ((label, value) in rows) {
-        canvas.drawText(label, 70f, y + 40f, labelPaint)
-        canvas.drawText(value, width - 70f - valuePaint.measureText(value), y + 40f, valuePaint)
-        y += 74f
-    }
-    dashedLine(y + 8f)
-    y += 66f
 
-    if (item.shareComment.isNotBlank()) {
+    // Anchor the barcode and footer to the bottom, then let the rows share
+    // whatever is left. With a long title, a comment and every stat row the
+    // old fixed 74px step pushed the barcode and footer off the card.
+    val thanksY = height - 70f
+    val barcodeBottom = thanksY - 48f
+    val barcodeTop = barcodeBottom - 110f
+    val commentLayout = if (item.shareComment.isNotBlank()) {
         val commentPaint = TextPaint().apply {
             color = ink
             textSize = 42f
             isAntiAlias = true
             textSkewX = -0.18f
         }
-        val commentLayout = staticLayout(
+        staticLayout(
             "“${item.shareComment.take(52)}”", commentPaint, width - 140, 2,
             Layout.Alignment.ALIGN_CENTER
         )
+    } else {
+        null
+    }
+    val commentTop = if (commentLayout != null) {
+        barcodeTop - 34f - commentLayout.height
+    } else {
+        barcodeTop
+    }
+    val rowsBottom = commentTop - 34f
+    val rowStep = ((rowsBottom - rowsTop) / rows.size).coerceIn(40f, 74f)
+    y = rowsTop
+    for ((label, value) in rows) {
+        canvas.drawText(label, 70f, y + 40f, labelPaint)
+        canvas.drawText(value, width - 70f - valuePaint.measureText(value), y + 40f, valuePaint)
+        y += rowStep
+    }
+    dashedLine(y + 8f)
+
+    if (commentLayout != null) {
         canvas.save()
-        canvas.translate(70f, y)
+        canvas.translate(70f, commentTop)
         commentLayout.draw(canvas)
         canvas.restore()
-        y += commentLayout.height + 34f
     }
 
     // A playful barcode, deterministic per title.
@@ -903,17 +1001,16 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
     val gapWidths = intArrayOf(6, 9, 13)
     while (bx < width - 190f) {
         val bw = barWidths[rnd.nextInt(barWidths.size)].toFloat()
-        canvas.drawRect(bx, y, bx + bw, y + 110f, barPaint)
+        canvas.drawRect(bx, barcodeTop, bx + bw, barcodeBottom, barPaint)
         bx += bw + gapWidths[rnd.nextInt(gapWidths.size)]
     }
-    y += 110f + 48f
     val thanksPaint = TextPaint().apply {
         color = grey
         textSize = 30f
         isAntiAlias = true
         textAlign = Paint.Align.CENTER
     }
-    canvas.drawText(context.getString(R.string.share_receipt_thanks), cx, y, thanksPaint)
+    canvas.drawText(context.getString(R.string.share_receipt_thanks), cx, thanksY, thanksPaint)
 
     return bitmap
 }
@@ -948,11 +1045,13 @@ private fun renderMagazineCard(context: Context, item: MediaItem, poster: Bitmap
 
     val titlePaint = TextPaint().apply {
         color = Color.WHITE
-        textSize = 76f
+        textSize = 64f
         isFakeBoldText = true
         isAntiAlias = true
     }
-    val titleLayout = staticLayout(item.title, titlePaint, panelWidth, 3)
+    val titleLayout = fittedTitleLayout(
+        item.title, titlePaint, panelWidth, 5, 30f, hyphenate = true
+    )
     canvas.save()
     canvas.translate(px, y)
     titleLayout.draw(canvas)
@@ -987,8 +1086,14 @@ private fun renderMagazineCard(context: Context, item: MediaItem, poster: Bitmap
         textSize = 36f
         isAntiAlias = true
     }
-    canvas.drawText(shareProgressText(context, item), px, y + 36f, bodyPaint)
-    y += 56f
+    val progressLayout = staticLayout(
+        shareProgressText(context, item), bodyPaint, panelWidth, 2
+    )
+    canvas.save()
+    canvas.translate(px, y)
+    progressLayout.draw(canvas)
+    canvas.restore()
+    y += progressLayout.height + 20f
     val barBg = Paint().apply { color = Color.argb(52, 255, 255, 255); isAntiAlias = true }
     val barRect = RectF(px, y, width - 56f, y + 14f)
     canvas.drawRoundRect(barRect, 7f, 7f, barBg)
