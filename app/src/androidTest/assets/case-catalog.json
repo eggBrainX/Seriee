@@ -467,7 +467,9 @@
     "default_enabled": false,
     "setup": null,
     "steps": [],
-    "assertions": []
+    "assertions": [
+      "Opt-in/network: fetches from AniList by username (requires network). Not run by default; only execute when explicitly intended with --allow-network. Production data is never touched."
+    ]
   },
   {
     "id": "themes.appearance",
