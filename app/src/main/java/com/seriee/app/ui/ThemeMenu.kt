@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -218,7 +219,7 @@ private data class OverflowBackdropSpec(
     val blurRadius: Dp,
     val dimAmount: Float,
     val cardAlpha: Float,
-    val shape: RoundedCornerShape
+    val shape: Shape
 )
 
 private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
