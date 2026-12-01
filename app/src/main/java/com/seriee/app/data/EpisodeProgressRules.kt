@@ -7,6 +7,13 @@ data class EpisodeIncrement(
     val episode: Int,
 )
 
+/** Result of taking back one episode, including the episode that was un-watched. */
+data class EpisodeDecrement(
+    val item: MediaItem,
+    val season: Int,
+    val episode: Int,
+)
+
 /**
  * Single source of truth for "watch one more episode" behaviour.
  *
@@ -75,6 +82,77 @@ object EpisodeProgressRules {
             ),
             season = item.season,
             episode = next,
+        )
+    }
+
+    /** True when [item] has at least one watched episode that can be taken back. */
+    fun canDecrement(item: MediaItem): Boolean = when {
+        item.type == MediaType.Movie -> item.currentEp >= 1
+        item.seasons.isNotEmpty() -> item.seasons.any { it.currentEp > 0 }
+        else -> item.currentEp > 0
+    }
+
+    /**
+     * Exact mirror of [increment]: returns the updated item plus the
+     * season/episode that was un-watched, or null when nothing was watched.
+     * A completed item that drops below its total becomes Watching again.
+     */
+    fun decrement(item: MediaItem, now: Long = System.currentTimeMillis()): EpisodeDecrement? {
+        if (item.type == MediaType.Movie) {
+            if (item.currentEp < 1) return null
+            return EpisodeDecrement(
+                item = item.copy(
+                    currentEp = 0,
+                    status = if (item.status == WatchStatus.Completed) WatchStatus.Watching else item.status,
+                    updatedAt = now,
+                ),
+                season = item.season,
+                episode = 1,
+            )
+        }
+
+        if (item.seasons.isNotEmpty()) {
+            val index = item.seasons.indexOfLast { it.currentEp > 0 }
+            if (index < 0) return null
+            val newSeasons = item.seasons.mapIndexed { i, season ->
+                if (i == index) season.copy(currentEp = (season.currentEp - 1).coerceAtLeast(0)) else season
+            }
+            val watched = newSeasons.sumOf { it.currentEp }
+            val total = newSeasons.sumOf { it.totalEp }
+            val activeSeason = newSeasons.firstOrNull { it.currentEp < it.totalEp } ?: newSeasons.last()
+            val decremented = newSeasons[index]
+            return EpisodeDecrement(
+                item = item.copy(
+                    seasons = newSeasons,
+                    season = activeSeason.number,
+                    currentEp = watched,
+                    totalEp = total.coerceAtLeast(1),
+                    status = if (item.status == WatchStatus.Completed && watched < total) {
+                        WatchStatus.Watching
+                    } else {
+                        item.status
+                    },
+                    updatedAt = now,
+                ),
+                season = decremented.number,
+                episode = decremented.currentEp + 1,
+            )
+        }
+
+        if (item.currentEp <= 0) return null
+        val next = item.currentEp - 1
+        return EpisodeDecrement(
+            item = item.copy(
+                currentEp = next,
+                status = if (item.status == WatchStatus.Completed && next < item.totalEp) {
+                    WatchStatus.Watching
+                } else {
+                    item.status
+                },
+                updatedAt = now,
+            ),
+            season = item.season,
+            episode = item.currentEp,
         )
     }
 }
