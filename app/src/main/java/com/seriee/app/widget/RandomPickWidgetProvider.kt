@@ -1,0 +1,155 @@
+package com.seriee.app.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
+import com.seriee.app.R
+import kotlin.random.Random
+
+/**
+ * Widget 4 — a random Plan to Watch title. The dice button broadcasts
+ * [ACTION_REROLL] to this provider, which re-rolls **only this instance**
+ * with a fresh pick without opening the app.
+ *
+ * Each placed instance keeps its own persisted pick (keyed by appWidgetId),
+ * so re-rendering without a data change is stable and instances never share
+ * process-global state. A re-roll picks a *different* title when one is
+ * available and updates only the instance that was tapped.
+ */
+class RandomPickWidgetProvider : SerieeWidgetBase() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        // Drop a removed instance's persisted pick.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_DELETED) {
+            val deletedId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
+            if (deletedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                writePick(context.applicationContext, deletedId, null)
+            }
+        }
+        if (intent.action == ACTION_REROLL) {
+            val appContext = context.applicationContext
+            val appWidgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
+            // Only the tapped instance re-rolls; ignore a malformed broadcast.
+            if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+            val pending = goAsync()
+            widgetExecutor.execute {
+                try {
+                    runCatching {
+                        val manager = AppWidgetManager.getInstance(appContext)
+                        val snapshot = loadWidgetSnapshot(appContext)
+                        val plan = WidgetData.planToWatch(snapshot.items)
+                        val current = readPick(appContext, appWidgetId)
+                        // One freshly seeded Random per re-roll; never re-seeded.
+                        val next = WidgetData.randomPick(plan, Random(System.nanoTime()), excludeId = current)
+                            ?: plan.firstOrNull { it.id == current }
+                        writePick(appContext, appWidgetId, next?.id)
+                        manager.updateAppWidget(appWidgetId, render(appContext, manager, appWidgetId, snapshot))
+                    }.onFailure { err ->
+                        com.seriee.app.debug.AppLogger.w("Widget", "Random pick re-roll failed", err)
+                    }
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
+    override fun render(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+    ): RemoteViews {
+        val palette = snapshot.palette
+        val views = baseViews(
+            context, R.layout.widget_random, appWidgetManager, appWidgetId, palette,
+            minW = 100f, maxW = 200f, minH = 100f, maxH = 200f,
+        )
+        views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
+
+        val plan = WidgetData.planToWatch(snapshot.items)
+        // Re-render keeps this instance's persisted pick; only choose when missing/stale.
+        val pick = currentOrChosenPick(context, appWidgetId, plan)
+
+        setEmpty(views, pick == null, R.id.widget_empty, R.id.random_content)
+        if (pick == null) {
+            views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
+            return views
+        }
+        views.setTextColor(R.id.random_title, palette.text.toArgb())
+        views.setTextColor(R.id.random_name, palette.text.toArgb())
+        views.setTextColor(R.id.random_from, palette.muted.toArgb())
+        views.setTextColor(R.id.random_roll_text, palette.onAccent.toArgb())
+        views.setTextViewText(R.id.random_name, pick.title)
+        views.setImageViewBitmap(
+            R.id.random_poster,
+            posterBitmap(context, pick, palette, dpPx(context, 48f), dpPx(context, 72f)),
+        )
+        views.setImageViewBitmap(
+            R.id.random_roll_bg,
+            accentBitmap(palette, dpPx(context, 160f), dpPx(context, 36f), renderDensity(context)),
+        )
+        views.setOnClickPendingIntent(R.id.random_content, detailPendingIntent(context, pick.id))
+        views.setOnClickPendingIntent(R.id.random_roll, rerollPendingIntent(context, appWidgetId))
+        views.setContentDescription(R.id.random_roll, context.getString(R.string.widget_random_roll))
+        return views
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        prefs(context.applicationContext).edit().clear().apply()
+    }
+
+    /** Per-instance pick; keep a still-valid stored one, otherwise choose once. */
+    private fun currentOrChosenPick(context: Context, appWidgetId: Int, plan: List<com.seriee.app.data.MediaItem>): com.seriee.app.data.MediaItem? {
+        val storedId = readPick(context, appWidgetId)
+        plan.firstOrNull { it.id == storedId }?.let { return it }
+        // One freshly seeded Random per selection; never re-seeded in a loop.
+        val chosen = WidgetData.randomPick(plan, Random(System.nanoTime()))
+        writePick(context, appWidgetId, chosen?.id)
+        return chosen
+    }
+
+    private fun rerollPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
+        val intent = Intent(context, RandomPickWidgetProvider::class.java)
+            .setAction(ACTION_REROLL)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        return PendingIntent.getBroadcast(
+            context,
+            // Unique per instance so one widget's dice never targets another.
+            appWidgetId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun pickKey(appWidgetId: Int) = "pick_$appWidgetId"
+
+    private fun readPick(context: Context, appWidgetId: Int): String? =
+        prefs(context).getString(pickKey(appWidgetId), null)
+
+    private fun writePick(context: Context, appWidgetId: Int, id: String?) {
+        prefs(context).edit().apply {
+            if (id == null) remove(pickKey(appWidgetId)) else putString(pickKey(appWidgetId), id)
+        }.apply()
+    }
+
+    companion object {
+        const val ACTION_REROLL = "com.seriee.app.widget.ACTION_REROLL"
+        private const val PREFS = "random_pick_widgets"
+    }
+}

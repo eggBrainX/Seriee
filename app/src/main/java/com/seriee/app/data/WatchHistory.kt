@@ -38,4 +38,30 @@ object WatchHistoryRules {
         event: WatchEvent,
         now: Long = System.currentTimeMillis(),
     ): List<WatchEvent> = trim(events + event, now)
+
+    /**
+     * Undoes one logged watch of [season]/[episode] for [itemId]: the most
+     * recent matching event (the list is stored newest-first) loses one count,
+     * or is removed when its count reaches zero. No match leaves the list
+     * unchanged.
+     */
+    fun removeForDecrement(
+        events: List<WatchEvent>,
+        itemId: String,
+        season: Int,
+        episode: Int,
+    ): List<WatchEvent> {
+        val index = events.indexOfFirst {
+            it.itemId == itemId && it.season == season && it.episode == episode
+        }
+        if (index < 0) return events
+        val match = events[index]
+        return if (match.count > 1) {
+            events.mapIndexed { i, event ->
+                if (i == index) event.copy(count = event.count - 1) else event
+            }
+        } else {
+            events.filterIndexed { i, _ -> i != index }
+        }
+    }
 }

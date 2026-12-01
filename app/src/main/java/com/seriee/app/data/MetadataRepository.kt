@@ -199,6 +199,10 @@ internal data class TvmazeSchedule(
     val nextEpisode: Int?,
     val nextEpisodeSeason: Int?,
     val nextAirAt: Long?,
+    /** Latest aired numbered episode (airstamp <= now), reconstructed from the full list. */
+    val lastAiredEpisode: Int? = null,
+    val lastAiredEpisodeSeason: Int? = null,
+    val lastAiredAt: Long? = null,
 )
 
 /**
@@ -206,6 +210,8 @@ internal data class TvmazeSchedule(
  * - Episodes with `season <= 0` (specials) do not count toward season counts.
  * - An episode is **aired** when its `airstamp` parses and is `<= now`;
  *   `nextAirAt` is the smallest future airtime, with its season/number.
+ * - `lastAired*` is the latest aired numbered episode, so consumers (e.g.
+ *   catch-up) can see an episode that aired even after `nextAirAt` advances.
  */
 internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule {
     val bySeason = mutableMapOf<Int, Int>()
@@ -213,14 +219,24 @@ internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule
     var nextEpisode: Int? = null
     var nextSeason: Int? = null
     var airedCount = 0
+    var lastAiredAt: Long? = null
+    var lastAiredEpisode: Int? = null
+    var lastAiredSeason: Int? = null
     for (i in 0 until episodes.length()) {
         val ep = episodes.optJSONObject(i) ?: continue
         val season = ep.optInt("season", 0)
         if (season > 0) bySeason[season] = (bySeason[season] ?: 0) + 1
         val air = parseAirstampMillis(ep.optString("airstamp"))
         if (air == null) continue
-        if (air <= now) airedCount++
-        else if (nextAirAt == null || air < nextAirAt!!) {
+        if (air <= now) {
+            airedCount++
+            val number = ep.optInt("number", 0)
+            if (season > 0 && number > 0 && (lastAiredAt == null || air >= lastAiredAt!!)) {
+                lastAiredAt = air
+                lastAiredEpisode = number
+                lastAiredSeason = season
+            }
+        } else if (nextAirAt == null || air < nextAirAt!!) {
             nextAirAt = air
             nextEpisode = ep.optInt("number", 0).takeIf { it > 0 }
             nextSeason = season
@@ -232,6 +248,9 @@ internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule
         nextEpisode = nextEpisode,
         nextEpisodeSeason = nextSeason,
         nextAirAt = nextAirAt,
+        lastAiredEpisode = lastAiredEpisode,
+        lastAiredEpisodeSeason = lastAiredSeason,
+        lastAiredAt = lastAiredAt,
     )
 }
 
@@ -249,6 +268,9 @@ internal fun tvmazeAiring(status: String, schedule: TvmazeSchedule): AiringInfo 
         nextEpisode = if (running && hasNext) schedule.nextEpisode else null,
         nextEpisodeSeason = if (running && hasNext) schedule.nextEpisodeSeason else null,
         nextAirAt = if (running && hasNext) schedule.nextAirAt else null,
+        lastAiredEpisode = schedule.lastAiredEpisode,
+        lastAiredEpisodeSeason = schedule.lastAiredEpisodeSeason,
+        lastAiredAt = schedule.lastAiredAt,
     )
 }
 

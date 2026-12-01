@@ -62,6 +62,11 @@
     <string name="movie_watched">Watched</string>
     <string name="movie_not_watched">Not watched</string>
     <string name="add_one_episode">Add 1 episode</string>
+    <string name="remove_one_episode">Remove one episode</string>
+    <string name="lock_progress">Lock progress buttons</string>
+    <string name="unlock_progress">Unlock progress buttons</string>
+    <string name="progress_updated">Progress updated</string>
+    <string name="undo">Undo</string>
     <string name="completed">Completed</string>
     <string name="reminder">Reminder</string>
 
@@ -314,6 +319,91 @@
     <string name="widget_episode_watched">%1$s · S%2$d E%3$d watched</string>
     <string name="widget_movie_watched">%1$s · watched</string>
     <string name="widget_finished">%1$s · finished</string>
+
+    <!-- Feature widgets -->
+    <string name="widget_episode_short">S%1$d E%2$d</string>
+    <string name="widget_increment_ep">+1 EP</string>
+    <string name="widget_new_badge">NEW</string>
+    <plurals name="widget_episode_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
+
+    <string name="widget_airing_description">Episodes from your library airing today</string>
+    <string name="widget_airing_title">Airing today</string>
+    <string name="widget_airing_empty">Nothing airs today</string>
+    <string name="widget_airing_row">%1$s • %2$s</string>
+
+    <string name="widget_countdown_description">Countdown to the next release you are waiting for</string>
+    <string name="widget_countdown_empty">No upcoming releases</string>
+    <string name="widget_countdown_season">Season %1$d · %2$s</string>
+    <plurals name="widget_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
+
+    <string name="widget_stats_description">Episodes, watch time and streak for this week</string>
+    <string name="widget_stats_title">This week</string>
+    <string name="widget_stats_empty">No watches logged this week</string>
+    <string name="widget_stats_streak">%1$d-day streak</string>
+    <string name="widget_duration_hm">%1$d h %2$d m watched</string>
+    <string name="widget_duration_m">%1$d min watched</string>
+
+    <string name="widget_random_description">A random pick from your Plan to Watch</string>
+    <string name="widget_random_title">Random pick</string>
+    <string name="widget_random_from">From your Plan to Watch</string>
+    <string name="widget_random_roll">Roll the dice</string>
+    <string name="widget_random_empty">Your Plan to Watch is empty</string>
+
+    <string name="widget_continue_description">Jump back into the title you watched most recently</string>
+    <string name="widget_continue_title">Continue watching</string>
+    <string name="widget_last_watched">Last watched %1$s</string>
+
+    <string name="widget_actions_description">Shortcuts to search, add, calendar and stats</string>
+    <string name="widget_actions_search">Search</string>
+    <string name="widget_actions_add">Add</string>
+    <string name="widget_actions_calendar">Calendar</string>
+    <string name="widget_actions_stats">Stats</string>
+
+    <string name="widget_catchup_description">Episodes that aired this week and are still unwatched</string>
+    <string name="widget_catchup_title">Not watched this week</string>
+    <string name="widget_catchup_empty">You are all caught up</string>
+    <string name="widget_catchup_row">E%1$d · aired %2$s</string>
+
+    <string name="widget_calendar_description">This month at a glance, with airing days marked</string>
+    <string name="widget_calendar_legend">dot = an airing</string>
+
+    <string name="widget_backlog_description">How much of your Plan to Watch is left</string>
+    <string name="widget_backlog_empty">Nothing in your backlog</string>
+    <string name="widget_backlog_unwatched">titles unwatched</string>
+    <string name="widget_backlog_line">%1$d episodes · ±%2$d h</string>
+    <string name="widget_backlog_evenings">≈ %1$d evenings of watching</string>
+
+    <string name="widget_goal_description">Progress toward your weekly episode goal</string>
+    <string name="widget_goal_empty">Start watching to fill the ring</string>
+    <string name="widget_goal_progress">%1$d of %2$d</string>
+    <string name="widget_goal_caption">episodes this week</string>
+    <string name="widget_goal_left">%1$d to go!</string>
+    <string name="widget_goal_done">Goal reached!</string>
+    <string name="weekly_goal_label">Weekly episode goal</string>
+    <string name="weekly_goal_value">%1$d / week</string>
+    <string name="weekly_goal_decrease">Decrease goal</string>
+    <string name="weekly_goal_increase">Increase goal</string>
+
+    <string name="widget_onthisday_description">A watch anniversary from your history</string>
+    <string name="widget_onthisday_empty">No watch memories yet</string>
+    <string name="widget_onthisday_finished">%1$s, you finished</string>
+    <string name="widget_onthisday_first">Your first logged watch</string>
+    <string name="widget_onthisday_quote">“%1$s”</string>
+    <plurals name="widget_years_ago">
+        <item quantity="one">%d year ago</item>
+        <item quantity="other">%d years ago</item>
+    </plurals>
+
+    <string name="widget_wall_description">Posters of the titles you watched most recently</string>
+    <string name="widget_wall_empty">Nothing watched yet</string>
+    <string name="widget_wall_title">Last watched</string>
+    <string name="widget_wall_hint">Tap to open Seriee</string>
 
     <!-- Backup reminder -->
     <string name="backup_reminder_title">Back up your updated library</string>

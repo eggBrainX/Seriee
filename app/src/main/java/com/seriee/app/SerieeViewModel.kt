@@ -21,6 +21,7 @@ import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.EpisodeDecrement
 import com.seriee.app.data.EpisodeIncrement
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.ImportError
@@ -106,6 +107,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val batterySaverAmoled: Boolean get() = _batterySaverAmoled.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
+    private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
+    val progressLocked: Boolean get() = _progressLocked.value
 
     // Unlock state lives in the ViewModel: it survives configuration changes but not
     // process death, so a killed process always starts locked.
@@ -323,6 +326,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Mirror of [incrementEpisode]: takes back one episode and its history entry. */
+    fun decrementEpisode(id: String) {
+        val target = items.find { it.id == id } ?: return
+        val before = target.watchedEpisodes
+        var logged: EpisodeDecrement? = null
+        commit(items.map { m ->
+            if (m.id != id) return@map m
+            val decrement = EpisodeProgressRules.decrement(m)
+            if (decrement == null) m else {
+                logged = decrement
+                decrement.item
+            }
+        })
+        val after = items.find { it.id == id } ?: return
+        if (after.watchedEpisodes < before) {
+            logged?.let { unlogWatch(id, it.season, it.episode) }
+            pushProgressToAniList(after)
+        }
+    }
+
     fun setCurrentEpisode(id: String, seasonNo: Int, epNo: Int) {
         val target = items.find { it.id == id } ?: return
         val before = target.watchedEpisodes
@@ -390,6 +413,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             watchedAt = System.currentTimeMillis()
         )
         history = WatchHistoryRules.trim(history + event)
+        repo.saveHistory(history)
+    }
+
+    /** Mirror of [logWatch]: removes one logged watch of the given episode. */
+    private fun unlogWatch(itemId: String, season: Int, episode: Int) {
+        history = WatchHistoryRules.removeForDecrement(history, itemId, season, episode)
         repo.saveHistory(history)
     }
 
@@ -840,6 +869,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLockEnabled(value: Boolean) {
         _appLockEnabled.value = value
         repo.saveAppLock(value)
+    }
+
+    fun setProgressLocked(value: Boolean) {
+        _progressLocked.value = value
+        repo.saveProgressLocked(value)
     }
 
     /** Portable text snapshot of the current theme, shared through the clipboard. */
