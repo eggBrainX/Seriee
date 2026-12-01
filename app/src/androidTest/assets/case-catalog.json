@@ -2,43 +2,97 @@
   {
     "id": "onboarding.first_run",
     "area": "Onboarding",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Welcome to Seriee"
+      }
+    ],
     "assertions": []
   },
   {
     "id": "onboarding.skip_persists",
     "area": "Onboarding",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Welcome to Seriee"
+      },
+      {
+        "verb": "tap",
+        "by": "text",
+        "value": "Skip"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "desc",
+        "value": "Progress"
+      }
+    ],
     "assertions": []
   },
   {
     "id": "progress.add_title",
     "area": "Progress",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      },
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Add"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Add to Seriee"
+      }
+    ],
     "assertions": []
   },
   {
     "id": "progress.advance_episode",
     "area": "Progress",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "Active Progress"
+      }
+    ],
     "assertions": []
   },
   {
     "id": "progress.complete_last_episode",
     "area": "Progress",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -47,7 +101,10 @@
   {
     "id": "progress.streak",
     "area": "Progress",
-    "tags": ["full", "seeded"],
+    "tags": [
+      "full",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -56,16 +113,31 @@
   {
     "id": "library.search",
     "area": "Library",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
-    "steps": [],
+    "steps": [
+      {
+        "verb": "tap",
+        "by": "desc",
+        "value": "Library"
+      },
+      {
+        "verb": "assert_visible",
+        "by": "text",
+        "value": "All Types"
+      }
+    ],
     "assertions": []
   },
   {
     "id": "library.filter_status",
     "area": "Library",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -74,7 +146,9 @@
   {
     "id": "library.sort",
     "area": "Library",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -83,7 +157,9 @@
   {
     "id": "library.grid_list",
     "area": "Library",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -92,7 +168,9 @@
   {
     "id": "library.favorite",
     "area": "Library",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -101,7 +179,9 @@
   {
     "id": "media.add",
     "area": "Manage media",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -110,7 +190,9 @@
   {
     "id": "media.edit",
     "area": "Manage media",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -119,7 +201,9 @@
   {
     "id": "media.delete",
     "area": "Manage media",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -128,7 +212,10 @@
   {
     "id": "media.duplicate_guard",
     "area": "Manage media",
-    "tags": ["full", "seeded"],
+    "tags": [
+      "full",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -137,7 +224,10 @@
   {
     "id": "insights.metrics",
     "area": "Insights",
-    "tags": ["full", "seeded"],
+    "tags": [
+      "full",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -146,7 +236,10 @@
   {
     "id": "insights.clear_history_keeps_library",
     "area": "Insights",
-    "tags": ["full", "seeded"],
+    "tags": [
+      "full",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -155,7 +248,9 @@
   {
     "id": "reminder.create_preset",
     "area": "Reminders",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -164,7 +259,10 @@
   {
     "id": "reminder.test_alarm",
     "area": "Reminders",
-    "tags": ["full", "boundary"],
+    "tags": [
+      "full",
+      "boundary"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -173,7 +271,9 @@
   {
     "id": "reminder.skip_past",
     "area": "Reminders",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -182,7 +282,11 @@
   {
     "id": "backup.export",
     "area": "Backup & restore",
-    "tags": ["full", "picker", "boundary"],
+    "tags": [
+      "full",
+      "picker",
+      "boundary"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -191,7 +295,11 @@
   {
     "id": "backup.import_merge",
     "area": "Backup & restore",
-    "tags": ["full", "picker", "seeded"],
+    "tags": [
+      "full",
+      "picker",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -200,7 +308,11 @@
   {
     "id": "backup.import_replace",
     "area": "Backup & restore",
-    "tags": ["full", "picker", "seeded"],
+    "tags": [
+      "full",
+      "picker",
+      "seeded"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -209,7 +321,11 @@
   {
     "id": "import.mal_xml",
     "area": "Collection import",
-    "tags": ["full", "picker", "fixture"],
+    "tags": [
+      "full",
+      "picker",
+      "fixture"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -218,7 +334,10 @@
   {
     "id": "import.anilist_username",
     "area": "Collection import",
-    "tags": ["network", "opt-in"],
+    "tags": [
+      "network",
+      "opt-in"
+    ],
     "default_enabled": false,
     "setup": null,
     "steps": [],
@@ -227,7 +346,9 @@
   {
     "id": "themes.appearance",
     "area": "Themes",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -236,7 +357,9 @@
   {
     "id": "themes.style_variants",
     "area": "Themes",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -245,7 +368,9 @@
   {
     "id": "themes.theme_studio_basics",
     "area": "Themes",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -254,7 +379,9 @@
   {
     "id": "language.switch",
     "area": "Language",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -263,7 +390,9 @@
   {
     "id": "about.changelog",
     "area": "About",
-    "tags": ["smoke"],
+    "tags": [
+      "smoke"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -272,7 +401,10 @@
   {
     "id": "about.report_bug",
     "area": "About",
-    "tags": ["full", "boundary"],
+    "tags": [
+      "full",
+      "boundary"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -281,7 +413,10 @@
   {
     "id": "share_card.modes",
     "area": "Share card (WIP)",
-    "tags": ["full", "boundary"],
+    "tags": [
+      "full",
+      "boundary"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -290,7 +425,11 @@
   {
     "id": "applock.enable_disable",
     "area": "App lock",
-    "tags": ["opt-in", "manual", "biometric"],
+    "tags": [
+      "opt-in",
+      "manual",
+      "biometric"
+    ],
     "default_enabled": false,
     "setup": null,
     "steps": [],
@@ -299,7 +438,11 @@
   {
     "id": "applock.prompt_on_resume",
     "area": "App lock",
-    "tags": ["opt-in", "manual", "biometric"],
+    "tags": [
+      "opt-in",
+      "manual",
+      "biometric"
+    ],
     "default_enabled": false,
     "setup": null,
     "steps": [],
@@ -308,7 +451,11 @@
   {
     "id": "widget.add_and_refresh",
     "area": "Widget",
-    "tags": ["opt-in", "manual", "launcher"],
+    "tags": [
+      "opt-in",
+      "manual",
+      "launcher"
+    ],
     "default_enabled": false,
     "setup": null,
     "steps": [],
@@ -317,7 +464,9 @@
   {
     "id": "discover.search",
     "area": "Discover",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -326,7 +475,9 @@
   {
     "id": "calendar.view_and_jump",
     "area": "Calendar",
-    "tags": ["full"],
+    "tags": [
+      "full"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],
@@ -335,7 +486,11 @@
   {
     "id": "pdf.export",
     "area": "PDF export",
-    "tags": ["full", "picker", "boundary"],
+    "tags": [
+      "full",
+      "picker",
+      "boundary"
+    ],
     "default_enabled": true,
     "setup": null,
     "steps": [],

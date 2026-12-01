@@ -17,6 +17,8 @@ abstract class SerieeUiTest {
     private var origTransitionAnimScale: String? = null
     private var origAnimatorDurationScale: String? = null
 
+    protected open val autoDismissOnboarding: Boolean = true
+
     protected val runId: String by lazy {
         val args = InstrumentationRegistry.getArguments()
         args.getString("uiRunId")
@@ -61,7 +63,9 @@ abstract class SerieeUiTest {
         device.executeShellCommand("monkey -p com.seriee.app.uitest -c android.intent.category.LAUNCHER 1")
 
         // Dismiss onboarding if present (up to 7 taps: try Skip or tap Next repeatedly)
-        dismissOnboardingIfPresent()
+        if (autoDismissOnboarding) {
+            dismissOnboardingIfPresent()
+        }
         device.waitForIdle(1500)
     }
 
