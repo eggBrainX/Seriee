@@ -30,11 +30,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,11 +72,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
+import kotlinx.coroutines.launch
 import com.seriee.app.widget.SerieeWidgetProvider
 import com.seriee.app.widget.WeeklyGoalWidgetProvider
 
@@ -77,6 +88,9 @@ fun ProgressScreen(
     padding: PaddingValues,
     onOpen: (MediaItem) -> Unit,
     onIncrement: (String) -> Unit,
+    onDecrement: (String) -> Unit = {},
+    progressLocked: Boolean = false,
+    onToggleProgressLock: (Boolean) -> Unit = {},
     streakDays: Int = 0,
     bestStreak: Int = 0,
     watchDays: Set<String> = emptySet(),
@@ -87,6 +101,26 @@ fun ProgressScreen(
     val p = LocalPalette.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
+
+    // Every +/− tap confirms with a snackbar whose Undo runs the opposite step.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val progressUpdatedMessage = stringResource(R.string.progress_updated)
+    val undoLabel = stringResource(R.string.undo)
+    val onStep: (MediaItem, Boolean) -> Unit = { item, isIncrement ->
+        if (isIncrement) onIncrement(item.id) else onDecrement(item.id)
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = progressUpdatedMessage,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
+            }
+        }
+    }
 
     // The tick is a one-shot request from the top bar. Consume it so that
     // returning to Progress later keeps whatever filter the user left.
@@ -117,6 +151,7 @@ fun ProgressScreen(
     // the empty state (and its CTA) off-screen and underneath the floating nav
     // bar. The bottom content padding reserves that chrome so the last element
     // can always be scrolled above it.
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -171,16 +206,30 @@ fun ProgressScreen(
                     } else null
                 )
 
-                DropdownField(
-                    label = "",
-                    valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
-                    options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
-                    onSelect = { filter = it },
-                    accessibleLabel = stringResource(R.string.filter_status_label),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("progress-filter-status")
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DropdownField(
+                        label = "",
+                        valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
+                        options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
+                        onSelect = { filter = it },
+                        accessibleLabel = stringResource(R.string.filter_status_label),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("progress-filter-status")
+                    )
+                    IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
+                        Icon(
+                            imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = stringResource(
+                                if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                            ),
+                            tint = if (progressLocked) p.primary else p.muted
+                        )
+                    }
+                }
             }
         }
 
@@ -214,7 +263,9 @@ fun ProgressScreen(
                 ProgressCard(
                     item = item,
                     onClick = { onOpen(item) },
-                    onIncrement = { onIncrement(item.id) },
+                    onIncrement = { onStep(item, true) },
+                    onDecrement = { onStep(item, false) },
+                    progressLocked = progressLocked,
                     modifier = Modifier.animateItem(
                         fadeInSpec = SerieeMotion.enterTween(),
                                 placementSpec = SerieeMotion.PlacementSpring,
@@ -224,6 +275,14 @@ fun ProgressScreen(
             }
         }
     }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = bottomInset + 16.dp)
+        )
+    }
 }
 
 @Composable
@@ -231,6 +290,8 @@ private fun ProgressCard(
     item: MediaItem,
     onClick: () -> Unit,
     onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    progressLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -469,6 +530,15 @@ private fun ProgressCard(
 
             Spacer(Modifier.width(12.dp))
 
+            if (item.status != WatchStatus.ComingSoon && EpisodeProgressRules.canDecrement(item)) {
+                StepperMinusButton(
+                    onClick = onDecrement,
+                    enabled = !progressLocked,
+                    neoBrutalist = p.isNeoBrutalist
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+
             if (p.isNeoBrutalist) {
                 when {
                     item.status == WatchStatus.ComingSoon -> {
@@ -492,6 +562,7 @@ private fun ProgressCard(
                         NeoBrutalistBox(
                             modifier = Modifier.size(44.dp),
                             onClick = onIncrement,
+                            enabled = !progressLocked && EpisodeProgressRules.canIncrement(item),
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -551,6 +622,7 @@ private fun ProgressCard(
                         animationSpec = SerieeMotion.PressSpring,
                         label = "incBtnScale"
                     )
+                    val incEnabled = !progressLocked && EpisodeProgressRules.canIncrement(item)
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -559,16 +631,17 @@ private fun ProgressCard(
                                 scaleY = incScale
                             }
                             .clip(RoundedCornerShape(12.dp))
-                            .background(p.primary.copy(alpha = 0.2f))
+                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip)
                             .clickable(
                                 interactionSource = incInteraction,
                                 indication = null,
                                 role = Role.Button,
+                                enabled = incEnabled,
                                 onClick = onIncrement
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = p.primary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primary else p.muted, modifier = Modifier.size(18.dp))
                     }
                 } else {
                     Box(
@@ -631,6 +704,74 @@ private fun ProgressCard(
                 .padding(14.dp)
         ) {
             cardContent()
+        }
+    }
+}
+
+/**
+ * The "−" half of the episode stepper, styled to match each theme's "+" half:
+ * a NeoBrutalistBox on the Neo theme, the same press-animated chip elsewhere.
+ */
+@Composable
+private fun StepperMinusButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    neoBrutalist: Boolean
+) {
+    val p = LocalPalette.current
+    if (neoBrutalist) {
+        NeoBrutalistBox(
+            modifier = Modifier.size(44.dp),
+            onClick = onClick,
+            enabled = enabled,
+            role = Role.Button,
+            backgroundColor = p.chip,
+            borderColor = p.border,
+            shadowColor = NeoBrutalistColors.Black,
+            borderWidth = 2.dp,
+            shadowOffset = 3.dp,
+            cornerRadius = 6.dp,
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Remove,
+                contentDescription = stringResource(R.string.remove_one_episode),
+                tint = p.text,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    } else {
+        val decInteraction = remember { MutableInteractionSource() }
+        val decPressed by decInteraction.collectIsPressedAsState()
+        val decScale by animateFloatAsState(
+            targetValue = if (decPressed) 0.88f else 1f,
+            animationSpec = SerieeMotion.PressSpring,
+            label = "decBtnScale"
+        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .graphicsLayer {
+                    scaleX = decScale
+                    scaleY = decScale
+                }
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip)
+                .clickable(
+                    interactionSource = decInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    enabled = enabled,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Remove,
+                contentDescription = stringResource(R.string.remove_one_episode),
+                tint = if (enabled) p.primary else p.muted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

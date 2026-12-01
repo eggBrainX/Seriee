@@ -208,6 +208,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
     }
 
+    /** Progress screen lock: while on, the +/− episode steppers are disabled. */
+    fun loadProgressLocked(): Boolean = prefs.getBoolean(KEY_PROGRESS_LOCKED, false)
+
+    fun saveProgressLocked(value: Boolean) {
+        prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
+    }
+
     fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
@@ -654,6 +661,7 @@ class SerieeRepository(context: Context) {
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
+        const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_TMDB = "tmdb_api_key"

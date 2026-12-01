@@ -11,6 +11,10 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
+- **Progress steppers**: Progress cards now have a **−** button next to **+**
+  that takes back the last episode together with its watch-history entry, a
+  lock toggle that disables both steppers while you browse, and an **Undo**
+  snackbar after every +/− tap.
 - **Twelve new home-screen widgets**: Airing Today, Countdown, Weekly Stats
   (with streak and a daily chart), Random Pick with a re-roll dice button,
   Continue Watching, Quick Actions (Search / Add / Calendar / Stats), Catch-Up,

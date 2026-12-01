@@ -130,4 +130,128 @@ class EpisodeProgressRulesTest {
         assertFalse(EpisodeProgressRules.canIncrement(item))
         assertNull(EpisodeProgressRules.increment(item))
     }
+
+    @Test
+    fun movie_decrementUnwatchesAndRevertsCompletion() {
+        val watched = movie(currentEp = 1).copy(status = WatchStatus.Completed)
+
+        val result = EpisodeProgressRules.decrement(watched, now = 456L)
+
+        assertEquals(1, result!!.episode)
+        assertEquals(0, result.item.currentEp)
+        assertEquals(WatchStatus.Watching, result.item.status)
+        assertEquals(456L, result.item.updatedAt)
+        assertFalse(EpisodeProgressRules.canDecrement(result.item))
+    }
+
+    @Test
+    fun movie_notWatched_hasNothingToDecrement() {
+        val unwatched = movie(currentEp = 0)
+
+        assertFalse(EpisodeProgressRules.canDecrement(unwatched))
+        assertNull(EpisodeProgressRules.decrement(unwatched))
+    }
+
+    @Test
+    fun multiSeason_decrementAtSeasonBoundaryTakesBackLastEpisodeOfPreviousSeason() {
+        val item = series(
+            currentEp = 10,
+            totalEp = 22,
+            seasons = listOf(
+                Season(number = 1, currentEp = 10, totalEp = 10),
+                Season(number = 2, currentEp = 0, totalEp = 12),
+            ),
+        )
+
+        val result = EpisodeProgressRules.decrement(item)!!
+
+        assertEquals(1, result.season)
+        assertEquals(10, result.episode)
+        assertEquals(9, result.item.seasons[0].currentEp)
+        assertEquals(0, result.item.seasons[1].currentEp)
+        assertEquals(1, result.item.season)
+        assertEquals(9, result.item.currentEp)
+        assertEquals(22, result.item.totalEp)
+    }
+
+    @Test
+    fun multiSeason_decrementMidProgressTakesBackLatestSeason() {
+        val item = series(
+            currentEp = 13,
+            totalEp = 22,
+            seasons = listOf(
+                Season(number = 1, currentEp = 10, totalEp = 10),
+                Season(number = 2, currentEp = 3, totalEp = 12),
+            ),
+        )
+
+        val result = EpisodeProgressRules.decrement(item)!!
+
+        assertEquals(2, result.season)
+        assertEquals(3, result.episode)
+        assertEquals(2, result.item.seasons[1].currentEp)
+        assertEquals(2, result.item.season)
+        assertEquals(12, result.item.currentEp)
+        assertEquals(WatchStatus.Watching, result.item.status)
+    }
+
+    @Test
+    fun seasons_completedItemRevertsToWatching() {
+        val item = series(
+            currentEp = 5,
+            totalEp = 5,
+            seasons = listOf(Season(number = 1, currentEp = 5, totalEp = 5)),
+            status = WatchStatus.Completed,
+        )
+
+        val result = EpisodeProgressRules.decrement(item)!!
+
+        assertEquals(5, result.episode)
+        assertEquals(4, result.item.currentEp)
+        assertEquals(WatchStatus.Watching, result.item.status)
+        assertTrue(EpisodeProgressRules.canDecrement(result.item))
+    }
+
+    @Test
+    fun legacy_decrementStepsBackOneEpisode() {
+        val item = series(currentEp = 2, totalEp = 8, seasons = emptyList())
+
+        val result = EpisodeProgressRules.decrement(item)!!
+
+        assertEquals(1, result.item.currentEp)
+        assertEquals(1, result.season)
+        assertEquals(2, result.episode)
+        assertEquals(WatchStatus.Watching, result.item.status)
+    }
+
+    @Test
+    fun legacy_completedItemRevertsToWatching() {
+        val item = series(
+            currentEp = 3,
+            totalEp = 3,
+            seasons = emptyList(),
+            status = WatchStatus.Completed,
+        )
+
+        val result = EpisodeProgressRules.decrement(item)!!
+
+        assertEquals(2, result.item.currentEp)
+        assertEquals(3, result.episode)
+        assertEquals(WatchStatus.Watching, result.item.status)
+    }
+
+    @Test
+    fun decrementAtZero_returnsNull() {
+        val legacy = series(currentEp = 0, totalEp = 8, seasons = emptyList())
+        val seasonal = series(
+            currentEp = 0,
+            totalEp = 10,
+            seasons = listOf(Season(number = 1, currentEp = 0, totalEp = 10)),
+        )
+
+        assertFalse(EpisodeProgressRules.canDecrement(legacy))
+        assertNull(EpisodeProgressRules.decrement(legacy))
+        assertFalse(EpisodeProgressRules.canDecrement(seasonal))
+        assertNull(EpisodeProgressRules.decrement(seasonal))
+    }
 }
