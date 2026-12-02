@@ -89,6 +89,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,6 +120,8 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.debug.AppLogger
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -148,6 +151,12 @@ fun SerieeApp(
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showDebugOverlay by rememberSaveable { mutableStateOf(false) }
     var fabVisible by remember { mutableStateOf(true) }
+    // Scroll-aware chrome: the top bar hides on scroll down (and returns on
+    // any scroll up); the bottom bar shrinks while scrolling and springs
+    // back at rest. Both are driven by scrollConnection below.
+    var topBarVisible by remember { mutableStateOf(true) }
+    var chromeScrolling by remember { mutableStateOf(false) }
+    var scrollPulse by remember { mutableIntStateOf(0) }
 
     // A widget row tap deep-links straight to that title's detail sheet.
     LaunchedEffect(openItemId) {
@@ -256,6 +265,7 @@ fun SerieeApp(
         tab = index
         tapTargetPage = index
         fabVisible = true
+        topBarVisible = true
         scope.launch(uiExceptionHandler) {
             pagerState.animateScrollToPage(
                 page = index,
@@ -281,22 +291,62 @@ fun SerieeApp(
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
+    // The same connection drives the scroll-aware chrome: any vertical user
+    // scroll marks the chrome as scrolling (the bottom bar shrinks), and
+    // ~24dp of accumulated downward scroll hides the top bar, while any
+    // upward scroll brings it straight back.
+    val topBarHideThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     val scrollConnection = remember {
         object : NestedScrollConnection {
+            var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
                     if (available.y < -6f) fabVisible = false
                     else if (available.y > 6f) fabVisible = true
+                    if (available.y != 0f) {
+                        chromeScrolling = true
+                        scrollPulse++
+                        if (available.y < 0f) {
+                            downAccumPx += -available.y
+                            if (downAccumPx >= topBarHideThresholdPx) topBarVisible = false
+                        } else {
+                            downAccumPx = 0f
+                            topBarVisible = true
+                        }
+                    }
                 }
                 return Offset.Zero
             }
         }
     }
 
+    // The bottom chrome counts as "at rest" 300 ms after the last delta.
+    LaunchedEffect(scrollPulse) {
+        if (chromeScrolling) {
+            delay(300)
+            chromeScrolling = false
+        }
+    }
+
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // One progress value drives the whole top-chrome hide: the bar slides
+    // up and fades while the pages' top inset shrinks by the same amount,
+    // so content glides into the freed space instead of jumping or
+    // leaving an empty band behind.
+    val topBarHideProgress by animateFloatAsState(
+        targetValue = if (topBarVisible) 0f else 1f,
+        animationSpec = MotionTokens.standard<Float>(),
+        label = "topBarHide"
+    )
+    // Bottom chrome shrink: full size at rest, ~88% while scrolling.
+    val chromeScale by animateFloatAsState(
+        targetValue = if (chromeScrolling) 0.88f else 1f,
+        animationSpec = MotionTokens.standard<Float>(),
+        label = "chromeScale"
+    )
     val contentInsets = PaddingValues(
-        top = statusBarTop + if (p.isNeoBrutalist) 78.dp else 74.dp,
+        top = statusBarTop + (if (p.isNeoBrutalist) 78.dp else 74.dp) * (1f - topBarHideProgress),
         bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
     )
 
@@ -402,6 +452,10 @@ fun SerieeApp(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = -size.height * topBarHideProgress
+                    alpha = 1f - topBarHideProgress
+                }
         ) {
             // Pages scroll under the floating chrome, so fade them out before
             // they reach the clock instead of showing card rows in the status bar.
@@ -530,6 +584,11 @@ fun SerieeApp(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
+                .graphicsLayer {
+                    scaleX = chromeScale
+                    scaleY = chromeScale
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                }
         ) {
             SerieeNavBar(
                 pagerPositionProvider = {
