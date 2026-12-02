@@ -1,6 +1,6 @@
 # Seriee UI agent harness (scripts/ui_agent)
 
-Python CLI + instrumentation runner for repeatable UI checks against the Seriee Android app. The harness is designed to be **non-destructive**: it targets the dedicated test application id **`com.seriee.app.test`** (instrumentation) and the agent drives the app under test on-device; **production data is never touched**. Do not point this harness at a production install/user data.
+Python CLI + instrumentation runner for repeatable UI checks against the Seriee Android app. The harness is designed to be **non-destructive**: it targets the dedicated `uiTest` build variant, whose application id is **`com.seriee.app.uitest`** (its instrumentation APK is `com.seriee.app.uitest.test`); **production data is never touched**. Do not point this harness at a production install/user data.
 
 ## Bootstrap (from repo/worktree root)
 
@@ -95,4 +95,49 @@ The catalog (`app/src/androidTest/assets/case-catalog.json`) marks some cases as
 
 ## Safety
 
-- **Production data is never touched.** Use only the test build/app id `com.seriee.app.test` and dedicated test flows as designed. Do not run these procedures against a production profile you care about.
+- **Production data is never touched.** Use only the test build/app id `com.seriee.app.uitest` and dedicated test flows as designed. Do not run these procedures against a production profile you care about.
+
+## Instrumentation suite (Gradle)
+
+Run from the worktree root with the Java 17 toolchain:
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+  ./gradlew connectedUiTestAndroidTest -PuiRunId=<run-id>
+```
+
+Filter to specific classes with the standard runner argument:
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+  ./gradlew connectedUiTestAndroidTest -PuiRunId=<run-id> \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.seriee.app.uitest.FrameworkSmokeUiTest
+```
+
+Results: `app/build/reports/androidTests/connected/uiTest/index.html` and
+`app/build/outputs/androidTest-results/connected/uiTest/`. Failure screenshots and
+window hierarchies are written on-device under
+`/sdcard/Android/data/com.seriee.app.uitest/files/ui-agent/<run-id>/`.
+
+### Clean-state rules (important)
+
+- The instrumentation process runs **inside** `com.seriee.app.uitest`. Never run
+  `pm clear com.seriee.app.uitest` or `am force-stop com.seriee.app.uitest` from a
+  test: both kill the runner and surface as `Process crashed`.
+- `SerieeUiTest.setUp` clears the `seriee`/`seriee_secrets` preferences in-process,
+  then starts `MainActivity` with `FLAG_ACTIVITY_CLEAR_TASK`. That gives every test
+  a fresh data set and a fresh navigation stack without killing the process.
+- `seedFixture(...)` relaunches the activity the same way, so seeded prefs take
+  effect without `force-stop`. Fixture JSON lives in the test APK's assets
+  (`app/src/androidTest/assets/fixtures/`) and is read from
+  `InstrumentationRegistry.getInstrumentation().context.assets`.
+- Gradle installs/uninstalls the test APKs around each `connectedUiTestAndroidTest`
+  run, so a Gradle run starts from a clean app install.
+
+### MIUI/Xiaomi install prompt
+
+On MIUI, `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user` means the
+system "Install via USB" confirmation timed out or was denied. Retry the install
+(or `connectedUiTestAndroidTest`) with the device unlocked; accept the prompt and
+tick "Remember my choice". This is a device-side confirmation, not a test failure.
+
