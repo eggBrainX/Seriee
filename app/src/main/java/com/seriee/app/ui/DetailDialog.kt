@@ -141,7 +141,12 @@ fun DetailDialog(
     // Phase 4: invoked the moment an overlay dismissal starts, before
     // the exit animation runs, so the source card poster can take its
     // shared-element visibility back in time for the return flight.
-    onDismissStarted: (() -> Unit)? = null
+    onDismissStarted: (() -> Unit)? = null,
+    // Phase 4: which surface opened this Detail ("progress" / "library"),
+    // or null when it was opened from somewhere without a hero poster.
+    // The Detail poster only registers a shared element when non-null,
+    // under that surface's key (see LocalHeroSurface).
+    heroSurface: String? = null
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -239,7 +244,11 @@ fun DetailDialog(
     // mode this stays a plain Modifier: nothing may register a shared
     // element inside the sheet window.
     val heroPosterModifier =
-        if (hostInTree) Modifier.heroPoster(item.id, visible = !exiting) else Modifier
+        if (hostInTree && heroSurface != null) {
+            Modifier.heroPosterKey("poster-$heroSurface-${item.id}", visible = !exiting)
+        } else {
+            Modifier
+        }
     val detailSheetShape = RoundedCornerShape(
         topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
         topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp

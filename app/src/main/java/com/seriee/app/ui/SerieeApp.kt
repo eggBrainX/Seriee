@@ -149,6 +149,7 @@ fun SerieeApp(
     // Phase 4: true while an overlay Detail dismissal is animating out;
     // hands the card poster's shared-element visibility back early.
     var heroDismissing by remember { mutableStateOf(false) }
+    var heroSurface by remember { mutableStateOf<String?>(null) }
     var showBackupRestore by rememberSaveable { mutableStateOf(false) }
     var showApiKeys by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -161,7 +162,7 @@ fun SerieeApp(
     // A widget row tap deep-links straight to that title's detail sheet.
     LaunchedEffect(openItemId) {
         val id = openItemId ?: return@LaunchedEffect
-        if (vm.items.any { it.id == id }) detailId = id
+        if (vm.items.any { it.id == id }) { heroSurface = null; detailId = id }
         onOpenItemHandled()
     }
 
@@ -342,7 +343,8 @@ fun SerieeApp(
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalSharedTransitionScope provides this,
-            LocalOpenDetailId provides if (HeroDetailExperiment.enabled && !heroDismissing) detailId else null
+            LocalOpenDetailId provides if (HeroDetailExperiment.enabled && !heroDismissing) detailId else null,
+            LocalHeroSurface provides if (HeroDetailExperiment.enabled) heroSurface else null
         ) {
             Box(
                 Modifier
@@ -400,7 +402,7 @@ fun SerieeApp(
                                     0 -> ProgressScreen(
                                         list = vm.items,
                                         padding = contentInsets,
-                                        onOpen = { detailId = it.id },
+                                        onOpen = { heroSurface = "progress"; detailId = it.id },
                                         onIncrement = vm::incrementEpisode,
                                         onDecrement = vm::decrementEpisode,
                                         progressLocked = vm.progressLocked,
@@ -420,7 +422,7 @@ fun SerieeApp(
                                         gridView = vm.gridView,
                                         padding = contentInsets,
                                         onSetGrid = vm::setGridView,
-                                        onOpen = { detailId = it.id },
+                                        onOpen = { heroSurface = "library"; detailId = it.id },
                                         onPin = vm::togglePin,
                                         onUpdateRating = { item, rating ->
                                             vm.upsert(item.copy(rating = rating))
@@ -438,7 +440,7 @@ fun SerieeApp(
                                         history = vm.history,
                                         watchDays = vm.watchDays,
                                         padding = contentInsets,
-                                        onOpen = { detailId = it.id },
+                                        onOpen = { heroSurface = null; detailId = it.id },
                                         onAdd = {
                                             editingId = null
                                             showForm = true
@@ -448,7 +450,7 @@ fun SerieeApp(
                                     3 -> CalendarScreen(
                                         list = vm.items,
                                         padding = contentInsets,
-                                        onOpen = { detailId = it.id }
+                                        onOpen = { heroSurface = null; detailId = it.id }
                                     )
                                     else -> DiscoverScreen(
                                         list = vm.items,
@@ -661,7 +663,7 @@ fun SerieeApp(
                 if (item != null && !appLocked) {
                     DetailDialog(
                         item = item,
-                        onDismiss = { detailId = null; heroDismissing = false },
+                        onDismiss = { detailId = null; heroDismissing = false; heroSurface = null },
                         onEdit = {
                             detailId = null
                             editingId = item.id
@@ -698,6 +700,7 @@ fun SerieeApp(
                         onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
                         onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
                         hostInTree = HeroDetailExperiment.enabled,
+                        heroSurface = heroSurface,
                         onDismissStarted = { heroDismissing = true }
                     )
                 }
@@ -724,6 +727,7 @@ fun SerieeApp(
             onDismiss = { showNotifications = false },
             onOpen = { id ->
                 showNotifications = false
+                heroSurface = null
                 detailId = id
             }
         )

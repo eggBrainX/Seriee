@@ -260,9 +260,26 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 val LocalOpenDetailId = compositionLocalOf<String?> { null }
 
 /**
- * Phase 4: tags a poster as the shared element for item [itemId] (key
- * "poster-<itemId>") using caller-managed visibility, so it can live in
- * pager pages and lazy lists that have no AnimatedVisibilityScope.
+ * Which surface opened the current Detail ("progress" / "library"), or
+ * null when Detail was opened from somewhere without a hero poster
+ * (Insights, Calendar, notifications, widgets). Provided by SerieeApp.
+ *
+ * Shared-element keys are namespaced per surface because the same item
+ * can be composed on two pager pages at once (pager keeps +/-1 pages
+ * alive): two posters sharing ONE key, both visible, made the shared
+ * transition scope animate between them forever — the app never went
+ * idle and the MainActivityLaunchTest suite timed out (CI run
+ * 46870961874). With per-surface keys at most one card ever matches
+ * the Detail poster.
+ */
+val LocalHeroSurface = compositionLocalOf<String?> { null }
+
+/**
+ * Phase 4: tags a card poster as the shared element for item [itemId] on
+ * surface [surface] (key "poster-<surface>-<itemId>") using
+ * caller-managed visibility, so it can live in pager pages and lazy
+ * lists that have no AnimatedVisibilityScope. Keys are per-surface —
+ * see [LocalHeroSurface] for why a bare item key deadlocks the scope.
  *
  * Returns the receiver unchanged when the experiment is off, when no
  * [SharedTransitionScope] is in the tree, or when system animations are
@@ -272,12 +289,17 @@ val LocalOpenDetailId = compositionLocalOf<String?> { null }
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.heroPoster(itemId: String, visible: Boolean): Modifier {
+fun Modifier.heroPoster(surface: String, itemId: String, visible: Boolean): Modifier =
+    heroPosterKey("poster-$surface-$itemId", visible)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.heroPosterKey(key: String, visible: Boolean): Modifier {
     if (!HeroDetailExperiment.enabled) return this
     val scope = LocalSharedTransitionScope.current ?: return this
     if (!rememberMotionEnabled()) return this
     val p = LocalPalette.current
-    val state = with(scope) { rememberSharedContentState(key = "poster-$itemId") }
+    val state = with(scope) { rememberSharedContentState(key = key) }
     val boundsTransform = BoundsTransform { _, _ ->
         if (p.isNeoBrutalist) MotionTokens.exit() else MotionTokens.heroCard()
     }

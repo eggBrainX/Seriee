@@ -326,7 +326,7 @@ private fun ProgressCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(width = 68.dp, height = 86.dp)) {
-                Poster(item.poster, Modifier.fillMaxSize().heroPoster(item.id, visible = LocalOpenDetailId.current != item.id))
+                Poster(item.poster, Modifier.fillMaxSize().heroPoster("progress", item.id, visible = LocalOpenDetailId.current != item.id || LocalHeroSurface.current != "progress"))
                 val badgeLabel = airingBadge ?: premiereBadge
                 if (badgeLabel != null) {
                     val isAiring = airingBadge != null

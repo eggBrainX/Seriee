@@ -678,7 +678,7 @@ private fun GridItem(
                     else Modifier
                 )
         ) {
-            Poster(item.poster, Modifier.fillMaxSize().heroPoster(item.id, visible = LocalOpenDetailId.current != item.id), posterShape)
+            Poster(item.poster, Modifier.fillMaxSize().heroPoster("library", item.id, visible = LocalOpenDetailId.current != item.id || LocalHeroSurface.current != "library"), posterShape)
             if (showTopBadge) {
                 val isAiring = airLabel != null
                 val badgeShape = RoundedCornerShape(if (isAiring) 4.dp else 6.dp)
@@ -986,7 +986,7 @@ private fun ListItem(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Poster(item.poster, Modifier.size(width = 48.dp, height = 72.dp).heroPoster(item.id, visible = LocalOpenDetailId.current != item.id))
+            Poster(item.poster, Modifier.size(width = 48.dp, height = 72.dp).heroPoster("library", item.id, visible = LocalOpenDetailId.current != item.id || LocalHeroSurface.current != "library"))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(
