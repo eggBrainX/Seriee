@@ -191,7 +191,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private fun discoverResultsFor(mode: Int): List<MetadataResult> =
         if (mode == 0) discoverTrending else discoverSeasonal
 
-    fun setDiscoverMode(mode: Int) {
+    fun selectDiscoverMode(mode: Int) {
         if (mode == discoverMode) return
         discoverMode = mode
         discoverFailed = false

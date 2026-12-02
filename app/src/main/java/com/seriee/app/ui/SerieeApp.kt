@@ -391,7 +391,7 @@ fun SerieeApp(
                                 padding = contentInsets,
                                 onAddFromMetadata = vm::addFromMetadata,
                                 mode = vm.discoverMode,
-                                onModeChange = vm::setDiscoverMode,
+                                onModeChange = vm::selectDiscoverMode,
                                 results = vm.discoverResults(),
                                 loading = vm.discoverLoading,
                                 failed = vm.discoverFailed,
