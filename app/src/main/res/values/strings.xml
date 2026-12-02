@@ -47,6 +47,7 @@
     <string name="active_progress_subtitle">Track episode progress and release schedules for series &amp; movies</string>
     <string name="search_progress_placeholder">Search series or movies...</string>
     <string name="clear_search">Clear search</string>
+    <string name="progress_search_button">Search</string>
     <string name="filter_status_label">Status</string>
     <string name="filter_all">All</string>
     <string name="filter_watching">Watching</string>
@@ -393,6 +394,7 @@
     <string name="weekly_goal_value">%1$d / week</string>
     <string name="weekly_goal_decrease">Decrease goal</string>
     <string name="weekly_goal_increase">Increase goal</string>
+    <string name="weekly_goal_progress">%1$d of %2$d watched this week</string>
 
     <string name="widget_onthisday_description">A watch anniversary from your history</string>
     <string name="widget_onthisday_empty">No watch memories yet</string>

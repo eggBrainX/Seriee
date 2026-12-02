@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,6 +83,7 @@ import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
 import com.seriee.app.widget.SerieeWidgetProvider
 import com.seriee.app.widget.WeeklyGoalWidgetProvider
+import com.seriee.app.widget.WidgetData
 
 @Composable
 fun ProgressScreen(
@@ -101,6 +104,7 @@ fun ProgressScreen(
     val p = LocalPalette.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Every +/− tap confirms with a snackbar whose Undo runs the opposite step.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -183,51 +187,134 @@ fun ProgressScreen(
                 )
 
                 StreakCard(streakDays = streakDays, bestStreak = bestStreak, watchDays = watchDays)
+            }
+        }
 
-                WeeklyGoalRow()
-
-                SField(
-                    value = query,
-                    onChange = { query = it },
-                    placeholder = stringResource(R.string.search_progress_placeholder),
-                    filled = true,
-                    leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailing = if (query.isNotBlank()) {
-                        {
+        // Search, the status filter and the progress lock share one sticky
+        // row so the controls stay reachable while the list scrolls. The
+        // opaque background matches the screen, so cards slide cleanly
+        // underneath instead of showing through.
+        stickyHeader(key = "progress-controls") {
+            val searchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(searchExpanded) {
+                if (searchExpanded) searchFocusRequester.requestFocus()
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(p.bg)
+                    .padding(vertical = 4.dp)
+            ) {
+                if (searchExpanded) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SField(
+                            value = query,
+                            onChange = { query = it },
+                            placeholder = stringResource(R.string.search_progress_placeholder),
+                            filled = true,
+                            leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailing = if (query.isNotBlank()) {
+                                {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.clear_search),
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { query = "" },
+                                        tint = if (p.isNeoBrutalist) p.text else p.muted
+                                    )
+                                }
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(searchFocusRequester)
+                        )
+                        IconButton(onClick = {
+                            searchExpanded = false
+                            query = ""
+                        }) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.clear_search),
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable { query = "" },
-                                tint = if (p.isNeoBrutalist) p.text else p.muted
+                                contentDescription = stringResource(R.string.close),
+                                tint = p.muted
                             )
                         }
-                    } else null
-                )
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DropdownField(
-                        label = "",
-                        valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
-                        options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
-                        onSelect = { filter = it },
-                        accessibleLabel = stringResource(R.string.filter_status_label),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("progress-filter-status")
-                    )
-                    IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
-                        Icon(
-                            imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            contentDescription = stringResource(
-                                if (progressLocked) R.string.unlock_progress else R.string.lock_progress
-                            ),
-                            tint = if (progressLocked) p.primary else p.muted
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val pillShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 50)
+                        val pillStyle = if (p.isNeoBrutalist) {
+                            Modifier.neoBrutalist(
+                                backgroundColor = p.card,
+                                borderColor = p.border,
+                                shadowColor = NeoBrutalistColors.Black,
+                                borderWidth = 2.dp,
+                                shadowOffset = 3.dp,
+                                cornerRadius = 8.dp
+                            )
+                        } else {
+                            Modifier
+                                .clip(pillShape)
+                                .background(p.card)
+                                .border(1.dp, p.border, pillShape)
+                        }
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .then(pillStyle)
+                                .clickable(role = Role.Button) { searchExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (query.isNotBlank()) query else stringResource(R.string.progress_search_button),
+                                fontSize = 13.sp,
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DropdownField(
+                            label = "",
+                            valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
+                            options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
+                            onSelect = { filter = it },
+                            accessibleLabel = stringResource(R.string.filter_status_label),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .testTag("progress-filter-status")
                         )
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (progressLocked) p.primary else p.chip)
+                                .clickable(role = Role.Button) { onToggleProgressLock(!progressLocked) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                contentDescription = stringResource(
+                                    if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                                ),
+                                tint = if (progressLocked) p.onAccent else p.muted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -810,58 +897,54 @@ private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>)
             .padding(horizontal = 14.dp, vertical = 11.dp)
     }
 
-    if (stacked) {
-        Column(cardModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StreakSummary(
-                streakDays = streakDays,
-                bestStreak = bestStreak,
-                modifier = Modifier.fillMaxWidth()
-            )
-            StreakDays(watchDays = watchDays)
+    Column(cardModifier) {
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StreakSummary(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                StreakDays(watchDays = watchDays)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StreakSummary(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    modifier = Modifier.weight(1f)
+                )
+                StreakDays(watchDays = watchDays)
+            }
         }
-    } else {
-        Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
-            StreakSummary(
-                streakDays = streakDays,
-                bestStreak = bestStreak,
-                modifier = Modifier.weight(1f)
-            )
-            StreakDays(watchDays = watchDays)
-        }
+
+        // The weekly goal lives inside the streak card now; its old
+        // standalone card cost the list a full row of height.
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(p.border)
+        )
+        Spacer(Modifier.height(12.dp))
+
+        WeeklyGoalBlock()
     }
 }
 
 /**
- * Compact stepper for the weekly episode goal. The value lives in
- * [SerieeRepository] so the Weekly Goal home-screen widget reads the same
- * number; changing it refreshes the placed widgets.
+ * The weekly episode goal block inside the streak card: the stepper plus a
+ * caption and slim bar tracking this week's logged episodes against the
+ * goal. The value lives in [SerieeRepository] so the Weekly Goal
+ * home-screen widget reads the same number; changing it refreshes the
+ * placed widgets.
  */
 @Composable
-private fun WeeklyGoalRow() {
+private fun WeeklyGoalBlock() {
     val p = LocalPalette.current
     val context = LocalContext.current
     var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 22.dp)
-    val rowModifier = if (p.isNeoBrutalist) {
-        Modifier
-            .fillMaxWidth()
-            .neoBrutalist(
-                backgroundColor = p.card,
-                borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
-                borderWidth = 2.5.dp,
-                shadowOffset = 4.dp,
-                cornerRadius = 8.dp
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
-            .border(1.dp, p.border, shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    }
     fun update(next: Int) {
         val clamped = next.coerceIn(1, 99)
         if (clamped == goal) return
@@ -869,23 +952,45 @@ private fun WeeklyGoalRow() {
         SerieeRepository(context).saveWeeklyGoal(clamped)
         WeeklyGoalWidgetProvider().notifyChanged(context)
     }
-    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+    // Deliberately not remembered: recomputed on every recomposition so
+    // episodes logged from this screen refresh the caption and bar at once.
+    val watched = WidgetData.episodesThisWeek(
+        SerieeRepository(context).loadHistory(),
+        System.currentTimeMillis()
+    ).sum()
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.weekly_goal_label),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
+            Text(
+                stringResource(R.string.weekly_goal_value, goal),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+            GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
-            stringResource(R.string.weekly_goal_label),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = p.text,
-            modifier = Modifier.weight(1f)
+            stringResource(R.string.weekly_goal_progress, watched, goal),
+            fontSize = 11.sp,
+            color = p.muted
         )
-        GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
-        Text(
-            stringResource(R.string.weekly_goal_value, goal),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            modifier = Modifier.padding(horizontal = 10.dp)
+        Spacer(Modifier.height(4.dp))
+        GradientProgressBar(
+            fraction = if (goal > 0) (watched.toFloat() / goal).coerceIn(0f, 1f) else 0f,
+            modifier = Modifier.fillMaxWidth(),
+            colors = listOf(p.primary),
+            track = p.primary.copy(alpha = 0.15f),
+            height = 6.dp
         )
-        GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
     }
 }
 
