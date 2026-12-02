@@ -61,9 +61,9 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
-- **Mungkis is now a cat**: the mascot has been redrawn as a chubby
-  orange cat with a leaf sprout and a roll of film by its foot — it
-  breathes slowly, bobs, and its leaf and tail sway.
+- **Mungkis is now a cat**: the mascot has been redrawn as an orange
+  cat wearing a cap and holding a spinning film reel — it blinks,
+  breathes, tilts its head, twitches an ear, and sways its tail.
 - **Share card redesign**: a title's share card now uses the poster as a
   full-bleed background, with the title, status, rating, progress and comment
   over a dark gradient at the bottom. The status chip and the progress bar
