@@ -88,6 +88,7 @@ The catalog (`app/src/androidTest/assets/case-catalog.json`) marks some cases as
 
 ### `opt-in` (may also be `manual`/special) — explicit opt-in only
 
+- **`discover.search`** (full; default enabled): Navigation and the Discover/Trending/This Season chrome are automated; the AniList result list itself requires network and is verified manually (results may be empty or slow on a device without AniList access).
 - **`import.anilist_username`** (network, opt-in; default disabled): Opt-in/network — fetches from AniList by username (requires network). Not run by default; only execute when explicitly intended with `--allow-network`. **Production data is never touched.**
 - **`applock.enable_disable`** (opt-in, manual, biometric; default disabled): Manual/opt-in — biometric prompt success and lock enable/disable cannot be reliably automated by this harness; requires manual verification.
 - **`applock.prompt_on_resume`** (opt-in, manual, biometric; default disabled): Manual/opt-in — biometric prompt/resume unlock behavior cannot be reliably automated by this harness; requires manual verification.
