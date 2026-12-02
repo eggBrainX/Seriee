@@ -84,6 +84,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -193,9 +194,11 @@ fun DetailDialog(
     }
     val safeSeasonIdx = selectedSeasonIdx.coerceIn(0, (seasons.size - 1).coerceAtLeast(0))
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
@@ -213,6 +216,7 @@ fun DetailDialog(
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp)
+                    .sheetContentSettle(sheetState)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (p.isNeoBrutalist) {
@@ -392,18 +396,22 @@ fun DetailDialog(
                         // line; a shared Row used to leave the episode label a
                         // few dp and wrap it one character per line.
                         Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                if (item.type == MediaType.Movie) {
-                                    stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
-                                } else {
-                                    stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
-                                },
-                                fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
-                                color = p.text,
-                                maxLines = 1
-                            )
+                            // Phase 3.3: same rolling count as the Progress
+                            // stepper — episode taps change this number too.
+                            AnimatedRollingCount(count = item.watchedEpisodes) { shown ->
+                                Text(
+                                    if (item.type == MediaType.Movie) {
+                                        stringResource(if (shown > 0) R.string.movie_watched else R.string.movie_not_watched)
+                                    } else {
+                                        stringResource(R.string.episode_colon, shown, item.totalEpisodes)
+                                    },
+                                    fontSize = 12.sp,
+                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = p.text,
+                                    maxLines = 1
+                                )
+                            }
                             if (item.type == MediaType.Series) {
                                 val active = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                                 if (active != null) {
@@ -2040,6 +2048,8 @@ private fun PosterRatingStars(
 ) {
     val p = LocalPalette.current
     val tick = rememberDebouncedTick()
+    // Phase 3.3: newly filled stars pop with a 30 ms stagger.
+    val starPops = rememberStarPops(rating, 5)
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
         4 -> stringResource(R.string.rating_great)
@@ -2084,7 +2094,13 @@ private fun PosterRatingStars(
                         } else {
                             p.muted.copy(alpha = 0.45f)
                         },
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                val s = starPops[i - 1].value
+                                scaleX = s
+                                scaleY = s
+                            }
                     )
                 }
             }

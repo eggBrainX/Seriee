@@ -156,7 +156,8 @@ fun ImportSheet(
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                    .padding(bottom = 20.dp)
+                    .sheetContentSettle(sheetState),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Header

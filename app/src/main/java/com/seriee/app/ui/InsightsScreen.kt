@@ -85,7 +85,7 @@ fun InsightsScreen(
     var confirmClear by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().rubberBandOverscroll(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -37,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -109,9 +109,18 @@ fun WelcomeScreen(onFinish: () -> Unit) {
         label = "welcomeBreathe"
     )
 
+    // Phase 3.3: page changes run on the Standard spring (via motion()),
+    // not the pager's default tween.
+    val pageScrollSpec = motion(MotionTokens.standard())
+
     // Back goes to the previous slide; on the first slide it leaves the app as usual.
     BackHandler(enabled = pagerState.currentPage > 0) {
-        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+        scope.launch {
+            pagerState.animateScrollToPage(
+                pagerState.currentPage - 1,
+                animationSpec = pageScrollSpec
+            )
+        }
     }
 
     Box(
@@ -171,6 +180,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
             PageDots(
                 count = welcomePages.size,
                 current = pagerState.currentPage,
+                position = position,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(vertical = 20.dp)
@@ -182,7 +192,12 @@ fun WelcomeScreen(onFinish: () -> Unit) {
                 ),
                 onClick = {
                     if (isLast) onFinish()
-                    else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    else scope.launch {
+                        pagerState.animateScrollToPage(
+                            pagerState.currentPage + 1,
+                            animationSpec = pageScrollSpec
+                        )
+                    }
                 },
                 gradient = true,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
@@ -262,7 +277,12 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
 }
 
 @Composable
-private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
+private fun PageDots(
+    count: Int,
+    current: Int,
+    position: Float,
+    modifier: Modifier = Modifier
+) {
     val p = LocalPalette.current
     val description = stringResource(R.string.welcome_page_of, current + 1, count)
     Row(
@@ -270,14 +290,20 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Phase 3.3: the dots follow the fractional pager position
+        // continuously — each dot's width and colour are a function of
+        // its distance to the in-flight position, so the indicator
+        // stretches toward the incoming page mid-swipe instead of
+        // jumping after the settle.
         repeat(count) { i ->
-            val selected = i == current
-            val width by animateDpAsState(if (selected) 24.dp else 8.dp, label = "dotWidth")
+            val proximity = (1f - abs(position - i)).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
-                    .size(width = width, height = 8.dp)
+                    .size(width = 8.dp + 16.dp * proximity, height = 8.dp)
                     .clip(CircleShape)
-                    .background(if (selected) p.accent else p.muted.copy(alpha = 0.35f))
+                    .background(
+                        lerp(p.muted.copy(alpha = 0.35f), p.accent, proximity)
+                    )
             )
         }
     }

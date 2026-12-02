@@ -518,6 +518,8 @@ fun StarRatingBar(
 ) {
     val p = LocalPalette.current
     val tick = rememberDebouncedTick()
+    // Phase 3.3: newly filled stars pop with a 30 ms stagger.
+    val starPops = rememberStarPops(rating, maxStars)
     val starColor = p.star
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
@@ -567,7 +569,13 @@ fun StarRatingBar(
                         imageVector = icon,
                         contentDescription = stringResource(R.string.rating_content_desc, i, maxStars),
                         tint = tint,
-                        modifier = Modifier.size(starSize)
+                        modifier = Modifier
+                            .size(starSize)
+                            .graphicsLayer {
+                                val s = starPops[i - 1].value
+                                scaleX = s
+                                scaleY = s
+                            }
                     )
                 }
             }

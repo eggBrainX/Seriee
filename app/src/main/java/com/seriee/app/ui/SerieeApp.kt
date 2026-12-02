@@ -306,7 +306,36 @@ fun SerieeApp(
         bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
     )
 
-    Box(Modifier.fillMaxSize()) {
+    // Phase 3.1 (Option A): iOS card presentation — while the Detail or
+    // the media Form sheet is up, the whole app content recedes behind it
+    // (scale toward 0.94, corner radius rising), read from this progress
+    // inside the root graphicsLayer below. Driven purely by the sheets'
+    // open state; specs go through motion(), so with system animations
+    // off the backdrop snaps instead of animating.
+    val detailPresented = detailId?.let { id -> vm.items.any { it.id == id } } ?: false
+    val sheetPresented = !appLocked && (showForm || detailPresented)
+    val sheetBackdropProgress by animateFloatAsState(
+        targetValue = if (sheetPresented) 1f else 0f,
+        animationSpec = motion(
+            if (sheetPresented) MotionTokens.sheetPresent() else MotionTokens.exit()
+        ),
+        label = "sheetBackdropProgress"
+    )
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val progress = sheetBackdropProgress
+                if (progress > 0f) {
+                    val scale = 1f - 0.06f * progress
+                    scaleX = scale
+                    scaleY = scale
+                    clip = true
+                    shape = RoundedCornerShape(24.dp * progress)
+                }
+            }
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             SerieeBackground(p)
 
@@ -803,13 +832,19 @@ private fun LiquidAddOrb(
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // Phase 3.3: press-scale tightened to 0.9 and paired with a soft glow
+    // while pressed. Both are draw-phase only (state read inside the
+    // graphicsLayer / drawBehind lambdas) and routed through motion().
+    val orbSpec = motion(spring(dampingRatio = 0.72f, stiffness = 460f))
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
-        ),
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = orbSpec,
         label = "fabScale"
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (pressed) 0.38f else 0f,
+        animationSpec = orbSpec,
+        label = "fabGlow"
     )
     Box(
         modifier = Modifier
@@ -818,6 +853,20 @@ private fun LiquidAddOrb(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+            }
+            .drawBehind {
+                if (glow > 0f) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                p.primary.copy(alpha = glow),
+                                Color.Transparent
+                            )
+                        ),
+                        radius = size.minDimension * 0.95f,
+                        center = center
+                    )
+                }
             }
             .shadow(16.dp, CircleShape)
             .liquidGlass(

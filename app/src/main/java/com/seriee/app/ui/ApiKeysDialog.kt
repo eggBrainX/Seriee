@@ -66,9 +66,11 @@ fun ApiKeysDialog(
     val p = LocalPalette.current
     val context = LocalContext.current
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
@@ -86,7 +88,8 @@ fun ApiKeysDialog(
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                    .padding(bottom = 20.dp)
+                    .sheetContentSettle(sheetState),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Header

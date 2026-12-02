@@ -56,7 +56,7 @@ fun CalendarScreen(
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().rubberBandOverscroll(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

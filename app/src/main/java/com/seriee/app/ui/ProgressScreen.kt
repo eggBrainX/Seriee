@@ -157,7 +157,8 @@ fun ProgressScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("progress_list"),
+            .testTag("progress_list")
+            .rubberBandOverscroll(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -502,17 +503,21 @@ private fun ProgressCard(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            if (item.type == MediaType.Movie) {
-                                stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
-                            } else {
-                                stringResource(R.string.episode_progress, item.watchedEpisodes, item.totalEpisodes)
-                            },
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                            fontSize = 12.sp,
-                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                            color = p.muted
-                        )
+                        // Phase 3.3: the count rolls vertically when the
+                        // stepper changes it (direction follows +/-).
+                        AnimatedRollingCount(count = item.watchedEpisodes) { shown ->
+                            Text(
+                                if (item.type == MediaType.Movie) {
+                                    stringResource(if (shown > 0) R.string.movie_watched else R.string.movie_not_watched)
+                                } else {
+                                    stringResource(R.string.episode_progress, shown, item.totalEpisodes)
+                                },
+                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontSize = 12.sp,
+                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                                color = p.muted
+                            )
+                        }
                         Text(
                             "${item.percent}%",
                             fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,

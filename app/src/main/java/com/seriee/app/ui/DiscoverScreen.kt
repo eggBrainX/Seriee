@@ -67,7 +67,7 @@ fun DiscoverScreen(
     LaunchedEffect(mode) { load() }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().rubberBandOverscroll(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

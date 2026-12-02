@@ -2,8 +2,11 @@ package com.seriee.app.ui
 
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -18,7 +21,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,16 +57,22 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -77,7 +93,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -88,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1710,9 +1731,12 @@ fun GradientProgressBar(
         return
     }
     val clamped = fraction.coerceIn(0f, 1f)
+    // Phase 3.3: the fill runs on the Standard spring, routed through
+    // motion() so it snaps instead of animating when system animations
+    // are off. (SerieeMotion.SmoothSpring was the same spring, unrouted.)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = motion(MotionTokens.Standard),
         label = "progressFill"
     )
     val resolvedTrack = track ?: if (p.isGlass) {
@@ -1737,6 +1761,360 @@ fun GradientProgressBar(
                 }
             }
     )
+}
+
+/**
+ * iOS rubber-band curve (Phase 3.2): maps a raw overscroll distance to the
+ * visual offset. The curve is the WebKit/iOS form — the offset grows with an
+ * initial slope of [RUBBER_BAND_FACTOR] and asymptotically approaches
+ * `RUBBER_BAND_FACTOR * limitPx`, so the content can never be dragged
+ * further than that no matter how hard the user pulls. It is an odd
+ * function: negative distances mirror positive ones. Pure and allocation
+ * free; unit-tested in MotionMathTest.
+ */
+fun rubberBandOffset(distancePx: Float, limitPx: Float): Float {
+    if (limitPx <= 0f || distancePx == 0f) return 0f
+    val d = kotlin.math.abs(distancePx)
+    val curved = limitPx * (1f - 1f / (d / limitPx + 1f))
+    return kotlin.math.sign(distancePx) * RUBBER_BAND_FACTOR * curved
+}
+
+/** Initial resistance of the rubber band: how much of a small drag shows. */
+const val RUBBER_BAND_FACTOR = 0.55f
+
+/**
+ * Inverse of [rubberBandOffset] for a positive visual offset, used to keep
+ * the raw overscroll distance in sync while the band springs back.
+ */
+private fun rubberBandRaw(visualPx: Float, limitPx: Float): Float {
+    val maxVisual = RUBBER_BAND_FACTOR * limitPx
+    val v = visualPx.coerceIn(0f, maxVisual * 0.999f)
+    return v * limitPx / (maxVisual - v)
+}
+
+/**
+ * Shared state machine for the rubber band: a raw overscroll distance
+ * (what the finger actually pulled past the edge) and its curved visual
+ * offset via [rubberBandOffset]. One core drives both the
+ * [OverscrollEffect] implementation and the nested-scroll delivery below.
+ */
+private class RubberBandCore {
+    /** Raw distance pulled past the edge, px, signed (down = positive). */
+    var rawPx = 0f
+        private set
+
+    /** Curved visual offset, px — snapshot state, read in draw lambdas. */
+    var visualPx by mutableFloatStateOf(0f)
+        private set
+
+    /** Last viewport height seen at draw time; the band's limit. */
+    var viewportPx = 0f
+
+    private fun limitPx(): Float = if (viewportPx > 0f) viewportPx else 1200f
+
+    private fun updateVisual() {
+        visualPx = rubberBandOffset(rawPx, limitPx())
+    }
+
+    /**
+     * Scrolling back against an active band pays the band back first.
+     * Returns how much of [deltaY] the band consumed (signed like [deltaY]).
+     */
+    fun payback(deltaY: Float): Float {
+        if (rawPx == 0f || kotlin.math.sign(deltaY) == kotlin.math.sign(rawPx)) return 0f
+        val amount = minOf(kotlin.math.abs(deltaY), kotlin.math.abs(rawPx))
+        rawPx -= kotlin.math.sign(rawPx) * amount
+        updateVisual()
+        return kotlin.math.sign(deltaY) * amount
+    }
+
+    /** Leftover delta at an edge feeds the band. */
+    fun feed(leftoverY: Float) {
+        if (leftoverY == 0f) return
+        rawPx += leftoverY
+        updateVisual()
+    }
+
+    /** Springs the band home with [MotionTokens.OverscrollReturn]. */
+    suspend fun springBack() {
+        if (rawPx == 0f) return
+        val startSign = kotlin.math.sign(rawPx)
+        animate(
+            initialValue = visualPx,
+            targetValue = 0f,
+            initialVelocity = 0f,
+            animationSpec = MotionTokens.OverscrollReturn
+        ) { value, _ ->
+            visualPx = value
+            rawPx = startSign * rubberBandRaw(kotlin.math.abs(value), limitPx())
+        }
+        rawPx = 0f
+        visualPx = 0f
+    }
+}
+
+/**
+ * Phase 3.2: the rubber band as an [OverscrollEffect], implemented against
+ * the foundation 1.7 API shipped in BOM 2024.09.00 (verified from the
+ * published 1.7.2 sources: applyToFling returns Unit and the visual hook
+ * is `effectModifier`; the DelegatableNode `node` property only exists in
+ * newer versions).
+ *
+ * WIRING NOTE: on this BOM the lazy layouts and verticalScroll wire the
+ * platform effect internally — the internal scrollingContainer hardcodes
+ * ScrollableDefaults.overscrollEffect() — and [Modifier.overscroll] only
+ * renders the effect's modifier; it is never fed scroll/fling events. So
+ * no LazyColumn in the app can drive this class today. The screens use
+ * [rubberBandOverscroll] (same core, same curve, stable nested-scroll
+ * API) until a BOM whose lazy layouts accept a custom effect; any future
+ * surface built on Modifier.scrollable(overscrollEffect = ...) can take
+ * this class as-is.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+class SerieeRubberBandOverscrollEffect : OverscrollEffect {
+    private val core = RubberBandCore()
+
+    override val isInProgress: Boolean
+        get() = core.visualPx != 0f
+
+    override val effectModifier: Modifier = Modifier.graphicsLayer {
+        core.viewportPx = size.height.toFloat()
+        translationY = core.visualPx
+    }
+
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset
+    ): Offset {
+        if (source != NestedScrollSource.UserInput) return performScroll(delta)
+        val paybackY = core.payback(delta.y)
+        val remaining = Offset(delta.x, delta.y - paybackY)
+        val consumed = performScroll(remaining)
+        val leftoverY = remaining.y - consumed.y
+        // The band eats whatever the scroll could not: that is the pull
+        // past the edge.
+        core.feed(leftoverY)
+        return Offset(consumed.x, paybackY + consumed.y + leftoverY)
+    }
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity
+    ) {
+        performFling(velocity)
+        core.springBack()
+    }
+}
+
+/**
+ * Factory for [SerieeRubberBandOverscrollEffect]: null under
+ * Neo-Brutalism (tegas — no rubber band, rule 5) or when system
+ * animations are off, so callers can fall back to the platform effect.
+ * See the wiring note on the class for why the screens do not use this
+ * yet on BOM 2024.09.00.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberRubberBandOverscrollEffect(): OverscrollEffect? {
+    val p = LocalPalette.current
+    val motionEnabled = rememberMotionEnabled()
+    val effect = remember { SerieeRubberBandOverscrollEffect() }
+    return if (p.isNeoBrutalist || !motionEnabled) null else effect
+}
+
+/**
+ * Phase 3.2 delivery on this BOM: the iOS rubber band for the main lazy
+ * lists/grids, driven through the stable nested-scroll API (the only
+ * public channel that actually receives a lazy layout's unconsumed
+ * deltas on foundation 1.7 — see the wiring note on
+ * [SerieeRubberBandOverscrollEffect]). Unconsumed drag deltas at an edge
+ * feed the band, scrolling back pays it back before the list moves, and
+ * the release fling springs it home with
+ * [MotionTokens.OverscrollReturn]. The translation is read from snapshot
+ * state inside the graphicsLayer (draw phase only). Neo-Brutalism and
+ * system-animations-off return the modifier untouched, keeping the
+ * platform behaviour.
+ */
+@Composable
+fun Modifier.rubberBandOverscroll(): Modifier {
+    val p = LocalPalette.current
+    val motionEnabled = rememberMotionEnabled()
+    val core = remember { RubberBandCore() }
+    val connection = remember(core) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val consumedY = core.payback(available.y)
+                return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) {
+                    return Offset.Zero
+                }
+                core.feed(available.y)
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity {
+                core.springBack()
+                return Velocity.Zero
+            }
+        }
+    }
+    if (p.isNeoBrutalist || !motionEnabled) return this
+    return this
+        .graphicsLayer {
+            core.viewportPx = size.height.toFloat()
+            translationY = core.visualPx
+        }
+        .nestedScroll(connection)
+}
+
+/**
+ * Phase 3.1 (Option A): the "content catches up" settle for a
+ * [androidx.compose.material3.ModalBottomSheet]'s content. The sheet itself
+ * keeps M3's own presentation; this modifier only lags the CONTENT inside
+ * it: while the sheet is arriving the content fades in and sits up to
+ * 10 dp low, settling as the sheet lands, and while the user drags the
+ * sheet down the content trails the drag by a few dp before catching up.
+ *
+ * The drag trail reads [SheetState.requireOffset] inside the graphicsLayer
+ * lambda (draw phase, where the sheet is laid out); if the offset is not
+ * available yet the effect degrades to the presence fade alone. The
+ * expanded "rest" offset is calibrated from the sheet's own settled state,
+ * never hardcoded. Neo-Brutalism swaps the SheetPresent spring for the
+ * critically damped Exit (no overshoot, rule 5); with system animations
+ * off, [motion] snaps and the content is simply there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Modifier.sheetContentSettle(sheetState: SheetState): Modifier {
+    val p = LocalPalette.current
+    val enterSpec = motion(
+        if (p.isNeoBrutalist) MotionTokens.Exit else MotionTokens.SheetPresent
+    )
+    val exitSpec = motion(MotionTokens.Exit)
+    val settle = remember { Animatable(0f) }
+    // Presence follows the sheet's anchor state: not-Hidden runs the
+    // settle in, Hidden runs it back out.
+    LaunchedEffect(sheetState) {
+        snapshotFlow { sheetState.currentValue }.collect { value ->
+            if (value != SheetValue.Hidden) {
+                settle.animateTo(1f, enterSpec)
+            } else {
+                settle.animateTo(0f, exitSpec)
+            }
+        }
+    }
+    // Calibrate the expanded rest offset: while the sheet's value and
+    // target are both Expanded, keep taking the live offset — the last
+    // value before the animation stops is the true anchor, so the drag
+    // trail below has an exact zero point.
+    var restOffsetPx by remember { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(sheetState) {
+        snapshotFlow {
+            if (sheetState.currentValue == SheetValue.Expanded &&
+                sheetState.targetValue == SheetValue.Expanded
+            ) {
+                runCatching { sheetState.requireOffset() }.getOrNull()
+            } else {
+                null
+            }
+        }.collect { offset ->
+            if (offset != null) restOffsetPx = offset
+        }
+    }
+    val maxShiftPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val lagRangePx = with(LocalDensity.current) { 120.dp.toPx() }
+    return this.graphicsLayer {
+        val presence = settle.value
+        var shift = (1f - presence) * maxShiftPx
+        val rest = restOffsetPx
+        if (!rest.isNaN()) {
+            val offset = runCatching { sheetState.requireOffset() }.getOrNull()
+            if (offset != null) {
+                val drag = ((offset - rest) / lagRangePx).coerceIn(0f, 1f)
+                shift += drag * maxShiftPx * 0.6f
+            }
+        }
+        translationY = shift
+        alpha = 0.55f + 0.45f * presence
+    }
+}
+
+/**
+ * Phase 3.3: a count that rolls vertically when it changes — the watched
+ * episode number next to the episode stepper. Increments roll the new
+ * value in from below (odometer direction), decrements from above; the
+ * travel is a short 12 dp with a fade, on the Snappy spring via [motion].
+ * Neo-Brutalism uses the critically damped Exit instead (no overshoot).
+ * [content] receives the count being displayed, so during the transition
+ * the outgoing and incoming values each render their own text.
+ */
+@Composable
+fun AnimatedRollingCount(
+    count: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable (Int) -> Unit
+) {
+    val p = LocalPalette.current
+    val slideSpec = motion(
+        if (p.isNeoBrutalist) MotionTokens.exit<IntOffset>() else MotionTokens.snappy<IntOffset>()
+    )
+    val fadeSpec = motion(tween<Float>(150))
+    val slidePx = with(LocalDensity.current) { 12.dp.roundToPx() }
+    AnimatedContent(
+        targetState = count,
+        modifier = modifier,
+        transitionSpec = {
+            val up = targetState > initialState
+            (slideInVertically(slideSpec) { if (up) slidePx else -slidePx } + fadeIn(fadeSpec)) togetherWith
+                (slideOutVertically(slideSpec) { if (up) -slidePx else slidePx } + fadeOut(fadeSpec))
+        },
+        label = "rollingCount"
+    ) { value ->
+        content(value)
+    }
+}
+
+/**
+ * Phase 3.3: star-rating pop. Returns one [Animatable] per star; when
+ * [rating] increases, each newly filled star snaps small and springs back
+ * to full size with the Press spring, staggered 30 ms per star so the fill
+ * sweeps across. Decreases and the initial composition never pop. Read the
+ * values inside a graphicsLayer lambda (draw phase). Neo-Brutalism uses
+ * the critically damped Exit — the star grows firmly, without overshoot.
+ */
+@Composable
+fun rememberStarPops(rating: Int, maxStars: Int): List<Animatable<Float, AnimationVector1D>> {
+    val p = LocalPalette.current
+    val popSpec = motion(if (p.isNeoBrutalist) MotionTokens.Exit else MotionTokens.Press)
+    val pops = remember(maxStars) { List(maxStars) { Animatable(1f) } }
+    var lastRating by remember { mutableIntStateOf(rating) }
+    LaunchedEffect(rating) {
+        val prev = lastRating
+        lastRating = rating
+        if (rating > prev) {
+            for (i in (prev + 1)..rating.coerceAtMost(maxStars)) {
+                val anim = pops[i - 1]
+                launch {
+                    delay((i - prev - 1) * 30L)
+                    anim.snapTo(0.5f)
+                    anim.animateTo(1f, popSpec)
+                }
+            }
+        }
+    }
+    return pops
 }
 
 @Composable
