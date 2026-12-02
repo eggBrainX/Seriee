@@ -1775,7 +1775,11 @@ fun GradientProgressBar(
 fun rubberBandOffset(distancePx: Float, limitPx: Float): Float {
     if (limitPx <= 0f || distancePx == 0f) return 0f
     val d = kotlin.math.abs(distancePx)
-    val curved = limitPx * (1f - 1f / (d / limitPx + 1f))
+    // Algebraically limitPx * (1 - 1 / (d / limitPx + 1)); written as
+    // d / (1 + d / limitPx) to avoid catastrophic cancellation when
+    // d << limitPx (the 1 - 1/(1 + tiny) form loses the small distance
+    // in float32 and the initial slope came out ~1.5% high).
+    val curved = d / (1f + d / limitPx)
     return kotlin.math.sign(distancePx) * RUBBER_BAND_FACTOR * curved
 }
 
