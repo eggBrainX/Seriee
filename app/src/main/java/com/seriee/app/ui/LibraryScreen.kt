@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.using
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -430,7 +429,7 @@ fun LibraryScreen(
                 (fadeIn(animationSpec = viewEnterSpec) +
                     scaleIn(initialScale = 0.97f, animationSpec = viewEnterSpec)) togetherWith
                     fadeOut(animationSpec = viewExitSpec) using
-                    SizeTransform(clip = false, sizeAnimationSpec = MotionTokens.standard())
+                    SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> MotionTokens.standard() })
             }
         ) { mode ->
             when (mode) {
