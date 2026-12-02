@@ -8,20 +8,24 @@ import java.io.File
 object FixtureSeeder {
     private const val PREFS_NAME = "seriee"
 
-    fun seed(name: String?) {
-        if (name.isNullOrBlank()) return
+    fun seed(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        // Fixtures live in the test APK's assets, not the app under test's.
+        val assets = instrumentation.context.assets
         val assetName = if (name.endsWith(".json")) "fixtures/$name" else "fixtures/$name.json"
         val jsonText = try {
-            context.assets.open(assetName).bufferedReader().use { it.readText() }
+            assets.open(assetName).bufferedReader().use { it.readText() }
         } catch (e: Exception) {
             throw IllegalStateException("Fixture file not found: $assetName", e)
         }
         val json = JSONObject(jsonText)
-        // Write shared prefs under "seriee"
+        // Do not clear preferences here: setUp() already resets user data, and
+        // wiping the whole file would also drop UI-state keys written during
+        // this launch (onboarding_done / last_seen_version_code), causing the
+        // welcome slides and "What's New" dialog to reappear after a reseed.
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().clear().apply()
         val editor = prefs.edit()
         val keys = json.keys()
         while (keys.hasNext()) {
@@ -53,5 +57,6 @@ object FixtureSeeder {
                 f.writeText(content)
             }
         }
+        return true
     }
 }

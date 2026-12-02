@@ -59,7 +59,25 @@ object UiDriver {
         if (byText != null) return
         val byDesc = findByContentDesc(text, DEFAULT_TIMEOUT_MS)
         if (byDesc != null) return
-        throw AssertionError("Expected visible node with text or content-desc: \"$text\"")
+        val artifacts = dumpFailureArtifacts(text)
+        throw AssertionError(
+            "Expected visible node with text or content-desc: \"$text\"" +
+                if (artifacts != null) " (debug dump: $artifacts)" else ""
+        )
+    }
+
+    /** Screenshot + window hierarchy written next to other run artifacts. */
+    fun dumpFailureArtifacts(tag: String): File? {
+        val safe = tag.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+        val runId = InstrumentationRegistry.getArguments().getString("uiRunId") ?: "unknown"
+        val dir = File("/sdcard/Android/data/com.seriee.app.uitest/files/ui-agent/$runId")
+        if (!dir.mkdirs() && !dir.isDirectory) return null
+        val stamp = System.currentTimeMillis()
+        val screenshot = File(dir, "fail_${safe}_$stamp.png")
+        val hierarchy = File(dir, "fail_${safe}_$stamp.xml")
+        runCatching { device().takeScreenshot(screenshot) }
+        runCatching { device().dumpWindowHierarchy(hierarchy) }
+        return dir
     }
 
     fun screenshot(tag: String): File {

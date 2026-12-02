@@ -1,8 +1,6 @@
 package com.seriee.app.ui
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Until
 import com.seriee.app.uitest.SerieeUiTest
 import com.seriee.app.uitest.UiDriver
 import org.junit.Ignore
@@ -30,18 +28,6 @@ class ExtraFlowsUiTest : SerieeUiTest() {
     @Test
     fun calendarJumpOpensDetail() {
         seedFixture("calendar-items")
-        // Relaunch to apply seeded prefs after setUp cleared them
-        device.executeShellCommand("am force-stop com.seriee.app.uitest")
-        device.executeShellCommand("monkey -p com.seriee.app.uitest -c android.intent.category.LAUNCHER 1")
-        // Dismiss onboarding if it appears
-        repeat(7) {
-            if (device.wait(Until.hasObject(By.desc("Progress")), 800) != null) return@repeat
-            val skip = device.findObject(By.text("Skip"))
-            if (skip != null) { skip.click(); device.waitForIdle(1000); return@repeat }
-            val next = device.findObject(By.text("Next"))
-            if (next != null) { next.click(); device.waitForIdle(800) } else { device.waitForIdle(500) }
-        }
-        device.waitForIdle(1500)
 
         UiDriver.tap(UiDriver.waitForNode("desc", "Calendar"))
         UiDriver.assertVisible("Calendar")

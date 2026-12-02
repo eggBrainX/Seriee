@@ -13,6 +13,10 @@ import java.io.File
 abstract class SerieeUiTest {
     protected lateinit var device: UiDevice
 
+    private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val targetPackage get() = targetContext.packageName
+    private val mainComponent get() = "$targetPackage/com.seriee.app.MainActivity"
+
     private var origWindowAnimScale: String? = null
     private var origTransitionAnimScale: String? = null
     private var origAnimatorDurationScale: String? = null
@@ -27,7 +31,9 @@ abstract class SerieeUiTest {
     }
 
     protected fun seedFixture(name: String?) {
-        FixtureSeeder.seed(name)
+        if (FixtureSeeder.seed(name)) {
+            relaunchApp()
+        }
     }
 
     @Before
@@ -43,24 +49,26 @@ abstract class SerieeUiTest {
         device.executeShellCommand("settings put global transition_animation_scale 0")
         device.executeShellCommand("settings put global animator_duration_scale 0")
 
-        // Clear app data (best effort)
-        device.executeShellCommand("pm clear com.seriee.app.uitest")
+        // Reset persisted app state without killing the process this
+        // instrumentation runs in. `pm clear`/`am force-stop` would abort the
+        // instrumentation run ("Process crashed"), so clear prefs in-process.
+        resetAppState()
 
         // Grant permissions
         try {
             instrumentation.uiAutomation.grantRuntimePermission(
-                "com.seriee.app.uitest",
+                targetPackage,
                 Manifest.permission.POST_NOTIFICATIONS
             )
         } catch (_: Throwable) {
             // ignore if not applicable
         }
-        device.executeShellCommand("appops set com.seriee.app.uitest SCHEDULE_EXACT_ALARM allow")
+        device.executeShellCommand("appops set $targetPackage SCHEDULE_EXACT_ALARM allow")
 
         seedFixture(null)
 
         // Launch app
-        device.executeShellCommand("monkey -p com.seriee.app.uitest -c android.intent.category.LAUNCHER 1")
+        launchApp()
 
         // Dismiss onboarding if present (up to 7 taps: try Skip or tap Next repeatedly)
         if (autoDismissOnboarding) {
@@ -69,22 +77,48 @@ abstract class SerieeUiTest {
         device.waitForIdle(1500)
     }
 
+    private fun resetAppState() {
+        // Seriee persists everything in the "seriee" preferences file
+        // (see SerieeRepository); "seriee_secrets" holds API keys.
+        for (name in listOf("seriee", "seriee_secrets")) {
+            targetContext.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
+        }
+    }
+
+    private fun launchApp() {
+        device.executeShellCommand("monkey -p $targetPackage -c android.intent.category.LAUNCHER 1")
+    }
+
+    /** Restart MainActivity in the same process so seeded prefs are re-read. */
+    private fun relaunchApp() {
+        device.executeShellCommand("am start -W -f 0x10008000 -n $mainComponent")
+        if (autoDismissOnboarding) {
+            dismissOnboardingIfPresent()
+        }
+        device.waitForIdle(1500)
+    }
+
     private fun dismissOnboardingIfPresent() {
-        repeat(7) {
-            // If main tabs are visible, we're done
-            if (device.wait(Until.hasObject(By.desc("Progress")), 800) != null) return
-            val skip = device.findObject(By.text("Skip"))
+        // Cold starts on slower devices can take several seconds; wait for
+        // either the main tabs or the onboarding controls instead of assuming
+        // the first frame is already there.
+        if (device.wait(Until.hasObject(By.desc("Progress")), 3000)) return
+        repeat(10) {
+            val skip = device.wait(Until.findObject(By.text("Skip")), 700)
             if (skip != null) {
                 skip.click()
-                device.waitForIdle(1000)
+                device.wait(Until.hasObject(By.desc("Progress")), 5000)
                 return
             }
-            val next = device.findObject(By.text("Next"))
+            val next = device.wait(Until.findObject(By.text("Next")), 700)
             if (next != null) {
                 next.click()
                 device.waitForIdle(800)
             } else {
-                // nothing to tap, wait and check
+                // nothing to tap yet, wait and check
                 device.waitForIdle(500)
             }
         }

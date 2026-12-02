@@ -26,3 +26,5 @@ keystore.properties
 # UI agent tooling: local Python venv and generated run artifacts
 .venv-ui/
 artifacts/
+__pycache__/
+*.pyc
