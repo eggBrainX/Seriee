@@ -91,7 +91,7 @@ The catalog (`app/src/androidTest/assets/case-catalog.json`) marks some cases as
 - **`import.anilist_username`** (network, opt-in; default disabled): Opt-in/network — fetches from AniList by username (requires network). Not run by default; only execute when explicitly intended with `--allow-network`. **Production data is never touched.**
 - **`applock.enable_disable`** (opt-in, manual, biometric; default disabled): Manual/opt-in — biometric prompt success and lock enable/disable cannot be reliably automated by this harness; requires manual verification.
 - **`applock.prompt_on_resume`** (opt-in, manual, biometric; default disabled): Manual/opt-in — biometric prompt/resume unlock behavior cannot be reliably automated by this harness; requires manual verification.
-- **`widget.add_and_refresh`** (opt-in, manual, launcher; default disabled): Manual/opt-in — launcher widget placement and refresh cannot be verified by this instrumentation harness; requires manual verification.
+- **`widget.add_and_refresh`** (opt-in, manual, launcher; default disabled): Manual/opt-in — launcher widget placement and refresh cannot be verified by this instrumentation harness; requires manual verification. After merging `main`, the app ships additional widget types/providers (e.g. AiringToday, Backlog, CatchUp, ContinueWatching, Countdown, MiniCalendar, OnThisDay, PosterWall, QuickActions, RandomPick, WeeklyGoal, WeeklyStats) under `app/src/main/java/com/seriee/app/widget/` — verify each manually on a real launcher (add, resize if supported, refresh, tap actions) until automated coverage is added.
 
 ## Safety
 
