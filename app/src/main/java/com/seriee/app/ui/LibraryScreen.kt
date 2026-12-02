@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -415,14 +417,20 @@ fun LibraryScreen(
             gridView -> 1
             else -> 2
         }
+        // iOS-motion phase 2: grid/list switches ride the shared springs
+        // instead of tweens. The specs are resolved here, in composition,
+        // because the transitionSpec lambda itself is not composable.
+        val viewEnterSpec = motion(MotionTokens.Standard)
+        val viewExitSpec = motion(MotionTokens.Exit)
         AnimatedContent(
             targetState = viewMode,
             modifier = Modifier.weight(1f),
             label = "libraryViewMode",
             transitionSpec = {
-                (fadeIn(tween(200, easing = SerieeMotion.StandardEasing)) +
-                    scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = SerieeMotion.EaseOutExpo))) togetherWith
-                    fadeOut(tween(140, easing = SerieeMotion.StandardEasing))
+                (fadeIn(animationSpec = viewEnterSpec) +
+                    scaleIn(initialScale = 0.97f, animationSpec = viewEnterSpec)) togetherWith
+                    fadeOut(animationSpec = viewExitSpec) using
+                    SizeTransform(clip = false, sizeAnimationSpec = MotionTokens.standard())
             }
         ) { mode ->
             when (mode) {
@@ -480,9 +488,9 @@ fun LibraryScreen(
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
+                                fadeInSpec = MotionTokens.standard(),
                                 placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeOutSpec = MotionTokens.exit()
                             )
                         )
                     }
@@ -500,9 +508,9 @@ fun LibraryScreen(
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
+                                fadeInSpec = MotionTokens.standard(),
                                 placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeOutSpec = MotionTokens.exit()
                             )
                         )
                     }

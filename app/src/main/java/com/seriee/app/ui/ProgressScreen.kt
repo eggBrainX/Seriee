@@ -269,9 +269,9 @@ fun ProgressScreen(
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
                     modifier = Modifier.animateItem(
-                        fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                        fadeInSpec = MotionTokens.standard(),
+                        placementSpec = SerieeMotion.PlacementSpring,
+                        fadeOutSpec = MotionTokens.exit()
                     )
                 )
             }

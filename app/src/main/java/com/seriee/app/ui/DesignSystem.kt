@@ -94,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import com.seriee.app.data.WatchStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object SerieeType {
@@ -498,26 +499,38 @@ fun SerieeDialogTransition(
 }
 
 /**
+ * Keys of one-shot entrances that have already played this session. Lazy
+ * items are disposed when they scroll off screen and recomposed when they
+ * return; without this record the entrance would replay on every return.
+ */
+private val playedEntrances = mutableSetOf<Any>()
+
+/**
  * One-shot staggered entrance for list/grid items: fades in while rising a
  * few dp, delayed by position (capped) so items cascade instead of popping.
+ * The rise runs on the Standard spring, the fade on a short 220 ms tween.
+ * Plays only ONCE per [key] (the item [index] when no key is given):
+ * scrolling an item off and back does not replay it.
  */
 @Composable
-fun Modifier.staggeredEntrance(index: Int): Modifier {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val spec = tween<Float>(
-        durationMillis = 420,
-        delayMillis = index.coerceAtMost(8) * 30,
-        easing = SerieeMotion.EaseOutExpo
-    )
+fun Modifier.staggeredEntrance(index: Int, key: Any? = null): Modifier {
+    val entranceKey = key ?: index
+    var shown by remember { mutableStateOf(entranceKey in playedEntrances) }
+    LaunchedEffect(Unit) {
+        if (!shown) {
+            delay(index.coerceAtMost(8) * 30L)
+            playedEntrances += entranceKey
+            shown = true
+        }
+    }
     val alpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = spec,
+        animationSpec = motion(tween(durationMillis = 220)),
         label = "entranceAlpha"
     )
     val rise by animateFloatAsState(
         targetValue = if (shown) 0f else 1f,
-        animationSpec = spec,
+        animationSpec = motion(MotionTokens.Standard),
         label = "entranceRise"
     )
     return this.graphicsLayer {
@@ -1196,9 +1209,11 @@ fun SegmentedTabs(
     val tick = rememberDebouncedTick()
     val animatedIndex by animateFloatAsState(
         targetValue = selected.coerceIn(0, labels.lastIndex).toFloat(),
-        animationSpec = SerieeMotion.SleekSpring,
+        animationSpec = motion(MotionTokens.Snappy),
         label = "segmentedTabIndex"
     )
+    // Spec for the active label's pop (see the tab rows below).
+    val tabPopSpec = motion(MotionTokens.Press)
 
     if (p.isNeoBrutalist) {
         val neoContainerModifier = modifier
@@ -1314,6 +1329,26 @@ fun SegmentedTabs(
                     label = "segText_$index"
                 )
                 val tabInteraction = remember { MutableInteractionSource() }
+                // iOS-motion phase 2: when a tab becomes active its label
+                // pops (1.12 -> 1 on the Press spring). SegmentedTabs has no
+                // icons, so the label is the popping element. The effect's
+                // first run only records state — the initially active tab
+                // must not pop on mount.
+                // (Neo-Brutalist branch above has no pop: no overshoot there.)
+                val labelPop = remember { Animatable(1f) }
+                var effectSeen by remember { mutableStateOf(false) }
+                LaunchedEffect(active) {
+                    val isFirstRun = !effectSeen
+                    effectSeen = true
+                    if (active) {
+                        if (!isFirstRun) {
+                            labelPop.snapTo(1.12f)
+                            labelPop.animateTo(1f, animationSpec = tabPopSpec)
+                        }
+                    } else {
+                        labelPop.snapTo(1f)
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1336,7 +1371,11 @@ fun SegmentedTabs(
                         fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = textColor,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = labelPop.value
+                            scaleY = labelPop.value
+                        }
                     )
                 }
             }

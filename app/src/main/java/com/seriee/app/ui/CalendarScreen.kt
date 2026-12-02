@@ -98,9 +98,9 @@ fun CalendarScreen(
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = SerieeMotion.enterTween(),
+                            fadeInSpec = MotionTokens.standard(),
                             placementSpec = SerieeMotion.PlacementSpring,
-                            fadeOutSpec = SerieeMotion.exitTween()
+                            fadeOutSpec = MotionTokens.exit()
                         )
                         .fillMaxWidth()
                         .clickable { onOpen(item) }

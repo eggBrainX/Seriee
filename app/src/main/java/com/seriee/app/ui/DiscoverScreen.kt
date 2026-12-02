@@ -122,9 +122,9 @@ fun DiscoverScreen(
             Row(
                 modifier = Modifier
                     .animateItem(
-                        fadeInSpec = SerieeMotion.enterTween(),
+                        fadeInSpec = MotionTokens.standard(),
                         placementSpec = SerieeMotion.PlacementSpring,
-                        fadeOutSpec = SerieeMotion.exitTween()
+                        fadeOutSpec = MotionTokens.exit()
                     )
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),

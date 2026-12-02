@@ -95,7 +95,7 @@ fun InsightsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "insights-header") {
-            Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().staggeredEntrance(0, key = "insights-header"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     stringResource(R.string.insights_title),
                     fontSize = if (p.isMetro) 40.sp else 24.sp,
@@ -124,7 +124,7 @@ fun InsightsScreen(
                     hint = stringResource(R.string.empty_library_hint),
                     ctaLabel = stringResource(R.string.add_first_title),
                     onCta = onAdd,
-                    modifier = Modifier.padding(top = 20.dp).staggeredEntrance(1)
+                    modifier = Modifier.padding(top = 20.dp).staggeredEntrance(1, key = "insights-empty")
                 )
             }
             if (insights.recent.isNotEmpty()) {

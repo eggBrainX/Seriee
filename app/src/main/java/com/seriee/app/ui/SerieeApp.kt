@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -210,6 +212,10 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // iOS-motion phase 2: the pager's non-Metro parallax is off when the
+    // user asked for reduced transparency or turned system animations off.
+    // (Metro never uses it — the turnstile is Metro's page effect.)
+    val pagerParallaxEnabled = rememberMotionEnabled() && !vm.reduceTransparency
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
 
@@ -311,6 +317,10 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapAnimationSpec = MotionTokens.standard()
+                    ),
                     beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
@@ -330,7 +340,10 @@ fun SerieeApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier)
+                            .then(
+                                if (p.isMetro) Modifier.metroTurnstile(pagerState, page)
+                                else Modifier.pagerParallax(pagerState, page, pagerParallaxEnabled)
+                            )
                     ) {
                         when (page) {
                             0 -> ProgressScreen(
@@ -1010,6 +1023,35 @@ private fun SerieeTopBar(
                     onCheckUpdates = onCheckUpdates
                 )
             }
+        }
+    }
+}
+
+/**
+ * iOS-motion phase 2: subtle parallax for pager pages in non-Metro themes.
+ * While the pager moves, the page being left (the settled page) lags behind
+ * the swipe — it drifts up to 18% of its width against the travel direction
+ * and fades down to 0.85 — while the incoming page is left completely
+ * untouched, so it feels like it slides over the old one. No rotation.
+ * Draw-phase only: all pager state is read inside the graphicsLayer lambda,
+ * the same pattern as [metroTurnstile]. When [enabled] is false (reduced
+ * transparency requested, or system animations off) this is a no-op.
+ */
+private fun Modifier.pagerParallax(
+    pagerState: PagerState,
+    page: Int,
+    enabled: Boolean
+): Modifier {
+    if (!enabled) return this
+    return graphicsLayer {
+        // Only the outgoing (settled) page gets the effect; the incoming
+        // page and every other page render normally.
+        if (page == pagerState.settledPage) {
+            // 0 while this page is settled, ±1 once it has fully left.
+            val offset = ((pagerState.currentPage - page) +
+                pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+            translationX = offset * size.width * 0.18f
+            alpha = 1f - abs(offset) * 0.15f
         }
     }
 }
