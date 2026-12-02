@@ -257,10 +257,19 @@ fun SerieeApp(
         tapTargetPage = index
         fabVisible = true
         scope.launch(uiExceptionHandler) {
-            pagerState.animateScrollToPage(
-                page = index,
-                animationSpec = MotionTokens.standard()
-            )
+            // Far jumps (more than one tab away) skip the slide animation:
+            // an animated scroll composes every intermediate page on the
+            // way (poster grid, insights stats, calendar) only to discard
+            // it again on arrival, which drops frames and stutters.
+            // Adjacent taps keep the standard slide.
+            if (abs(index - pagerState.currentPage) > 1) {
+                pagerState.scrollToPage(index)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = index,
+                    animationSpec = MotionTokens.standard()
+                )
+            }
         }
     }
 
