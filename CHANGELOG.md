@@ -6,12 +6,6 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
-### Changed
-
-- **Mungkis is now a cat**: the mascot has been redrawn as a grey cat
-  sitting in a green-striped popcorn bucket, holding the clapperboard —
-  it still blinks, bounces, waves its clapper arm, sways its tail, and
-  the clapper still snaps shut.
 
 ### Added
 
@@ -67,6 +61,10 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Mungkis is now a cat**: the mascot has been redrawn as a grey cat
+  sitting in a green-striped popcorn bucket, holding the clapperboard —
+  it still blinks, bounces, waves its clapper arm, sways its tail, and
+  the clapper still snaps shut.
 - **Share card redesign**: a title's share card now uses the poster as a
   full-bleed background, with the title, status, rating, progress and comment
   over a dark gradient at the bottom. The status chip and the progress bar
