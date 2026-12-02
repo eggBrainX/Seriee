@@ -6,6 +6,13 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Mungkis is now a cat**: the mascot has been redrawn as a grey cat
+  sitting in a green-striped popcorn bucket, holding the clapperboard —
+  it still blinks, bounces, waves its clapper arm, sways its tail, and
+  the clapper still snaps shut.
+
 ### Added
 
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
