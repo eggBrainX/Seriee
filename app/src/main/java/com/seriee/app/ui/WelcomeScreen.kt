@@ -111,7 +111,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
 
     // Phase 3.3: page changes run on the Standard spring (via motion()),
     // not the pager's default tween.
-    val pageScrollSpec = motion(MotionTokens.standard())
+    val pageScrollSpec = motion(MotionTokens.standard<Float>())
 
     // Back goes to the previous slide; on the first slide it leaves the app as usual.
     BackHandler(enabled = pagerState.currentPage > 0) {

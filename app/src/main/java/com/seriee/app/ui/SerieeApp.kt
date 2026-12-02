@@ -835,7 +835,7 @@ private fun LiquidAddOrb(
     // Phase 3.3: press-scale tightened to 0.9 and paired with a soft glow
     // while pressed. Both are draw-phase only (state read inside the
     // graphicsLayer / drawBehind lambdas) and routed through motion().
-    val orbSpec = motion(spring(dampingRatio = 0.72f, stiffness = 460f))
+    val orbSpec = motion(spring<Float>(dampingRatio = 0.72f, stiffness = 460f))
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.9f else 1f,
         animationSpec = orbSpec,
