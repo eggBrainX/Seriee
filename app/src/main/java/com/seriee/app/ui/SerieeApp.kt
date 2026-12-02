@@ -81,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.CornerRadius
@@ -257,9 +258,21 @@ fun SerieeApp(
         tapTargetPage = index
         fabVisible = true
         scope.launch(uiExceptionHandler) {
+            // Seriee.2 tab motion: teleport beside far targets so heavy
+            // intermediate pages are never scrolled through, then spring
+            // the last step (and adjacent taps) with the old app's spring
+            // (damping 0.85, StiffnessMediumLow) — the recipe that made
+            // the 2-tab version feel lag-free.
+            val from = pagerState.currentPage
+            if (abs(index - from) > 1) {
+                pagerState.scrollToPage(if (index > from) index - 1 else index + 1)
+            }
             pagerState.animateScrollToPage(
                 page = index,
-                animationSpec = MotionTokens.standard()
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
             )
         }
     }
@@ -1158,6 +1171,18 @@ private fun SerieeNavBar(
                         selected -> p.onAccent
                         else -> p.text.copy(alpha = 0.78f)
                     }
+                    // Seriee.2 nav delight: the active tab's icon pops to
+                    // 1.15x on a bouncy spring. Keyed on the same rounded
+                    // pager position as the pill and tint, so it can never
+                    // drift out of sync with them.
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.15f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "navIconScale"
+                    )
                     Row(
                         modifier = Modifier
                             .testTag(tag)
@@ -1179,7 +1204,7 @@ private fun SerieeNavBar(
                             icon,
                             contentDescription = label,
                             tint = itemTint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).scale(iconScale)
                         )
                         // The label is always composed at natural size; only its
                         // revealed width + alpha follow the slot's expansion, so
