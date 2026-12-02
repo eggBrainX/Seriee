@@ -1,34 +1,25 @@
 package com.seriee.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseIn
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -36,120 +27,50 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
-private val MascotBody = Color(0xFF26282F)
 private val MascotLeaf = Color(0xFF79A84E)
+private val MascotLeafLight = Color(0xFF93BC60)
 private val MascotBackdrop = Color(0xFFF3D9AE)
-private val CatGrey = Color(0xFF8E939B)
-private val CatGreyDark = Color(0xFF6E737C)
-private val CatBelly = Color(0xFFC3C8CF)
-private val BucketDark = Color(0xFF22262B)
-private val PopcornCream = Color(0xFFF7E9C8)
-private val PopcornShade = Color(0xFFEBD6A4)
-private val MouthDark = Color(0xFF40343C)
-private val TonguePink = Color(0xFFF1918A)
-
-/** Diagonal white stripes on a transparent (dark) band, Vetro-mascot style. */
-@Composable
-private fun StripeBand(modifier: Modifier = Modifier) {
-    Box(modifier.clipToBounds()) {
-        Row(Modifier.fillMaxSize().offset(x = (-8).dp)) {
-            repeat(6) {
-                Box(
-                    Modifier
-                        .width(13.dp)
-                        .fillMaxHeight()
-                        .graphicsLayer { rotationZ = 24f }
-                        .background(Color.White)
-                )
-                Spacer(Modifier.width(13.dp))
-            }
-        }
-    }
-}
-
-/** One big excited cat eye; [blink] scales it shut from the centre. */
-@Composable
-private fun CatEye(blink: Float) {
-    Box(
-        Modifier
-            .size(27.dp)
-            .graphicsLayer {
-                scaleY = blink
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-            }
-            .clip(CircleShape)
-            .background(Color.White),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(13.dp)
-                .clip(CircleShape)
-                .background(MascotBody)
-        ) {
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 2.dp, y = 2.dp)
-                    .size(4.5.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-            )
-        }
-    }
-}
+private val CatOrange = Color(0xFFF39C3D)
+private val CatOrangeDark = Color(0xFFE8892B)
+private val CatBelly = Color(0xFFFBD9A8)
+private val CatBlush = Color(0xFFF6A08C)
+private val FilmAmber = Color(0xFFE8912D)
+private val FilmDark = Color(0xFFB25F1E)
 
 /**
- * Mungkis, Seriee's mascot — a cat sitting in a popcorn bucket, drawn
- * entirely in Compose so it can move: it holds Mungkis' clapperboard
- * (the clapper still snaps), the eyes blink, the tail sways behind the
- * bucket and the whole body breathes with a soft bounce.
+ * Mungkis, Seriee's mascot — a chubby orange cat with a leaf sprout,
+ * drawn entirely in Compose so it can move: it breathes slowly, the
+ * leaf sways, the tail tip stirs and the whole body bobs softly.
+ * A roll of film rests by its foot.
  */
 @Composable
 fun SerieeMascot(modifier: Modifier = Modifier) {
-    val clap = remember { Animatable(-17f) }
-    val blink = remember { Animatable(1f) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2600)
-            clap.animateTo(0f, tween(110, easing = EaseIn))
-            delay(120)
-            clap.animateTo(-17f, spring(dampingRatio = 0.42f, stiffness = 320f))
-        }
-    }
-    LaunchedEffect(Unit) {
-        var cycle = 0
-        while (true) {
-            delay(2500L + (cycle % 3) * 350L)
-            blink.animateTo(0.08f, tween(70))
-            blink.animateTo(1f, tween(130))
-            cycle++
-        }
-    }
-
     val infinite = rememberInfiniteTransition(label = "mascot")
     val bounce by infinite.animateFloat(
         initialValue = 0f,
-        targetValue = -5f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+        targetValue = -3f,
+        animationSpec = infiniteRepeatable(tween(1700), RepeatMode.Reverse),
         label = "bounce"
     )
-    val armWave by infinite.animateFloat(
-        initialValue = -4f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "armWave"
+    val breathe by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.025f,
+        animationSpec = infiniteRepeatable(tween(1900), RepeatMode.Reverse),
+        label = "breathe"
+    )
+    val leafSway by infinite.animateFloat(
+        initialValue = -6f,
+        targetValue = 7f,
+        animationSpec = infiniteRepeatable(tween(1150), RepeatMode.Reverse),
+        label = "leafSway"
     )
     val tailSway by infinite.animateFloat(
-        initialValue = -5f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        initialValue = -3f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "tailSway"
     )
 
@@ -168,297 +89,307 @@ fun SerieeMascot(modifier: Modifier = Modifier) {
                 .background(MascotBackdrop.copy(alpha = 0.5f))
         )
 
-        // Tail, peeking out behind the bucket on the right and swaying.
+        // Tail, curled around the body's left side along the ground.
         Canvas(
             Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = 2.dp, y = 40.dp)
-                .size(56.dp, 66.dp)
+                .align(Alignment.BottomStart)
+                .offset(x = 2.dp, y = (-4).dp)
+                .size(96.dp, 44.dp)
                 .graphicsLayer {
                     rotationZ = tailSway
-                    transformOrigin = TransformOrigin(0.1f, 0.95f)
+                    transformOrigin = TransformOrigin(0.95f, 0.6f)
                 }
         ) {
             val path = Path().apply {
-                moveTo(size.width * 0.12f, size.height * 0.96f)
+                moveTo(size.width * 0.97f, size.height * 0.25f)
                 quadraticBezierTo(
-                    size.width * 0.95f, size.height * 0.88f,
-                    size.width * 0.88f, size.height * 0.18f
+                    size.width * 0.45f, size.height * 1.05f,
+                    size.width * 0.06f, size.height * 0.55f
                 )
             }
             drawPath(
                 path,
-                color = CatGrey,
-                style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
+                color = CatOrangeDark,
+                style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round)
             )
         }
 
-        // Popcorn bucket: trapezoid with green stripes, popcorn spilling
-        // over the top edge. The cat sits inside it.
+        // Film roll by the right foot, with a loose strip curling away.
         Canvas(
             Modifier
-                .align(Alignment.BottomCenter)
-                .size(172.dp, 98.dp)
+                .align(Alignment.BottomEnd)
+                .offset(x = (-6).dp, y = (-2).dp)
+                .size(56.dp, 48.dp)
         ) {
-            val w = size.width
-            val h = size.height
-            val topY = 16.dp.toPx()
-            val bucket = Path().apply {
-                moveTo(6.dp.toPx(), topY)
-                lineTo(w - 6.dp.toPx(), topY)
-                lineTo(w - 26.dp.toPx(), h)
-                lineTo(26.dp.toPx(), h)
-                close()
-            }
-            // Popcorn first, so the bucket covers the kernels' bottoms.
-            val kernels = listOf(18f, 42f, 66f, 88f, 110f, 132f, 152f)
-            kernels.forEachIndexed { i, xDp ->
-                val r = if (i % 2 == 0) 13.dp.toPx() else 11.dp.toPx()
-                val cx = xDp.dp.toPx()
-                val cy = topY - 2.dp.toPx() + (if (i % 2 == 0) 0f else 3.dp.toPx())
-                drawCircle(PopcornCream, radius = r, center = Offset(cx, cy))
-                drawCircle(
-                    PopcornShade.copy(alpha = 0.7f),
-                    radius = r * 0.45f,
-                    center = Offset(cx + r * 0.3f, cy + r * 0.35f)
+            // Loose strip on the ground.
+            val strip = Path().apply {
+                moveTo(size.width * 0.55f, size.height * 0.92f)
+                quadraticBezierTo(
+                    size.width * 0.2f, size.height * 1.02f,
+                    size.width * 0.04f, size.height * 0.78f
                 )
             }
-            drawPath(bucket, BucketDark)
-            clipPath(bucket) {
-                var x = 2.dp.toPx()
-                val stripeW = 17.dp.toPx()
-                val step = 34.dp.toPx()
-                while (x < w) {
-                    drawRect(
-                        color = MascotLeaf,
-                        topLeft = Offset(x, 0f),
-                        size = Size(stripeW, h)
-                    )
-                    x += step
-                }
+            drawPath(
+                strip,
+                color = FilmAmber,
+                style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Roll body.
+            drawRoundRect(
+                color = FilmAmber,
+                topLeft = Offset(size.width * 0.38f, size.height * 0.16f),
+                size = Size(size.width * 0.52f, size.height * 0.8f),
+                cornerRadius = CornerRadius(4.dp.toPx())
+            )
+            // Roll top.
+            drawOval(
+                color = CatBelly,
+                topLeft = Offset(size.width * 0.38f, size.height * 0.06f),
+                size = Size(size.width * 0.52f, size.height * 0.2f)
+            )
+            // Sprocket holes down both edges of the roll.
+            val holeW = 3.5.dp.toPx()
+            val holeH = 5.dp.toPx()
+            var hy = size.height * 0.3f
+            while (hy < size.height * 0.85f) {
+                drawRect(
+                    color = FilmDark,
+                    topLeft = Offset(size.width * 0.44f, hy),
+                    size = Size(holeW, holeH)
+                )
+                drawRect(
+                    color = FilmDark,
+                    topLeft = Offset(size.width * 0.79f, hy),
+                    size = Size(holeW, holeH)
+                )
+                hy += size.height * 0.18f
             }
-            drawPath(bucket, Color.Black.copy(alpha = 0.22f), style = Stroke(width = 2.dp.toPx()))
         }
 
-        // Chest patch, mostly tucked behind the bucket rim.
+        // Body group (breathes): ears, body, face, paws, feet.
         Box(
             Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = 96.dp)
-                .size(62.dp, 30.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(CatBelly)
-        )
-
-        // Ears, behind the head circle.
-        Canvas(
-            Modifier
-                .align(Alignment.TopCenter)
-                .size(190.dp, 118.dp)
-        ) {
-            fun ear(pts: List<Offset>, innerScale: Float) {
-                val path = Path().apply {
-                    moveTo(pts[0].x, pts[0].y)
-                    lineTo(pts[1].x, pts[1].y)
-                    lineTo(pts[2].x, pts[2].y)
-                    close()
+                .align(Alignment.BottomCenter)
+                .size(150.dp, 168.dp)
+                .graphicsLayer {
+                    scaleX = breathe
+                    scaleY = breathe
+                    transformOrigin = TransformOrigin(0.5f, 1f)
                 }
-                drawPath(path, CatGrey)
-                val cx = (pts[0].x + pts[1].x + pts[2].x) / 3f
-                val cy = (pts[0].y + pts[1].y + pts[2].y) / 3f
-                val inner = Path().apply {
-                    val p = pts.map {
-                        Offset(cx + (it.x - cx) * innerScale, cy + (it.y - cy) * innerScale)
+        ) {
+            // Ears.
+            Canvas(Modifier.fillMaxSize()) {
+                fun ear(pts: List<Offset>) {
+                    val path = Path().apply {
+                        moveTo(pts[0].x, pts[0].y)
+                        lineTo(pts[1].x, pts[1].y)
+                        lineTo(pts[2].x, pts[2].y)
+                        close()
                     }
-                    moveTo(p[0].x, p[0].y)
-                    lineTo(p[1].x, p[1].y)
-                    lineTo(p[2].x, p[2].y)
-                    close()
+                    drawPath(path, CatOrange)
+                    val cx = (pts[0].x + pts[1].x + pts[2].x) / 3f
+                    val cy = (pts[0].y + pts[1].y + pts[2].y) / 3f
+                    val inner = Path().apply {
+                        val p = pts.map {
+                            Offset(cx + (it.x - cx) * 0.52f, cy + (it.y - cy) * 0.52f)
+                        }
+                        moveTo(p[0].x, p[0].y)
+                        lineTo(p[1].x, p[1].y)
+                        lineTo(p[2].x, p[2].y)
+                        close()
+                    }
+                    drawPath(inner, CatOrangeDark)
                 }
-                drawPath(inner, CatGreyDark)
+                ear(
+                    listOf(
+                        Offset(28.dp.toPx(), 34.dp.toPx()),
+                        Offset(38.dp.toPx(), 4.dp.toPx()),
+                        Offset(60.dp.toPx(), 26.dp.toPx())
+                    )
+                )
+                ear(
+                    listOf(
+                        Offset(90.dp.toPx(), 26.dp.toPx()),
+                        Offset(112.dp.toPx(), 4.dp.toPx()),
+                        Offset(122.dp.toPx(), 34.dp.toPx())
+                    )
+                )
             }
-            ear(
-                listOf(
-                    Offset(50.dp.toPx(), 36.dp.toPx()),
-                    Offset(63.dp.toPx(), 3.dp.toPx()),
-                    Offset(85.dp.toPx(), 28.dp.toPx())
-                ),
-                0.55f
-            )
-            ear(
-                listOf(
-                    Offset(105.dp.toPx(), 28.dp.toPx()),
-                    Offset(127.dp.toPx(), 3.dp.toPx()),
-                    Offset(140.dp.toPx(), 36.dp.toPx())
-                ),
-                0.55f
-            )
-        }
 
-        // Head.
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = 18.dp)
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(CatGrey)
-        ) {
-            // Muzzle patch.
+            // Chubby body.
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = (-4).dp)
-                    .size(48.dp, 30.dp)
-                    .clip(CircleShape)
-                    .background(CatBelly.copy(alpha = 0.85f))
-            )
-            // Eyes.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = 26.dp),
-                contentAlignment = Alignment.TopCenter
+                    .size(132.dp, 140.dp)
+                    .clip(RoundedCornerShape(percent = 46))
+                    .background(CatOrange)
             ) {
-                Row {
-                    CatEye(blink.value)
-                    Spacer(Modifier.width(18.dp))
-                    CatEye(blink.value)
-                }
-            }
-            // Nose.
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = 56.dp)
-                    .size(11.dp, 8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MouthDark)
-            )
-            // Open happy mouth with a tongue.
-            Canvas(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = 62.dp)
-                    .size(30.dp, 16.dp)
-            ) {
-                val mouth = Path().apply {
-                    moveTo(2.dp.toPx(), 1.dp.toPx())
-                    lineTo(28.dp.toPx(), 1.dp.toPx())
-                    quadraticBezierTo(
-                        size.width / 2f, size.height * 1.15f,
-                        2.dp.toPx(), 1.dp.toPx()
-                    )
-                    close()
-                }
-                drawPath(mouth, MouthDark)
-                drawArc(
-                    color = TonguePink,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = true,
-                    topLeft = Offset(9.dp.toPx(), 7.dp.toPx()),
-                    size = Size(12.dp.toPx(), 9.dp.toPx())
+                // Belly patch.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(y = 10.dp)
+                        .size(86.dp, 74.dp)
+                        .clip(CircleShape)
+                        .background(CatBelly.copy(alpha = 0.9f))
                 )
             }
-        }
 
-        // Raised arm holding the clapperboard, waving gently from the
-        // shoulder. The clapper still snaps, like the old Mungkis.
-        Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .offset(x = 2.dp, y = 24.dp)
-                .size(58.dp, 80.dp)
-                .graphicsLayer {
-                    rotationZ = armWave
-                    transformOrigin = TransformOrigin(0.85f, 0.95f)
-                }
-        ) {
-            // Arm.
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = (-4).dp, y = (-6).dp)
-                    .size(15.dp, 46.dp)
-                    .graphicsLayer { rotationZ = 18f }
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CatGrey)
-            )
-            // Clapperboard.
+            // Leaf sprout, swaying from its stem at the top of the head.
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .size(46.dp, 38.dp)
+                    .offset(x = 34.dp, y = (-2).dp)
+                    .size(46.dp, 26.dp)
+                    .graphicsLayer {
+                        rotationZ = leafSway
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
             ) {
                 Box(
                     Modifier
-                        .align(Alignment.BottomStart)
-                        .size(34.dp, 24.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(MascotBody)
-                ) {
-                    Box(
-                        Modifier
-                            .offset(x = 5.dp, y = 7.dp)
-                            .size(16.dp, 2.dp)
-                            .background(Color.White.copy(alpha = 0.45f))
-                    )
-                    Box(
-                        Modifier
-                            .offset(x = 5.dp, y = 13.dp)
-                            .size(11.dp, 2.dp)
-                            .background(Color.White.copy(alpha = 0.45f))
-                    )
-                }
-                // Hinged clapper bar.
+                        .offset(x = 2.dp, y = 4.dp)
+                        .size(28.dp, 16.dp)
+                        .graphicsLayer { rotationZ = -16f }
+                        .clip(RoundedCornerShape(topStartPercent = 100, bottomEndPercent = 100))
+                        .background(MascotLeaf)
+                )
                 Box(
                     Modifier
-                        .align(Alignment.TopStart)
-                        .size(34.dp, 10.dp)
-                        .graphicsLayer {
-                            rotationZ = clap.value
-                            transformOrigin = TransformOrigin(0.05f, 1f)
-                        }
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(MascotBody)
-                ) {
-                    StripeBand(Modifier.fillMaxSize())
-                }
-                // Paw gripping the board's corner.
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .offset(x = 26.dp, y = 2.dp)
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(CatGrey)
+                        .offset(x = 20.dp, y = 0.dp)
+                        .size(22.dp, 14.dp)
+                        .graphicsLayer { rotationZ = 24f }
+                        .clip(RoundedCornerShape(topStartPercent = 100, bottomEndPercent = 100))
+                        .background(MascotLeafLight)
                 )
             }
-        }
 
-        // Resting paw draped over the bucket rim.
+            // Face: closed happy eyes, a small w mouth, blush cheeks.
+            Canvas(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = 44.dp)
+                    .size(120.dp, 44.dp)
+            ) {
+                val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                // Happy closed eyes (upward arcs).
+                drawArc(
+                    color = Color(0xFF4A3220),
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(18.dp.toPx(), 4.dp.toPx()),
+                    size = Size(22.dp.toPx(), 13.dp.toPx()),
+                    style = stroke
+                )
+                drawArc(
+                    color = Color(0xFF4A3220),
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(80.dp.toPx(), 4.dp.toPx()),
+                    size = Size(22.dp.toPx(), 13.dp.toPx()),
+                    style = stroke
+                )
+                // W mouth (two small downward arcs).
+                drawArc(
+                    color = Color(0xFF4A3220),
+                    startAngle = 0f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(51.dp.toPx(), 20.dp.toPx()),
+                    size = Size(9.dp.toPx(), 6.dp.toPx()),
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color(0xFF4A3220),
+                    startAngle = 0f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(60.dp.toPx(), 20.dp.toPx()),
+                    size = Size(9.dp.toPx(), 6.dp.toPx()),
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            // Blush.
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 22.dp, y = 62.dp)
+                    .size(16.dp, 9.dp)
+                    .clip(CircleShape)
+                    .background(CatBlush.copy(alpha = 0.55f))
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-22).dp, y = 62.dp)
+                    .size(16.dp, 9.dp)
+                    .clip(CircleShape)
+                    .background(CatBlush.copy(alpha = 0.55f))
+            )
+
+            // Front paws resting on the belly.
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = 24.dp, y = (-34).dp)
+                    .size(15.dp, 26.dp)
+                    .graphicsLayer { rotationZ = 14f }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CatOrangeDark)
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = (-24).dp, y = (-34).dp)
+                    .size(15.dp, 26.dp)
+                    .graphicsLayer { rotationZ = -14f }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CatOrangeDark)
+            )
+
+            // Feet with toe beans.
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = (-2).dp)
+            ) {
+                Foot()
+                Spacer(Modifier.width(30.dp))
+                Foot()
+            }
+        }
+    }
+}
+
+/** One front foot: an orange oval with a cream paw pad and toe dots. */
+@Composable
+private fun Foot() {
+    Box(
+        Modifier
+            .size(31.dp, 17.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(CatOrange),
+        contentAlignment = Alignment.Center
+    ) {
         Box(
             Modifier
-                .align(Alignment.TopCenter)
-                .offset(x = 47.dp, y = 100.dp)
-                .size(32.dp, 17.dp)
-                .graphicsLayer { rotationZ = -8f }
-                .clip(RoundedCornerShape(9.dp))
-                .background(CatGrey)
-        ) {
-            Box(
-                Modifier
-                    .offset(x = 11.dp, y = 4.dp)
-                    .size(1.6.dp, 9.dp)
-                    .background(CatGreyDark)
-            )
-            Box(
-                Modifier
-                    .offset(x = 19.dp, y = 4.dp)
-                    .size(1.6.dp, 9.dp)
-                    .background(CatGreyDark)
-            )
+                .offset(y = 2.dp)
+                .size(11.dp, 8.dp)
+                .clip(CircleShape)
+                .background(CatBelly)
+        )
+        Row(Modifier.offset(y = (-4).dp)) {
+            repeat(3) {
+                Box(
+                    Modifier
+                        .size(3.5.dp)
+                        .clip(CircleShape)
+                        .background(CatBelly)
+                )
+                if (it < 2) Spacer(Modifier.width(3.dp))
+            }
         }
     }
 }
