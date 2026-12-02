@@ -14,16 +14,13 @@ class MediaManagementUiTest : SerieeUiTest() {
         // Open Add dialog from Progress screen (FAB) or via nav? Usually FAB adds.
         UiDriver.tap(UiDriver.waitForNode("desc", "Add"))
         UiDriver.assertVisible("Add to Seriee")
-        // Type the duplicate title
-        val titleField = UiDriver.waitForNode("text", "Title")
+        // Type the duplicate title into the first text field
+        val titleField = UiDriver.waitForNode("class", "android.widget.EditText")
         UiDriver.inputText(titleField, "Test Movie")
-        // Try to save/add (button text may vary; try common labels)
-        // Common labels: "Add", "Save"
-        try {
-            UiDriver.tap(UiDriver.waitForNode("text", "Add", 2000))
-        } catch (_: AssertionError) {
-            UiDriver.tap(UiDriver.waitForNode("text", "Save", 2000))
-        }
+        // Hide the IME before scrolling to the dialog's action row.
+        device.executeShellCommand("input keyevent 111")
+        // Confirm with the dialog's Save button
+        UiDriver.tap(UiDriver.scrollToNode("text", "Save"))
         UiDriver.assertVisible("This title is already in your library.")
     }
 }

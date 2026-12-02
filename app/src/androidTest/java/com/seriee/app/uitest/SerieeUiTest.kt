@@ -89,12 +89,15 @@ abstract class SerieeUiTest {
     }
 
     private fun launchApp() {
-        device.executeShellCommand("monkey -p $targetPackage -c android.intent.category.LAUNCHER 1")
+        // Clear the task and start MainActivity fresh: reusing the existing
+        // singleTop activity would keep whatever tab or dialog the previous
+        // test left behind.
+        device.executeShellCommand("am start -W -f 0x10008000 -n $mainComponent")
     }
 
     /** Restart MainActivity in the same process so seeded prefs are re-read. */
     private fun relaunchApp() {
-        device.executeShellCommand("am start -W -f 0x10008000 -n $mainComponent")
+        launchApp()
         if (autoDismissOnboarding) {
             dismissOnboardingIfPresent()
         }
