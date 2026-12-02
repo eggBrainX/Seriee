@@ -257,10 +257,7 @@ fun SerieeApp(
         tapTargetPage = index
         fabVisible = true
         scope.launch(uiExceptionHandler) {
-            pagerState.animateScrollToPage(
-                page = index,
-                animationSpec = MotionTokens.standard()
-            )
+            pagerState.glideToPage(index)
         }
     }
 
@@ -312,6 +309,7 @@ fun SerieeApp(
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
+                    flingBehavior = rememberTabFlingBehavior(pagerState),
                     modifier = Modifier
                         .fillMaxSize()
                         .semantics {
@@ -330,7 +328,13 @@ fun SerieeApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier)
+                            .then(
+                                when {
+                                    p.isMetro -> Modifier.metroTurnstile(pagerState, page)
+                                    p.isNeoBrutalist -> Modifier.crispSlide(pagerState, page)
+                                    else -> Modifier.depthGlide(pagerState, page)
+                                }
+                            )
                     ) {
                         when (page) {
                             0 -> ProgressScreen(
