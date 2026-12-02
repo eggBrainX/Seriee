@@ -48,6 +48,12 @@ dialog is generated from the `changelog_*` strings in
   follow the app's current theme and refresh together with the existing
   Watching widget. The Weekly Goal widget is backed by a new **weekly episode
   goal** stepper on the Progress screen (default 12 episodes).
+- **Compact Progress header**: the weekly episode goal now lives inside the
+  streak card instead of its own card, with a caption and slim bar showing
+  how many episodes you have watched this week, and the search field, status
+  filter and progress lock share one sticky row — search collapses to a
+  button that expands into the full field when tapped, and the lock button
+  fills with the accent colour while progress is locked.
 
 ### Fixed
 
