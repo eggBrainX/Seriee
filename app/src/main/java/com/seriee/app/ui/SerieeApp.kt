@@ -215,7 +215,6 @@ fun SerieeApp(
     // iOS-motion phase 2: the pager's non-Metro parallax is off when the
     // user asked for reduced transparency or turned system animations off.
     // (Metro never uses it — the turnstile is Metro's page effect.)
-    val pagerParallaxEnabled = rememberMotionEnabled() && !vm.reduceTransparency
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
 
@@ -370,8 +369,7 @@ fun SerieeApp(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (p.isMetro) Modifier.metroTurnstile(pagerState, page)
-                                else Modifier.pagerParallax(pagerState, page, pagerParallaxEnabled)
+                                if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier
                             )
                     ) {
                         when (page) {
@@ -1077,33 +1075,14 @@ private fun SerieeTopBar(
 }
 
 /**
- * iOS-motion phase 2: subtle parallax for pager pages in non-Metro themes.
- * While the pager moves, the page being left (the settled page) lags behind
- * the swipe — it drifts up to 18% of its width against the travel direction
- * and fades down to 0.85 — while the incoming page is left completely
- * untouched, so it feels like it slides over the old one. No rotation.
- * Draw-phase only: all pager state is read inside the graphicsLayer lambda,
- * the same pattern as [metroTurnstile]. When [enabled] is false (reduced
- * transparency requested, or system animations off) this is a no-op.
+ * iOS-motion phase 2 added a parallax drift + fade for the outgoing pager
+ * page here. It was REMOVED after on-device review (2026-12-02): Seriee's
+ * pages have transparent backgrounds (the app backdrop sits behind the
+ * pager), so the shifted, semi-transparent outgoing page overlapped the
+ * incoming page and produced a double-exposure/ghosting effect, and the
+ * full-screen alpha layer cost frames during fast swipes. The spring
+ * fling behaviour on the pager remains; pages now slide plainly.
  */
-private fun Modifier.pagerParallax(
-    pagerState: PagerState,
-    page: Int,
-    enabled: Boolean
-): Modifier {
-    if (!enabled) return this
-    return graphicsLayer {
-        // Only the outgoing (settled) page gets the effect; the incoming
-        // page and every other page render normally.
-        if (page == pagerState.settledPage) {
-            // 0 while this page is settled, ±1 once it has fully left.
-            val offset = ((pagerState.currentPage - page) +
-                pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
-            translationX = offset * size.width * 0.18f
-            alpha = 1f - abs(offset) * 0.15f
-        }
-    }
-}
 
 /**
  * Reports only [fraction] of the content's natural width (measured unbounded),
