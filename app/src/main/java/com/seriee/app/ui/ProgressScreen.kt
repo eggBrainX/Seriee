@@ -107,7 +107,9 @@ fun ProgressScreen(
     val snackbarScope = rememberCoroutineScope()
     val progressUpdatedMessage = stringResource(R.string.progress_updated)
     val undoLabel = stringResource(R.string.undo)
+    val stepTick = rememberDebouncedTick()
     val onStep: (MediaItem, Boolean) -> Unit = { item, isIncrement ->
+        stepTick()
         if (isIncrement) onIncrement(item.id) else onDecrement(item.id)
         snackbarScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -862,9 +864,11 @@ private fun WeeklyGoalRow() {
             .border(1.dp, p.border, shape)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     }
+    val stepTick = rememberDebouncedTick()
     fun update(next: Int) {
         val clamped = next.coerceIn(1, 99)
         if (clamped == goal) return
+        stepTick()
         goal = clamped
         SerieeRepository(context).saveWeeklyGoal(clamped)
         WeeklyGoalWidgetProvider().notifyChanged(context)

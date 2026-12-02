@@ -1,7 +1,11 @@
 package com.seriee.app.ui
 
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -11,8 +15,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +28,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,19 +39,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,10 +71,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -70,10 +86,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 import com.seriee.app.data.WatchStatus
+import kotlinx.coroutines.launch
 
 object SerieeType {
     val display = androidx.compose.ui.text.TextStyle(
@@ -145,11 +166,37 @@ object MotionTokens {
     /** Popup dialogs. */
     val DialogPop = spring<Float>(dampingRatio = 0.75f, stiffness = 500f)
 
+    /** Toggle/switch/chip selection: fast, with a slight overshoot. */
+    val Snappy = spring<Float>(dampingRatio = 0.80f, stiffness = 700f)
+
+    /** Dismiss/exit: no bounce, deliberately faster than the entrance. */
+    val Exit = spring<Float>(dampingRatio = 1.0f, stiffness = 600f)
+
+    /** After a drag is released: follows the finger's velocity. */
+    val Release = spring<Float>(dampingRatio = 0.85f, stiffness = 300f)
+
     fun <T> standard(): SpringSpec<T> = spring(dampingRatio = 0.825f, stiffness = 130.5f)
     fun <T> heroCard(): SpringSpec<T> = spring(dampingRatio = 0.70f, stiffness = 157.9f)
     fun <T> sheetPresent(): SpringSpec<T> = spring(dampingRatio = 0.86f, stiffness = 380f)
     fun <T> dialogPop(): SpringSpec<T> = spring(dampingRatio = 0.75f, stiffness = 500f)
+    fun <T> snappy(): SpringSpec<T> = spring(dampingRatio = 0.80f, stiffness = 700f)
+    fun <T> exit(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 600f)
+    fun <T> release(): SpringSpec<T> = spring(dampingRatio = 0.85f, stiffness = 300f)
 }
+
+/** True when the user has NOT turned off system animations. Read once, in composition. */
+@Composable
+fun rememberMotionEnabled(): Boolean {
+    val ctx = LocalContext.current
+    return remember {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+    }
+}
+
+/** Pick the given spec, or snap() when system animations are off. */
+@Composable
+fun <T> motion(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    if (rememberMotionEnabled()) spec else snap()
 
 object SerieeMotion {
     const val quick = 160
@@ -207,6 +254,246 @@ fun Modifier.pressScale(
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/**
+ * Press feedback for text-only / background-less buttons (the iOS text-button
+ * behaviour): dims toward [pressedAlpha] while pressed instead of scaling.
+ * Draw-phase only (graphicsLayer), mirroring [pressScale].
+ */
+@Composable
+fun Modifier.pressDim(
+    interactionSource: MutableInteractionSource,
+    pressedAlpha: Float = 0.7f
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed) pressedAlpha else 1f,
+        animationSpec = motion(MotionTokens.Snappy),
+        label = "pressDim"
+    )
+    return this.graphicsLayer {
+        this.alpha = alpha
+    }
+}
+
+/**
+ * Light selection tick ([HapticFeedbackType.TextHandleMove]) debounced to at
+ * most one per 60 ms, for toggles, chips/segments, steppers and star ratings.
+ * Returns the trigger lambda; call it from the selection/press handler only,
+ * never from a scroll callback.
+ */
+@Composable
+fun rememberDebouncedTick(): () -> Unit {
+    val haptic = LocalHapticFeedback.current
+    var lastTickMs by remember { mutableLongStateOf(0L) }
+    return {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTickMs >= 60L) {
+            lastTickMs = now
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+}
+
+/**
+ * [DropdownMenu] with an iOS context-menu pop: the content scales 0.85 -> 1
+ * while fading in with [MotionTokens.MenuPop], its transform origin at the
+ * top centre, toward the anchor that opened it. Material 3 runs its own
+ * popup animation on the menu surface and exposes no way to disable it, so
+ * the pop is applied to the content and the two overlap into one quick pop.
+ *
+ * Neo-Brutalism keeps its tegas character: the overshooting MenuPop is
+ * swapped for the critically damped [MotionTokens.Exit]. With system
+ * animations off, the content snaps in. Every shape/colour/elevation/border
+ * parameter is forwarded to [DropdownMenu] untouched.
+ */
+@Composable
+fun SerieeDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset(0.dp, 0.dp),
+    scrollState: ScrollState = rememberScrollState(),
+    properties: PopupProperties = PopupProperties(focusable = true),
+    shape: Shape,
+    containerColor: Color,
+    tonalElevation: Dp,
+    shadowElevation: Dp,
+    border: BorderStroke?,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        offset = offset,
+        scrollState = scrollState,
+        properties = properties,
+        shape = shape,
+        containerColor = containerColor,
+        tonalElevation = tonalElevation,
+        shadowElevation = shadowElevation,
+        border = border
+    ) {
+        SerieeMenuPopContent(content)
+    }
+}
+
+/**
+ * Same pop as [SerieeDropdownMenu], but keeps Material's default menu
+ * surface styling (for call sites that never customised it).
+ */
+@Composable
+fun SerieeDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier
+    ) {
+        SerieeMenuPopContent(content)
+    }
+}
+
+@Composable
+private fun SerieeMenuPopContent(content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    val motionOn = rememberMotionEnabled()
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = when {
+                !motionOn -> snap()
+                p.isNeoBrutalist -> MotionTokens.Exit
+                else -> MotionTokens.MenuPop
+            }
+        )
+    }
+    Column(
+        Modifier.graphicsLayer {
+            val t = progress.value
+            scaleX = 0.85f + 0.15f * t
+            scaleY = 0.85f + 0.15f * t
+            alpha = t
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        }
+    ) {
+        content()
+    }
+}
+
+/**
+ * Staggered fade for dropdown menu items: item [index] fades in 20 ms after
+ * the previous one, capped at 6 items, iOS context-menu style. Alpha only,
+ * so it costs no layout. Menu content composes fresh on every open, which
+ * replays the cascade.
+ */
+@Composable
+fun Modifier.menuItemEntrance(index: Int): Modifier {
+    val motionOn = rememberMotionEnabled()
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = if (motionOn) {
+            tween(
+                durationMillis = 140,
+                delayMillis = index.coerceAtMost(5) * 20,
+                easing = SerieeMotion.StandardEasing
+            )
+        } else {
+            snap()
+        },
+        label = "menuItemEntrance"
+    )
+    return this.graphicsLayer {
+        this.alpha = alpha
+    }
+}
+
+/**
+ * A [Dialog] with an iOS-style entrance and exit: the content scales
+ * 0.92 -> 1 while fading in with [MotionTokens.DialogPop], and on dismiss
+ * it plays the [MotionTokens.Exit] animation BEFORE the dialog actually
+ * closes, so back/scrim dismissals never vanish mid-frame.
+ *
+ * Two usage shapes:
+ * - Self-managed ([visible] left at its default true): compose it exactly
+ *   where a raw [Dialog] used to be. Dismiss requests are intercepted, and
+ *   [content] receives a `dismiss` lambda for its own close buttons that
+ *   runs the same animated exit before [onDismissRequest] fires.
+ * - State-driven ([visible] bound to external state): flipping [visible] to
+ *   false plays the exit before the dialog leaves composition.
+ *
+ * Neo-Brutalism stays tegas: its entrance uses the critically damped
+ * [MotionTokens.Exit] instead of the overshooting DialogPop. With system
+ * animations off, both directions snap.
+ */
+@Composable
+fun SerieeDialogTransition(
+    visible: Boolean = true,
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable (dismiss: () -> Unit) -> Unit
+) {
+    val p = LocalPalette.current
+    val motionOn = rememberMotionEnabled()
+    val enterSpec: FiniteAnimationSpec<Float> = when {
+        !motionOn -> snap()
+        p.isNeoBrutalist -> MotionTokens.Exit
+        else -> MotionTokens.DialogPop
+    }
+    val exitSpec: FiniteAnimationSpec<Float> = if (motionOn) MotionTokens.Exit else snap()
+
+    var composed by remember { mutableStateOf(visible) }
+    var dismissing by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    val dismiss: () -> Unit = {
+        if (!dismissing && composed) {
+            dismissing = true
+            scope.launch {
+                progress.animateTo(0f, animationSpec = exitSpec)
+                composed = false
+                onDismissRequest()
+            }
+        }
+    }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            dismissing = false
+            composed = true
+            progress.animateTo(1f, animationSpec = enterSpec)
+        } else if (composed && !dismissing) {
+            dismissing = true
+            progress.animateTo(0f, animationSpec = exitSpec)
+            composed = false
+        }
+    }
+
+    if (composed) {
+        Dialog(onDismissRequest = dismiss, properties = properties) {
+            Box(
+                Modifier.graphicsLayer {
+                    val t = progress.value
+                    val settle = 0.92f + 0.08f * t
+                    scaleX = settle
+                    scaleY = settle
+                    alpha = t
+                }
+            ) {
+                content(dismiss)
+            }
+        }
     }
 }
 
@@ -906,6 +1193,7 @@ fun SegmentedTabs(
 ) {
     val p = LocalPalette.current
     if (labels.isEmpty()) return
+    val tick = rememberDebouncedTick()
     val animatedIndex by animateFloatAsState(
         targetValue = selected.coerceIn(0, labels.lastIndex).toFloat(),
         animationSpec = SerieeMotion.SleekSpring,
@@ -960,7 +1248,10 @@ fun SegmentedTabs(
                             .weight(1f)
                             .height(34.dp)
                             .clip(pillShape)
-                            .selectable(selected = active, role = Role.Tab) { onSelect(index) },
+                            .selectable(selected = active, role = Role.Tab) {
+                                if (index != selected) tick()
+                                onSelect(index)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1022,17 +1313,22 @@ fun SegmentedTabs(
                     animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
                     label = "segText_$index"
                 )
+                val tabInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(36.dp)
                         .clip(SerieeShape.pill)
+                        .pressScale(tabInteraction, pressedScale = 0.94f)
                         .selectable(
                             selected = active,
                             role = Role.Tab,
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = tabInteraction,
                             indication = null
-                        ) { onSelect(index) },
+                        ) {
+                            if (index != selected) tick()
+                            onSelect(index)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

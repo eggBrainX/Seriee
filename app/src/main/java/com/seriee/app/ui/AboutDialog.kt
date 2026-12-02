@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.seriee.app.R
 
@@ -52,10 +51,10 @@ fun AboutDialog(
 ) {
     val p = LocalPalette.current
 
-    Dialog(
+    SerieeDialogTransition(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { dismiss ->
         val innerContent: @Composable () -> Unit = {
             LiquidSheetHost {
                 Column(
@@ -105,7 +104,7 @@ fun AboutDialog(
                         }
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
-                                onClick = onDismiss,
+                                onClick = dismiss,
                                 role = Role.Button,
                                 backgroundColor = NeoBrutalistColors.OffWhite,
                                 borderColor = p.border,
@@ -129,7 +128,7 @@ fun AboutDialog(
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(p.chip)
-                                    .clickable(onClick = onDismiss),
+                                    .clickable(onClick = dismiss),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -183,7 +182,7 @@ fun AboutDialog(
 
                     PrimaryButton(
                         text = stringResource(R.string.about_close),
-                        onClick = onDismiss
+                        onClick = dismiss
                     )
                 }
             }

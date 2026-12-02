@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -120,9 +119,10 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
 @Composable
 fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val tick = rememberDebouncedTick()
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
-            onClick = onClick,
+            onClick = { tick(); onClick() },
             role = Role.Tab,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
@@ -189,7 +189,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
-                onClick = onClick
+                onClick = { tick(); onClick() }
             )
             .padding(horizontal = 13.dp, vertical = 7.dp)
     ) {
@@ -476,7 +476,7 @@ fun <T> DropdownField(
                     )
                 }
             }
-            DropdownMenu(
+            SerieeDropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
@@ -485,8 +485,9 @@ fun <T> DropdownField(
                 shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { index, option ->
                     DropdownMenuItem(
+                        modifier = Modifier.menuItemEntrance(index),
                         text = {
                             Text(
                                 option.second,
@@ -516,6 +517,7 @@ fun StarRatingBar(
     labelBelow: Boolean = false
 ) {
     val p = LocalPalette.current
+    val tick = rememberDebouncedTick()
     val starColor = p.star
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
@@ -555,6 +557,7 @@ fun StarRatingBar(
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 val newRating = if (rating == i) 0 else i
+                                tick()
                                 onRatingChange(newRating)
                             }
                         },

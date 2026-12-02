@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -95,7 +94,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.fragment.app.FragmentActivity
@@ -191,7 +189,7 @@ fun SerieeThemeMenu(
         LocalConfiguration.current.screenHeightDp.dp * 0.72f
     ).coerceAtLeast(120.dp)
 
-    DropdownMenu(
+    SerieeDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(24.dp),
@@ -330,11 +328,11 @@ fun SerieeOverflowMenu(
         if (page == MenuPage.Root) onDismiss() else page = MenuPage.Root
     }
 
-    if (expanded) {
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+    SerieeDialogTransition(
+        visible = expanded,
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
             // Back presses are delivered to the popup's own window, so the same
             // handler is registered inside the dialog too: on the Language page
             // back returns to Root before the popup closes.
@@ -532,7 +530,6 @@ fun SerieeOverflowMenu(
         }
                 }
             }
-        }
     }
 }
 
@@ -872,10 +869,15 @@ internal fun SwitchRow(
     switchHandlesClick: Boolean = true
 ) {
     val p = LocalPalette.current
+    val tick = rememberDebouncedTick()
+    val onToggle: (Boolean) -> Unit = { value ->
+        tick()
+        onCheckedChange(value)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable { onToggle(!checked) }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -891,7 +893,7 @@ internal fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = if (switchHandlesClick) onCheckedChange else null,
+            onCheckedChange = if (switchHandlesClick) onToggle else null,
             colors = if (p.isNeoBrutalist) {
                 SwitchDefaults.colors(
                     checkedThumbColor = NeoBrutalistColors.Black,

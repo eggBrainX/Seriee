@@ -36,7 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.seriee.app.R
 
@@ -53,10 +52,10 @@ fun ChangelogDialog(
     // array, so the dialog and the GitHub release can never drift apart.
     val items = stringArrayResource(R.array.changelog_current).toList()
 
-    Dialog(
+    SerieeDialogTransition(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { dismiss ->
         val innerContent: @Composable () -> Unit = {
             LiquidSheetHost {
                 Column(
@@ -99,7 +98,7 @@ fun ChangelogDialog(
                         }
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
-                                onClick = onDismiss,
+                                onClick = dismiss,
                                 role = Role.Button,
                                 backgroundColor = NeoBrutalistColors.OffWhite,
                                 borderColor = p.border,
@@ -123,7 +122,7 @@ fun ChangelogDialog(
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(p.chip)
-                                    .clickable(onClick = onDismiss),
+                                    .clickable(onClick = dismiss),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -200,7 +199,7 @@ fun ChangelogDialog(
 
                     PrimaryButton(
                         text = stringResource(R.string.changelog_got_it),
-                        onClick = onDismiss
+                        onClick = dismiss
                     )
                 }
             }

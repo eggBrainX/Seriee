@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -611,9 +610,10 @@ private fun QuickStatusMenu(
     onDismiss: () -> Unit
 ) {
     if (onQuickStatus == null) return
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        WatchStatus.entries.forEach { status ->
+    SerieeDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        WatchStatus.entries.forEachIndexed { index, status ->
             DropdownMenuItem(
+                modifier = Modifier.menuItemEntrance(index),
                 text = { Text(stringResource(status.labelRes)) },
                 onClick = {
                     onQuickStatus(item, status)

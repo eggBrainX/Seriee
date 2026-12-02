@@ -76,7 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.seriee.app.R
@@ -160,10 +159,10 @@ fun ThemeStudioDialog(
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    Dialog(
+    SerieeDialogTransition(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
+    ) { dismiss ->
         Box(Modifier.fillMaxSize()) {
             SerieeBackground(p)
             Column(
@@ -172,7 +171,7 @@ fun ThemeStudioDialog(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                StudioHeader(onClose = onDismiss)
+                StudioHeader(onClose = dismiss)
                 Column(
                     Modifier
                         .weight(1f)

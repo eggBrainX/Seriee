@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -94,7 +95,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -619,6 +619,7 @@ fun DetailDialog(
                     // toggle appears only when the text actually overflows.
                     var descriptionExpanded by remember(item.id, item.description) { mutableStateOf(false) }
                     var descriptionOverflows by remember(item.id, item.description) { mutableStateOf(false) }
+                    val descriptionInteraction = remember { MutableInteractionSource() }
                     Text(
                         item.description,
                         fontSize = 12.sp, color = p.text, lineHeight = 17.sp,
@@ -640,7 +641,11 @@ fun DetailDialog(
                             color = p.primary,
                             modifier = Modifier
                                 .padding(top = 4.dp)
-                                .clickable { descriptionExpanded = !descriptionExpanded }
+                                .pressDim(descriptionInteraction)
+                                .clickable(
+                                    interactionSource = descriptionInteraction,
+                                    indication = null
+                                ) { descriptionExpanded = !descriptionExpanded }
                         )
                     }
                 }
@@ -1742,14 +1747,14 @@ fun DetailDialog(
     // Poster preview: tapping the header poster shows it large; tap
     // the image or the close button (or press back) to dismiss.
     if (posterPreviewOpen) {
-        Dialog(onDismissRequest = { posterPreviewOpen = false }) {
+        SerieeDialogTransition(onDismissRequest = { posterPreviewOpen = false }) { dismiss ->
             Box(Modifier.fillMaxWidth(0.92f)) {
                 Poster(
                     item.poster,
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.7f)
-                        .clickable { posterPreviewOpen = false }
+                        .clickable { dismiss() }
                 )
                 Box(
                     Modifier
@@ -1758,7 +1763,7 @@ fun DetailDialog(
                         .size(32.dp)
                         .clip(RoundedCornerShape(50))
                         .background(p.chip)
-                        .clickable { posterPreviewOpen = false },
+                        .clickable { dismiss() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -2034,6 +2039,7 @@ private fun PosterRatingStars(
     onRatingChange: ((Int) -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    val tick = rememberDebouncedTick()
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
         4 -> stringResource(R.string.rating_great)
@@ -2064,6 +2070,7 @@ private fun PosterRatingStars(
                         )
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
+                                tick()
                                 onRatingChange(if (rating == i) 0 else i)
                             }
                         },
