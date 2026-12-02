@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +86,7 @@ import com.seriee.app.widget.SerieeWidgetProvider
 import com.seriee.app.widget.WeeklyGoalWidgetProvider
 import com.seriee.app.widget.WidgetData
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProgressScreen(
     list: List<MediaItem>,
@@ -249,7 +251,7 @@ fun ProgressScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val pillShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 50)
+                        val pillShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 50.dp)
                         val pillStyle = if (p.isNeoBrutalist) {
                             Modifier.neoBrutalist(
                                 backgroundColor = p.card,
