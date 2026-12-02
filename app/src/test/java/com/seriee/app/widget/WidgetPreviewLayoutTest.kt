@@ -34,9 +34,10 @@ class WidgetPreviewLayoutTest {
 
         previewLayouts.forEach { (name, layoutRes) ->
             val inflater = LayoutInflater.from(context).cloneInContext(context)
+            // Same filter AppWidgetHostView installs before inflating a widget
+            // preview: annotation-only, with no assignability fallback.
             inflater.setFilter { clazz ->
-                clazz.isAnnotationPresent(RemoteViews.RemoteView::class.java) ||
-                    RemoteViews::class.java.isAssignableFrom(clazz)
+                clazz.isAnnotationPresent(RemoteViews.RemoteView::class.java)
             }
             try {
                 inflater.inflate(layoutRes, null, false)
