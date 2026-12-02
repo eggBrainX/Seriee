@@ -4,7 +4,10 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.widget.RemoteViews
+import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.R
 import kotlin.random.Random
@@ -53,6 +56,18 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
                             ?: plan.firstOrNull { it.id == current }
                         writePick(appContext, appWidgetId, next?.id)
                         manager.updateAppWidget(appWidgetId, render(appContext, manager, appWidgetId, snapshot))
+                        // With fewer than two candidates the re-roll can only keep
+                        // the current title, so tell the user why nothing changed.
+                        if (plan.size < 2) {
+                            val message = if (plan.isEmpty()) {
+                                R.string.widget_random_empty
+                            } else {
+                                R.string.widget_random_only_one
+                            }
+                            Handler(Looper.getMainLooper()).post {
+                                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }.onFailure { err ->
                         com.seriee.app.debug.AppLogger.w("Widget", "Random pick re-roll failed", err)
                     }
@@ -101,7 +116,13 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
             accentBitmap(palette, dpPx(context, 160f), dpPx(context, 36f), renderDensity(context)),
         )
         views.setOnClickPendingIntent(R.id.random_content, detailPendingIntent(context, pick.id))
-        views.setOnClickPendingIntent(R.id.random_roll, rerollPendingIntent(context, appWidgetId))
+        // Attach the re-roll to the button and both of its children: some
+        // launchers deliver the tap to the topmost child, so one target alone
+        // can swallow the press and the dice appears dead.
+        val reroll = rerollPendingIntent(context, appWidgetId)
+        views.setOnClickPendingIntent(R.id.random_roll, reroll)
+        views.setOnClickPendingIntent(R.id.random_roll_bg, reroll)
+        views.setOnClickPendingIntent(R.id.random_roll_text, reroll)
         views.setContentDescription(R.id.random_roll, context.getString(R.string.widget_random_roll))
         return views
     }

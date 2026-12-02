@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static sample shown in the widget picker; real widgets are themed at runtime. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="10dp"
+    tools:ignore="HardcodedText">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/widget_stats_title"
+            android:textColor="@color/widget_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="1-day streak"
+            android:textColor="@color/widget_text_muted"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="bottom"
+        android:orientation="horizontal"
+        android:paddingTop="6dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="4 episodes"
+            android:textColor="@color/widget_text"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:paddingBottom="2dp"
+            android:text="1 h 36 m watched"
+            android:textColor="@color/widget_text_muted"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="10dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="4dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_accent" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="8dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="4dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="16dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="6dp"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@color/widget_row" />
+    </LinearLayout>
+</LinearLayout>
