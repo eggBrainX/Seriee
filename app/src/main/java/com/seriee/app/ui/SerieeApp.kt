@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -210,6 +211,12 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+
+    // Far tab jumps land instantly (see goToTab); this fade keeps the
+    // landing from feeling abrupt — the target page fades in with a
+    // slight settle instead of popping in fully formed.
+    val jumpFade = remember { Animatable(1f) }
+    var farJumpPage by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
 
@@ -260,10 +267,15 @@ fun SerieeApp(
             // Far jumps (more than one tab away) skip the slide animation:
             // an animated scroll composes every intermediate page on the
             // way (poster grid, insights stats, calendar) only to discard
-            // it again on arrival, which drops frames and stutters.
-            // Adjacent taps keep the standard slide.
+            // it again on arrival, which drops frames and stutters. The
+            // instant landing is softened by the jumpFade fade-in on the
+            // target page. Adjacent taps keep the standard slide.
             if (abs(index - pagerState.currentPage) > 1) {
+                farJumpPage = index
+                jumpFade.snapTo(0f)
                 pagerState.scrollToPage(index)
+                jumpFade.animateTo(1f, animationSpec = tween(durationMillis = 220))
+                farJumpPage = -1
             } else {
                 pagerState.animateScrollToPage(
                     page = index,
@@ -339,6 +351,14 @@ fun SerieeApp(
                     Box(
                         Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                if (page == farJumpPage) {
+                                    alpha = jumpFade.value
+                                    val settle = 0.98f + 0.02f * jumpFade.value
+                                    scaleX = settle
+                                    scaleY = settle
+                                }
+                            }
                             .then(if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier)
                     ) {
                         when (page) {
