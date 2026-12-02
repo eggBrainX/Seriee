@@ -386,30 +386,34 @@ fun DetailDialog(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (item.type == MediaType.Movie) {
-                                        stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
-                                    } else {
-                                        stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
-                                    },
-                                    fontSize = 12.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = p.text
-                                )
-                                if (item.type == MediaType.Series) {
-                                    val active = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
-                                    if (active != null) {
-                                        Text(
-                                            stringResource(R.string.season_format, active.number),
-                                            fontSize = 12.sp,
-                                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                            color = p.muted
-                                        )
-                                    }
+                        // The alarm pill is 180dp wide while the title
+                        // column can be narrower than that on phones with a
+                        // large poster. Keep the pill on its own right-aligned
+                        // line; a shared Row used to leave the episode label a
+                        // few dp and wrap it one character per line.
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                if (item.type == MediaType.Movie) {
+                                    stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
+                                } else {
+                                    stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
+                                },
+                                fontSize = 12.sp,
+                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
+                                color = p.text,
+                                maxLines = 1
+                            )
+                            if (item.type == MediaType.Series) {
+                                val active = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
+                                if (active != null) {
+                                    Text(
+                                        stringResource(R.string.season_format, active.number),
+                                        fontSize = 12.sp,
+                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                                        color = p.muted
+                                    )
                                 }
                             }
                             // Release schedule & reminder entry point: the
@@ -436,11 +440,12 @@ fun DetailDialog(
                                         }
                                     }
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
+                                        .align(Alignment.End)
                                         .width(180.dp)
                                         .clip(RoundedCornerShape(50))
                                         .background(

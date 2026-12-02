@@ -8,6 +8,8 @@
     <color name="widget_surface">#FFF8E7</color>
     <color name="widget_row">#FFFFFF</color>
     <color name="widget_accent">#FFD60A</color>
+    <!-- Representative palette primary for static picker previews. -->
+    <color name="widget_primary">#3B82F6</color>
     <color name="widget_border">#121212</color>
     <color name="widget_text">#121212</color>
     <color name="widget_text_muted">#5A5A5A</color>

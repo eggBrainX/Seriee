@@ -53,7 +53,7 @@ class WeeklyGoalWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.goal_status, palette.primary.toArgb())
         views.setImageViewBitmap(
             R.id.goal_ring,
-            drawRing(progress.percent, palette, dpPx(context, 84f)),
+            drawRing(progress.percent, palette, dpPx(context, 60f)),
         )
         views.setTextViewText(R.id.goal_percent, "${progress.percent}%")
         views.setTextViewText(
