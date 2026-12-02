@@ -1,10 +1,12 @@
 package com.seriee.app.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -131,7 +134,14 @@ fun DetailDialog(
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
-    onUpdateStatus: ((WatchStatus) -> Unit)? = null
+    onUpdateStatus: ((WatchStatus) -> Unit)? = null,
+    // Phase 4 experiment: render in an in-tree overlay instead of the
+    // ModalBottomSheet (see HeroDetailExperiment in DesignSystem.kt).
+    hostInTree: Boolean = false,
+    // Phase 4: invoked the moment an overlay dismissal starts, before
+    // the exit animation runs, so the source card poster can take its
+    // shared-element visibility back in time for the return flight.
+    onDismissStarted: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -196,18 +206,54 @@ fun DetailDialog(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(
-            topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
-            topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
-        ),
-        containerColor = if (p.isGlass) p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f) else p.surface,
-        tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
-        dragHandle = { SheetDragHandle() }
-    ) {
+    // ---- Phase 4 hero experiment --------------------------------------
+    // With hostInTree, the SAME content below is rendered by an in-tree
+    // overlay instead of the ModalBottomSheet: a sheet lives in a
+    // separate window, which a shared element cannot cross. The overlay
+    // replicates the sheet's scrim, shape and colours and slides with
+    // overlayProgress; dismissals animate out before onDismiss fires.
+    var exiting by remember { mutableStateOf(false) }
+    val dismissScope = rememberCoroutineScope()
+    val overlayProgress = remember { Animatable(0f) }
+    val overlayEnterSpec = motion(
+        if (p.isNeoBrutalist) MotionTokens.Exit else MotionTokens.SheetPresent
+    )
+    val overlayExitSpec = motion(MotionTokens.Exit)
+    LaunchedEffect(hostInTree) {
+        if (hostInTree) overlayProgress.animateTo(1f, overlayEnterSpec)
+    }
+    val animatedDismiss: () -> Unit = {
+        if (!exiting) {
+            exiting = true
+            onDismissStarted?.invoke()
+            dismissScope.launch {
+                overlayProgress.animateTo(0f, overlayExitSpec)
+                onDismiss()
+            }
+        }
+    }
+    // The sheet host settles its content against the sheet state; the
+    // overlay host moves the whole container instead, so no settle.
+    val settleModifier = if (hostInTree) Modifier else Modifier.sheetContentSettle(sheetState)
+    // The header poster's shared element — overlay host only. In sheet
+    // mode this stays a plain Modifier: nothing may register a shared
+    // element inside the sheet window.
+    val heroPosterModifier =
+        if (hostInTree) Modifier.heroPoster(item.id, visible = !exiting) else Modifier
+    val detailSheetShape = RoundedCornerShape(
+        topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
+        topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
+    )
+    val detailSheetContainerColor =
+        if (p.isGlass) p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f) else p.surface
+
+    // Phase 4: the sheet body is defined once, as a lambda, so the
+    // experimental in-tree overlay host (below) can render the exact
+    // same content. The lambda's onDismiss parameter shadows the outer
+    // one: dismiss calls inside the body go to whichever entry point the
+    // active host passed in — the raw callback for the sheet, the
+    // animated dismiss for the overlay. The body itself is unchanged.
+    val detailContent: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
         LiquidSheetHost {
             Column(
                 Modifier
@@ -216,7 +262,7 @@ fun DetailDialog(
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp)
-                    .sheetContentSettle(sheetState)
+                    .then(settleModifier)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (p.isNeoBrutalist) {
@@ -280,6 +326,7 @@ fun DetailDialog(
                             item.poster,
                             Modifier
                                 .size(width = 112.dp, height = 144.dp)
+                                .then(heroPosterModifier)
                                 .clickable { posterPreviewOpen = true }
                         )
                         Spacer(Modifier.height(8.dp))
@@ -1261,6 +1308,54 @@ fun DetailDialog(
                     }
                 }
             }
+        }
+    }
+
+    if (hostInTree) {
+        // Phase 4 overlay host: scrim + bottom-anchored sheet surface,
+        // rendered in-tree so the header poster can be a shared element.
+        // Back press and scrim taps take the animated dismiss, like the
+        // sheet. There is deliberately no drag-to-dismiss here — the
+        // sheet keeps that alone (experiment limitation).
+        BackHandler(enabled = !exiting) { animatedDismiss() }
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = overlayProgress.value }
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(enabled = !exiting) { animatedDismiss() }
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = (1f - overlayProgress.value) * size.height
+                    }
+                    .clip(detailSheetShape)
+                    .background(detailSheetContainerColor)
+            ) {
+                Column {
+                    Box(
+                        Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) { SheetDragHandle() }
+                    detailContent(animatedDismiss)
+                }
+            }
+        }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            shape = detailSheetShape,
+            containerColor = detailSheetContainerColor,
+            tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
+            scrimColor = Color.Black.copy(alpha = 0.55f),
+            dragHandle = { SheetDragHandle() }
+        ) {
+            detailContent(onDismiss)
         }
     }
 

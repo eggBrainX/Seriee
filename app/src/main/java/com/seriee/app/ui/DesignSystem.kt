@@ -4,6 +4,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animate
@@ -62,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -219,6 +223,72 @@ fun rememberMotionEnabled(): Boolean {
 @Composable
 fun <T> motion(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
     if (rememberMotionEnabled()) spec else snap()
+
+// ---------------------------------------------------------------------------
+// Phase 4 EXPERIMENT: poster hero transitions (card -> Detail).
+//
+// THE SWITCH: [HeroDetailExperiment.enabled]. While it is false, Detail
+// keeps its ModalBottomSheet host, no shared elements are
+// registered anywhere, and this whole section is inert. Turning it on makes
+// SerieeApp root a SharedTransitionLayout, hands Detail an in-tree overlay
+// host (a ModalBottomSheet lives in a separate window, which shared
+// elements cannot cross), and lets card posters fly to the Detail poster.
+//
+// The scope reaches the deep card composables through a composition local
+// because animation 1.7.2 has no LocalSharedTransitionScope of its own and
+// threading the scope through every screen/card signature would be far
+// more invasive. Same reasoning for the open-detail id, which drives the
+// caller-managed visibility of the card posters.
+// ---------------------------------------------------------------------------
+
+/** Phase 4 experiment switch. See the block comment above. Enabled on the
+ * feature/ios-motion-phase4 experiment branch so the hero flight can be
+ * evaluated on device; set to false to return Detail to its sheet host. */
+object HeroDetailExperiment {
+    var enabled = true
+}
+
+/** The app's [SharedTransitionScope], provided by SerieeApp (Phase 4). */
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+
+/**
+ * Id of the item whose Detail is open, or null. Provided by SerieeApp;
+ * only non-null while the Phase 4 experiment is enabled. Card posters use
+ * it to hand their visibility to the Detail poster (and back).
+ */
+val LocalOpenDetailId = compositionLocalOf<String?> { null }
+
+/**
+ * Phase 4: tags a poster as the shared element for item [itemId] (key
+ * "poster-<itemId>") using caller-managed visibility, so it can live in
+ * pager pages and lazy lists that have no AnimatedVisibilityScope.
+ *
+ * Returns the receiver unchanged when the experiment is off, when no
+ * [SharedTransitionScope] is in the tree, or when system animations are
+ * off (the transition then degrades to a plain cut, per the motion
+ * rules). Neo-Brutalism gets the critically damped Exit bounds transform
+ * instead of the HeroCard spring (no overshoot, rule 5).
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.heroPoster(itemId: String, visible: Boolean): Modifier {
+    if (!HeroDetailExperiment.enabled) return this
+    val scope = LocalSharedTransitionScope.current ?: return this
+    if (!rememberMotionEnabled()) return this
+    val p = LocalPalette.current
+    val state = with(scope) { rememberSharedContentState(key = "poster-$itemId") }
+    val boundsTransform = BoundsTransform { _, _ ->
+        if (p.isNeoBrutalist) MotionTokens.exit() else MotionTokens.heroCard()
+    }
+    return with(scope) {
+        sharedElementWithCallerManagedVisibility(
+            sharedContentState = state,
+            visible = visible,
+            boundsTransform = boundsTransform
+        )
+    }
+}
 
 object SerieeMotion {
     const val quick = 160

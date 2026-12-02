@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -66,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +128,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SerieeApp(
     vm: SerieeViewModel,
@@ -142,6 +146,9 @@ fun SerieeApp(
     var showForm by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Phase 4: true while an overlay Detail dismissal is animating out;
+    // hands the card poster's shared-element visibility back early.
+    var heroDismissing by remember { mutableStateOf(false) }
     var showBackupRestore by rememberSaveable { mutableStateOf(false) }
     var showApiKeys by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -313,7 +320,11 @@ fun SerieeApp(
     // open state; specs go through motion(), so with system animations
     // off the backdrop snaps instead of animating.
     val detailPresented = detailId?.let { id -> vm.items.any { it.id == id } } ?: false
-    val sheetPresented = !appLocked && (showForm || detailPresented)
+    // Phase 4: in hero mode the Detail overlay must not also trigger
+    // the sheet backdrop shrink — the pager has to stay at layout scale
+    // while a poster is flying, or the shared bounds would skew.
+    val sheetPresented = !appLocked &&
+        (showForm || (detailPresented && !HeroDetailExperiment.enabled))
     val sheetBackdropProgress by animateFloatAsState(
         targetValue = if (sheetPresented) 1f else 0f,
         animationSpec = motion(
@@ -322,316 +333,375 @@ fun SerieeApp(
         label = "sheetBackdropProgress"
     )
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val progress = sheetBackdropProgress
-                if (progress > 0f) {
-                    val scale = 1f - 0.06f * progress
-                    scaleX = scale
-                    scaleY = scale
-                    clip = true
-                    shape = RoundedCornerShape(24.dp * progress)
-                }
-            }
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            SerieeBackground(p)
-
+    // Phase 4 EXPERIMENT (hero transitions): SharedTransitionLayout roots
+    // the poster shared-element scope around the app content and the
+    // in-tree Detail overlay, and provides the scope and the open-detail
+    // id to the card posters. While HeroDetailExperiment is disabled this
+    // is inert: nothing registers a shared element, Detail keeps its
+    // ModalBottomSheet host, and the layout is a plain container.
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalSharedTransitionScope provides this,
+            LocalOpenDetailId provides if (HeroDetailExperiment.enabled && !heroDismissing) detailId else null
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .nestedScroll(scrollConnection)
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    flingBehavior = PagerDefaults.flingBehavior(
-                        state = pagerState,
-                        snapAnimationSpec = MotionTokens.standard()
-                    ),
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .semantics {
-                            customActions = listOf(
-                                CustomAccessibilityAction(nextTabLabel) {
-                                    goToTab((pagerState.currentPage + 1).coerceAtMost(4))
-                                    true
-                                },
-                                CustomAccessibilityAction(previousTabLabel) {
-                                    goToTab((pagerState.currentPage - 1).coerceAtLeast(0))
-                                    true
-                                }
-                            )
+                    .graphicsLayer {
+                        val progress = sheetBackdropProgress
+                        if (progress > 0f) {
+                            val scale = 1f - 0.06f * progress
+                            scaleX = scale
+                            scaleY = scale
+                            clip = true
+                            shape = RoundedCornerShape(24.dp * progress)
                         }
-                ) { page ->
+                    }
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SerieeBackground(p)
+
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(
-                                if (p.isMetro) Modifier.metroTurnstile(pagerState, page)
-                                else Modifier.pagerParallax(pagerState, page, pagerParallaxEnabled)
-                            )
+                            .nestedScroll(scrollConnection)
                     ) {
-                        when (page) {
-                            0 -> ProgressScreen(
-                                list = vm.items,
-                                padding = contentInsets,
-                                onOpen = { detailId = it.id },
-                                onIncrement = vm::incrementEpisode,
-                                onDecrement = vm::decrementEpisode,
-                                progressLocked = vm.progressLocked,
-                                onToggleProgressLock = vm::setProgressLocked,
-                                streakDays = vm.streakDays,
-                                bestStreak = vm.bestStreak,
-                                watchDays = vm.watchDays,
-                                onAdd = {
-                                    editingId = null
-                                    showForm = true
-                                },
-                                comingSoonTick = comingSoonTick,
-                                onComingSoonHandled = { comingSoonTick = 0 }
-                            )
-                            1 -> LibraryScreen(
-                                list = vm.items,
-                                gridView = vm.gridView,
-                                padding = contentInsets,
-                                onSetGrid = vm::setGridView,
-                                onOpen = { detailId = it.id },
-                                onPin = vm::togglePin,
-                                onUpdateRating = { item, rating ->
-                                    vm.upsert(item.copy(rating = rating))
-                                },
-                                onQuickStatus = { item, status ->
-                                    vm.updateStatus(item.id, status)
-                                },
-                                onAdd = {
-                                    editingId = null
-                                    showForm = true
+                        HorizontalPager(
+                            state = pagerState,
+                            flingBehavior = PagerDefaults.flingBehavior(
+                                state = pagerState,
+                                snapAnimationSpec = MotionTokens.standard()
+                            ),
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .semantics {
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(nextTabLabel) {
+                                            goToTab((pagerState.currentPage + 1).coerceAtMost(4))
+                                            true
+                                        },
+                                        CustomAccessibilityAction(previousTabLabel) {
+                                            goToTab((pagerState.currentPage - 1).coerceAtLeast(0))
+                                            true
+                                        }
+                                    )
+                                }
+                        ) { page ->
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (p.isMetro) Modifier.metroTurnstile(pagerState, page)
+                                        else Modifier.pagerParallax(pagerState, page, pagerParallaxEnabled)
+                                    )
+                            ) {
+                                when (page) {
+                                    0 -> ProgressScreen(
+                                        list = vm.items,
+                                        padding = contentInsets,
+                                        onOpen = { detailId = it.id },
+                                        onIncrement = vm::incrementEpisode,
+                                        onDecrement = vm::decrementEpisode,
+                                        progressLocked = vm.progressLocked,
+                                        onToggleProgressLock = vm::setProgressLocked,
+                                        streakDays = vm.streakDays,
+                                        bestStreak = vm.bestStreak,
+                                        watchDays = vm.watchDays,
+                                        onAdd = {
+                                            editingId = null
+                                            showForm = true
+                                        },
+                                        comingSoonTick = comingSoonTick,
+                                        onComingSoonHandled = { comingSoonTick = 0 }
+                                    )
+                                    1 -> LibraryScreen(
+                                        list = vm.items,
+                                        gridView = vm.gridView,
+                                        padding = contentInsets,
+                                        onSetGrid = vm::setGridView,
+                                        onOpen = { detailId = it.id },
+                                        onPin = vm::togglePin,
+                                        onUpdateRating = { item, rating ->
+                                            vm.upsert(item.copy(rating = rating))
+                                        },
+                                        onQuickStatus = { item, status ->
+                                            vm.updateStatus(item.id, status)
+                                        },
+                                        onAdd = {
+                                            editingId = null
+                                            showForm = true
+                                        }
+                                    )
+                                    2 -> InsightsScreen(
+                                        list = vm.items,
+                                        history = vm.history,
+                                        watchDays = vm.watchDays,
+                                        padding = contentInsets,
+                                        onOpen = { detailId = it.id },
+                                        onAdd = {
+                                            editingId = null
+                                            showForm = true
+                                        },
+                                        onClearHistory = vm::clearHistory
+                                    )
+                                    3 -> CalendarScreen(
+                                        list = vm.items,
+                                        padding = contentInsets,
+                                        onOpen = { detailId = it.id }
+                                    )
+                                    else -> DiscoverScreen(
+                                        list = vm.items,
+                                        padding = contentInsets,
+                                        onAddFromMetadata = vm::addFromMetadata
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating Chrome
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                ) {
+                    // Pages scroll under the floating chrome, so fade them out before
+                    // they reach the clock instead of showing card rows in the status bar.
+                    // Over a custom background picture the fade uses the readability
+                    // scrim colour so it does not paint a solid band across the photo.
+                    val fadeBase = if (LocalThemeBackdrop.current != null) {
+                        if (p.isLight) Color.White else Color.Black
+                    } else p.bg
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(statusBarTop + 24.dp)
+                            .then(
+                                if (p.isNeoBrutalist && LocalThemeBackdrop.current == null) {
+                                    Modifier.background(p.bg)
+                                } else {
+                                    Modifier.background(
+                                        Brush.verticalGradient(
+                                            0f to fadeBase.copy(alpha = 0.94f),
+                                            0.55f to fadeBase.copy(alpha = 0.72f),
+                                            1f to Color.Transparent
+                                        )
+                                    )
                                 }
                             )
-                            2 -> InsightsScreen(
-                                list = vm.items,
-                                history = vm.history,
-                                watchDays = vm.watchDays,
-                                padding = contentInsets,
-                                onOpen = { detailId = it.id },
-                                onAdd = {
-                                    editingId = null
-                                    showForm = true
-                                },
-                                onClearHistory = vm::clearHistory
-                            )
-                            3 -> CalendarScreen(
-                                list = vm.items,
-                                padding = contentInsets,
-                                onOpen = { detailId = it.id }
-                            )
-                            else -> DiscoverScreen(
-                                list = vm.items,
-                                padding = contentInsets,
-                                onAddFromMetadata = vm::addFromMetadata
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Floating Chrome
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-        ) {
-            // Pages scroll under the floating chrome, so fade them out before
-            // they reach the clock instead of showing card rows in the status bar.
-            // Over a custom background picture the fade uses the readability
-            // scrim colour so it does not paint a solid band across the photo.
-            val fadeBase = if (LocalThemeBackdrop.current != null) {
-                if (p.isLight) Color.White else Color.Black
-            } else p.bg
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(statusBarTop + 24.dp)
-                    .then(
-                        if (p.isNeoBrutalist && LocalThemeBackdrop.current == null) {
-                            Modifier.background(p.bg)
-                        } else {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    0f to fadeBase.copy(alpha = 0.94f),
-                                    0.55f to fadeBase.copy(alpha = 0.72f),
-                                    1f to Color.Transparent
-                                )
-                            )
-                        }
                     )
-            )
-            SerieeTopBar(
-                vm = vm,
-                onOpenNotifications = { showNotifications = true },
-                onOpenBackupRestore = { showBackupRestore = true },
-                onOpenApiKeys = { showApiKeys = true },
-                onOpenImport = {
-                    vm.beginImport()
-                    showImport = true
-                },
-                onOpenChangelog = { vm.openChangelog() },
-                onOpenAbout = { showAbout = true },
-                onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
-                onOpenThemeStudio = { showThemeStudio = true },
-                onSchedule = {
-                    goToTab(0)
-                    comingSoonTick++
-                }
-            )
-
-            if (vm.showBackupReminder) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = statusBarTop + 76.dp, start = 16.dp, end = 16.dp)
-                        .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-                        .background(p.card)
-                        .then(
-                            if (p.isNeoBrutalist) {
-                                Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                            } else Modifier
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Backup,
-                        contentDescription = null,
-                        tint = p.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.backup_reminder_title),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = p.text
-                        )
-                        Text(
-                            stringResource(R.string.backup_reminder_desc),
-                            fontSize = 11.sp,
-                            color = p.muted,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            vm.dismissBackupReminder()
-                            showBackupRestore = true
+                    SerieeTopBar(
+                        vm = vm,
+                        onOpenNotifications = { showNotifications = true },
+                        onOpenBackupRestore = { showBackupRestore = true },
+                        onOpenApiKeys = { showApiKeys = true },
+                        onOpenImport = {
+                            vm.beginImport()
+                            showImport = true
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.accent,
-                            contentColor = p.onAccent
-                        )
-                    ) {
-                        Text(
-                            stringResource(R.string.backup_now),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        onOpenChangelog = { vm.openChangelog() },
+                        onOpenAbout = { showAbout = true },
+                        onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
+                        onOpenThemeStudio = { showThemeStudio = true },
+                        onSchedule = {
+                            goToTab(0)
+                            comingSoonTick++
+                        }
+                    )
+
+                    if (vm.showBackupReminder) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = statusBarTop + 76.dp, start = 16.dp, end = 16.dp)
+                                .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+                                .background(p.card)
+                                .then(
+                                    if (p.isNeoBrutalist) {
+                                        Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                                    } else Modifier
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = p.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.backup_reminder_title),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = p.text
+                                )
+                                Text(
+                                    stringResource(R.string.backup_reminder_desc),
+                                    fontSize = 11.sp,
+                                    color = p.muted,
+                                    lineHeight = 14.sp
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    vm.dismissBackupReminder()
+                                    showBackupRestore = true
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = p.accent,
+                                    contentColor = p.onAccent
+                                )
+                            ) {
+                                Text(
+                                    stringResource(R.string.backup_now),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            IconButton(
+                                onClick = { vm.dismissBackupReminder() },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.close),
+                                    tint = p.muted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
-                    IconButton(
-                        onClick = { vm.dismissBackupReminder() },
-                        modifier = Modifier.size(28.dp)
+                }
+
+                val navBarEndReserve by animateDpAsState(
+                    targetValue = if (tab != 2) 72.dp else 0.dp,
+                    animationSpec = tween(
+                        durationMillis = SerieeMotion.standard,
+                        easing = SerieeMotion.EaseOutExpo
+                    ),
+                    label = "navBarEndReserve"
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    SerieeNavBar(
+                        pagerPositionProvider = {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        },
+                        onSelect = goToTab,
+                        onTabPressed = { page ->
+                            tapTargetPage = page
+                            tickForPage(page)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth()
+                            .padding(end = navBarEndReserve)
+                    )
+
+                    AnimatedVisibility(
+                        visible = fabVisible && tab != 2,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        enter = scaleIn(
+                            initialScale = 0.78f,
+                            animationSpec = MotionTokens.DialogPop
+                        ) + slideInVertically(
+                            initialOffsetY = { it / 3 },
+                            animationSpec = MotionTokens.sheetPresent()
+                        ) + fadeIn(MotionTokens.DialogPop),
+                        exit = scaleOut(
+                            targetScale = 0.78f,
+                            animationSpec = MotionTokens.standard()
+                        ) + slideOutVertically(
+                            targetOffsetY = { it / 3 },
+                            animationSpec = MotionTokens.standard()
+                        ) + fadeOut(MotionTokens.standard())
                     ) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = p.muted,
-                            modifier = Modifier.size(16.dp)
+                        LiquidAddOrb(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                editingId = null
+                                showForm = true
+                            }
                         )
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = showDebugOverlay,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 58.dp),
+                    enter = fadeIn(MotionTokens.DialogPop) + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = MotionTokens.DialogPop
+                    ),
+                    exit = fadeOut(MotionTokens.standard())
+                ) {
+                    DebugOverlay(onDismiss = { showDebugOverlay = false })
+                }
+                if (appLocked) {
+                    AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
+                }
             }
-        }
-
-        val navBarEndReserve by animateDpAsState(
-            targetValue = if (tab != 2) 72.dp else 0.dp,
-            animationSpec = tween(
-                durationMillis = SerieeMotion.standard,
-                easing = SerieeMotion.EaseOutExpo
-            ),
-            label = "navBarEndReserve"
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            SerieeNavBar(
-                pagerPositionProvider = {
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction
-                },
-                onSelect = goToTab,
-                onTabPressed = { page ->
-                    tapTargetPage = page
-                    tickForPage(page)
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .padding(end = navBarEndReserve)
-            )
-
-            AnimatedVisibility(
-                visible = fabVisible && tab != 2,
-                modifier = Modifier.align(Alignment.CenterEnd),
-                enter = scaleIn(
-                    initialScale = 0.78f,
-                    animationSpec = MotionTokens.DialogPop
-                ) + slideInVertically(
-                    initialOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.sheetPresent()
-                ) + fadeIn(MotionTokens.DialogPop),
-                exit = scaleOut(
-                    targetScale = 0.78f,
-                    animationSpec = MotionTokens.standard()
-                ) + slideOutVertically(
-                    targetOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.standard()
-                ) + fadeOut(MotionTokens.standard())
-            ) {
-                LiquidAddOrb(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        editingId = null
-                        showForm = true
-                    }
-                )
+            detailId?.let { id ->
+                val item = vm.items.find { it.id == id }
+                if (item != null && !appLocked) {
+                    DetailDialog(
+                        item = item,
+                        onDismiss = { detailId = null; heroDismissing = false },
+                        onEdit = {
+                            detailId = null
+                            editingId = item.id
+                            showForm = true
+                        },
+                        onDelete = {
+                            detailId = null
+                            vm.delete(item.id)
+                        },
+                        onToggleReminder = { vm.toggleReminder(item.id) },
+                        onTestReminder = { vm.testReminder(item) },
+                        onUpdateReleaseDate = { newDate ->
+                            vm.upsert(item.copy(releaseDate = newDate, reminderEnabled = true))
+                        },
+                        onUpdateRating = { newRating ->
+                            vm.upsert(item.copy(rating = newRating))
+                        },
+                        onSelectEpisode = { seasonNo, epNo ->
+                            vm.setCurrentEpisode(item.id, seasonNo, epNo)
+                        },
+                        onEpisodeRating = { seasonNo, epNo, rating ->
+                            vm.setEpisodeRating(item.id, seasonNo, epNo, rating)
+                        },
+                        onEpisodeNote = { seasonNo, epNo, note ->
+                            vm.setEpisodeNote(item.id, seasonNo, epNo, note)
+                        },
+                        onAddRewatch = { vm.addRewatch(item.id) },
+                        onToggleList = { name -> vm.toggleCustomList(item.id, name) },
+                        allListNames = vm.customListNames(),
+                        onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },
+                        onSeasonRating = { seasonNo, rating ->
+                            vm.setSeasonRating(item.id, seasonNo, rating)
+                        },
+                        onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
+                        onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
+                        hostInTree = HeroDetailExperiment.enabled,
+                        onDismissStarted = { heroDismissing = true }
+                    )
+                }
             }
-        }
-
-        AnimatedVisibility(
-            visible = showDebugOverlay,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 58.dp),
-            enter = fadeIn(MotionTokens.DialogPop) + scaleIn(
-                initialScale = 0.94f,
-                animationSpec = MotionTokens.DialogPop
-            ),
-            exit = fadeOut(MotionTokens.standard())
-        ) {
-            DebugOverlay(onDismiss = { showDebugOverlay = false })
-        }
-        if (appLocked) {
-            AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
         }
     }
 
@@ -647,50 +717,6 @@ fun SerieeApp(
         )
     }
 
-    detailId?.let { id ->
-        val item = vm.items.find { it.id == id }
-        if (item != null && !appLocked) {
-            DetailDialog(
-                item = item,
-                onDismiss = { detailId = null },
-                onEdit = {
-                    detailId = null
-                    editingId = item.id
-                    showForm = true
-                },
-                onDelete = {
-                    detailId = null
-                    vm.delete(item.id)
-                },
-                onToggleReminder = { vm.toggleReminder(item.id) },
-                onTestReminder = { vm.testReminder(item) },
-                onUpdateReleaseDate = { newDate ->
-                    vm.upsert(item.copy(releaseDate = newDate, reminderEnabled = true))
-                },
-                onUpdateRating = { newRating ->
-                    vm.upsert(item.copy(rating = newRating))
-                },
-                onSelectEpisode = { seasonNo, epNo ->
-                    vm.setCurrentEpisode(item.id, seasonNo, epNo)
-                },
-                onEpisodeRating = { seasonNo, epNo, rating ->
-                    vm.setEpisodeRating(item.id, seasonNo, epNo, rating)
-                },
-                onEpisodeNote = { seasonNo, epNo, note ->
-                    vm.setEpisodeNote(item.id, seasonNo, epNo, note)
-                },
-                onAddRewatch = { vm.addRewatch(item.id) },
-                onToggleList = { name -> vm.toggleCustomList(item.id, name) },
-                allListNames = vm.customListNames(),
-                onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },
-                onSeasonRating = { seasonNo, rating ->
-                    vm.setSeasonRating(item.id, seasonNo, rating)
-                },
-                onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
-                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
-            )
-        }
-    }
 
     if (showNotifications && !appLocked) {
         NotificationCentreDialog(
