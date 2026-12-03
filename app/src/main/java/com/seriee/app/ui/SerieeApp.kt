@@ -381,13 +381,18 @@ fun SerieeApp(
     Box(Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
             // The background doubles as the liquid-glass lens source: it is
-            // recorded into a layer that liquidGlass surfaces refract. The
-            // lenses themselves live outside this node, so they never
-            // sample themselves.
+            // recorded into a layer that liquidGlass surfaces refract. Only
+            // record when the Liquid Glass style is active — other themes
+            // never use the lens, so skipping the layer record avoids a
+            // per-frame cost on Classic/Frost/Neo/Metro/AMOLED.
             val lensBackdrop = LocalLensBackdrop.current
             SerieeBackground(
                 p,
-                modifier = if (lensBackdrop != null) Modifier.lensBackdropSource(lensBackdrop) else Modifier
+                modifier = if (lensBackdrop != null && p.isLiquidGlass) {
+                    Modifier.lensBackdropSource(lensBackdrop)
+                } else {
+                    Modifier
+                }
             )
 
             Box(
