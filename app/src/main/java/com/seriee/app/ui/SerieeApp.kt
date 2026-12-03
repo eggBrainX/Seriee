@@ -123,6 +123,8 @@ import com.seriee.app.SerieeViewModel
 import com.seriee.app.debug.AppLogger
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -157,7 +159,11 @@ fun SerieeApp(
     // back at rest. Both are driven by scrollConnection below.
     var topBarVisible by remember { mutableStateOf(true) }
     var chromeScrolling by remember { mutableStateOf(false) }
-    var scrollPulse by remember { mutableIntStateOf(0) }
+    // Scroll deltas are emitted here instead of bumping a state counter that
+    // the composition reads: the old `LaunchedEffect(scrollPulse)` made the
+    // whole app recompose on every scroll pixel, which is exactly the kind
+    // of jank this chrome is supposed to avoid.
+    val scrollPulse = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
     // A widget row tap deep-links straight to that title's detail sheet.
     LaunchedEffect(openItemId) {
@@ -322,8 +328,7 @@ fun SerieeApp(
                     if (available.y < -6f) fabVisible = false
                     else if (available.y > 6f) fabVisible = true
                     if (available.y != 0f) {
-                        chromeScrolling = true
-                        scrollPulse++
+                        scrollPulse.tryEmit(Unit)
                         if (available.y < 0f) {
                             downAccumPx += -available.y
                             if (downAccumPx >= topBarHideThresholdPx) topBarVisible = false
@@ -339,8 +344,11 @@ fun SerieeApp(
     }
 
     // The bottom chrome counts as "at rest" 300 ms after the last delta.
-    LaunchedEffect(scrollPulse) {
-        if (chromeScrolling) {
+    // collectLatest cancels the pending delay on every new delta, so this
+    // debounces without being restarted or read during composition.
+    LaunchedEffect(Unit) {
+        scrollPulse.collectLatest {
+            chromeScrolling = true
             delay(300)
             chromeScrolling = false
         }
