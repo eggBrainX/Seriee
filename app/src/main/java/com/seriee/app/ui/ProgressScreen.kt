@@ -211,7 +211,22 @@ fun ProgressScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(p.bg)
+                    // Glass themes get a glass strip (the real lens on
+                    // Liquid, API 33+) instead of the flat solid band, so
+                    // the sticky controls match the floating chrome; the
+                    // lens/translucent surface still covers the content
+                    // scrolling underneath. Other themes keep the solid
+                    // background.
+                    .then(
+                        if (p.isGlass) {
+                            Modifier.liquidGlass(
+                                shape = RoundedCornerShape(0.dp),
+                                tint = p.surface
+                            )
+                        } else {
+                            Modifier.background(p.bg)
+                        }
+                    )
                     .padding(vertical = 4.dp)
             ) {
                 if (searchExpanded) {
