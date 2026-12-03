@@ -96,6 +96,12 @@ dialog is generated from the `changelog_*` strings in
   an AGSL shader refracts the app background at their edges, with colour
   dispersion and a specular rim; older Android versions keep the previous
   translucent rendering. Frost Glass is unchanged in this PR.
+- **Progress controls pill on every theme**: the sticky search / filter /
+  lock row on Progress now floats in one rounded pill container on all
+  themes — the arrangement the glass themes introduced — instead of three
+  separate controls on a full-width band. The pill renders per theme:
+  glass on Frost/Liquid, a solid surface with the theme border on Classic
+  and AMOLED, an offset-shadow box on Neo-Brutalism, square on Metro.
 
 ## [0.6.0-stable] — 2026-11-29
 

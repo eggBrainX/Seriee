@@ -211,28 +211,22 @@ fun ProgressScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    // Glass themes: the sticky controls float as a rounded
-                    // glass pill (the real lens on Liquid, API 33+),
-                    // aligned with the page content like the floating top
-                    // bar — no full-width band behind the buttons. The
-                    // lens/translucent surface still covers the content
-                    // scrolling underneath the pill. Other themes keep
-                    // the solid full-width band.
-                    .then(
-                        if (p.isGlass) {
-                            Modifier
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .liquidGlass(
-                                    shape = RoundedCornerShape(24.dp),
-                                    tint = p.surface
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        } else {
-                            Modifier
-                                .background(p.bg)
-                                .padding(vertical = 4.dp)
-                        }
+                    // The sticky controls float as one rounded pill on
+                    // every theme — the arrangement the glass themes got
+                    // first (the real lens on Liquid, API 33+) — aligned
+                    // with the page content like the floating top bar, no
+                    // full-width band behind the buttons. liquidGlass
+                    // renders the pill per theme: a lens/translucent
+                    // surface on glass styles (still covering the content
+                    // scrolling underneath), a solid surface with the
+                    // theme border elsewhere, the offset-shadow box on
+                    // Neo-Brutalism, square corners on Metro.
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = p.surface
                     )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 if (searchExpanded) {
                     Row(
