@@ -449,7 +449,7 @@ fun <T> DropdownField(
                             shape = fieldShape,
                             tint = if (p.isGlass) {
                                 if (p.isLight) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.10f)
-                            } else p.bg,
+                            } else if (p.isMetro) p.card else p.bg,
                             blurRadius = 10.dp,
                             refractionHeight = 8.dp,
                             refractionAmount = 12.dp,

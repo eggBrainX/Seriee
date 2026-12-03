@@ -43,6 +43,7 @@
     <string name="active_progress_subtitle">Lacak perkembangan episode dan jadwal tayang serial &amp; film</string>
     <string name="search_progress_placeholder">Cari progres serial atau film...</string>
     <string name="clear_search">Hapus pencarian</string>
+    <string name="progress_search_button">Cari</string>
     <string name="filter_status_label">Status</string>
     <string name="filter_all">Semua</string>
     <string name="filter_watching">Sedang Ditonton</string>
@@ -392,6 +393,7 @@
     <string name="weekly_goal_value">%1$d / minggu</string>
     <string name="weekly_goal_decrease">Kurangi target</string>
     <string name="weekly_goal_increase">Tambah target</string>
+    <string name="weekly_goal_progress">%1$d dari %2$d sudah ditonton minggu ini</string>
 
     <string name="widget_onthisday_description">Kenangan tontonan dari riwayatmu</string>
     <string name="widget_onthisday_empty">Belum ada kenangan tontonan</string>

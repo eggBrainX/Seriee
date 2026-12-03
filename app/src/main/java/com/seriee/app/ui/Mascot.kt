@@ -1,290 +1,360 @@
 package com.seriee.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
-private val MascotBody = Color(0xFF26282F)
-private val MascotLeaf = Color(0xFF79A84E)
-private val MascotLeafLight = Color(0xFF93BC60)
-private val MascotBackdrop = Color(0xFFF3D9AE)
+/* ---------- Palette ---------- */
+private val Ink = Color(0xFF46342D)
+private val Fur = Color(0xFFD7C5B1)
+private val EarInner = Color(0xFFC3AB9D)
+private val Patch = Color(0xFFE6D6C3)
+private val Muzzle = Color(0xFFF6E5D3)
+private val NosePink = Color(0xFFF4A9A8)
+private val LedgeColor = Color(0xFFFBE8D6)
+private val Grain = Color(0xFFDCC7B2)
 
-/** Diagonal white stripes on a transparent (dark) band, Vetro-mascot style. */
-@Composable
-private fun StripeBand(modifier: Modifier = Modifier) {
-    Box(modifier.clipToBounds()) {
-        Row(Modifier.fillMaxSize().offset(x = (-8).dp)) {
-            repeat(6) {
-                Box(
-                    Modifier
-                        .width(13.dp)
-                        .fillMaxHeight()
-                        .graphicsLayer { rotationZ = 24f }
-                        .background(Color.White)
-                )
-                Spacer(Modifier.width(13.dp))
-            }
+private const val LINE = 3.2f
+private val Round = StrokeCap.Round
+
+/* ---------- Static paths ---------- */
+
+/** Kepala + kedua telinga = SATU path tertutup, jadi telinga menyatu sempurna dengan kepala. */
+private val HeadPath = Path().apply {
+    moveTo(200f, 99f)
+    cubicTo(180f, 99f, 160f, 102f, 148f, 108f)
+    cubicTo(125f, 82f, 100f, 58f, 80f, 48f)
+    cubicTo(72f, 45f, 62f, 47f, 56f, 60f)
+    cubicTo(50f, 75f, 49f, 105f, 55f, 145f)
+    cubicTo(56f, 158f, 60f, 172f, 62f, 183f)
+    cubicTo(54f, 215f, 52f, 245f, 62f, 270f)
+    cubicTo(66f, 282f, 72f, 292f, 76f, 300f)
+    lineTo(76f, 332f)
+    lineTo(324f, 332f)
+    lineTo(324f, 300f)
+    cubicTo(328f, 292f, 334f, 282f, 338f, 270f)
+    cubicTo(348f, 245f, 346f, 215f, 338f, 183f)
+    cubicTo(340f, 172f, 344f, 158f, 345f, 145f)
+    cubicTo(351f, 105f, 350f, 75f, 344f, 60f)
+    cubicTo(338f, 47f, 328f, 45f, 320f, 48f)
+    cubicTo(300f, 58f, 275f, 82f, 252f, 108f)
+    cubicTo(240f, 102f, 220f, 99f, 200f, 99f)
+    close()
+}
+private val EarInnerPath = Path().apply {
+    moveTo(72f, 60f)
+    cubicTo(61f, 88f, 59f, 128f, 80f, 165f)
+    cubicTo(92f, 148f, 108f, 132f, 128f, 122f)
+    lineTo(130f, 113f)
+    cubicTo(110f, 88f, 92f, 68f, 72f, 60f)
+    close()
+}
+private val EarArc = Path().apply {
+    moveTo(80f, 165f)
+    cubicTo(92f, 148f, 108f, 132f, 128f, 122f)
+}
+private val CheekStripeTop = Path().apply {
+    moveTo(56f, 222f)
+    cubicTo(75f, 212f, 88f, 208f, 104f, 209f)
+    cubicTo(100f, 213f, 92f, 217f, 84f, 224f)
+    cubicTo(74f, 232f, 66f, 238f, 56f, 245f)
+    close()
+}
+private val CheekStripeBottom = Path().apply {
+    moveTo(58f, 265f)
+    cubicTo(75f, 258f, 90f, 250f, 102f, 247f)
+    cubicTo(96f, 252f, 88f, 258f, 80f, 264f)
+    cubicTo(74f, 268f, 68f, 272f, 60f, 277f)
+    close()
+}
+private val SideStripe = Path().apply {
+    moveTo(168f, 106f)
+    cubicTo(175f, 116f, 177f, 128f, 173f, 138f)
+    cubicTo(170f, 145f, 166f, 148f, 161f, 150f)
+    cubicTo(163f, 135f, 164f, 120f, 168f, 106f)
+    close()
+}
+private val SideBranch = Path().apply {
+    moveTo(176f, 132f)
+    cubicTo(183f, 146f, 186f, 160f, 188f, 176f)
+}
+private val CenterStripe = Path().apply {
+    moveTo(186f, 104f); lineTo(213f, 104f)
+    cubicTo(210f, 125f, 206f, 148f, 200f, 168f)
+    cubicTo(194f, 148f, 190f, 125f, 186f, 104f)
+    close()
+}
+private val MuzzlePath = Path().apply {
+    moveTo(140f, 300f)
+    cubicTo(138f, 280f, 150f, 270f, 170f, 263f)
+    cubicTo(186f, 257f, 214f, 257f, 230f, 263f)
+    cubicTo(250f, 270f, 262f, 280f, 260f, 300f)
+    lineTo(252f, 332f); lineTo(148f, 332f)
+    close()
+}
+private val NosePath = Path().apply {
+    moveTo(179f, 252f)
+    cubicTo(181f, 247f, 190f, 246f, 200f, 246f)
+    cubicTo(210f, 246f, 219f, 247f, 221f, 252f)
+    cubicTo(222f, 257f, 216f, 260f, 211f, 260f)
+    cubicTo(208f, 261f, 207f, 263f, 207f, 266f)
+    cubicTo(207f, 270f, 204f, 273f, 200f, 274f)
+    cubicTo(196f, 273f, 193f, 270f, 193f, 266f)
+    cubicTo(193f, 263f, 192f, 261f, 189f, 260f)
+    cubicTo(184f, 260f, 178f, 257f, 179f, 252f)
+    close()
+}
+private val MouthPath = Path().apply {
+    moveTo(200f, 274f); lineTo(200f, 283f)
+    cubicTo(198f, 292f, 188f, 297f, 178f, 296f)
+    cubicTo(173f, 295f, 169f, 293f, 166f, 290f)
+    moveTo(200f, 283f)
+    cubicTo(202f, 292f, 212f, 297f, 222f, 296f)
+    cubicTo(227f, 295f, 231f, 293f, 234f, 290f)
+}
+private val WhiskerPath = Path().apply {
+    moveTo(26f, 258f); cubicTo(60f, 252f, 100f, 250f, 165f, 264f)
+    moveTo(68f, 275f); cubicTo(86f, 271f, 100f, 270f, 108f, 268f)
+    moveTo(118f, 270f); cubicTo(133f, 270f, 148f, 271f, 157f, 271f)
+    moveTo(36f, 287f); cubicTo(50f, 280f, 62f, 276f, 68f, 275f)
+    moveTo(137f, 285f); cubicTo(148f, 280f, 158f, 277f, 166f, 275f)
+}
+private val PawToes = Path().apply {
+    moveTo(87f, 312f); cubicTo(90f, 326f, 87f, 332f, 93f, 341f)
+    moveTo(124f, 310f); cubicTo(129f, 322f, 128f, 332f, 122f, 341f)
+}
+private val LedgeGrain = Path().apply {
+    moveTo(170f, 335f); cubicTo(200f, 334f, 230f, 336f, 259f, 336f)
+    moveTo(0f, 350f); cubicTo(20f, 349f, 40f, 350f, 50f, 350f)
+    moveTo(33f, 371f); cubicTo(90f, 369f, 150f, 372f, 197f, 372f)
+    moveTo(275f, 371f); cubicTo(320f, 369f, 360f, 370f, 393f, 369f)
+    moveTo(0f, 385f); cubicTo(40f, 384f, 90f, 386f, 122f, 385f)
+    moveTo(224f, 386f); cubicTo(270f, 384f, 320f, 387f, 344f, 386f)
+    moveTo(340f, 349f); cubicTo(360f, 348f, 380f, 349f, 400f, 349f)
+}
+
+/* ---------- Helpers ---------- */
+private fun DrawScope.mirrored(block: DrawScope.() -> Unit) =
+    scale(-1f, 1f, pivot = Offset(200f, 0f), block = block)
+
+private fun DrawScope.oval(cx: Float, cy: Float, rx: Float, ry: Float, color: Color) =
+    drawOval(color, Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2))
+
+private fun DrawScope.ovalLine(cx: Float, cy: Float, rx: Float, ry: Float) =
+    drawOval(Ink, Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2), style = Stroke(LINE))
+
+private fun DrawScope.inkLine(path: Path, width: Float = LINE) =
+    drawPath(path, Ink, style = Stroke(width, cap = Round, join = StrokeJoin.Round))
+
+private fun DrawScope.sideMarks() {
+    drawPath(EarInnerPath, EarInner)
+    inkLine(EarArc, 3.8f)
+    rotate(18f, pivot = Offset(125f, 228f)) { oval(125f, 228f, 40f, 22f, Patch) }
+    rotate(-12f, pivot = Offset(168f, 208f)) { oval(168f, 208f, 11f, 24f, Patch) }
+    drawPath(CheekStripeTop, Ink)
+    drawPath(CheekStripeBottom, Ink)
+    drawPath(SideStripe, Ink)
+    inkLine(SideBranch, 4.5f)
+    rotate(-8f, pivot = Offset(159f, 170f)) { oval(159f, 170f, 6.5f, 12f, Ink) }
+}
+
+private fun DrawScope.eye(cx: Float, irisDx: Float, blink: Float, gx: Float, gy: Float) {
+    scale(1f, blink, pivot = Offset(cx, 217f)) {
+        oval(cx, 217f, 29.5f, 29f, Color.White)
+        ovalLine(cx, 217f, 29.5f, 29f)
+        translate(gx, gy) {
+            drawCircle(Ink, 22f, Offset(cx + irisDx, 218f))
+            drawCircle(Color.White, 7f, Offset(cx + irisDx - 9f, 210f))
         }
     }
 }
 
-@Composable
-private fun MascotEye(blink: Float) {
-    Box(
-        Modifier
-            .size(21.dp)
-            .graphicsLayer {
-                scaleY = blink
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-            }
-            .clip(CircleShape)
-            .background(Color.White),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(11.dp)
-                .clip(CircleShape)
-                .background(MascotBody),
-            contentAlignment = Alignment.TopEnd
-        ) {
-            Box(
-                Modifier
-                    .padding(top = 2.dp, end = 2.dp)
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-            )
-        }
+private fun DrawScope.whiskers(twitch: Float) {
+    rotate(twitch, pivot = Offset(150f, 268f)) {
+        inkLine(WhiskerPath, 2.6f)
     }
 }
 
+private fun DrawScope.paw(lift: Float) {
+    translate(top = lift) {
+        rotate(-8f, pivot = Offset(107f, 312f)) {
+            oval(107f, 312f, 47f, 34f, Fur)
+            ovalLine(107f, 312f, 47f, 34f)
+        }
+        inkLine(PawToes)
+    }
+}
+
+
+/* ---------- Seriee entry point ---------- */
 /**
- * Seriee's clapperboard mascot (design B), drawn entirely in Compose so it can
- * move: the clapper snaps shut and springs back open, the eyes blink, the arms
- * wave, the leaf sways and the whole body breathes with a soft bounce.
+ * Mungkis, Seriee's mascot — the owner's peeking-cat design: a tabby
+ * kitten peeking over a ledge, paws draped on top. On arrival it peeks
+ * up once; then it blinks, breathes, glances around, and its whiskers
+ * and paws stir.
  */
 @Composable
 fun SerieeMascot(modifier: Modifier = Modifier) {
-    val clap = remember { Animatable(-17f) }
-    val blink = remember { Animatable(1f) }
+    FlatPeekingCat(modifier.size(190.dp))
+}
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2600)
-            clap.animateTo(0f, tween(110, easing = EaseIn))
-            delay(120)
-            clap.animateTo(-17f, spring(dampingRatio = 0.42f, stiffness = 320f))
-        }
-    }
-    LaunchedEffect(Unit) {
-        var cycle = 0
-        while (true) {
-            delay(2500L + (cycle % 3) * 350L)
-            blink.animateTo(0.08f, tween(70))
-            blink.animateTo(1f, tween(130))
-            cycle++
-        }
+/* ---------- Public composable ---------- */
+@Composable
+fun FlatPeekingCat(
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+) {
+    // Intro mengintip (sekali jalan)
+    val peek = remember { Animatable(if (animate) 110f else 0f) }
+    LaunchedEffect(animate) {
+        if (animate) peek.animateTo(0f, tween(1100, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
+        else peek.snapTo(0f)
     }
 
-    val infinite = rememberInfiniteTransition(label = "mascot")
-    val bounce by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = -5f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
-        label = "bounce"
+    val t = rememberInfiniteTransition(label = "flatPeekingCat")
+
+    val tilt by t.animateFloat(
+        -1.2f, 1.2f,
+        infiniteRepeatable(tween(5000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tilt",
     )
-    val armWave by infinite.animateFloat(
-        initialValue = -9f,
-        targetValue = 11f,
-        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-        label = "armWave"
+    val breathe by t.animateFloat(
+        1f, 1.012f,
+        infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
     )
-    val leafSway by infinite.animateFloat(
-        initialValue = -5f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(1150), RepeatMode.Reverse),
-        label = "leafSway"
+    val blink by t.animateFloat(
+        1f, 1f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 4500
+            1f at 0
+            1f at 4140
+            0.08f at 4300 using FastOutSlowInEasing
+            1f at 4460 using FastOutSlowInEasing
+            1f at 4500
+        }), label = "blink",
+    )
+    val gazeX by t.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 8000
+            0f at 0
+            0f at 800
+            -4f at 2000 using FastOutSlowInEasing
+            -4f at 3000
+            4f at 4400 using FastOutSlowInEasing
+            4f at 5800
+            0f at 7200 using FastOutSlowInEasing
+            0f at 8000
+        }), label = "gazeX",
+    )
+    val gazeY by t.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 8000
+            0f at 0
+            0f at 800
+            1f at 2000 using FastOutSlowInEasing
+            1f at 3000
+            -1f at 4400 using FastOutSlowInEasing
+            -1f at 5800
+            0f at 7200 using FastOutSlowInEasing
+            0f at 8000
+        }), label = "gazeY",
+    )
+    val whisker by t.animateFloat(
+        0f, 2.5f,
+        infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "whisker",
+    )
+    val pawL by t.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 6000
+            0f at 0
+            0f at 4200
+            -3f at 4560 using FastOutSlowInEasing
+            0f at 4920 using FastOutSlowInEasing
+            0f at 6000
+        }), label = "pawL",
+    )
+    val pawR by t.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 7000
+            0f at 0
+            0f at 4900
+            -3f at 5320 using FastOutSlowInEasing
+            0f at 5740 using FastOutSlowInEasing
+            0f at 7000
+        }), label = "pawR",
     )
 
-    Box(
-        modifier
-            .size(190.dp, 196.dp)
-            .graphicsLayer { translationY = bounce }
-    ) {
-        // Soft peach disc behind the character (also keeps it readable on dark themes).
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .offset(y = 8.dp)
-                .size(168.dp)
-                .clip(CircleShape)
-                .background(MascotBackdrop.copy(alpha = 0.5f))
-        )
+    Canvas(modifier = modifier) {
+        val s = size.minDimension / 400f
+        scale(s, s, pivot = Offset.Zero) {
+            val pivot = Offset(200f, 319f)
 
-        // Arms (behind the body, waving from the shoulder pivot).
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = 4.dp, y = 20.dp)
-                .size(40.dp, 14.dp)
-                .graphicsLayer {
-                    rotationZ = armWave
-                    transformOrigin = TransformOrigin(1f, 0.5f)
-                }
-                .clip(RoundedCornerShape(7.dp))
-                .background(MascotBody)
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = (-4).dp, y = 20.dp)
-                .size(40.dp, 14.dp)
-                .graphicsLayer {
-                    rotationZ = -armWave
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                }
-                .clip(RoundedCornerShape(7.dp))
-                .background(MascotBody)
-        )
+            // ---- HEAD ----
+            translate(top = peek.value) {
+                rotate(if (animate) tilt else 0f, pivot = pivot) {
+                    scale(1f, if (animate) breathe else 1f, pivot = pivot) {
+                        drawPath(HeadPath, Fur)
 
-        // Feet.
-        Row(Modifier.align(Alignment.BottomCenter)) {
-            Box(
-                Modifier
-                    .size(24.dp, 13.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MascotBody)
-            )
-            Spacer(Modifier.width(26.dp))
-            Box(
-                Modifier
-                    .size(24.dp, 13.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MascotBody)
-            )
-        }
+                        sideMarks()
+                        mirrored { sideMarks() }
+                        drawPath(CenterStripe, Ink)
+                        drawPath(MuzzlePath, Muzzle)
 
-        // Body.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 9.dp)
-                .size(148.dp, 116.dp)
-                .shadow(6.dp, RoundedCornerShape(24.dp))
-                .clip(RoundedCornerShape(24.dp))
-                .background(MascotBody)
-        ) {
-            StripeBand(Modifier.fillMaxWidth().height(25.dp))
-            // Face: eyes, smile, play button.
-            Box(Modifier.fillMaxSize().padding(top = 36.dp), contentAlignment = Alignment.TopCenter) {
-                Row {
-                    MascotEye(blink.value)
-                    Spacer(Modifier.width(30.dp))
-                    MascotEye(blink.value)
-                }
-            }
-            Canvas(Modifier.align(Alignment.Center).offset(y = 2.dp).size(26.dp, 13.dp)) {
-                drawArc(
-                    color = Color.White,
-                    startAngle = 25f,
-                    sweepAngle = 130f,
-                    useCenter = false,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-            Canvas(Modifier.align(Alignment.Center).offset(y = 30.dp).size(27.dp, 30.dp)) {
-                val path = Path().apply {
-                    moveTo(size.width * 0.18f, size.height * 0.08f)
-                    lineTo(size.width * 0.18f, size.height * 0.92f)
-                    lineTo(size.width * 0.88f, size.height * 0.5f)
-                    close()
-                }
-                drawPath(path, Color.White)
-            }
-        }
+                        val b = if (animate) blink else 1f
+                        val gx = if (animate) gazeX else 0f
+                        val gy = if (animate) gazeY else 0f
+                        eye(143f, 3f, b, gx, gy)
+                        eye(257f, -3f, b, gx, gy)
 
-        // Clapper top: striped bar hinged at the bottom-left, leaf riding on top.
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = 40.dp)
-                .size(150.dp, 30.dp)
-                .graphicsLayer {
-                    rotationZ = clap.value
-                    transformOrigin = TransformOrigin(0.02f, 1f)
-                }
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(MascotBody)
-            ) {
-                StripeBand(Modifier.fillMaxSize())
-            }
-            // Leaf cluster, swaying from its stem.
-            Box(
-                Modifier
-                    .offset(x = 36.dp, y = (-17).dp)
-                    .size(48.dp, 26.dp)
-                    .graphicsLayer {
-                        rotationZ = leafSway
-                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        drawPath(NosePath, NosePink)
+                        drawPath(NosePath, Ink, style = Stroke(LINE, join = StrokeJoin.Round))
+                        inkLine(MouthPath)
+
+                        // outline terakhir: telinga + kepala terbaca sebagai satu bentuk
+                        drawPath(HeadPath, Ink, style = Stroke(LINE, join = StrokeJoin.Round))
+
+                        whiskers(if (animate) whisker else 0f)
+                        mirrored { whiskers(if (animate) -whisker else 0f) }
                     }
-            ) {
-                Box(
-                    Modifier
-                        .offset(x = 2.dp, y = 4.dp)
-                        .size(30.dp, 17.dp)
-                        .graphicsLayer { rotationZ = -16f }
-                        .clip(RoundedCornerShape(topStartPercent = 100, bottomEndPercent = 100))
-                        .background(MascotLeaf)
-                )
-                Box(
-                    Modifier
-                        .offset(x = 22.dp, y = 0.dp)
-                        .size(24.dp, 15.dp)
-                        .graphicsLayer { rotationZ = 24f }
-                        .clip(RoundedCornerShape(topStartPercent = 100, bottomEndPercent = 100))
-                        .background(MascotLeafLight)
-                )
+                }
             }
+
+            // ---- LEDGE ----
+            drawRect(LedgeColor, Offset(0f, 319f), Size(400f, 81f))
+            drawLine(Ink, Offset(0f, 319f), Offset(400f, 319f), LINE)
+            drawPath(LedgeGrain, Grain, style = Stroke(2.4f, cap = Round))
+
+            // ---- PAWS ----
+            paw(if (animate) pawL else 0f)
+            mirrored { paw(if (animate) pawR else 0f) }
         }
     }
 }
