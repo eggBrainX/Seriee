@@ -195,6 +195,20 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
+    /** Full immersive: also hide the system navigation bar (off by default). */
+    fun loadHideNavigationBar(): Boolean = prefs.getBoolean(KEY_HIDE_NAV_BAR, false)
+
+    fun saveHideNavigationBar(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_NAV_BAR, value).apply()
+    }
+
+    /** Keep the screen awake while Seriee is open (off by default). */
+    fun loadKeepScreenOn(): Boolean = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
+
+    fun saveKeepScreenOn(value: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
+    }
+
     fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
 
     fun saveReduceTransparency(value: Boolean) {
@@ -670,6 +684,8 @@ class SerieeRepository(context: Context) {
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
+        const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
+        const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_TMDB = "tmdb_api_key"

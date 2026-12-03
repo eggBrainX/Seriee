@@ -81,11 +81,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Immersive mode (user setting, on by default): hide the status
-            // bar while Seriee is open; a swipe from the top edge brings it
-            // back temporarily. The layout reads the system-bar insets, so
-            // the floating top chrome rises to fill the space on its own.
-            LaunchedEffect(vm.hideStatusBar) {
+            // Immersive mode (user settings): hide the status bar (on by
+            // default) and optionally the navigation bar while Seriee is
+            // open; a swipe from the screen edge brings a hidden bar back
+            // temporarily. The layout reads the system-bar insets, so the
+            // floating chrome moves to fill the space on its own.
+            LaunchedEffect(vm.hideStatusBar, vm.hideNavigationBar) {
                 val controller = WindowInsetsControllerCompat(
                     this@MainActivity.window,
                     this@MainActivity.window.decorView
@@ -96,6 +97,25 @@ class MainActivity : AppCompatActivity() {
                     controller.hide(WindowInsetsCompat.Type.statusBars())
                 } else {
                     controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                if (vm.hideNavigationBar) {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                }
+            }
+
+            // Keep screen on (user setting, off by default): hold
+            // FLAG_KEEP_SCREEN_ON while the switch is on.
+            LaunchedEffect(vm.keepScreenOn) {
+                if (vm.keepScreenOn) {
+                    this@MainActivity.window.addFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
                 }
             }
 

@@ -29,6 +29,11 @@ dialog is generated from the `changelog_*` strings in
   hides the system status bar while Seriee is open, for a full-screen view
   of your progress and posters; swipe down from the top edge to peek at the
   clock and battery. On by default; turn it off in the same menu.
+- **Hide navigation bar**: a companion switch for full immersion — the
+  system navigation bar hides too and peeks back on a swipe from the
+  bottom edge. Off by default.
+- **Keep screen on**: a switch that stops the screen sleeping while Seriee
+  is open, handy for long schedule or list sessions. Off by default.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
