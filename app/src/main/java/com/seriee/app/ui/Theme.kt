@@ -328,17 +328,17 @@ private val LiquidDark = basePalette(
 )
 
 private val LiquidLight = basePalette(
-    // Light Liquid follows a clean, near-white design (owner reference:
-    // the glass music app he sent): the background stays bright and quiet
-    // so text is always readable, the palette's colour arrives as soft
-    // glows (the background orbs use primary/accent) and from the content
-    // itself, and the glass lives on the floating elements — bars, cards
-    // and pills — instead of a full-screen saturated gradient.
-    bg = Color(0xFFF2F5FA),
-    card = Color(0xB8FFFFFF),
-    surface = Color(0xD9FFFFFF),
-    elevated = Color(0xF5FFFFFF),
-    chip = Color(0x59D7E1EF),
+    // Light Liquid: the background stays bright so text is always
+    // readable, but it carries soft pastel colour (blue / lavender /
+    // pink tints + the stronger primary/accent orbs) — a near-white
+    // background gave the lens nothing to refract and every surface
+    // read as flat grey (owner device-test). Surfaces are clear white
+    // glass so the colour shows through them.
+    bg = Color(0xFFEDF2F9),
+    card = Color(0x66FFFFFF),
+    surface = Color(0x99FFFFFF),
+    elevated = Color(0xE6FFFFFF),
+    chip = Color(0x40FFFFFF),
     border = Color(0xFFC7D3E4),
     primary = Color(0xFF1C4FD7),
     accent = Color(0xFF0284C7),
@@ -351,7 +351,7 @@ private val LiquidLight = basePalette(
     reminder = Color(0xFFFF6B00),
     star = Color(0xFFF59E0B),
     isLight = true,
-    gradient = listOf(Color(0xFFF7FAFD), Color(0xFFEDF2F9), Color(0xFFF4EFFA)),
+    gradient = listOf(Color(0xFFD9E9FC), Color(0xFFE6E1FB), Color(0xFFFCE7F1)),
     isGlass = true,
     isLiquidGlass = true,
     animatedGradient = true

@@ -519,7 +519,16 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
                             val orbA = if (p.isGlass) {
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        p.primary.copy(alpha = if (p.isLight) 0.28f else 0.32f),
+                                        // Liquid light gets stronger glows: the
+                                        // lens needs colour behind it or every
+                                        // surface reads as flat grey.
+                                        p.primary.copy(
+                                            alpha = when {
+                                                p.isLiquidGlass && p.isLight -> 0.40f
+                                                p.isLight -> 0.28f
+                                                else -> 0.32f
+                                            }
+                                        ),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.22f, size.height * 0.16f),
@@ -529,7 +538,13 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
                             val orbB = if (p.isGlass) {
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        p.accent.copy(alpha = if (p.isLight) 0.22f else 0.24f),
+                                        p.accent.copy(
+                                            alpha = when {
+                                                p.isLiquidGlass && p.isLight -> 0.32f
+                                                p.isLight -> 0.22f
+                                                else -> 0.24f
+                                            }
+                                        ),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.82f, size.height * 0.50f),
@@ -540,7 +555,11 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
                                 Brush.radialGradient(
                                     colors = listOf(
                                         (gradient.lastOrNull() ?: p.accent).copy(
-                                            alpha = if (p.isLight) 0.26f else 0.30f
+                                            alpha = when {
+                                                p.isLiquidGlass && p.isLight -> 0.36f
+                                                p.isLight -> 0.26f
+                                                else -> 0.30f
+                                            }
                                         ),
                                         Color.Transparent
                                     ),
