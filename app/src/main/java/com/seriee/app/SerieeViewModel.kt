@@ -183,8 +183,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private val discoverLoadedModes = mutableSetOf<Int>()
 
-    /** Held here so the Discover list keeps its scroll position too. */
-    val discoverListState = LazyListState()
+    /**
+     * Held here so each Discover mode keeps its own scroll position. One
+     * shared state would carry Trending's position over to This season (and
+     * vice versa), dropping the user halfway down a list they just opened.
+     */
+    private val discoverListStates = mapOf(0 to LazyListState(), 1 to LazyListState())
+
+    fun discoverListState(mode: Int): LazyListState =
+        discoverListStates[mode] ?: discoverListStates.getValue(0)
 
     fun discoverResults(): List<MetadataResult> = discoverResultsFor(discoverMode)
 

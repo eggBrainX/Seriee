@@ -397,7 +397,7 @@ fun SerieeApp(
                                 failed = vm.discoverFailed,
                                 onLoad = { vm.loadDiscover() },
                                 onRefresh = { vm.loadDiscover(force = true) },
-                                listState = vm.discoverListState
+                                listState = vm.discoverListState(vm.discoverMode)
                             )
                         }
                     }
