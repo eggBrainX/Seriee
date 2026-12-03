@@ -4,7 +4,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // AGP 9.0+ has built-in Kotlin support: applying
+    // org.jetbrains.kotlin.android is now a hard error, so it is gone.
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
