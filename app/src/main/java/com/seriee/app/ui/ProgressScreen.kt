@@ -79,6 +79,7 @@ import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
@@ -99,6 +100,7 @@ fun ProgressScreen(
     streakDays: Int = 0,
     bestStreak: Int = 0,
     watchDays: Set<String> = emptySet(),
+    history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
     comingSoonTick: Int = 0,
     onComingSoonHandled: () -> Unit = {}
@@ -188,7 +190,12 @@ fun ProgressScreen(
                     color = p.muted
                 )
 
-                StreakCard(streakDays = streakDays, bestStreak = bestStreak, watchDays = watchDays)
+                StreakCard(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    watchDays = watchDays,
+                    history = history
+                )
             }
         }
 
@@ -866,7 +873,12 @@ private fun StepperMinusButton(
 }
 
 @Composable
-private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>) {
+private fun StreakCard(
+    streakDays: Int,
+    bestStreak: Int,
+    watchDays: Set<String>,
+    history: List<WatchEvent>
+) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
     val shape = RoundedCornerShape(22.dp)
@@ -931,7 +943,7 @@ private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>)
         )
         Spacer(Modifier.height(12.dp))
 
-        WeeklyGoalBlock()
+        WeeklyGoalBlock(history = history)
     }
 }
 
@@ -943,7 +955,7 @@ private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>)
  * placed widgets.
  */
 @Composable
-private fun WeeklyGoalBlock() {
+private fun WeeklyGoalBlock(history: List<WatchEvent>) {
     val p = LocalPalette.current
     val context = LocalContext.current
     var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
@@ -954,12 +966,12 @@ private fun WeeklyGoalBlock() {
         SerieeRepository(context).saveWeeklyGoal(clamped)
         WeeklyGoalWidgetProvider().notifyChanged(context)
     }
-    // Deliberately not remembered: recomputed on every recomposition so
-    // episodes logged from this screen refresh the caption and bar at once.
-    val watched = WidgetData.episodesThisWeek(
-        SerieeRepository(context).loadHistory(),
-        System.currentTimeMillis()
-    ).sum()
+    // Read the in-memory history passed down from the ViewModel, not
+    // SerieeRepository.loadHistory(): that parsed the persisted JSON on the
+    // main thread during composition. vm.history is a snapshot state, so
+    // logging an episode recomposes this block and the caption/bar update at
+    // once.
+    val watched = WidgetData.episodesThisWeek(history, System.currentTimeMillis()).sum()
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
