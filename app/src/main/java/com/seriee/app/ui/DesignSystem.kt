@@ -333,9 +333,24 @@ fun Modifier.liquidGlass(
         .then(
             if (p.isGlass && withHighlight) {
                 Modifier.drawWithCache {
+                    // Liquid surfaces get a stronger specular sheen than
+                    // plain glass — that highlight is what reads as the
+                    // liquid "refraction" over the drifting gradient.
+                    val sheenTop = when {
+                        p.isLiquidGlass && p.isLight -> 0.52f
+                        p.isLiquidGlass -> 0.22f
+                        p.isLight -> 0.34f
+                        else -> 0.14f
+                    }
+                    val sheenMid = when {
+                        p.isLiquidGlass && p.isLight -> 0.10f
+                        p.isLiquidGlass -> 0.04f
+                        p.isLight -> 0.06f
+                        else -> 0.02f
+                    }
                     val sheen = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (p.isLight) 0.34f else 0.14f),
-                        0.45f to Color.White.copy(alpha = if (p.isLight) 0.06f else 0.02f),
+                        0f to Color.White.copy(alpha = sheenTop),
+                        0.45f to Color.White.copy(alpha = sheenMid),
                         1f to Color.Transparent
                     )
                     onDrawBehind {

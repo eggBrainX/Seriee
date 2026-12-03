@@ -85,6 +85,11 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
+- **Liquid Glass is bolder**: its gradient is now a saturated aurora —
+  vivid blue, violet, pink and peach in light mode, deeper jewel tones in
+  dark mode — cards and chips are more transparent so the colours show
+  through, borders are brighter, and the sheen on liquid-glass surfaces is
+  stronger. Frost Glass is unchanged in this PR.
 
 ## [0.6.0-stable] — 2026-11-29
 
