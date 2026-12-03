@@ -20,6 +20,7 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **120 Hz refresh-rate capability**: on displays that support it, Seriee now requests a 120 Hz mode (`preferredRefreshRate`/`preferredDisplayModeId`, version-gated, re-applied on resume) so smooth scrolling can run at up to 120 Hz; it is a no-op on 60 Hz screens and the system can still decline. (Note: actual 120 Hz presentation also needs the OS to render at 120 and per-frame work to fit ~8.3 ms.)
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
