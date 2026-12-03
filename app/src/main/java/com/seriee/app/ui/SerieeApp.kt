@@ -344,6 +344,7 @@ fun SerieeApp(
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
+                                history = vm.history,
                                 onAdd = {
                                     editingId = null
                                     showForm = true
