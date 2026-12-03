@@ -109,3 +109,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Backdrop (AndroidLiquidGlass)
+
+Liquid Glass backdrop effects on the track-A experiment branch use the
+Backdrop library by Kyant (https://github.com/Kyant0/AndroidLiquidGlass),
+licensed under the Apache License, Version 2.0.
+http://www.apache.org/licenses/LICENSE-2.0

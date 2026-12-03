@@ -22,7 +22,7 @@ val hasReleaseSigning = releasePropsFile.exists() &&
 
 android {
     namespace = "com.seriee.app"
-    compileSdk = 36
+    compileSdk = 37
 
     lint {
         // The Compose BOM is pinned to 2024.09.00 (see dependencies), which has no
@@ -114,13 +114,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
 
-    // Pinned to the last BOM whose Compose runtime works on AGP 8.x.
-    // Compose 1.10+ (BOM 2025.xx and later) requires AGP 9.1 and compileSdk 37.
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    // Track-A experiment (Kyant Backdrop): Compose 1.10+ requires AGP 9.1
+    // and compileSdk 37 — this branch carries that toolchain upgrade.
+    implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Kyant0 Backdrop — real backdrop blur + lens for Liquid Glass
+    // (Apache-2.0, see THIRD_PARTY_NOTICES.md). Built against Compose
+    // 1.10.3, which is why the BOM above had to move.
+    implementation("io.github.kyant0:backdrop:1.0.6")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
