@@ -95,6 +95,11 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
+- **Frost Glass is matte now**: the Frost Glass theme has been reworked into
+  a true frosted look — a static, neutral slate gradient instead of the
+  blue-to-pink one it shared with Liquid Glass, milkier higher-opacity
+  surfaces, and a desaturated steel-blue accent. Liquid Glass is unchanged
+  and stays the colourful glass theme.
 
 ## [0.6.0-stable] — 2026-11-29
 

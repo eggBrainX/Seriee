@@ -256,47 +256,50 @@ private val AmoledLight = basePalette(
     isLight = true
 )
 
+// Frost is the matte member of the glass family: a static, neutral slate
+// gradient (no colour drift, no pink/plum), milkier higher-opacity surfaces,
+// and a desaturated steel-blue accent. Liquid Glass is the colourful one.
 private val FrostDark = basePalette(
     bg = Color(0xFF0B1220),
-    card = Color(0x99151E2D),
-    surface = Color(0xCC111826),
-    elevated = Color(0xF21A2434),
-    chip = Color(0x661C2739),
-    border = Color(0x1FFFFFFF),
-    primary = Color(0xFF3B82F6),
-    accent = Color(0xFF3B82F6),
+    card = Color(0xBF1C2836),
+    surface = Color(0xD9162231),
+    elevated = Color(0xF21E2A3C),
+    chip = Color(0x80222F42),
+    border = Color(0x29FFFFFF),
+    primary = Color(0xFF82A6CC),
+    accent = Color(0xFF82A6CC),
     text = Color(0xFFF8FAFC),
     muted = Color(0xFFA5B4C8),
     success = Color(0xFF34D399),
     warning = Color(0xFFFBBF24),
     danger = Color(0xFFF87171),
-    info = Color(0xFF7DD3FC),
+    info = Color(0xFF93B4D8),
     reminder = Color(0xFFFDBA74),
     star = Color(0xFFFCD34D),
     isLight = false,
-    gradient = listOf(Color(0xFF1E3A8A), Color(0xFF0B1220), Color(0xFF4C1D3D)),
+    gradient = listOf(Color(0xFF1B2635), Color(0xFF0B1220), Color(0xFF26334A)),
     isGlass = true
 )
 
 private val FrostLight = basePalette(
-    bg = Color(0xFFEAF1FA),
-    card = Color(0xB3FFFFFF),
-    surface = Color(0xCCFFFFFF),
-    elevated = Color(0xF2FFFFFF),
-    chip = Color(0x8CE8EEF7),
-    border = Color(0xFFC7D4E6),
-    primary = Color(0xFF2563EB),
-    accent = Color(0xFF2563EB),
+    bg = Color(0xFFE9EDF3),
+    card = Color(0xD9FFFFFF),
+    surface = Color(0xE6FFFFFF),
+    elevated = Color(0xF5FFFFFF),
+    chip = Color(0xA8DFE6EE),
+    border = Color(0xFFB7C3D4),
+    primary = Color(0xFF3D5A80),
+    accent = Color(0xFF3D5A80),
     text = Color(0xFF0F172A),
     muted = Color(0xFF52627A),
     success = Color(0xFF059669),
     warning = Color(0xFFD97706),
     danger = Color(0xFFDC2626),
-    info = Color(0xFF0369A1),
+    info = Color(0xFF476C8F),
     reminder = Color(0xFFEA580C),
     star = Color(0xFFD97706),
     isLight = true,
-    gradient = listOf(Color(0xFFDBEAFE), Color(0xFFF5F8FD), Color(0xFFFCE7F3)),
+    gradient = listOf(Color(0xFFD8E0EB), Color(0xFFF2F4F8), Color(0xFFE2E8F1)),
     isGlass = true
 )
 
