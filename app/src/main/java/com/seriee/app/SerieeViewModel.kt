@@ -107,6 +107,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val reduceTransparency: Boolean get() = _reduceTransparency.value
     private val _batterySaverAmoled = mutableStateOf(repo.loadBatterySaverAmoled())
     val batterySaverAmoled: Boolean get() = _batterySaverAmoled.value
+    private val _hideStatusBar = mutableStateOf(repo.loadHideStatusBar())
+    val hideStatusBar: Boolean get() = _hideStatusBar.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
@@ -929,6 +931,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setBatterySaverAmoled(value: Boolean) {
         _batterySaverAmoled.value = value
         repo.saveBatterySaverAmoled(value)
+    }
+
+    fun setHideStatusBar(value: Boolean) {
+        _hideStatusBar.value = value
+        repo.saveHideStatusBar(value)
     }
 
     fun setAppLockEnabled(value: Boolean) {

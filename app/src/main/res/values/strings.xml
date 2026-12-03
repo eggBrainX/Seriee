@@ -611,6 +611,8 @@
     <string name="theme_reduce_transparency_desc">Solid surfaces instead of glass</string>
     <string name="theme_battery_amoled">AMOLED in battery saver</string>
     <string name="theme_battery_amoled_desc">Use pure black while battery saver is on</string>
+    <string name="settings_hide_status_bar">Hide status bar</string>
+    <string name="settings_hide_status_bar_desc">Immersive mode — swipe from the top edge to peek at it</string>
     <string name="theme_preview">Preview</string>
     <string name="theme_preview_card_title">Continue watching</string>
     <string name="theme_preview_chip">Watching</string>
