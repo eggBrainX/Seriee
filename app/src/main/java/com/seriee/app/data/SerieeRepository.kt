@@ -187,7 +187,6 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_CUSTOM_EXTRAS, extras.toJson()).apply()
     }
 
-    /** Accessibility: collapse translucent glass surfaces to opaque ones. */
     /** Immersive mode: hide the system status bar while Seriee is open (on by default). */
     fun loadHideStatusBar(): Boolean = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true)
 
@@ -209,6 +208,7 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
     }
 
+    /** Accessibility: collapse translucent glass surfaces to opaque ones. */
     fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
 
     fun saveReduceTransparency(value: Boolean) {
