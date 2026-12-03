@@ -34,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -60,6 +59,61 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+
+/**
+ * Secondary action in the backup sheet, drawn as a real button instead of a
+ * bare text link: a chip-tinted pill with centred primary text (a bordered
+ * Neo-Brutalist box on that theme). Callers give it fillMaxWidth for a
+ * full-width centred button, or weight(1f) inside a Row for an even split.
+ */
+@Composable
+private fun BackupActionButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    if (p.isNeoBrutalist) {
+        NeoBrutalistBox(
+            onClick = onClick,
+            role = Role.Button,
+            backgroundColor = NeoBrutalistColors.PureWhite,
+            borderColor = p.border,
+            shadowColor = NeoBrutalistColors.Black,
+            borderWidth = 2.5.dp,
+            shadowOffset = 4.dp,
+            cornerRadius = 8.dp,
+            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold,
+                color = NeoBrutalistColors.Black
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.chip)
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.primary
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -440,13 +494,12 @@ fun BackupRestoreDialog(
                         color = p.muted,
                         lineHeight = 17.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
-                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                            exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
-                        }) {
-                            Text(stringResource(R.string.backup_all_button), fontSize = 13.sp)
-                        }
+                    BackupActionButton(
+                        text = stringResource(R.string.backup_all_button),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                        exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
                     }
                     // Vetro P3d: PDF export of the collection, beside JSON backup.
                     Text(
@@ -456,14 +509,18 @@ fun BackupRestoreDialog(
                         lineHeight = 17.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
+                        BackupActionButton(
+                            text = stringResource(R.string.export_pdf_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                             pdfExportLauncher.launch("seriee_collection_$timeStamp.pdf")
-                        }) {
-                            Text(stringResource(R.string.export_pdf_button), fontSize = 13.sp)
                         }
-                        TextButton(onClick = { shareCollectionPdf(context, vm.items) }) {
-                            Text(stringResource(R.string.share_pdf_button), fontSize = 13.sp)
+                        BackupActionButton(
+                            text = stringResource(R.string.share_pdf_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            shareCollectionPdf(context, vm.items)
                         }
                     }
                 }
@@ -500,8 +557,11 @@ fun BackupRestoreDialog(
                         fontSize = 12.sp,
                         color = p.muted
                     )
-                    TextButton(onClick = { autoBackupFolderLauncher.launch(null) }) {
-                        Text(stringResource(R.string.auto_backup_pick_folder))
+                    BackupActionButton(
+                        text = stringResource(R.string.auto_backup_pick_folder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        autoBackupFolderLauncher.launch(null)
                     }
                 }
 
