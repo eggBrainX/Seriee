@@ -81,7 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.CornerRadius
@@ -228,6 +228,19 @@ fun SerieeApp(
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
+
+    // Pre-compose the rest of the pager once the first screen has settled, so
+    // a swipe never has to compose a whole screen mid-gesture. The window is
+    // widened one page at a time and pauses while the pager is moving, so the
+    // work is spread into small stalls instead of one long freeze.
+    var pagerPrefetch by remember { mutableIntStateOf(1) }
+    LaunchedEffect(pagerState) {
+        while (pagerPrefetch < 4) {
+            delay(900)
+            while (pagerState.isScrollInProgress) delay(120)
+            pagerPrefetch++
+        }
+    }
 
     // Tab haptics: exactly ONE light tick per tab change, fired at the moment
     // of interaction — never after the pager settles.
@@ -394,9 +407,14 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = pagerPrefetch,
                     modifier = Modifier
                         .fillMaxSize()
+                        // Sliding up `topChromePx` would otherwise pull the
+                        // pager's bottom edge up and reveal a black bar; make
+                        // the pager taller by that amount so it still covers
+                        // the full screen. Measured once, not per frame.
+                        .tallerBy(topChromePx)
                         // Read in the draw phase: the pages slide up with the
                         // top bar without invalidating composition.
                         .graphicsLayer {
@@ -1121,15 +1139,78 @@ private fun SerieeTopBar(
 }
 
 /**
- * Reports only [fraction] of the content's natural width (measured unbounded),
- * so a label can be revealed progressively without re-measuring its text.
+ * Reports only the fraction of the content's natural width (measured
+ * unbounded) that fits in the incoming constraints, so a label can be
+ * revealed progressively without re-measuring its text. [fraction] is read in
+ * the layout phase, so the reveal can follow a gesture without recomposing.
  * Pair with clipToBounds + a graphicsLayer alpha for a smooth reveal.
  */
-private fun Modifier.revealWidth(fraction: Float): Modifier = layout { measurable, constraints ->
+private fun Modifier.revealWidth(fraction: () -> Float): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
-    val width = (placeable.width * fraction.coerceIn(0f, 1f)).roundToInt()
+    val available = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+    val width = (placeable.width * fraction().coerceIn(0f, 1f)).roundToInt()
+        .coerceAtMost(available)
     layout(width, placeable.height) {
         placeable.placeRelative(0, 0)
+    }
+}
+
+/**
+ * Measures [extraPx] taller than the incoming constraints while still
+ * reporting the original height, so the extra strip hangs off the bottom.
+ * Used to keep a pager covering the screen when it is translated up.
+ */
+private fun Modifier.tallerBy(extraPx: Float): Modifier = layout { measurable, constraints ->
+    val extra = extraPx.roundToInt().coerceAtLeast(0)
+    val maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + extra else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = maxHeight))
+    layout(placeable.width, if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+/** Slot weight per tab: 1 at rest, 2 on the page the pager is sitting on. */
+private fun navSlotWeights(position: Float, count: Int): FloatArray =
+    FloatArray(count) { i -> 1f + (1f - abs(position - i)).coerceIn(0f, 1f) }
+
+/** How far a single tab label is revealed, 0..1. */
+private fun navLabelReveal(position: Float, index: Int): Float =
+    (1f - abs(position - index)).coerceIn(0f, 1f)
+
+/**
+ * Places the tabs in slots whose widths follow the pager position. The
+ * position is read in the measure pass: a swipe re-lays the bar out without
+ * recomposing it or re-measuring any label text.
+ */
+@Composable
+private fun NavSlots(
+    count: Int,
+    position: () -> Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val pos = position().coerceIn(0f, (count - 1).toFloat())
+        val weights = navSlotWeights(pos, count)
+        val total = weights.sum().coerceAtLeast(1f)
+        val widths = IntArray(count) { i -> (width * weights[i] / total).roundToInt() }
+        widths[count - 1] = (width - widths.take(count - 1).sum()).coerceAtLeast(0)
+        val placeables = measurables.mapIndexed { i, measurable ->
+            measurable.measure(
+                constraints.copy(
+                    minWidth = widths[i].coerceAtLeast(0),
+                    maxWidth = widths[i].coerceAtLeast(0)
+                )
+            )
+        }
+        layout(width, constraints.maxHeight) {
+            var x = 0
+            placeables.forEachIndexed { i, placeable ->
+                placeable.placeRelative(x, 0)
+                x += widths[i]
+            }
+        }
     }
 }
 
@@ -1167,15 +1248,9 @@ private fun SerieeNavBar(
         ) {
             // Single source of motion: the pager position itself. Slot widths,
             // the pill and the label reveals are all pure functions of it, so
-            // nothing can drift out of sync (the previous version animated the
-            // widths on a separate tween/spring clock, which juddered against
-            // the pager's own motion, and re-measured labels every frame).
-            val pos by remember(maxPosition) {
-                derivedStateOf { pagerPositionProvider().coerceIn(0f, maxPosition) }
-            }
-            val itemWeights = items.indices.map { i ->
-                1f + (1f - abs(pos - i)).coerceIn(0f, 1f)
-            }
+            // nothing can drift out of sync. The position is read in the
+            // measure/draw phases below, so a swipe never recomposes this bar
+            // or re-measures its label text.
             val indicatorShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape
             // The pill is drawn, never scaled: its capsule corners stay perfectly
             // round at any width, filled with the theme's primary colour.
@@ -1186,18 +1261,20 @@ private fun SerieeNavBar(
                     .fillMaxHeight()
                     .drawBehind {
                         val padPx = 2.dp.toPx()
-                        val totalWeight = itemWeights.sum().coerceAtLeast(1f)
+                        val pos = pagerPositionProvider().coerceIn(0f, maxPosition)
+                        val weights = navSlotWeights(pos, items.size)
+                        val totalWeight = weights.sum().coerceAtLeast(1f)
                         val unitPx = size.width / totalWeight
                         fun leftEdgePx(k: Int): Float {
                             var s = 0f
-                            for (j in 0 until k) s += itemWeights[j]
+                            for (j in 0 until k) s += weights[j]
                             return s * unitPx
                         }
                         val i0 = pos.toInt().coerceIn(0, items.lastIndex)
                         val i1 = (i0 + 1).coerceAtMost(items.lastIndex)
                         val frac = (pos - i0).coerceIn(0f, 1f)
                         val leftPx = lerp(leftEdgePx(i0), leftEdgePx(i1), frac) + padPx
-                        val slotPx = (lerp(itemWeights[i0] * unitPx, itemWeights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
+                        val slotPx = (lerp(weights[i0] * unitPx, weights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
                         val heightPx = (size.height - 2 * padPx).coerceAtLeast(0f)
                         val radius = when {
                             p.isMetro -> 0f
@@ -1246,10 +1323,21 @@ private fun SerieeNavBar(
                         }
                     }
             )
-            Row(Modifier.fillMaxSize()) {
+            NavSlots(
+                count = items.size,
+                position = pagerPositionProvider,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 items.forEachIndexed { index, (icon, label) ->
                     val selected = activeIndex == index
-                    val labelReveal = (itemWeights[index] - 1f).coerceIn(0f, 1f)
+                    // Read in the layout/draw phase: the label reveal follows
+                    // the pager without recomposing this tab.
+                    val reveal: () -> Float = {
+                        navLabelReveal(
+                            pagerPositionProvider().coerceIn(0f, maxPosition),
+                            index
+                        )
+                    }
                     val tag = when (index) {
                         0 -> "nav_tab_progress"
                         1 -> "nav_tab_library"
@@ -1278,7 +1366,6 @@ private fun SerieeNavBar(
                     Row(
                         modifier = Modifier
                             .testTag(tag)
-                            .weight(itemWeights[index])
                             .fillMaxHeight()
                             .clip(indicatorShape)
                             .clickable(
@@ -1296,16 +1383,21 @@ private fun SerieeNavBar(
                             icon,
                             contentDescription = label,
                             tint = itemTint,
-                            modifier = Modifier.size(18.dp).scale(iconScale)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
                         // The label is always composed at natural size; only its
                         // revealed width + alpha follow the slot's expansion, so
                         // the text itself is never re-measured mid-transition.
                         Box(
                             modifier = Modifier
-                                .revealWidth(labelReveal)
+                                .revealWidth(reveal)
                                 .clipToBounds()
-                                .graphicsLayer { alpha = labelReveal }
+                                .graphicsLayer { alpha = reveal() }
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))
