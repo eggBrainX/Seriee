@@ -188,6 +188,13 @@ class SerieeRepository(context: Context) {
     }
 
     /** Accessibility: collapse translucent glass surfaces to opaque ones. */
+    /** Immersive mode: hide the system status bar while Seriee is open (on by default). */
+    fun loadHideStatusBar(): Boolean = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true)
+
+    fun saveHideStatusBar(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
+    }
+
     fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
 
     fun saveReduceTransparency(value: Boolean) {
@@ -662,6 +669,7 @@ class SerieeRepository(context: Context) {
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_TMDB = "tmdb_api_key"

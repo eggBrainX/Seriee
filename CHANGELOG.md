@@ -25,6 +25,10 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Hide status bar (immersive mode)**: a new switch in the theme settings
+  hides the system status bar while Seriee is open, for a full-screen view
+  of your progress and posters; swipe down from the top edge to peek at the
+  clock and battery. On by default; turn it off in the same menu.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.

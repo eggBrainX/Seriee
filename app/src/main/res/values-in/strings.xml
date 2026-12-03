@@ -590,6 +590,8 @@
     <string name="theme_reduce_transparency_desc">Permukaan solid, bukan kaca</string>
     <string name="theme_battery_amoled">AMOLED saat penghemat baterai</string>
     <string name="theme_battery_amoled_desc">Gunakan hitam pekat saat penghemat baterai aktif</string>
+    <string name="settings_hide_status_bar">Sembunyikan status bar</string>
+    <string name="settings_hide_status_bar_desc">Mode imersif — geser dari tepi atas untuk mengintipnya</string>
     <string name="theme_preview">Pratinjau</string>
     <string name="theme_preview_card_title">Lanjutkan menonton</string>
     <string name="theme_preview_chip">Sedang Ditonton</string>

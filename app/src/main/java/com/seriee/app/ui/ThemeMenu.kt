@@ -859,6 +859,12 @@ private fun ThemePage(
             checked = vm.batterySaverAmoled,
             onCheckedChange = vm::setBatterySaverAmoled
         )
+        SwitchRow(
+            title = stringResource(R.string.settings_hide_status_bar),
+            subtitle = stringResource(R.string.settings_hide_status_bar_desc),
+            checked = vm.hideStatusBar,
+            onCheckedChange = vm::setHideStatusBar
+        )
     }
 }
 
