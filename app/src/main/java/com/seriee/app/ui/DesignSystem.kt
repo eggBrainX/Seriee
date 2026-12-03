@@ -71,9 +71,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.data.WatchStatus
+import com.seriee.app.ui.lens.LensStyle
+import com.seriee.app.ui.lens.LensSupported
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.liquidLens
 
 object SerieeType {
     val display = androidx.compose.ui.text.TextStyle(
@@ -323,6 +328,33 @@ fun Modifier.liquidGlass(
         p.card
     }
     val surface = if (p.isGlass) resolvedTint.compositeOver(p.bg.copy(alpha = 0.35f)) else resolvedTint
+
+    // Real liquid glass (API 33+): when the Liquid style is active and the
+    // root is recording a backdrop layer, surfaces become AGSL lenses over
+    // that backdrop instead of flat translucent tints. Frost and the other
+    // glass styles keep the translucent rendering below, as does everything
+    // on API < 33, in separate windows (sheets/dialogs get no backdrop), or
+    // before the backdrop has been laid out (e.g. the welcome flow).
+    val lensBackdrop = LocalLensBackdrop.current
+    if (p.isLiquidGlass && lensBackdrop != null && lensBackdrop.size != IntSize.Zero && LensSupported) {
+        val baseStyle = when {
+            elevated -> LensStyle.Bar
+            blurRadius <= 10.dp -> LensStyle.Chip
+            else -> LensStyle.Card
+        }
+        // A caller-supplied tint (e.g. the primary CTA) survives as the
+        // lens's body colour at reduced strength.
+        val style = tint?.let { baseStyle.copy(bodyTint = it.copy(alpha = it.alpha * 0.45f)) } ?: baseStyle
+        return@composed this
+            .then(if (elevated) Modifier.shadow(8.dp, shape, clip = false) else Modifier)
+            .liquidLens(
+                backdrop = lensBackdrop,
+                shape = shape,
+                style = style,
+                fallback = { clip(shape).background(surface) }
+            )
+            .clip(shape)
+    }
 
     this
         .then(

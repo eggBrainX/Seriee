@@ -89,7 +89,10 @@ dialog is generated from the `changelog_*` strings in
   vivid blue, violet, pink and peach in light mode, deeper jewel tones in
   dark mode — cards and chips are more transparent so the colours show
   through, borders are brighter, and the sheen on liquid-glass surfaces is
-  stronger. Frost Glass is unchanged in this PR.
+  stronger. On Android 13 and newer, liquid surfaces are now real lenses:
+  an AGSL shader refracts the app background at their edges, with colour
+  dispersion and a specular rim; older Android versions keep the previous
+  translucent rendering. Frost Glass is unchanged in this PR.
 
 ## [0.6.0-stable] — 2026-11-29
 
