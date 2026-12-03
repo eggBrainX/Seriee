@@ -104,6 +104,23 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
+- **Liquid Glass is bolder**: dark mode gets a saturated aurora gradient —
+  deeper jewel tones — while light mode is now a clean, near-white design
+  where the colour arrives as soft glows and from the content itself, so
+  text stays readable; the active tab pill and filter chips are soft
+  light-glass in light mode, the Discover Add button and the sticky
+  Progress controls are glass pills, cards and chips are more transparent,
+  borders are brighter, and the sheen on liquid-glass surfaces is
+  stronger. On Android 13 and newer, liquid surfaces are now real lenses:
+  an AGSL shader refracts the app background at their edges, with colour
+  dispersion and a specular rim; older Android versions keep the previous
+  translucent rendering. Frost Glass is unchanged in this PR.
+- **Progress controls pill on every theme**: the sticky search / filter /
+  lock row on Progress now floats in one rounded pill container on all
+  themes — the arrangement the glass themes introduced — instead of three
+  separate controls on a full-width band. The pill renders per theme:
+  glass on Frost/Liquid, a solid surface with the theme border on Classic
+  and AMOLED, an offset-shadow box on Neo-Brutalism, square on Metro.
 - **Frost Glass is matte now**: the Frost Glass theme has been reworked into
   a true frosted look — a static, neutral slate gradient instead of the
   blue-to-pink one it shared with Liquid Glass, milkier higher-opacity

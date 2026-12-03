@@ -1,6 +1,8 @@
 package com.seriee.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +28,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
@@ -150,16 +154,45 @@ fun DiscoverScreen(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { onAddFromMetadata(r) },
-                        enabled = !alreadyAdded
-                    ) {
-                        Text(
-                            stringResource(
-                                if (alreadyAdded) R.string.discover_already_added else R.string.discover_add
-                            ),
-                            color = if (alreadyAdded) p.muted else p.onAccent
-                        )
+                    if (p.isLiquidGlass) {
+                        // Liquid Glass: the Add action is a glass pill with
+                        // the same lens treatment as the primary CTA, not a
+                        // solid Material button, so it blends with the rest
+                        // of the glass UI.
+                        Box(
+                            modifier = Modifier
+                                .liquidGlass(
+                                    shape = CircleShape,
+                                    tint = if (alreadyAdded) p.chip else p.primary
+                                )
+                                .clickable(
+                                    enabled = !alreadyAdded,
+                                    role = Role.Button
+                                ) { onAddFromMetadata(r) }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (alreadyAdded) R.string.discover_already_added else R.string.discover_add
+                                ),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (alreadyAdded) p.muted else p.onAccent
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { onAddFromMetadata(r) },
+                            enabled = !alreadyAdded
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (alreadyAdded) R.string.discover_already_added else R.string.discover_add
+                                ),
+                                color = if (alreadyAdded) p.muted else p.onAccent
+                            )
+                        }
                     }
                 }
             }

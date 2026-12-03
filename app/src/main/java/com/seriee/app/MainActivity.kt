@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,8 @@ import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.WelcomeScreen
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
 
 class MainActivity : AppCompatActivity() {
@@ -132,27 +135,32 @@ class MainActivity : AppCompatActivity() {
                 reduceTransparency = vm.reduceTransparency,
                 batterySaverAmoled = vm.batterySaverAmoled
             ) {
-                var splashDone by rememberSaveable { mutableStateOf(false) }
-                Box(Modifier.fillMaxSize()) {
-                    Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
-                        if (welcome) {
-                            WelcomeScreen(onFinish = vm::finishWelcome)
-                        } else {
-                            SerieeApp(
-                                vm = vm,
-                                openItemId = pendingWidgetItem.value,
-                                onOpenItemHandled = { pendingWidgetItem.value = null },
-                                widgetDest = pendingWidgetDest.value,
-                                onWidgetDestHandled = { pendingWidgetDest.value = null },
-                            )
+                // One lens backdrop for the whole window: SerieeBackground
+                // records into it and Liquid-style surfaces refract it.
+                val lensBackdrop = rememberLensBackdrop()
+                CompositionLocalProvider(LocalLensBackdrop provides lensBackdrop) {
+                    var splashDone by rememberSaveable { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize()) {
+                        Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
+                            if (welcome) {
+                                WelcomeScreen(onFinish = vm::finishWelcome)
+                            } else {
+                                SerieeApp(
+                                    vm = vm,
+                                    openItemId = pendingWidgetItem.value,
+                                    onOpenItemHandled = { pendingWidgetItem.value = null },
+                                    widgetDest = pendingWidgetDest.value,
+                                    onWidgetDestHandled = { pendingWidgetDest.value = null },
+                                )
+                            }
                         }
-                    }
-                    AnimatedVisibility(
-                        visible = !splashDone,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(240))
-                    ) {
-                        SerieeSplash(onFinished = { splashDone = true })
+                        AnimatedVisibility(
+                            visible = !splashDone,
+                            enter = EnterTransition.None,
+                            exit = fadeOut(tween(240))
+                        ) {
+                            SerieeSplash(onFinished = { splashDone = true })
+                        }
                     }
                 }
             }

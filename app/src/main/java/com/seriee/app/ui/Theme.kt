@@ -303,15 +303,18 @@ private val FrostLight = basePalette(
     isGlass = true
 )
 
+// Liquid is the vivid member of the glass family: a saturated aurora
+// gradient that slowly drifts, low-opacity surfaces so the colours bleed
+// through, bright borders, and a strong specular sheen (see liquidGlass).
 private val LiquidDark = basePalette(
     bg = Color(0xFF050914),
-    card = Color(0x521E293B),
-    surface = Color(0xCC0D1526),
+    card = Color(0x401E293B),
+    surface = Color(0xBF0D1526),
     elevated = Color(0xD9172238),
-    chip = Color(0x47FFFFFF),
-    border = Color(0x3DFFFFFF),
-    primary = Color(0xFF0A84FF),
-    accent = Color(0xFF38BDF8),
+    chip = Color(0x38FFFFFF),
+    border = Color(0x59FFFFFF),
+    primary = Color(0xFF2F6BEE),
+    accent = Color(0xFF2FB9EC),
     text = Color(0xFFF8FAFF),
     muted = Color(0xFFC2D0E6),
     success = Color(0xFF30D158),
@@ -321,23 +324,29 @@ private val LiquidDark = basePalette(
     reminder = Color(0xFFFF9F0A),
     star = Color(0xFFFFD60A),
     isLight = false,
-    gradient = listOf(Color(0xFF0F3D91), Color(0xFF070D1D), Color(0xFF155E75), Color(0xFF6B1D5C)),
+    gradient = listOf(Color(0xFF1E50C8), Color(0xFF070D1D), Color(0xFF0E7C9C), Color(0xFF9D2BB5)),
     isGlass = true,
     isLiquidGlass = true,
     animatedGradient = true
 )
 
 private val LiquidLight = basePalette(
-    bg = Color(0xFFEAF2FF),
-    card = Color(0x88FFFFFF),
-    surface = Color(0xD9F8FBFF),
-    elevated = Color(0xEBFFFFFF),
-    chip = Color(0x73FFFFFF),
-    border = Color(0xB8FFFFFF),
-    primary = Color(0xFF007AFF),
-    accent = Color(0xFF0EA5E9),
+    // Light Liquid: the background stays bright so text is always
+    // readable, but it carries soft pastel colour (blue / lavender /
+    // pink tints + the stronger primary/accent orbs) — a near-white
+    // background gave the lens nothing to refract and every surface
+    // read as flat grey (owner device-test). Surfaces are clear white
+    // glass so the colour shows through them.
+    bg = Color(0xFFEDF2F9),
+    card = Color(0x66FFFFFF),
+    surface = Color(0x99FFFFFF),
+    elevated = Color(0xE6FFFFFF),
+    chip = Color(0x40FFFFFF),
+    border = Color(0xFFC7D3E4),
+    primary = Color(0xFF1C4FD7),
+    accent = Color(0xFF0284C7),
     text = Color(0xFF0A1220),
-    muted = Color(0xFF475569),
+    muted = Color(0xFF3A4763),
     success = Color(0xFF10B981),
     warning = Color(0xFFF59E0B),
     danger = Color(0xFFFF3B30),
@@ -345,7 +354,7 @@ private val LiquidLight = basePalette(
     reminder = Color(0xFFFF6B00),
     star = Color(0xFFF59E0B),
     isLight = true,
-    gradient = listOf(Color(0xFFBAE6FD), Color(0xFFF5F8FF), Color(0xFFE0E7FF), Color(0xFFFBCFE8)),
+    gradient = listOf(Color(0xFFD9E9FC), Color(0xFFE6E1FB), Color(0xFFFCE7F1)),
     isGlass = true,
     isLiquidGlass = true,
     animatedGradient = true

@@ -120,6 +120,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
@@ -385,7 +387,20 @@ fun SerieeApp(
 
     Box(Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
-            SerieeBackground(p)
+            // The background doubles as the liquid-glass lens source: it is
+            // recorded into a layer that liquidGlass surfaces refract. Only
+            // record when the Liquid Glass style is active — other themes
+            // never use the lens, so skipping the layer record avoids a
+            // per-frame cost on Classic/Frost/Neo/Metro/AMOLED.
+            val lensBackdrop = LocalLensBackdrop.current
+            SerieeBackground(
+                p,
+                modifier = if (lensBackdrop != null && p.isLiquidGlass) {
+                    Modifier.lensBackdropSource(lensBackdrop)
+                } else {
+                    Modifier
+                }
+            )
 
             Box(
                 Modifier
@@ -1223,7 +1238,15 @@ private fun SerieeNavBar(
                             )
                         } else {
                             drawRoundRect(
-                                color = p.primary.copy(alpha = if (p.isGlass) 0.85f else 1f),
+                                color = when {
+                                    // Liquid light: the active pill is a
+                                    // soft light-slate glass chip with dark
+                                    // content (owner's reference design),
+                                    // not a solid primary block.
+                                    p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
+                                    p.isGlass -> p.primary.copy(alpha = 0.85f)
+                                    else -> p.primary
+                                },
                                 topLeft = topLeft,
                                 size = rectSize,
                                 cornerRadius = corner
@@ -1260,6 +1283,7 @@ private fun SerieeNavBar(
                     val itemTint = when {
                         p.isNeoBrutalist && selected -> NeoBrutalistColors.Black
                         p.isNeoBrutalist -> p.text
+                        p.isLiquidGlass && p.isLight && selected -> p.text
                         selected -> p.onAccent
                         else -> p.text.copy(alpha = 0.78f)
                     }
