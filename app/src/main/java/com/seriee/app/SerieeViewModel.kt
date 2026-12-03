@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -38,6 +39,7 @@ import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.episodeKey
 import com.seriee.app.data.MetadataRepository
+import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.PosterStore
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StreakRules
@@ -162,6 +164,69 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val aniListClient = AniListListClient()
     private val metadataRepo = MetadataRepository()
+
+    // ---- Discover cache ---------------------------------------------------
+    // Discover results live here, not in DiscoverScreen's remember state:
+    // the pager disposes the Discover page on far tab jumps, which used to
+    // throw the results away and refetch from AniList on every return.
+    // Cached per mode; loadDiscover() is a no-op once a mode has loaded,
+    // and only an explicit pull-to-refresh (force = true) refetches.
+    var discoverMode by mutableStateOf(0)
+        private set
+    var discoverTrending by mutableStateOf<List<MetadataResult>>(emptyList())
+        private set
+    var discoverSeasonal by mutableStateOf<List<MetadataResult>>(emptyList())
+        private set
+    var discoverLoading by mutableStateOf(false)
+        private set
+    var discoverFailed by mutableStateOf(false)
+        private set
+    private val discoverLoadedModes = mutableSetOf<Int>()
+
+    /**
+     * Held here so each Discover mode keeps its own scroll position. One
+     * shared state would carry Trending's position over to This season (and
+     * vice versa), dropping the user halfway down a list they just opened.
+     */
+    private val discoverListStates = mapOf(0 to LazyListState(), 1 to LazyListState())
+
+    fun discoverListState(mode: Int): LazyListState =
+        discoverListStates[mode] ?: discoverListStates.getValue(0)
+
+    fun discoverResults(): List<MetadataResult> = discoverResultsFor(discoverMode)
+
+    private fun discoverResultsFor(mode: Int): List<MetadataResult> =
+        if (mode == 0) discoverTrending else discoverSeasonal
+
+    fun selectDiscoverMode(mode: Int) {
+        if (mode == discoverMode) return
+        discoverMode = mode
+        discoverFailed = false
+        loadDiscover()
+    }
+
+    fun loadDiscover(force: Boolean = false) {
+        val mode = discoverMode
+        if (discoverLoading) return
+        if (!force && mode in discoverLoadedModes) return
+        discoverLoading = true
+        discoverFailed = false
+        viewModelScope.launch {
+            val res = if (mode == 0) metadataRepo.discoverTrending() else metadataRepo.discoverSeasonal()
+            res.onSuccess {
+                if (mode == 0) discoverTrending = it else discoverSeasonal = it
+                discoverLoadedModes += mode
+            }.onFailure {
+                // Keep showing any cached list; only surface the failure
+                // when this mode has nothing cached to show.
+                if (discoverResultsFor(mode).isEmpty()) discoverFailed = true
+            }
+            discoverLoading = false
+            // The user switched modes while this load was in flight and
+            // that load was skipped by the guard above — run it now.
+            if (discoverMode != mode) loadDiscover()
+        }
+    }
     private val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
 
     @Volatile

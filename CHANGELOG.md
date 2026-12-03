@@ -6,6 +6,12 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Discover no longer reloads on every visit**: results are cached per tab
+  (Trending / This season) in the ViewModel, so returning to Discover shows
+  the list instantly with its scroll position instead of refetching from
+  AniList. Pull down on the list to refresh it manually.
 
 ### Added
 

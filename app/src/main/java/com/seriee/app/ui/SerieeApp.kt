@@ -466,7 +466,15 @@ fun SerieeApp(
                             else -> DiscoverScreen(
                                 list = vm.items,
                                 padding = contentInsets,
-                                onAddFromMetadata = vm::addFromMetadata
+                                onAddFromMetadata = vm::addFromMetadata,
+                                mode = vm.discoverMode,
+                                onModeChange = vm::selectDiscoverMode,
+                                results = vm.discoverResults(),
+                                loading = vm.discoverLoading,
+                                failed = vm.discoverFailed,
+                                onLoad = { vm.loadDiscover() },
+                                onRefresh = { vm.loadDiscover(force = true) },
+                                listState = vm.discoverListState(vm.discoverMode)
                             )
                         }
                     }
