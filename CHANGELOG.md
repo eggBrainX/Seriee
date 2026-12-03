@@ -8,6 +8,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Smoother scrolling**: the scroll-aware top bar no longer recomposes and
+  re-measures every page on each animation frame — the pages now slide in the
+  draw phase while the inset stays constant. List rows also share one clock
+  per screen and memoize their date labels instead of each row ticking and
+  recomputing on its own.
 - **Discover no longer reloads on every visit**: results are cached per tab
   (Trending / This season) in the ViewModel, so returning to Discover shows
   the list instantly with its scroll position instead of refetching from
