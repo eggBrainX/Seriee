@@ -120,8 +120,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
-import com.seriee.app.ui.lens.LocalLensBackdrop
-import com.seriee.app.ui.lens.lensBackdropSource
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.seriee.app.debug.AppLogger
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
@@ -380,14 +379,14 @@ fun SerieeApp(
 
     Box(Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // The background doubles as the liquid-glass lens source: it is
-            // recorded into a layer that liquidGlass surfaces refract. The
-            // lenses themselves live outside this node, so they never
-            // sample themselves.
-            val lensBackdrop = LocalLensBackdrop.current
+            // The background doubles as the liquid-glass backdrop source:
+            // it is recorded into a layer that liquidGlass surfaces refract
+            // (Backdrop library). The glass surfaces themselves live outside
+            // this node, so they never sample themselves.
+            val appBackdrop = LocalAppBackdrop.current
             SerieeBackground(
                 p,
-                modifier = if (lensBackdrop != null) Modifier.lensBackdropSource(lensBackdrop) else Modifier
+                modifier = if (appBackdrop != null) Modifier.layerBackdrop(appBackdrop) else Modifier
             )
 
             Box(

@@ -92,10 +92,11 @@ dialog is generated from the `changelog_*` strings in
   light-glass in light mode, the Discover Add button and the sticky
   Progress controls are glass pills, cards and chips are more transparent,
   borders are brighter, and the sheen on liquid-glass surfaces is
-  stronger. On Android 13 and newer, liquid surfaces are now real lenses:
-  an AGSL shader refracts the app background at their edges, with colour
-  dispersion and a specular rim; older Android versions keep the previous
-  translucent rendering. Frost Glass is unchanged in this PR.
+  stronger. Liquid surfaces are now real lenses over the app background —
+  blur, edge refraction with colour dispersion and a specular highlight,
+  rendered with the Backdrop library (blur on Android 12+, refraction on
+  Android 13+); older Android versions keep the previous translucent
+  rendering. Frost Glass is unchanged in this PR.
 
 ## [0.6.0-stable] — 2026-11-29
 

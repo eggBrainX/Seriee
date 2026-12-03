@@ -39,8 +39,8 @@ import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.WelcomeScreen
-import com.seriee.app.ui.lens.LocalLensBackdrop
-import com.seriee.app.ui.lens.rememberLensBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.seriee.app.ui.LocalAppBackdrop
 import com.seriee.app.ui.resolvePalette
 
 class MainActivity : AppCompatActivity() {
@@ -95,10 +95,11 @@ class MainActivity : AppCompatActivity() {
                 reduceTransparency = vm.reduceTransparency,
                 batterySaverAmoled = vm.batterySaverAmoled
             ) {
-                // One lens backdrop for the whole window: SerieeBackground
-                // records into it and Liquid-style surfaces refract it.
-                val lensBackdrop = rememberLensBackdrop()
-                CompositionLocalProvider(LocalLensBackdrop provides lensBackdrop) {
+                // One backdrop for the whole window: SerieeBackground
+                // records into it and Liquid-style surfaces refract it
+                // (Backdrop library).
+                val appBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalAppBackdrop provides appBackdrop) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize()) {
                         Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->

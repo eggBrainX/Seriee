@@ -71,14 +71,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.runtime.compositionLocalOf
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 import com.seriee.app.data.WatchStatus
-import com.seriee.app.ui.lens.LensStyle
-import com.seriee.app.ui.lens.LensSupported
-import com.seriee.app.ui.lens.LocalLensBackdrop
-import com.seriee.app.ui.lens.liquidLens
 
 object SerieeType {
     val display = androidx.compose.ui.text.TextStyle(
@@ -291,6 +294,15 @@ fun Modifier.themedBorder(p: SeriePalette, shape: Shape, width: Dp = 1.dp): Modi
     )
 
 /**
+ * The window's recorded backdrop for liquid-glass surfaces (Backdrop
+ * library). Provided once in MainActivity; [SerieeBackground] records into
+ * it via `Modifier.layerBackdrop`, and [liquidGlass] surfaces refract it.
+ * Null outside the app root (previews, tests) — surfaces then fall back to
+ * the classic translucent rendering.
+ */
+val LocalAppBackdrop = compositionLocalOf<LayerBackdrop?> { null }
+
+/**
  * Pure Compose translucent glass surface for Frost/Liquid/Custom styles, or crisp
  * Neo-Brutalist offset-shadow surface when [SeriePalette.isNeoBrutalist] is active.
  */
@@ -329,31 +341,45 @@ fun Modifier.liquidGlass(
     }
     val surface = if (p.isGlass) resolvedTint.compositeOver(p.bg.copy(alpha = 0.35f)) else resolvedTint
 
-    // Real liquid glass (API 33+): when the Liquid style is active and the
-    // root is recording a backdrop layer, surfaces become AGSL lenses over
-    // that backdrop instead of flat translucent tints. Frost and the other
-    // glass styles keep the translucent rendering below, as does everything
-    // on API < 33, in separate windows (sheets/dialogs get no backdrop), or
-    // before the backdrop has been laid out (e.g. the welcome flow).
-    val lensBackdrop = LocalLensBackdrop.current
-    if (p.isLiquidGlass && lensBackdrop != null && lensBackdrop.size != IntSize.Zero && LensSupported) {
-        val baseStyle = when {
-            elevated -> LensStyle.Bar
-            blurRadius <= 10.dp -> LensStyle.Chip
-            else -> LensStyle.Card
-        }
+    // Real liquid glass via the Backdrop library: when the Liquid style is
+    // active and the window provides a recorded backdrop (SerieeBackground),
+    // surfaces refract that backdrop with vibrancy + blur + a rounded-rect
+    // lens instead of flat translucent tints. Frost and the other glass
+    // styles keep the translucent rendering below, as does everything in
+    // separate windows (sheets/dialogs get no backdrop). Before the backdrop
+    // has been laid out (e.g. the welcome flow) only the surface tint draws,
+    // which reads as plain frosted glass. The library applies blur on
+    // API 31+ and the lens refraction on API 33+.
+    val appBackdrop = LocalAppBackdrop.current
+    if (p.isLiquidGlass && appBackdrop != null) {
         // A caller-supplied tint (e.g. the primary CTA) survives as the
-        // lens's body colour at reduced strength.
-        val style = tint?.let { baseStyle.copy(bodyTint = it.copy(alpha = it.alpha * 0.45f)) } ?: baseStyle
+        // surface colour over the refraction, at reduced strength so the
+        // backdrop still shows through.
+        val surfaceColor = tint?.let { it.copy(alpha = it.alpha * 0.5f) }
+            ?: if (p.isLight) Color.White.copy(alpha = 0.30f)
+            else Color(0xFF0E1729).copy(alpha = 0.38f)
         return@composed this
             .then(if (elevated) Modifier.shadow(8.dp, shape, clip = false) else Modifier)
-            .liquidLens(
-                backdrop = lensBackdrop,
-                shape = shape,
-                style = style,
-                fallback = { clip(shape).background(surface) }
+            .drawBackdrop(
+                backdrop = appBackdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(blurRadius.toPx())
+                    // The lens shader only supports rounded-rect shapes;
+                    // any other shape keeps vibrancy + blur only.
+                    if (shape is CornerBasedShape) {
+                        lens(
+                            refractionHeight = refractionHeight.toPx(),
+                            refractionAmount = refractionAmount.toPx(),
+                            chromaticAberration = chromaticAberration
+                        )
+                    }
+                },
+                highlight = if (withHighlight) ({ Highlight.Default }) else null,
+                shadow = null,
+                onDrawSurface = { drawRect(surfaceColor) }
             )
-            .clip(shape)
     }
 
     this
