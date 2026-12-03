@@ -240,7 +240,7 @@ private fun staticLayout(
             // Narrow columns (Magazine) can otherwise split a long title
             // mid-word, e.g. "Apothecar / y"; hyphenation breaks it cleanly.
             setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
-            setHyphenationFrequency(LineBreaker.HYPHENATION_FREQUENCY_NORMAL)
+            setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
         }
     }
     .build()
