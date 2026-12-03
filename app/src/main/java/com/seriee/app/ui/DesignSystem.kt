@@ -1353,6 +1353,17 @@ fun SheetDragHandle() {
     )
 }
 
+/**
+ * [Brush.horizontalGradient] needs at least two stops when no explicit
+ * colorStops are given. Callers legitimately pass a single brand colour for a
+ * solid bar (e.g. the weekly-goal bar), so expand one colour into two
+ * identical stops; an empty list falls back to the theme pair.
+ */
+internal fun progressGradientColors(colors: List<Color>?, primary: Color, accent: Color): List<Color> {
+    val base = colors?.takeIf { it.isNotEmpty() } ?: listOf(primary, accent)
+    return if (base.size == 1) listOf(base[0], base[0]) else base
+}
+
 @Composable
 fun GradientProgressBar(
     fraction: Float,
@@ -1383,7 +1394,7 @@ fun GradientProgressBar(
     val resolvedTrack = track ?: if (p.isGlass) {
         if (p.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
     } else p.chip
-    val fillColors = colors ?: listOf(p.primary, p.accent)
+    val fillColors = progressGradientColors(colors, p.primary, p.accent)
     val pillShape = RoundedCornerShape(50)
     Box(
         modifier = modifier
