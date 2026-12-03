@@ -611,6 +611,12 @@
     <string name="theme_reduce_transparency_desc">Solid surfaces instead of glass</string>
     <string name="theme_battery_amoled">AMOLED in battery saver</string>
     <string name="theme_battery_amoled_desc">Use pure black while battery saver is on</string>
+    <string name="settings_hide_status_bar">Hide status bar</string>
+    <string name="settings_hide_status_bar_desc">Immersive mode — swipe from the top edge to peek at it</string>
+    <string name="settings_hide_nav_bar">Hide navigation bar</string>
+    <string name="settings_hide_nav_bar_desc">Full immersive — swipe from the bottom edge to peek at it</string>
+    <string name="settings_keep_screen_on">Keep screen on</string>
+    <string name="settings_keep_screen_on_desc">Don\'t let the screen sleep while Seriee is open</string>
     <string name="theme_preview">Preview</string>
     <string name="theme_preview_card_title">Continue watching</string>
     <string name="theme_preview_chip">Watching</string>

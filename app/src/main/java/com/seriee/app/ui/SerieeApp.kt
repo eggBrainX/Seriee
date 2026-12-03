@@ -359,9 +359,9 @@ fun SerieeApp(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // One progress value drives the whole top-chrome hide: the bar slides
-    // up and fades while the pages' top inset shrinks by the same amount,
-    // so content glides into the freed space instead of jumping or
-    // leaving an empty band behind.
+    // up and fades while the pages slide up by the same amount, so content
+    // glides into the freed space instead of jumping or leaving an empty
+    // band behind.
     val topBarHideProgress by animateFloatAsState(
         targetValue = if (topBarVisible) 0f else 1f,
         animationSpec = MotionTokens.standard<Float>(),
@@ -373,8 +373,15 @@ fun SerieeApp(
         animationSpec = MotionTokens.standard<Float>(),
         label = "chromeScale"
     )
+    // The page inset is constant. Folding topBarHideProgress into it made
+    // every animation frame recreate the PaddingValues, recomposing and
+    // re-measuring all composed pages (each a LazyColumn) — the main cause
+    // of the scroll jank. The same visual shift is applied below in the
+    // draw phase, which never recomposes.
+    val topChromeHeight = if (p.isNeoBrutalist) 78.dp else 74.dp
+    val topChromePx = with(LocalDensity.current) { topChromeHeight.toPx() }
     val contentInsets = PaddingValues(
-        top = statusBarTop + (if (p.isNeoBrutalist) 78.dp else 74.dp) * (1f - topBarHideProgress),
+        top = statusBarTop + topChromeHeight,
         bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
     )
 
@@ -405,6 +412,11 @@ fun SerieeApp(
                     beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
+                        // Read in the draw phase: the pages slide up with the
+                        // top bar without invalidating composition.
+                        .graphicsLayer {
+                            translationY = -topChromePx * topBarHideProgress
+                        }
                         .semantics {
                             customActions = listOf(
                                 CustomAccessibilityAction(nextTabLabel) {

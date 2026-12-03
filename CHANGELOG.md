@@ -8,13 +8,32 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Smoother scrolling**: the scroll-aware top bar no longer recomposes and
+  re-measures every page on each animation frame — the pages now slide in the
+  draw phase while the inset stays constant. List rows also share one clock
+  per screen and memoize their date labels instead of each row ticking and
+  recomputing on its own.
 - **Discover no longer reloads on every visit**: results are cached per tab
   (Trending / This season) in the ViewModel, so returning to Discover shows
   the list instantly with its scroll position instead of refetching from
   AniList. Pull down on the list to refresh it manually.
+- **Backup actions look like buttons**: "Back up everything (.zip)",
+  "Export PDF", "Share PDF", and "Choose backup folder" in Backup & Restore
+  were bare text links with no background; they are now proper pill buttons —
+  full-width with centred labels, and Export PDF / Share PDF split their row
+  into two equal halves.
 
 ### Added
 
+- **Hide status bar (immersive mode)**: a new switch in the theme settings
+  hides the system status bar while Seriee is open, for a full-screen view
+  of your progress and posters; swipe down from the top edge to peek at the
+  clock and battery. On by default; turn it off in the same menu.
+- **Hide navigation bar**: a companion switch for full immersion — the
+  system navigation bar hides too and peeks back on a swipe from the
+  bottom edge. Off by default.
+- **Keep screen on**: a switch that stops the screen sleeping while Seriee
+  is open, handy for long schedule or list sessions. Off by default.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
@@ -102,6 +121,11 @@ dialog is generated from the `changelog_*` strings in
   separate controls on a full-width band. The pill renders per theme:
   glass on Frost/Liquid, a solid surface with the theme border on Classic
   and AMOLED, an offset-shadow box on Neo-Brutalism, square on Metro.
+- **Frost Glass is matte now**: the Frost Glass theme has been reworked into
+  a true frosted look — a static, neutral slate gradient instead of the
+  blue-to-pink one it shared with Liquid Glass, milkier higher-opacity
+  surfaces, and a desaturated steel-blue accent. Liquid Glass is unchanged
+  and stays the colourful glass theme.
 
 ## [0.6.0-stable] — 2026-11-29
 

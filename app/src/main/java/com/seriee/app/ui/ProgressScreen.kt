@@ -106,6 +106,10 @@ fun ProgressScreen(
     onComingSoonHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
+    // One clock for the whole screen. Each card used to own a produceState +
+    // lifecycle observer, so a long list kept dozens of tickers alive and
+    // every card recomposed independently on resume.
+    val now = rememberNow()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -194,7 +198,8 @@ fun ProgressScreen(
                     streakDays = streakDays,
                     bestStreak = bestStreak,
                     watchDays = watchDays,
-                    history = history
+                    history = history,
+                    now = now
                 )
             }
         }
@@ -372,6 +377,7 @@ fun ProgressScreen(
             items(filtered, key = { it.id }, contentType = { it.type }) { item ->
                 ProgressCard(
                     item = item,
+                    now = now,
                     onClick = { onOpen(item) },
                     onIncrement = { onStep(item, true) },
                     onDecrement = { onStep(item, false) },
@@ -398,6 +404,7 @@ fun ProgressScreen(
 @Composable
 private fun ProgressCard(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
@@ -407,7 +414,6 @@ private fun ProgressCard(
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
-    val now = rememberNow()
     // Memoize date-derived strings (they call SimpleDateFormat etc.)
     val badgeText = remember(item.releaseDate, item.status, now) {
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownShortBadge(context, item.releaseDate, now) else ""
@@ -419,7 +425,7 @@ private fun ProgressCard(
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownDetailedText(context, item.releaseDate, now) else ""
     }
     // Airing episodes get the short pill; premieres keep their countdown badge.
-    val airingBadge = progressBadgeLabel(context, item, now)
+    val airingBadge = remember(item, now) { progressBadgeLabel(context, item, now) }
     val premiereBadge = badgeText.takeIf { it.isNotBlank() }
     val relTime = remember(item.updatedAt) { relativeTime(context, item.updatedAt) }
     val visualProgress = remember(item.releaseDate, now) {
@@ -891,7 +897,8 @@ private fun StreakCard(
     streakDays: Int,
     bestStreak: Int,
     watchDays: Set<String>,
-    history: List<WatchEvent>
+    history: List<WatchEvent>,
+    now: Long
 ) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
@@ -957,7 +964,7 @@ private fun StreakCard(
         )
         Spacer(Modifier.height(12.dp))
 
-        WeeklyGoalBlock(history = history)
+        WeeklyGoalBlock(history = history, now = now)
     }
 }
 
@@ -969,7 +976,7 @@ private fun StreakCard(
  * placed widgets.
  */
 @Composable
-private fun WeeklyGoalBlock(history: List<WatchEvent>) {
+private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
     val p = LocalPalette.current
     val context = LocalContext.current
     var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
@@ -985,7 +992,11 @@ private fun WeeklyGoalBlock(history: List<WatchEvent>) {
     // main thread during composition. vm.history is a snapshot state, so
     // logging an episode recomposes this block and the caption/bar update at
     // once.
-    val watched = WidgetData.episodesThisWeek(history, System.currentTimeMillis()).sum()
+    // O(history) scan: memoize it instead of rerunning on every recomposition
+    // of the surrounding streak card (which animates while chrome changes).
+    val watched = remember(history, now) {
+        WidgetData.episodesThisWeek(history, now).sum()
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

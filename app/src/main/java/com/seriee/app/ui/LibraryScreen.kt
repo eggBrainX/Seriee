@@ -116,6 +116,9 @@ fun LibraryScreen(
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    // One clock for the whole library; per-item tickers kept a coroutine and
+    // lifecycle observer alive for every visible card.
+    val now = rememberNow()
     var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableIntStateOf(0) }
     var statusFilter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
@@ -476,6 +479,7 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }, contentType = { it.status }) { item ->
                         GridItem(
                             item = item,
+                            now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
@@ -496,6 +500,7 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }, contentType = { it.status }) { item ->
                         ListItem(
                             item = item,
+                            now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
@@ -639,6 +644,7 @@ private fun QuickStatusMenu(
 @Composable
 private fun GridItem(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
@@ -650,10 +656,9 @@ private fun GridItem(
     val gradientBrush = remember {
         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
     }
-    val now = rememberNow()
     val badgeText = remember(item.releaseDate, now) { ReminderScheduler.countdownBadgeText(context, item.releaseDate, now) }
-    val airLabel = libraryBadgeLabel(context, item, now)
-    val badgeLine = libraryBadgeLine(context, item, now).orEmpty()
+    val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
+    val badgeLine = remember(item, now) { libraryBadgeLine(context, item, now) }.orEmpty()
     val showTopBadge = badgeLine.isNotEmpty()
     val badgeColor = if (airLabel != null) p.info else p.reminder
     var statusMenuOpen by remember { mutableStateOf(false) }
@@ -953,6 +958,7 @@ private fun GridItem(
 @Composable
 private fun ListItem(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
@@ -962,14 +968,13 @@ private fun ListItem(
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
-    val now = rememberNow()
     val detailedCountdown = remember(item.releaseDate, now) {
         ReminderScheduler.countdownDetailedText(context, item.releaseDate, now)
     }
     val shortBadge = remember(item.releaseDate, now) {
         ReminderScheduler.countdownShortBadge(context, item.releaseDate, now)
     }
-    val airLabel = libraryBadgeLabel(context, item, now)
+    val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
         if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
