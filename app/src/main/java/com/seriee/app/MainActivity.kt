@@ -37,6 +37,7 @@ import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
+import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
 import com.seriee.app.ui.resolvePalette
 
@@ -59,6 +60,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
+        runCatching { applyPreferredRefreshRate() }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -140,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // The widget writes straight to storage, so re-read it on return.
         runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].refreshFromStorage() }
+        runCatching { applyPreferredRefreshRate() }
     }
 
     /**
@@ -172,4 +175,5 @@ class MainActivity : AppCompatActivity() {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
     }
+
 }

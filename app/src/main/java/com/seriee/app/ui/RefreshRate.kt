@@ -1,5 +1,8 @@
 package com.seriee.app.ui
 
+import android.app.Activity
+import android.os.Build
+
 /**
  * Picks the best refresh rate to request for a [targetHz] 120 Hz-style mode.
  *
@@ -9,3 +12,36 @@ package com.seriee.app.ui
  */
 fun selectRefreshRate(supportedRefreshRates: List<Float>, targetHz: Float = 120f): Float? =
     supportedRefreshRates.filter { it > 0f && it >= targetHz }.minOrNull()
+
+/**
+ * Requests the best 120 Hz-style refresh mode for this window when the panel
+ * supports it; a no-op on slower panels. Version-gated + fully guarded — the
+ * system/panel/thermals may still decline. Safe to call repeatedly.
+ */
+fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f) {
+    runCatching {
+        val window = window ?: return
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            this.display
+        } else {
+            @Suppress("DEPRECATION") windowManager.defaultDisplay
+        }
+        val supportedModes = display?.supportedModes ?: emptyArray()
+        val chosen = selectRefreshRate(supportedModes.map { it.refreshRate }, targetHz)
+        val attrs = window.attributes
+        if (chosen == null) {
+            // No fast-enough mode: clear our request, let the system decide.
+            attrs.preferredRefreshRate = 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) attrs.preferredDisplayModeId = -1
+        } else {
+            attrs.preferredRefreshRate = chosen
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val mode = supportedModes
+                    .filter { it.refreshRate >= targetHz }
+                    .minByOrNull { it.refreshRate }
+                mode?.let { attrs.preferredDisplayModeId = it.modeId }
+            }
+        }
+        window.attributes = attrs
+    }
+}
