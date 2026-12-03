@@ -238,7 +238,12 @@ fun SerieeApp(
     }
 
     LaunchedEffect(pagerState.currentPage) {
-        tab = pagerState.currentPage
+        // A far tap teleports beside the target before animating, so
+        // currentPage briefly passes through a page the user did not pick.
+        // Follow the tap target instead; otherwise `tab` (which gates FAB
+        // visibility) would flash on/off for the intermediate page — e.g.
+        // jumping to Insights from Discover would pop the FAB in and out.
+        tab = tapTargetPage ?: pagerState.currentPage
         if (tapTargetPage == null) {
             tickForPage(pagerState.currentPage)
         } else if (pagerState.currentPage == tapTargetPage) {
