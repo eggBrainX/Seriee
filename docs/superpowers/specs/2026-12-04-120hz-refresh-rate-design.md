@@ -8,7 +8,7 @@ Add **120 Hz capability** and make scroll/swipe **smooth at 120 Hz on 120 Hz pan
 
 ## Goals
 
-- **G1** Request a 120 Hz display mode on devices that support it (`Window.preferredRefreshRate` + `preferredDisplayModeId`, version-gated, `Build.VERSION` ≥ supported; minSdk 26, targetSdk 36). `Surface.setFrameRate` (API 30+) applies to app-rendered `Surface`s (e.g. `SurfaceView`), not Compose's app-window `Surface`, so it's not added; app-window 120 Hz is requested via window attributes. Advisory — the system/panel/thermals may decline.
+- **G1** Request a 120 Hz display mode on devices that support it (`Window.preferredRefreshRate` + `preferredDisplayModeId`, version-gated, `Build.VERSION` ≥ supported; minSdk 26, targetSdk 36). `Surface.setFrameRate` (API 30+) applies to app-rendered `Surface`s (e.g. `SurfaceView`), not Compose's app-window `Surface`, and app-window 120 Hz is requested via window attributes; `Surface.setFrameRate(120f, FRAME_RATE_COMPATIBILITY_DEFAULT)` (API 30+, `runCatching`, app-rendered `Surface` only) is issued best-effort on a `SurfaceView` holder when a valid `Surface` exists — no-op on Compose app-window. Advisory — the system/panel/thermals may decline.
 - **G2** Keep per-frame work < ~8.3 ms during scroll/swipe. Build on existing pager work; reduce drawing cost (below).
 - **G3** Verify on the connected **120 Hz Android-16** device that the system grants 120 Hz and frame time fits 8.3 ms, measured with `dumpsys gfxinfo` / `dumpsys display`. (System peak may be 60; raise for testing.)
 - **G4** No-op + no crash on 60 Hz / API < 30 devices.
@@ -36,7 +36,7 @@ Add **120 Hz capability** and make scroll/swipe **smooth at 120 Hz on 120 Hz pan
 ## Design
 
 **Request the mode** (app-level, no-op fallback):
-- In `MainActivity.onCreate`, after `setContentView`, apply `window.attributes.preferredRefreshRate = 120f` (and restore 0 on unsupported). Request app-window 120 Hz via `Window.attributes.preferredRefreshRate` + `preferredDisplayModeId`. `Surface.setFrameRate(120f, FRAME_RATE_COMPATIBILITY_DEFAULT)` (API 30+) only applies to an app-rendered `Surface`, not Compose's app window — not added. Optionally pick a `Display.Mode` with `refreshRate >= 120` via `windowManager.defaultDisplay.supportedModes` → `window.attributes.preferredDisplayModeId`.
+- In `MainActivity.onCreate`, after `setContentView`, apply `window.attributes.preferredRefreshRate = 120f` (and restore 0 on unsupported). Request app-window 120 Hz via `Window.attributes.preferredRefreshRate` + `preferredDisplayModeId`. `Surface.setFrameRate(120f, FRAME_RATE_COMPATIBILITY_DEFAULT)` (API 30+) only applies to an app-rendered `Surface`, not Compose's app window; issued best-effort on a `SurfaceView` holder when a valid `Surface` exists — no-op on app-window. Optionally pick a `Display.Mode` with `refreshRate >= 120` via `windowManager.defaultDisplay.supportedModes` → `window.attributes.preferredDisplayModeId`.
 - Re-request on `onResume` (mode resets across lifecycle). Don't fight the system; ignore refusal.
 
 **Reduce per-frame work** (sequence after G1), re-measuring 8.3 ms budget each step. Candidates found in code:

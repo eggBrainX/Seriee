@@ -87,7 +87,7 @@ git commit -s -m "feat(ui): add selectRefreshRate for 120 Hz mode selection"
 
 **Interfaces:**
 - Consumes: `selectRefreshRate` (Task 1).
-- Produces: `fun android.app.Activity.applyPreferredRefreshRate(targetHz: Float = 120f)` — reads `windowManager.defaultDisplay.supportedModes`, picks `Display.Mode` with `refreshRate >= targetHz`, sets `window.attributes.preferredRefreshRate`, `preferredDisplayModeId` (API 23+); restores `0f`/`-1` when unsupported; wrapped in `runCatching`. (`Surface.setFrameRate` — API 30+ — applies only to an app-rendered `Surface`, e.g. `SurfaceView.holder.surface`; it cannot target Compose's internal app-window `Surface`, and requesting app-window 120 Hz is done via `preferredRefreshRate`/`preferredDisplayModeId`. NOT added as a no-op; ruling ledgered.) (Exact wiring left to builder; keep pure selection in Task 1.)
+- Produces: `fun android.app.Activity.applyPreferredRefreshRate(targetHz: Float = 120f)` — reads `windowManager.defaultDisplay.supportedModes`, picks `Display.Mode` with `refreshRate >= targetHz`, sets `window.attributes.preferredRefreshRate`, `preferredDisplayModeId` (API 23+); restores `0f`/`-1` when unsupported; wrapped in `runCatching`. (`Surface.setFrameRate`, API 30+, app-rendered `Surface` only: ALSO issued best-effort — version-gated `Build.VERSION.SDK_INT >= R`, inside `runCatching`, `FRAME_RATE_COMPATIBILITY_DEFAULT`, only when `window.decorView` is a `SurfaceView` whose `holder.surface` `isValid`; it cannot target Compose's app-window `Surface`, so it is a no-op there, and app-window 120 Hz is requested via `preferredRefreshRate`/`preferredDisplayModeId`. ruling ledgered.) (Exact wiring left to builder; keep pure selection in Task 1.)
 
 - [ ] **Step 1: Apply in `onCreate`**
 
@@ -99,7 +99,7 @@ Override `onResume()`, `super.onResume()`, then `runCatching { applyPreferredRef
 
 - [ ] **Step 3: Version-gate**
 
-`>= Build.VERSION_CODES.M` (23) for `preferredDisplayModeId`. App-window 120 Hz requested via `preferredRefreshRate`; no app-rendered `Surface`, so no `Surface.setFrameRate`. minSdk 26 already covers `preferredRefreshRate`. Wrap all in `runCatching`. No-op when `selectRefreshRate` returns `null`.
+`>= Build.VERSION_CODES.M` (23) for `preferredDisplayModeId`. App-window 120 Hz requested via `preferredRefreshRate`. `Surface.setFrameRate` (`R`/30 gate, `runCatching`) issued best-effort on `SurfaceView.holder.surface` only if a valid app-rendered `Surface` exists; no-op on Compose app-window. minSdk 26 already covers `preferredRefreshRate`. Wrap all in `runCatching`. No-op when `selectRefreshRate` returns `null`.
 
 - [ ] **Step 4: Build**
 

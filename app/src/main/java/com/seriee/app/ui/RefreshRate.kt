@@ -8,7 +8,8 @@ import android.os.Build
  *
  * Returns the smallest supported rate `>= [targetHz]`, or `null` when nothing
  * qualifies (e.g. a 60 Hz-only panel) so callers don't force a mode the panel
- * can't present. Non-positive entries are ignored; `null`/empty → `null`.
+ * can't present. Non-positive entries are ignored; empty → `null`. (A `null`
+ * `supportedModes` list from Android is converted to empty by the caller.)
  */
 fun selectRefreshRate(supportedRefreshRates: List<Float>, targetHz: Float = 120f): Float? =
     supportedRefreshRates.filter { it > 0f && it >= targetHz }.minOrNull()
@@ -43,5 +44,14 @@ fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f) {
             }
         }
         window.attributes = attrs
+        // Best-effort app-rendered-surface hint (API 30+). App-window 120 Hz is
+        // requested above; Compose's app-window Surface isn't public, so this
+        // only applies if a SurfaceView holder with a valid Surface exists.
+        if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val surface = (window.decorView as? android.view.SurfaceView)?.holder?.surface
+            if (surface != null && surface.isValid) {
+                surface.setFrameRate(chosen, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            }
+        }
     }
 }
