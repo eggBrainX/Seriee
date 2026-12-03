@@ -17,6 +17,11 @@ dialog is generated from the `changelog_*` strings in
   (Trending / This season) in the ViewModel, so returning to Discover shows
   the list instantly with its scroll position instead of refetching from
   AniList. Pull down on the list to refresh it manually.
+- **Backup actions look like buttons**: "Back up everything (.zip)",
+  "Export PDF", "Share PDF", and "Choose backup folder" in Backup & Restore
+  were bare text links with no background; they are now proper pill buttons —
+  full-width with centred labels, and Export PDF / Share PDF split their row
+  into two equal halves.
 
 ### Added
 
