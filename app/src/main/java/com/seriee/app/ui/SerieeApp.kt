@@ -1221,7 +1221,15 @@ private fun SerieeNavBar(
                             )
                         } else {
                             drawRoundRect(
-                                color = p.primary.copy(alpha = if (p.isGlass) 0.85f else 1f),
+                                color = when {
+                                    // Liquid light: the active pill is a
+                                    // soft light-slate glass chip with dark
+                                    // content (owner's reference design),
+                                    // not a solid primary block.
+                                    p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
+                                    p.isGlass -> p.primary.copy(alpha = 0.85f)
+                                    else -> p.primary
+                                },
                                 topLeft = topLeft,
                                 size = rectSize,
                                 cornerRadius = corner
@@ -1258,6 +1266,7 @@ private fun SerieeNavBar(
                     val itemTint = when {
                         p.isNeoBrutalist && selected -> NeoBrutalistColors.Black
                         p.isNeoBrutalist -> p.text
+                        p.isLiquidGlass && p.isLight && selected -> p.text
                         selected -> p.onAccent
                         else -> p.text.copy(alpha = 0.78f)
                     }

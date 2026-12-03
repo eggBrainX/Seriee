@@ -85,10 +85,13 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
-- **Liquid Glass is bolder**: its gradient is now a saturated aurora —
-  vivid blue, violet, pink and peach in light mode, deeper jewel tones in
-  dark mode — cards and chips are more transparent so the colours show
-  through, borders are brighter, and the sheen on liquid-glass surfaces is
+- **Liquid Glass is bolder**: dark mode gets a saturated aurora gradient —
+  deeper jewel tones — while light mode is now a clean, near-white design
+  where the colour arrives as soft glows and from the content itself, so
+  text stays readable; the active tab pill and filter chips are soft
+  light-glass in light mode, the Discover Add button and the sticky
+  Progress controls are glass pills, cards and chips are more transparent,
+  borders are brighter, and the sheen on liquid-glass surfaces is
   stronger. On Android 13 and newer, liquid surfaces are now real lenses:
   an AGSL shader refracts the app background at their edges, with colour
   dispersion and a specular rim; older Android versions keep the previous
