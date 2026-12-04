@@ -138,28 +138,35 @@ fun ProgressScreen(
         val slimThreshold = with(density) { 56.dp.toPx() }
         val expandThreshold = with(density) { 24.dp.toPx() }
         object : NestedScrollConnection {
-            var accumulated = 0f
+            val accumulator = DirectionalScrollAccumulator()
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
+                // Match the pager-level chrome connection: only react to
+                // NestedScrollSource.UserInput; flings, animations and
+                // layout adjustments (NestedScrollSource.SideEffect) must
+                // not slim or restore the strip. Nothing is consumed either
+                // way.
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
                 when {
                     consumed.y < 0f -> {
-                        accumulated += consumed.y
-                        if (accumulated < -slimThreshold && !searchExpanded) {
+                        // A reversal restarts accumulation (see
+                        // DirectionalScrollAccumulator) so partial movement
+                        // can't count across an intervening opposite gesture.
+                        if (accumulator.add(consumed.y) < -slimThreshold && !searchExpanded) {
                             stripSlim = true
-                            accumulated = 0f
+                            accumulator.reset()
                         }
                     }
                     consumed.y > 0f -> {
-                        accumulated += consumed.y
-                        if (accumulated > expandThreshold) {
+                        if (accumulator.add(consumed.y) > expandThreshold) {
                             stripSlim = false
-                            accumulated = 0f
+                            accumulator.reset()
                         }
                     }
-                    else -> accumulated = 0f
+                    else -> accumulator.reset()
                 }
                 return Offset.Zero
             }
