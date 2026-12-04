@@ -34,6 +34,11 @@ dialog is generated from the `changelog_*` strings in
   bottom edge. Off by default.
 - **Keep screen on**: a switch that stops the screen sleeping while Seriee
   is open, handy for long schedule or list sessions. Off by default.
+- **Progress controls slim down on scroll**: the sticky search / filter /
+  lock pill on the Progress tab tightens while you scroll down — the
+  search pill folds to just its icon and the filter dropdown goes compact
+  — and expands again on the way back up, so episode cards get a little
+  more room without the controls ever disappearing.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
