@@ -12,6 +12,11 @@ dialog is generated from the `changelog_*` strings in
   own classes and the Compose hot paths, so Android can compile them ahead
   of time at install instead of JIT-ing them on the first launches —
   colder starts get noticeably quicker.
+- **Floating controls pill on Progress**: while scrolling, a small glass
+  pill (search, filter, progress lock) now floats at the top — the same
+  arrangement as the Library filter pill. The sticky control strip alone
+  slid underneath the top bar, so the controls were unreachable until the
+  list was scrolled all the way back up.
 
 ### Changed
 
@@ -24,6 +29,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The splash logo plays in full again**: on a fast first install the
+  data load finishes almost instantly and Lottie reported its animation
+  as finished before it had even loaded, so the splash handed over
+  immediately and the logo was barely seen. The splash now waits for the
+  animation to load and play to its end, with a minimum on-screen time.
+- **The Library filter pill clears the front camera**: the floating pill
+  hung centred at the top, right where a punch-hole camera sits, and the
+  page inset never accounted for the display cutout (with the status bar
+  hidden it lost that height entirely). The pill's drop is now
+  cutout-aware, with a little more air below the top bar.
 - **Smoother library scrolling, faster posters**: gallery imports are no
   longer stored at full camera size - posters are shrunk once at import
   (960 px longest edge) and posters from older versions are migrated once
