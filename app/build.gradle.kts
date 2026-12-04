@@ -57,6 +57,12 @@ android {
         targetSdk = 36
         versionCode = 17
         versionName = "0.6.0-alpha"
+
+        // The app only ships English and Indonesian strings. Drop the dozens of
+        // locales that appcompat/material bring in to shrink the APK.
+        androidResources {
+            localeFilters += listOf("en", "in")
+        }
     }
 
     buildTypes {
@@ -121,6 +127,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Installs the baseline/startup profile on first run (faster cold start).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
