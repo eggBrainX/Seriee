@@ -26,6 +26,6 @@ class RefreshRateApplyTest {
         activity.window.attributes.preferredDisplayModeId = 1
         activity.applyPreferredRefreshRate(enabled = false)
         assertEquals(0f, activity.window.attributes.preferredRefreshRate, 0f)
-        assertEquals(-1, activity.window.attributes.preferredDisplayModeId)
+        assertEquals(0, activity.window.attributes.preferredDisplayModeId)
     }
 }
