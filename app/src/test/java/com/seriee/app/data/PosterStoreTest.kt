@@ -21,4 +21,14 @@ class PosterStoreTest {
         assertEquals("jpg", PosterStore.sanitizeExtension("../../evil"))
         assertEquals("jpg", PosterStore.sanitizeExtension("php"))
     }
+
+    @Test
+    fun `downscale ignores unsupported formats and missing files`() {
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "poster-test-${System.nanoTime()}").apply { mkdirs() }
+        val heic = java.io.File(dir, "a.heic").apply { writeBytes(ByteArray(10)) }
+        val missing = java.io.File(dir, "none.jpg")
+        assertEquals(false, PosterStore.downscaleInPlace(heic))
+        assertEquals(false, PosterStore.downscaleInPlace(missing))
+        dir.deleteRecursively()
+    }
 }
