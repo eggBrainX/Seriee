@@ -64,10 +64,9 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
     LaunchedEffect(lottieState.isAtEnd) {
-        if (lottieState.isAtEnd) {
-            delay(300)
-            onFinished()
-        }
+        // Hand over the moment the logo finishes: the extra pause that used
+        // to sit here only made startup feel slower.
+        if (lottieState.isAtEnd) onFinished()
     }
 
     Column(

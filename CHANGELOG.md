@@ -6,7 +6,33 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Baseline Profile**: the app now ships a baseline profile covering its
+  own classes and the Compose hot paths, so Android can compile them ahead
+  of time at install instead of JIT-ing them on the first launches —
+  colder starts get noticeably quicker.
+
+### Changed
+
+- **The background glow settles**: on glass themes the luminous background
+  used to drift back and forth forever, keeping the GPU busy for as long
+  as the app was open. It now drifts once when a theme appears and then
+  rests — an idle screen is now truly idle.
+- **Quicker splash hand-over**: the splash switches to the app the moment
+  the logo animation ends; the short extra pause after it is gone.
+
 ### Fixed
+
+- **Smoother library scrolling, faster posters**: gallery imports are no
+  longer stored at full camera size - posters are shrunk once at import
+  (960 px longest edge) and posters from older versions are migrated once
+  in the background, so scrolling never re-decodes multi-megabyte files.
+  EXIF orientation is baked into the pixels when a poster is shrunk, so
+  gallery photos keep the orientation they had in the gallery.
+  Coil now uses larger memory (30%) and disk (150 MB) caches and does not
+  re-download posters against CDN cache headers; the poster crossfade is
+  snappier (120 ms).
 
 - **Liquid Glass no longer turns black on old GPUs**: on first launch (and
   again after each app update) Seriee quietly test-renders its glass lens

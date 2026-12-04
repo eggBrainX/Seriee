@@ -86,7 +86,7 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
         val request = remember(model) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)
-                .crossfade(280)
+                .crossfade(120)
                 .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                 .build()
         }
