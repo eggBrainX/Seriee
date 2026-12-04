@@ -73,6 +73,7 @@
 
     <!-- Library -->
     <string name="search_library_placeholder">Search series or movies...</string>
+    <string name="library_show_filters">Show filters</string>
     <string name="clear">Clear</string>
     <string name="grid">Grid</string>
     <string name="list">List</string>
