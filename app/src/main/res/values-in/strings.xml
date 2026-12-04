@@ -617,9 +617,10 @@
     <string name="insights_share_button">Bagikan statistik</string>
     <string name="insights_share_card_title">Statistik Tontonan Saya</string>
     <string name="insights_share_library_titles">Judul di pustaka</string>
-    <string name="insights_share_episodes_watched">Episode ditonton</string>
-    <string name="insights_share_movies_watched">Film selesai</string>
-    <string name="insights_share_estimated_time">Perkiraan waktu</string>
+    <string name="insights_share_series_episodes">Episode series ditonton</string>
+    <string name="insights_share_series_time">Perkiraan waktu series</string>
+    <string name="insights_share_movies_watched">Film ditonton</string>
+    <string name="insights_share_movie_time">Perkiraan waktu film</string>
     <string name="insights_share_hours_value">%1$d jam</string>
     <string name="insights_share_completed_titles">Judul tamat</string>
     <string name="insights_share_completion_rate">Tingkat penyelesaian</string>
@@ -627,6 +628,7 @@
     <string name="insights_share_rating_value">%1$.1f / 5</string>
     <string name="insights_share_intent_text">Statistik tontonan saya dari Seriee</string>
     <string name="insights_stat_episodes">Episode ditonton</string>
+    <string name="insights_stat_movies_watched">Film ditonton</string>
     <string name="insights_stat_hours">Perkiraan jam</string>
     <string name="insights_stat_completion">Selesai</string>
     <string name="insights_stat_series">Serial</string>
@@ -641,7 +643,7 @@
     <string name="insights_activity_note">Aktivitas dimulai sejak versi ini.</string>
     <string name="insights_recent_title">Aktivitas terbaru</string>
     <string name="insights_recent_empty">Riwayat tontonan dimulai dari episode berikutnya</string>
-    <string name="insights_watch_time_note">Waktu menonton diperkirakan 24 menit per episode.</string>
+    <string name="insights_watch_time_note">Waktu series diperkirakan 24 menit per episode jika durasi tidak diketahui. Waktu film memakai durasi jika diketahui, jika tidak 90 menit.</string>
     <string name="insights_clear_history">Hapus riwayat</string>
     <string name="insights_clear_history_title">Hapus riwayat tontonan?</string>
     <string name="insights_clear_history_message">Semua peristiwa menonton yang tercatat akan dihapus. Pustaka, progres, dan streak-mu tetap aman.</string>
@@ -652,7 +654,7 @@
     <string name="insights_rating_row">%1$d bintang: %2$d judul</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
     <plurals name="insights_a11y_hero">
-        <item quantity="other">%1$d episode ditonton dari %2$d serial</item>
+        <item quantity="other">%1$d episode ditonton dari %2$d serial, %3$d film ditonton</item>
     </plurals>
     <plurals name="insights_completed_titles">
         <item quantity="other">%1$d dari %2$d judul</item>

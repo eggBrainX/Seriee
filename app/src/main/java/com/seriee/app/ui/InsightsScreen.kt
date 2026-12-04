@@ -214,13 +214,16 @@ fun InsightsScreen(
 @Composable
 private fun HeroCard(insights: Insights) {
     val p = LocalPalette.current
-    val hours = insights.estimatedMinutes / 60f
-    val hoursLabel = String.format(Locale.getDefault(), "%.1f", hours)
+    val seriesHours = insights.seriesEstimatedMinutes / 60f
+    val movieHours = insights.movieEstimatedMinutes / 60f
+    val seriesHoursLabel = String.format(Locale.getDefault(), "%.1f", seriesHours)
+    val movieHoursLabel = String.format(Locale.getDefault(), "%.1f", movieHours)
     val heroDescription = pluralStringResource(
         R.plurals.insights_a11y_hero,
         insights.watchedEpisodes,
         insights.watchedEpisodes,
-        insights.totalSeries
+        insights.totalSeries,
+        insights.moviesWatched
     )
     val completedLabel = pluralStringResource(
         R.plurals.insights_completed_titles,
@@ -235,34 +238,53 @@ private fun HeroCard(insights: Insights) {
             .clearAndSetSemantics { contentDescription = heroDescription }
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "${insights.watchedEpisodes}",
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                fontSize = 42.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-            Text(
-                stringResource(R.string.insights_stat_episodes).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                fontSize = 12.sp,
-                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                color = p.muted
-            )
-
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStat(
-                    label = stringResource(R.string.insights_stat_hours),
-                    value = stringResource(R.string.insights_hours_value, hoursLabel),
-                    neoFill = NeoBrutalistColors.SkyBlue,
-                    modifier = Modifier.weight(1f)
-                )
-                MiniStat(
-                    label = stringResource(R.string.insights_stat_completion),
-                    value = "${insights.completionRate}%",
-                    neoFill = NeoBrutalistColors.Pink,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${insights.watchedEpisodes}",
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(R.string.insights_stat_episodes).let { if (p.isNeoBrutalist) it.uppercase() else it },
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 12.sp,
+                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                        color = p.muted
+                    )
+                    Text(
+                        stringResource(R.string.insights_hours_value, seriesHoursLabel),
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${insights.moviesWatched}",
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(R.string.insights_stat_movies_watched).let { if (p.isNeoBrutalist) it.uppercase() else it },
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 12.sp,
+                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                        color = p.muted
+                    )
+                    Text(
+                        stringResource(R.string.insights_hours_value, movieHoursLabel),
+                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                }
             }
 
             Row(

@@ -638,9 +638,10 @@
     <string name="insights_share_button">Share stats</string>
     <string name="insights_share_card_title">My Watch Stats</string>
     <string name="insights_share_library_titles">Titles in library</string>
-    <string name="insights_share_episodes_watched">Episodes watched</string>
-    <string name="insights_share_movies_watched">Movies completed</string>
-    <string name="insights_share_estimated_time">Estimated time</string>
+    <string name="insights_share_series_episodes">Series episodes watched</string>
+    <string name="insights_share_series_time">Series estimated time</string>
+    <string name="insights_share_movies_watched">Movies watched</string>
+    <string name="insights_share_movie_time">Movie estimated time</string>
     <string name="insights_share_hours_value">%1$d h</string>
     <string name="insights_share_completed_titles">Titles completed</string>
     <string name="insights_share_completion_rate">Completion rate</string>
@@ -648,6 +649,7 @@
     <string name="insights_share_rating_value">%1$.1f / 5</string>
     <string name="insights_share_intent_text">My watch stats from Seriee</string>
     <string name="insights_stat_episodes">Episodes watched</string>
+    <string name="insights_stat_movies_watched">Movies watched</string>
     <string name="insights_stat_hours">Estimated hours</string>
     <string name="insights_stat_completion">Completed</string>
     <string name="insights_stat_series">Series</string>
@@ -662,7 +664,7 @@
     <string name="insights_activity_note">Activity starts with this version.</string>
     <string name="insights_recent_title">Recent activity</string>
     <string name="insights_recent_empty">Your watch history starts with the next episode</string>
-    <string name="insights_watch_time_note">Watch time is estimated at 24 minutes per episode.</string>
+    <string name="insights_watch_time_note">Series time is estimated at 24 minutes per episode when unknown. Movie time uses runtime when known, otherwise 90 minutes.</string>
     <string name="insights_clear_history">Clear history</string>
     <string name="insights_clear_history_title">Clear watch history?</string>
     <string name="insights_clear_history_message">This removes every recorded watch event. Your library, progress, and streak stay untouched.</string>
@@ -673,8 +675,8 @@
     <string name="insights_rating_row">%1$d stars: %2$d titles</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
     <plurals name="insights_a11y_hero">
-        <item quantity="one">%1$d episode watched across %2$d series</item>
-        <item quantity="other">%1$d episodes watched across %2$d series</item>
+        <item quantity="one">%1$d episode watched across %2$d series, %3$d movie watched</item>
+        <item quantity="other">%1$d episodes watched across %2$d series, %3$d movies watched</item>
     </plurals>
     <plurals name="insights_completed_titles">
         <item quantity="one">%1$d of %2$d title</item>

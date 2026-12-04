@@ -53,13 +53,16 @@ fun shareStatsCard(context: Context, insights: Insights) {
     canvas.drawText("Seriee", 72f, 150f, title)
     canvas.drawText(context.getString(R.string.insights_share_card_title), 72f, 225f, label)
 
-    val hours = insights.estimatedMinutes / 60
+    val seriesHours = insights.seriesEstimatedMinutes / 60
+    val movieHours = insights.movieEstimatedMinutes / 60
     val rows = listOf(
         context.getString(R.string.insights_share_library_titles) to insights.totalTitles.toString(),
-        context.getString(R.string.insights_share_episodes_watched) to insights.watchedEpisodes.toString(),
+        context.getString(R.string.insights_share_series_episodes) to insights.watchedEpisodes.toString(),
+        context.getString(R.string.insights_share_series_time) to
+            context.getString(R.string.insights_share_hours_value, seriesHours),
         context.getString(R.string.insights_share_movies_watched) to insights.moviesWatched.toString(),
-        context.getString(R.string.insights_share_estimated_time) to
-            context.getString(R.string.insights_share_hours_value, hours),
+        context.getString(R.string.insights_share_movie_time) to
+            context.getString(R.string.insights_share_hours_value, movieHours),
         context.getString(R.string.insights_share_completed_titles) to insights.completedTitles.toString(),
         context.getString(R.string.insights_share_completion_rate) to "${insights.completionRate}%",
         context.getString(R.string.insights_share_average_rating) to if (insights.ratedTitles > 0) {
