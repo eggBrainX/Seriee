@@ -2,15 +2,12 @@ package com.seriee.app.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -599,16 +596,16 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
         ThemeBackdropImage()
 
         if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass) {
-            val transition = rememberInfiniteTransition(label = "liquidBackground")
-            val drift by transition.animateFloat(
-                initialValue = -1f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 14_000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "liquidDrift"
-            )
+            // The glow drifts once when the palette appears, then settles:
+            // an endless transition keeps the frame clock (and the GPU)
+            // busy for as long as the app is open, for a slow +/-8% shift of
+            // a soft glow. The layer lives outside the recorded backdrop
+            // either way, so glass surfaces are unaffected.
+            val driftAnim = remember(p) { Animatable(-1f) }
+            LaunchedEffect(p) {
+                driftAnim.animateTo(1f, tween(durationMillis = 14_000, easing = LinearEasing))
+            }
+            val drift = driftAnim.value
             Box(
                 Modifier
                     .fillMaxSize()
