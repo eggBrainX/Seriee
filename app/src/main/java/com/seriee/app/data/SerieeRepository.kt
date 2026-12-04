@@ -236,6 +236,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
+    /** Experimental: request 120 Hz refresh rate when the display supports it. */
+    fun loadExperimental120Hz(): Boolean = prefs.getBoolean(KEY_EXPERIMENTAL_120HZ, true)
+
+    fun saveExperimental120Hz(value: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
+    }
+
     fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
@@ -683,6 +690,7 @@ class SerieeRepository(context: Context) {
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"

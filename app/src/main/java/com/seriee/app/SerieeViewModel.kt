@@ -117,6 +117,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val appLockEnabled: Boolean get() = _appLockEnabled.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
     val progressLocked: Boolean get() = _progressLocked.value
+    private val _experimental120Hz = mutableStateOf(repo.loadExperimental120Hz())
+    val experimental120Hz: Boolean get() = _experimental120Hz.value
 
     // Unlock state lives in the ViewModel: it survives configuration changes but not
     // process death, so a killed process always starts locked.
@@ -960,6 +962,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setProgressLocked(value: Boolean) {
         _progressLocked.value = value
         repo.saveProgressLocked(value)
+    }
+
+    fun setExperimental120Hz(value: Boolean) {
+        _experimental120Hz.value = value
+        repo.saveExperimental120Hz(value)
     }
 
     /** Portable text snapshot of the current theme, shared through the clipboard. */
