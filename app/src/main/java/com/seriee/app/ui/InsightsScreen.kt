@@ -218,13 +218,18 @@ private fun HeroCard(insights: Insights) {
     val movieHours = insights.movieEstimatedMinutes / 60f
     val seriesHoursLabel = String.format(Locale.getDefault(), "%.1f", seriesHours)
     val movieHoursLabel = String.format(Locale.getDefault(), "%.1f", movieHours)
-    val heroDescription = pluralStringResource(
-        R.plurals.insights_a11y_hero,
+    val seriesPart = pluralStringResource(
+        R.plurals.insights_a11y_hero_series,
         insights.watchedEpisodes,
         insights.watchedEpisodes,
-        insights.totalSeries,
+        insights.totalSeries
+    )
+    val moviesPart = pluralStringResource(
+        R.plurals.insights_a11y_hero_movies,
+        insights.moviesWatched,
         insights.moviesWatched
     )
+    val heroDescription = "$seriesPart, $moviesPart"
     val completedLabel = pluralStringResource(
         R.plurals.insights_completed_titles,
         insights.totalTitles,
