@@ -699,6 +699,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = next.streakDays
         _bestStreak.value = next.bestStreak
         _watchDays.value = next.watchDays
+        // A streak edit counts as a local change too: an in-flight
+        // refreshFromStorage must not overwrite it with a stale read.
+        stateVersion++
         repo.saveStreak(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
     }
 
@@ -706,6 +709,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = 0
         _bestStreak.value = 0
         _watchDays.value = emptySet()
+        // See recordWatch: protect against a racing background refresh.
+        stateVersion++
         repo.saveStreak(0, 0, "", emptySet())
     }
 
