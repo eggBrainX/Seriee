@@ -152,6 +152,9 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     )
     val bgColor by animateColorAsState(
         targetValue = when {
+            // Liquid light: selected chip is a soft light-slate glass pill
+            // with dark text, matching the nav bar's active pill.
+            selected && p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
             selected -> p.primary.copy(alpha = if (p.isGlass) 0.86f else 1f)
             p.isGlass && p.isLight -> Color.White.copy(alpha = 0.56f)
             p.isGlass -> Color.White.copy(alpha = 0.12f)
@@ -161,7 +164,11 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
         label = "chipBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) p.onAccent else p.text.copy(alpha = 0.84f),
+        targetValue = when {
+            selected && p.isLiquidGlass && p.isLight -> p.text
+            selected -> p.onAccent
+            else -> p.text.copy(alpha = 0.84f)
+        },
         animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
         label = "chipText"
     )

@@ -869,6 +869,24 @@ private fun ThemePage(
             checked = vm.batterySaverAmoled,
             onCheckedChange = vm::setBatterySaverAmoled
         )
+        SwitchRow(
+            title = stringResource(R.string.settings_hide_status_bar),
+            subtitle = stringResource(R.string.settings_hide_status_bar_desc),
+            checked = vm.hideStatusBar,
+            onCheckedChange = vm::setHideStatusBar
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_hide_nav_bar),
+            subtitle = stringResource(R.string.settings_hide_nav_bar_desc),
+            checked = vm.hideNavigationBar,
+            onCheckedChange = vm::setHideNavigationBar
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_keep_screen_on),
+            subtitle = stringResource(R.string.settings_keep_screen_on_desc),
+            checked = vm.keepScreenOn,
+            onCheckedChange = vm::setKeepScreenOn
+        )
     }
 }
 

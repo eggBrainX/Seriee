@@ -17,11 +17,25 @@ dialog is generated from the `changelog_*` strings in
   (Trending / This season) in the ViewModel, so returning to Discover shows
   the list instantly with its scroll position instead of refetching from
   AniList. Pull down on the list to refresh it manually.
+- **Backup actions look like buttons**: "Back up everything (.zip)",
+  "Export PDF", "Share PDF", and "Choose backup folder" in Backup & Restore
+  were bare text links with no background; they are now proper pill buttons —
+  full-width with centred labels, and Export PDF / Share PDF split their row
+  into two equal halves.
 
 ### Added
 
 - **120 Hz refresh-rate capability**: on displays that support it, Seriee can request a 120 Hz mode (`preferredRefreshRate`/`preferredDisplayModeId`, version-gated, re-applied on resume) so smooth scrolling can run at up to 120 Hz; it is a no-op on 60 Hz screens and the system can still decline. The request is controlled by **Experimental features > High refresh rate (120 Hz)**. (Note: actual 120 Hz presentation also needs the OS to render at 120 and per-frame work to fit ~8.3 ms.)
 - **Experimental features**: a new **Experimental features** page in the menu holds opt-in/opt-out toggles, starting with **High refresh rate (120 Hz)**.
+- **Hide status bar (immersive mode)**: a new switch in the theme settings
+  hides the system status bar while Seriee is open, for a full-screen view
+  of your progress and posters; swipe down from the top edge to peek at the
+  clock and battery. On by default; turn it off in the same menu.
+- **Hide navigation bar**: a companion switch for full immersion — the
+  system navigation bar hides too and peeks back on a swipe from the
+  bottom edge. Off by default.
+- **Keep screen on**: a switch that stops the screen sleeping while Seriee
+  is open, handy for long schedule or list sessions. Off by default.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
@@ -92,6 +106,28 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
+- **Liquid Glass is bolder**: dark mode gets a saturated aurora gradient —
+  deeper jewel tones — while light mode is now a clean, near-white design
+  where the colour arrives as soft glows and from the content itself, so
+  text stays readable; the active tab pill and filter chips are soft
+  light-glass in light mode, the Discover Add button and the sticky
+  Progress controls are glass pills, cards and chips are more transparent,
+  borders are brighter, and the sheen on liquid-glass surfaces is
+  stronger. On Android 13 and newer, liquid surfaces are now real lenses:
+  an AGSL shader refracts the app background at their edges, with colour
+  dispersion and a specular rim; older Android versions keep the previous
+  translucent rendering. Frost Glass is unchanged in this PR.
+- **Progress controls pill on every theme**: the sticky search / filter /
+  lock row on Progress now floats in one rounded pill container on all
+  themes — the arrangement the glass themes introduced — instead of three
+  separate controls on a full-width band. The pill renders per theme:
+  glass on Frost/Liquid, a solid surface with the theme border on Classic
+  and AMOLED, an offset-shadow box on Neo-Brutalism, square on Metro.
+- **Frost Glass is matte now**: the Frost Glass theme has been reworked into
+  a true frosted look — a static, neutral slate gradient instead of the
+  blue-to-pink one it shared with Liquid Glass, milkier higher-opacity
+  surfaces, and a desaturated steel-blue accent. Liquid Glass is unchanged
+  and stays the colourful glass theme.
 
 ## [0.6.0-stable] — 2026-11-29
 

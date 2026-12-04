@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
@@ -39,6 +42,8 @@ import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
 
 class MainActivity : AppCompatActivity() {
@@ -85,6 +90,45 @@ class MainActivity : AppCompatActivity() {
                 runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
             }
 
+            // Immersive mode (user settings): hide the status bar (on by
+            // default) and optionally the navigation bar while Seriee is
+            // open; a swipe from the screen edge brings a hidden bar back
+            // temporarily. The layout reads the system-bar insets, so the
+            // floating chrome moves to fill the space on its own.
+            LaunchedEffect(vm.hideStatusBar, vm.hideNavigationBar) {
+                val controller = WindowInsetsControllerCompat(
+                    this@MainActivity.window,
+                    this@MainActivity.window.decorView
+                )
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (vm.hideStatusBar) {
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                if (vm.hideNavigationBar) {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                }
+            }
+
+            // Keep screen on (user setting, off by default): hold
+            // FLAG_KEEP_SCREEN_ON while the switch is on.
+            LaunchedEffect(vm.keepScreenOn) {
+                if (vm.keepScreenOn) {
+                    this@MainActivity.window.addFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
+                }
+            }
+            }
+
             SerieeTheme(
                 mode = vm.themeMode,
                 style = vm.themeStyle,
@@ -98,27 +142,32 @@ class MainActivity : AppCompatActivity() {
                 reduceTransparency = vm.reduceTransparency,
                 batterySaverAmoled = vm.batterySaverAmoled
             ) {
-                var splashDone by rememberSaveable { mutableStateOf(false) }
-                Box(Modifier.fillMaxSize()) {
-                    Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
-                        if (welcome) {
-                            WelcomeScreen(onFinish = vm::finishWelcome)
-                        } else {
-                            SerieeApp(
-                                vm = vm,
-                                openItemId = pendingWidgetItem.value,
-                                onOpenItemHandled = { pendingWidgetItem.value = null },
-                                widgetDest = pendingWidgetDest.value,
-                                onWidgetDestHandled = { pendingWidgetDest.value = null },
-                            )
+                // One lens backdrop for the whole window: SerieeBackground
+                // records into it and Liquid-style surfaces refract it.
+                val lensBackdrop = rememberLensBackdrop()
+                CompositionLocalProvider(LocalLensBackdrop provides lensBackdrop) {
+                    var splashDone by rememberSaveable { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize()) {
+                        Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
+                            if (welcome) {
+                                WelcomeScreen(onFinish = vm::finishWelcome)
+                            } else {
+                                SerieeApp(
+                                    vm = vm,
+                                    openItemId = pendingWidgetItem.value,
+                                    onOpenItemHandled = { pendingWidgetItem.value = null },
+                                    widgetDest = pendingWidgetDest.value,
+                                    onWidgetDestHandled = { pendingWidgetDest.value = null },
+                                )
+                            }
                         }
-                    }
-                    AnimatedVisibility(
-                        visible = !splashDone,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(240))
-                    ) {
-                        SerieeSplash(onFinished = { splashDone = true })
+                        AnimatedVisibility(
+                            visible = !splashDone,
+                            enter = EnterTransition.None,
+                            exit = fadeOut(tween(240))
+                        ) {
+                            SerieeSplash(onFinished = { splashDone = true })
+                        }
                     }
                 }
             }
