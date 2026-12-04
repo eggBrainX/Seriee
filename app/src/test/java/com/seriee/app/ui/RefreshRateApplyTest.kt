@@ -19,4 +19,11 @@ class RefreshRateApplyTest {
         activity.applyPreferredRefreshRate()
         assertEquals(0f, activity.window.attributes.preferredRefreshRate, 0f)
     }
+
+    @Test fun disabled_clears_preferred_refresh_rate_request() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.window.attributes.preferredRefreshRate = 120f
+        activity.applyPreferredRefreshRate(enabled = false)
+        assertEquals(0f, activity.window.attributes.preferredRefreshRate, 0f)
+    }
 }

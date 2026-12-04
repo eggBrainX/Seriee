@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
@@ -107,7 +108,7 @@ import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language }
+private enum class MenuPage { Root, Language, Experiments }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -422,6 +423,10 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onCheckUpdates()
                     }
+                    SettingRow(
+                        icon = Icons.Filled.Science,
+                        title = stringResource(R.string.experimental_features)
+                    ) { page = MenuPage.Experiments }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     Row(
                         modifier = Modifier
@@ -527,6 +532,11 @@ fun SerieeOverflowMenu(
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
+                )
+
+                MenuPage.Experiments -> ExperimentsPage(
+                    vm = vm,
+                    onBack = { page = MenuPage.Root }
                 )
             }
         }
@@ -1256,5 +1266,21 @@ private fun LanguagePage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExperimentsPage(
+    vm: SerieeViewModel,
+    onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        MenuHeader(stringResource(R.string.experimental_features), onBack)
+        SwitchRow(
+            title = stringResource(R.string.experimental_120hz_title),
+            subtitle = stringResource(R.string.experimental_120hz_desc),
+            checked = vm.experimental120Hz,
+            onCheckedChange = vm::setExperimental120Hz
+        )
     }
 }

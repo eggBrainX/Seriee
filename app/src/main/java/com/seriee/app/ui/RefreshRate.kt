@@ -16,10 +16,11 @@ fun selectRefreshRate(supportedRefreshRates: List<Float>, targetHz: Float = 120f
 
 /**
  * Requests the best 120 Hz-style refresh mode for this window when the panel
- * supports it; a no-op on slower panels. Version-gated + fully guarded — the
+ * supports it; a no-op on slower panels. When [enabled] is false, clears any
+ * previous request so the system decides. Version-gated + fully guarded — the
  * system/panel/thermals may still decline. Safe to call repeatedly.
  */
-fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f) {
+fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f, enabled: Boolean = true) {
     runCatching {
         val window = window ?: return
         val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -28,10 +29,10 @@ fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f) {
             @Suppress("DEPRECATION") windowManager.defaultDisplay
         }
         val supportedModes = display?.supportedModes ?: emptyArray()
-        val chosen = selectRefreshRate(supportedModes.map { it.refreshRate }, targetHz)
+        val chosen = if (enabled) selectRefreshRate(supportedModes.map { it.refreshRate }, targetHz) else null
         val attrs = window.attributes
         if (chosen == null) {
-            // No fast-enough mode: clear our request, let the system decide.
+            // No fast-enough mode, or disabled: clear our request, let the system decide.
             attrs.preferredRefreshRate = 0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) attrs.preferredDisplayModeId = -1
         } else {

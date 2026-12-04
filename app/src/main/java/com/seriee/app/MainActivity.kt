@@ -60,7 +60,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
-        runCatching { applyPreferredRefreshRate() }
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -79,6 +79,10 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
+            }
+
+            LaunchedEffect(vm.experimental120Hz) {
+                runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
             }
 
             SerieeTheme(
@@ -141,8 +145,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // The widget writes straight to storage, so re-read it on return.
-        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].refreshFromStorage() }
-        runCatching { applyPreferredRefreshRate() }
+        val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
+        runCatching { vm?.refreshFromStorage() }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
     }
 
     /**

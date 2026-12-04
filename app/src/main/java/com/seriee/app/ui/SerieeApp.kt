@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -1118,7 +1119,7 @@ private fun SerieeTopBar(
             }
             Box {
                 IconPillButton(
-                    icon = Icons.Filled.Key,
+                    icon = Icons.Filled.Settings,
                     contentDescription = stringResource(R.string.more_options),
                     onClick = { optionsMenu = true }
                 )
