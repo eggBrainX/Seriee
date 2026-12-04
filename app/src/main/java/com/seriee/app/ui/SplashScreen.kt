@@ -14,7 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -46,6 +48,12 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val lottieState = animateLottieCompositionAsState(composition = composition, iterations = 1)
 
     val letters = remember { "Seriee".map { Animatable(0f) } }
+    // The logo gets its full moment. Two guards: Lottie's state reports
+    // isAtEnd before its composition has even loaded (initial iteration ==
+    // iterations and progress == endProgress == 0), and on a fast first
+    // install the library load finishes in a few ms — without both guards
+    // the splash handed over instantly and the logo flashed past unseen.
+    var minTimeElapsed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         launch {
             delay(500)
@@ -56,6 +64,10 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
         }
+        launch {
+            delay(1800)
+            minTimeElapsed = true
+        }
         // Safety net: never trap the user (or a test) on the splash if the
         // Lottie composition fails to load or finish.
         launch {
@@ -63,10 +75,8 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             onFinished()
         }
     }
-    LaunchedEffect(lottieState.isAtEnd) {
-        // Hand over the moment the logo finishes: the extra pause that used
-        // to sit here only made startup feel slower.
-        if (lottieState.isAtEnd) onFinished()
+    LaunchedEffect(lottieState.isAtEnd, composition, minTimeElapsed) {
+        if (composition != null && lottieState.isAtEnd && minTimeElapsed) onFinished()
     }
 
     Column(

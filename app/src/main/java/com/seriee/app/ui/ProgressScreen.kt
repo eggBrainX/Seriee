@@ -10,6 +10,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,11 +37,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
@@ -220,6 +228,23 @@ fun ProgressScreen(
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
 
+    // Hoisted so the floating controls pill below can watch the scroll
+    // position and scroll back to the strip on tap.
+    val listState = rememberLazyListState()
+    val pillShowOffsetPx = with(density) { 72.dp.roundToPx() }
+    val controlsScrolledAway by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > pillShowOffsetPx
+        }
+    }
+    // Same cutout-aware drop as the Library pill: centred at the top is
+    // where a punch-hole front camera lives, and the page inset does not
+    // include the display cutout.
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+
     // One scroll container for the whole screen. On short/narrow devices the
     // header alone can be taller than the viewport; keeping it fixed would push
     // the empty state (and its CTA) off-screen and underneath the floating nav
@@ -231,6 +256,7 @@ fun ProgressScreen(
             .nestedScroll(stripScrollConnection)
     ) {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("progress_list"),
@@ -483,6 +509,70 @@ fun ProgressScreen(
             }
         }
     }
+
+        // Floating controls pill. The sticky strip sticks to the very top
+        // edge of the list — underneath the floating chrome — so once the
+        // header scrolls away the controls are effectively gone until the
+        // user scrolls all the way back. Like the Library pill, this
+        // overlay keeps search, filter and the lock one tap away while
+        // scrolling: search and filter scroll back to the strip (search
+        // opens its field once the strip is back), the lock toggles in
+        // place.
+        AnimatedVisibility(
+            visible = controlsScrolledAway && !searchExpanded,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop),
+            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
+                scaleIn(initialScale = 0.85f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
+            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
+                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(50.dp),
+                        tint = p.surface
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(onClick = {
+                    snackbarScope.launch {
+                        listState.animateScrollToItem(0)
+                        searchExpanded = true
+                    }
+                }) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.progress_search_button),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = {
+                    snackbarScope.launch { listState.animateScrollToItem(0) }
+                }) {
+                    Icon(
+                        Icons.Filled.FilterList,
+                        contentDescription = stringResource(R.string.filter_status_label),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
+                    Icon(
+                        imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        contentDescription = stringResource(
+                            if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                        ),
+                        tint = if (progressLocked) p.primary else p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,

@@ -29,7 +29,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -219,6 +223,15 @@ fun LibraryScreen(
 
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
+    // The floating pill hangs below the (possibly hidden) top bar, centred —
+    // exactly where a punch-hole front camera sits. The page inset includes
+    // the status bar but not the display cutout, and with the status bar
+    // hidden the inset loses that height entirely while the camera stays.
+    // So the pill's drop adds whatever cutout height reaches past the
+    // status bar, plus a little extra air.
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
 
     // The filter block is tall, so on scroll it collapses into a small
     // floating pill and the posters get the screen. The nested scroll
@@ -604,7 +617,7 @@ fun LibraryScreen(
             visible = filtersCollapsed,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = topInset + 8.dp),
+                .padding(top = pillTop),
             enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
                 scaleIn(initialScale = 0.85f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
             exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
