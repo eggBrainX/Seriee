@@ -1210,8 +1210,15 @@ private fun NavSlots(
         val pos = position().coerceIn(0f, (count - 1).toFloat())
         val weights = navSlotWeights(pos, count)
         val total = weights.sum().coerceAtLeast(1f)
-        val widths = IntArray(count) { i -> (width * weights[i] / total).roundToInt() }
-        widths[count - 1] = (width - widths.take(count - 1).sum()).coerceAtLeast(0)
+        val widths = IntArray(count) { i -> (width * weights[i] / total).roundToInt().coerceAtLeast(0) }
+        var remainder = width - widths.sum()
+        var i = count - 1
+        while (remainder != 0 && i >= 0) {
+            val next = (widths[i] + remainder).coerceAtLeast(0)
+            remainder -= (next - widths[i])
+            widths[i] = next
+            i--
+        }
         val placeables = measurables.mapIndexed { i, measurable ->
             measurable.measure(
                 constraints.copy(

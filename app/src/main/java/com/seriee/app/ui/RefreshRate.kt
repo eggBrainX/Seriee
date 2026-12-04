@@ -23,8 +23,10 @@ fun selectRefreshRate(supportedRefreshRates: List<Float>, targetHz: Float = 120f
 fun Activity.applyPreferredRefreshRate(targetHz: Float = 120f, enabled: Boolean = true) {
     runCatching {
         val window = window ?: return
+        // Use the activity/window display (not a global default) so we query
+        // modes for the display this window is actually on.
         val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            this.display
+            display
         } else {
             @Suppress("DEPRECATION") windowManager.defaultDisplay
         }
