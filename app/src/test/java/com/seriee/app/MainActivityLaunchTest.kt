@@ -71,11 +71,21 @@ class MainActivityLaunchTest {
     @Test
     fun coldStart_rendersWithoutCrash() {
         composeRule.waitForIdle()
+        awaitDataLoaded()
     }
 
     private fun recreateFresh() {
         composeRule.runOnUiThread { composeRule.activity.viewModelStore.clear() }
         composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+        awaitDataLoaded()
+    }
+
+    /** The library now loads on a background thread; wait until the UI has it. */
+    private fun awaitDataLoaded() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded
+        }
         composeRule.waitForIdle()
     }
 

@@ -70,8 +70,29 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = SerieeRepository(app)
 
-    var items by mutableStateOf(repo.loadItems())
+    /**
+     * False until the library has been read from storage. Parsing the whole
+     * JSON library used to run on the main thread inside this constructor; now
+     * it happens on a background thread while the splash is showing.
+     */
+    var isLoaded by mutableStateOf(false)
         private set
+
+    /**
+     * Bumped on every local change to [items] or [history]. A background
+     * [refreshFromStorage] compares it before applying, so a slow read can
+     * never overwrite an edit the user made in the meantime.
+     */
+    @Volatile
+    private var stateVersion = 0
+
+    private val itemsState = mutableStateOf<List<MediaItem>>(emptyList())
+    var items: List<MediaItem>
+        get() = itemsState.value
+        private set(value) {
+            itemsState.value = value
+            stateVersion++
+        }
     private val _themeMode = mutableStateOf(repo.loadThemeMode())
     val themeMode: AppThemeMode get() = _themeMode.value
     private val _themeStyle = mutableStateOf(repo.loadThemeStyle())
@@ -157,8 +178,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _watchDays = mutableStateOf(repo.loadWatchDays())
     val watchDays: Set<String> get() = _watchDays.value
 
-    var history by mutableStateOf(repo.loadHistory())
-        private set
+    private val historyState = mutableStateOf<List<WatchEvent>>(emptyList())
+    var history: List<WatchEvent>
+        get() = historyState.value
+        private set(value) {
+            historyState.value = value
+            stateVersion++
+        }
 
     private val _showWelcome = mutableStateOf(false)
     val showWelcome: Boolean get() = _showWelcome.value
@@ -259,7 +285,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private fun commit(newItems: List<MediaItem>) {
         val uniqueItems = newItems.distinctBy { it.id }
         items = uniqueItems
-        repo.saveItems(uniqueItems)
+        repo.saveItemsAsync(uniqueItems)
         latestActivePosters = uniqueItems
             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
             .toSet()
@@ -300,18 +326,44 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         showBackupReminder = false
     }
 
-    /** Re-reads storage after the widget changed it. */
+    /**
+     * Re-reads storage after the widget changed it. Runs on a background
+     * thread (it used to parse the whole library on the main thread on every
+     * resume) and is dropped if the user edited anything while it was reading.
+     */
     fun refreshFromStorage() {
-        val storedItems = repo.loadItems()
-        val storedHistory = repo.loadHistory()
-        val storedStreakDays = repo.loadStreakDays()
-        val storedBestStreak = repo.loadBestStreak()
-        val storedWatchDays = repo.loadWatchDays()
-        if (storedItems != items) items = storedItems
-        if (storedHistory != history) history = storedHistory
-        if (storedStreakDays != _streakDays.value) _streakDays.value = storedStreakDays
-        if (storedBestStreak != _bestStreak.value) _bestStreak.value = storedBestStreak
-        if (storedWatchDays != _watchDays.value) _watchDays.value = storedWatchDays
+        if (!isLoaded) return
+        val startedAt = stateVersion
+        viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                StorageSnapshot(
+                    items = repo.loadItems(),
+                    history = repo.loadHistory(),
+                    streakDays = repo.loadStreakDays(),
+                    bestStreak = repo.loadBestStreak(),
+                    watchDays = repo.loadWatchDays()
+                )
+            }
+            if (startedAt != stateVersion) return@launch
+            if (snapshot.items != items) items = snapshot.items
+            if (snapshot.history != history) history = snapshot.history
+            if (snapshot.streakDays != _streakDays.value) _streakDays.value = snapshot.streakDays
+            if (snapshot.bestStreak != _bestStreak.value) _bestStreak.value = snapshot.bestStreak
+            if (snapshot.watchDays != _watchDays.value) _watchDays.value = snapshot.watchDays
+        }
+    }
+
+    private class StorageSnapshot(
+        val items: List<MediaItem>,
+        val history: List<WatchEvent>,
+        val streakDays: Int,
+        val bestStreak: Int,
+        val watchDays: Set<String>
+    )
+
+    /** Forces queued writes to storage; call when the app leaves the foreground. */
+    fun flushPendingWrites() {
+        repo.flushPendingWrites()
     }
 
     private fun maybeTriggerBackupReminder(itemCount: Int, importedDelta: Int = 0) {
@@ -331,11 +383,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
+        viewModelScope.launch {
+            val (storedItems, storedHistory) = withContext(Dispatchers.IO) {
+                repo.loadItems() to repo.loadHistory()
+            }
+            itemsState.value = storedItems
+            historyState.value = storedHistory
+            isLoaded = true
+            onDataLoaded(app, storedItems)
+        }
+    }
+
+    /** Everything that used to run in `init` and needs the library to be present. */
+    private fun onDataLoaded(app: Application, loaded: List<MediaItem>) {
         val lastSeen = repo.loadLastSeenVersionCode()
         // First run: show the welcome slides. People who already use the app
         // (existing library or a previously seen version) are not shown them.
         if (!repo.loadOnboardingDone()) {
-            if (items.isNotEmpty() || lastSeen > 0) repo.saveOnboardingDone(true)
+            if (loaded.isNotEmpty() || lastSeen > 0) repo.saveOnboardingDone(true)
             else _showWelcome.value = true
         }
         // Show changelog once per version upgrade (never on top of the welcome)
@@ -343,7 +408,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             _showChangelog.value = true
         }
         // Refresh alarms for any pending items (the scheduler picks the target)
-        items.forEach { item ->
+        loaded.forEach { item ->
             if (item.reminderEnabled) {
                 com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
             }
@@ -484,13 +549,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             watchedAt = System.currentTimeMillis()
         )
         history = WatchHistoryRules.trim(history + event)
-        repo.saveHistory(history)
+        repo.saveHistoryAsync(history)
     }
 
     /** Mirror of [logWatch]: removes one logged watch of the given episode. */
     private fun unlogWatch(itemId: String, season: Int, episode: Int) {
         history = WatchHistoryRules.removeForDecrement(history, itemId, season, episode)
-        repo.saveHistory(history)
+        repo.saveHistoryAsync(history)
     }
 
     fun togglePin(id: String) {

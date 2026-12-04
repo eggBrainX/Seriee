@@ -8,6 +8,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Faster startup, smoother saving**: the library no longer loads and
+  re-saves as one big JSON string on the main thread. It now loads in the
+  background behind the splash, and every edit is written by a background
+  writer (bursts are merged into one write), so ticking off episodes and
+  returning to the app stay smooth even with a large library. The APK is
+  also smaller: unused language packs from libraries are no longer bundled.
 - **Smoother scrolling**: the scroll-aware top bar no longer recomposes and
   re-measures every page on each animation frame — the pages now slide in the
   draw phase while the inset stays constant. List rows also share one clock
@@ -34,6 +40,11 @@ dialog is generated from the `changelog_*` strings in
   bottom edge. Off by default.
 - **Keep screen on**: a switch that stops the screen sleeping while Seriee
   is open, handy for long schedule or list sessions. Off by default.
+- **Progress controls slim down on scroll**: the sticky search / filter /
+  lock pill on the Progress tab tightens while you scroll down — the
+  search pill folds to just its icon and the filter dropdown goes compact
+  — and expands again on the way back up, so episode cards get a little
+  more room without the controls ever disappearing.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
