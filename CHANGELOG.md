@@ -42,6 +42,11 @@ dialog is generated from the `changelog_*` strings in
   bottom edge. Off by default.
 - **Keep screen on**: a switch that stops the screen sleeping while Seriee
   is open, handy for long schedule or list sessions. Off by default.
+- **Library filters collapse on scroll**: the Library search and filter
+  block no longer stays pinned while you browse — scrolling down shrinks
+  it into a small floating pill (with a badge counting the active filters)
+  so posters get the screen, even on small phones. Tap the pill, or pull
+  back to the top of the list, to bring the filters back.
 - **Progress controls slim down on scroll**: the sticky search / filter /
   lock pill on the Progress tab tightens while you scroll down — the
   search pill folds to just its icon and the filter dropdown goes compact
