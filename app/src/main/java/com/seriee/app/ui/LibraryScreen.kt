@@ -296,7 +296,11 @@ fun LibraryScreen(
                 onChange = { query = it },
                 placeholder = stringResource(R.string.search_library_placeholder),
                 filled = true,
-                modifier = Modifier.onFocusChanged { searchFocused = it.isFocused },
+                // SField applies `modifier` to a wrapper Box, not the inner
+                // TextField, so observe hasFocus (this node or a child) —
+                // isFocused would stay false and the block could collapse
+                // while the user is typing.
+                modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
                 leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailing = if (query.isNotBlank()) {
                     {
