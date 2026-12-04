@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
@@ -244,6 +247,23 @@ fun ProgressScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
     val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+
+    // The floating pill works in place: its search button expands the pill
+    // into a search field and its filter button opens the status menu,
+    // both right where the pill floats — no scroll back to the top. When
+    // the strip itself comes back into view the pill hands over to it.
+    var pillSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var pillFilterOpen by remember { mutableStateOf(false) }
+    val pillSearchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(pillSearchOpen) {
+        if (pillSearchOpen) pillSearchFocusRequester.requestFocus()
+    }
+    LaunchedEffect(controlsScrolledAway) {
+        if (!controlsScrolledAway) {
+            pillSearchOpen = false
+            pillFilterOpen = false
+        }
+    }
 
     // One scroll container for the whole screen. On short/narrow devices the
     // header alone can be taller than the viewport; keeping it fixed would push
@@ -515,11 +535,70 @@ fun ProgressScreen(
         // header scrolls away the controls are effectively gone until the
         // user scrolls all the way back. Like the Library pill, this
         // overlay keeps search, filter and the lock one tap away while
-        // scrolling: search and filter scroll back to the strip (search
-        // opens its field once the strip is back), the lock toggles in
-        // place.
+        // scrolling, and it works in place: search expands the pill into
+        // a search field, filter opens the status menu anchored to the
+        // pill, and the lock toggles where it sits.
         AnimatedVisibility(
-            visible = controlsScrolledAway && !searchExpanded,
+            visible = controlsScrolledAway && pillSearchOpen,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop),
+            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
+                scaleIn(initialScale = 0.9f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
+            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
+                scaleOut(targetScale = 0.9f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = p.surface
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SField(
+                        value = query,
+                        onChange = { query = it },
+                        placeholder = stringResource(R.string.search_progress_placeholder),
+                        filled = true,
+                        leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailing = if (query.isNotBlank()) {
+                            {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.clear_search),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { query = "" },
+                                    tint = if (p.isNeoBrutalist) p.text else p.muted
+                                )
+                            }
+                        } else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(pillSearchFocusRequester)
+                    )
+                    IconButton(onClick = {
+                        pillSearchOpen = false
+                        query = ""
+                    }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = p.muted
+                        )
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = controlsScrolledAway && !searchExpanded && !pillSearchOpen,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillTop),
@@ -538,12 +617,7 @@ fun ProgressScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                IconButton(onClick = {
-                    snackbarScope.launch {
-                        listState.animateScrollToItem(0)
-                        searchExpanded = true
-                    }
-                }) {
+                IconButton(onClick = { pillSearchOpen = true }) {
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = stringResource(R.string.progress_search_button),
@@ -551,15 +625,50 @@ fun ProgressScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                IconButton(onClick = {
-                    snackbarScope.launch { listState.animateScrollToItem(0) }
-                }) {
-                    Icon(
-                        Icons.Filled.FilterList,
-                        contentDescription = stringResource(R.string.filter_status_label),
-                        tint = p.text,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box {
+                    IconButton(onClick = { pillFilterOpen = true }) {
+                        Icon(
+                            Icons.Filled.FilterList,
+                            contentDescription = stringResource(R.string.filter_status_label),
+                            tint = p.text,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = pillFilterOpen,
+                        onDismissRequest = { pillFilterOpen = false },
+                        shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
+                        containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+                        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
+                    ) {
+                        filterOptions.forEach { (option, label) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "$label (${filterCounts[option] ?: 0})",
+                                        color = p.text,
+                                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    filter = option
+                                    pillFilterOpen = false
+                                },
+                                leadingIcon = if (option == filter) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = p.text,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
                     Icon(

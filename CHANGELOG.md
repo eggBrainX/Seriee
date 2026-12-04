@@ -16,7 +16,9 @@ dialog is generated from the `changelog_*` strings in
   pill (search, filter, progress lock) now floats at the top — the same
   arrangement as the Library filter pill. The sticky control strip alone
   slid underneath the top bar, so the controls were unreachable until the
-  list was scrolled all the way back up.
+  list was scrolled all the way back up. The pill's buttons work in
+  place: search expands it into a search field, filter opens the status
+  menu anchored to it, and the lock toggles where it sits.
 
 ### Changed
 
