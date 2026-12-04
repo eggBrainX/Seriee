@@ -148,7 +148,11 @@ class MainActivity : AppCompatActivity() {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize()) {
                         Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
-                            if (welcome) {
+                            if (!vm.isLoaded) {
+                                // Library is still being read off the main thread;
+                                // the splash covers this (usually a few ms).
+                                Box(Modifier.fillMaxSize())
+                            } else if (welcome) {
                                 WelcomeScreen(onFinish = vm::finishWelcome)
                             } else {
                                 SerieeApp(
@@ -161,7 +165,8 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         AnimatedVisibility(
-                            visible = !splashDone,
+                            // Never reveal the UI before the data is in.
+                            visible = !splashDone || !vm.isLoaded,
                             enter = EnterTransition.None,
                             exit = fadeOut(tween(240))
                         ) {
@@ -196,6 +201,12 @@ class MainActivity : AppCompatActivity() {
         val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
         runCatching { vm?.refreshFromStorage() }
         runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Queued background writes are handed to storage before we can be killed.
+        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].flushPendingWrites() }
     }
 
     /**
