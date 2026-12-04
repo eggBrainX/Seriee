@@ -29,6 +29,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The notification permission waits until you are in the app**: the
+  system dialog used to pop up over the splash screen, because the
+  request only waited for the welcome slides — a state that is already
+  settled before the splash finishes. It now asks once the splash is
+  done, the library is loaded and the welcome flow is finished.
 - **The splash logo plays in full again**: on a fast first install the
   data load finishes almost instantly and Lottie reported its animation
   as finished before it had even loaded, so the splash handed over

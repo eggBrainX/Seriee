@@ -47,6 +47,7 @@ import com.seriee.app.ui.lens.LensSelfTest
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
+import kotlinx.coroutines.delay
 
 class MainActivity : AppCompatActivity() {
 
@@ -75,18 +76,11 @@ class MainActivity : AppCompatActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { _ -> }
 
-            // Wait until the welcome slides are done before asking for permissions.
-            LaunchedEffect(vm.showWelcome) {
-                if (vm.showWelcome) return@LaunchedEffect
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
+            // The notification permission is asked later, once the user is
+            // actually in the app — see the effect next to splashDone below.
+            // (Asking here fired the system dialog over the splash screen,
+            // because showWelcome is already false before the data load —
+            // and the welcome flow — has finished.)
 
             LaunchedEffect(vm.experimental120Hz) {
                 runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
@@ -167,6 +161,22 @@ class MainActivity : AppCompatActivity() {
                     LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
+                    // Ask for the notification permission only once the user
+                    // is actually in the app: splash finished, data loaded
+                    // and the welcome slides done — never over the splash.
+                    // The short delay lets the splash fade-out land first.
+                    LaunchedEffect(splashDone, vm.isLoaded, vm.showWelcome) {
+                        if (!splashDone || !vm.isLoaded || vm.showWelcome) return@LaunchedEffect
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            delay(400)
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
                     Box(Modifier.fillMaxSize()) {
                         // The self-test scene renders underneath everything
                         // (splash / first screen covers it) and removes
