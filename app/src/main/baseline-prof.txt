@@ -1,0 +1,14 @@
+# Seriee baseline profile (hand-authored).
+#
+# Covers the app's own classes and the Compose / coroutines hot paths that
+# run on every cold start, so ART can AOT-compile them at install time
+# instead of JIT-ing them on the user's first launches. Class rules apply
+# to all methods of the matched classes. A device-generated profile (via
+# the Macrobenchmark baselineprofile module) can replace this file later.
+HSPLcom/seriee/app/**;
+HSPLandroidx/compose/runtime/**;
+HSPLandroidx/compose/ui/**;
+HSPLandroidx/compose/foundation/**;
+HSPLandroidx/compose/material3/**;
+HSPLandroidx/compose/animation/**;
+HSPLkotlinx/coroutines/**;

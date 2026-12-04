@@ -6,6 +6,22 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Baseline Profile**: the app now ships a baseline profile covering its
+  own classes and the Compose hot paths, so Android can compile them ahead
+  of time at install instead of JIT-ing them on the first launches —
+  colder starts get noticeably quicker.
+
+### Changed
+
+- **The background glow settles**: on glass themes the luminous background
+  used to drift back and forth forever, keeping the GPU busy for as long
+  as the app was open. It now drifts once when a theme appears and then
+  rests — an idle screen is now truly idle.
+- **Quicker splash hand-over**: the splash switches to the app the moment
+  the logo animation ends; the short extra pause after it is gone.
+
 ### Fixed
 
 - **Faster startup, smoother saving**: the library no longer loads and
