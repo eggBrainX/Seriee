@@ -22,6 +22,8 @@ data class Insights(
     val ratingCounts: List<Int> = List(6) { 0 },
     val topTags: List<Pair<String, Int>> = emptyList(),
     val estimatedMinutes: Int = 0,
+    val seriesEstimatedMinutes: Int = 0,
+    val movieEstimatedMinutes: Int = 0,
     val dailyCounts: Map<LocalDate, Int> = emptyMap(),
     val recent: List<WatchEvent> = emptyList(),
     /** Vetro P3b: finished vs dropped counts per genre (tags act as genres). */
@@ -51,6 +53,7 @@ object InsightsCalculator {
     const val ACTIVITY_DAYS = 84L
     const val RECENT_LIMIT = 10
     const val MINUTES_PER_EPISODE = 24
+    const val MINUTES_PER_MOVIE = 90
 
     fun calculate(
         items: List<MediaItem>,
@@ -76,6 +79,13 @@ object InsightsCalculator {
         val ratingCounts = MutableList(6) { 0 }
         ratings.forEach { ratingCounts[it]++ }
 
+        val seriesEstimatedMinutes = items
+            .filter { it.type == MediaType.Series && it.status.countsProgress() }
+            .sumOf { it.watchedEpisodes * (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_EPISODE) }
+        val movieEstimatedMinutes = items
+            .filter { it.type == MediaType.Movie && it.status.countsProgress() && it.watchedEpisodes > 0 }
+            .sumOf { it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_MOVIE }
+
         return Insights(
             totalTitles = items.size,
             totalSeries = series,
@@ -92,9 +102,9 @@ object InsightsCalculator {
             },
             ratingCounts = ratingCounts,
             topTags = topTags(items),
-            estimatedMinutes = items
-                .filter { it.type == MediaType.Series && it.status.countsProgress() }
-                .sumOf { it.watchedEpisodes * (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_EPISODE) },
+            estimatedMinutes = seriesEstimatedMinutes + movieEstimatedMinutes,
+            seriesEstimatedMinutes = seriesEstimatedMinutes,
+            movieEstimatedMinutes = movieEstimatedMinutes,
             dailyCounts = dailyCounts(history, watchDays, now, zone),
             recent = history.sortedByDescending { it.watchedAt }.take(RECENT_LIMIT),
             genreOutcomes = genreOutcomes(items),

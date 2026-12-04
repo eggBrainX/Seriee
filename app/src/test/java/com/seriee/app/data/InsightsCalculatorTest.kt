@@ -21,7 +21,8 @@ class InsightsCalculatorTest {
         currentEp: Int = 0,
         totalEp: Int = 1,
         rating: Int = 0,
-        tags: List<String> = emptyList()
+        tags: List<String> = emptyList(),
+        episodeDurationMin: Int = 0
     ) = MediaItem(
         id = id,
         title = id,
@@ -32,6 +33,7 @@ class InsightsCalculatorTest {
         totalEp = totalEp,
         rating = rating,
         tags = tags,
+        episodeDurationMin = episodeDurationMin,
         updatedAt = now
     )
 
@@ -56,6 +58,8 @@ class InsightsCalculatorTest {
         assertEquals(List(6) { 0 }, result.ratingCounts)
         assertTrue(result.dailyCounts.isEmpty())
         assertTrue(result.recent.isEmpty())
+        assertEquals(0, result.seriesEstimatedMinutes)
+        assertEquals(0, result.movieEstimatedMinutes)
     }
 
     @Test
@@ -73,7 +77,9 @@ class InsightsCalculatorTest {
         assertEquals(1, result.totalMovies)
         assertEquals(5, result.watchedEpisodes)
         assertEquals(1, result.moviesWatched)
-        assertEquals(5 * 24, result.estimatedMinutes)
+        assertEquals(5 * 24, result.seriesEstimatedMinutes)
+        assertEquals(90, result.movieEstimatedMinutes)
+        assertEquals(5 * 24 + 90, result.estimatedMinutes)
     }
 
     @Test
@@ -95,6 +101,8 @@ class InsightsCalculatorTest {
 
         assertEquals(3, result.watchedEpisodes)
         assertEquals(0, result.moviesWatched)
+        assertEquals(3 * 24, result.seriesEstimatedMinutes)
+        assertEquals(0, result.movieEstimatedMinutes)
         assertEquals(3 * 24, result.estimatedMinutes)
     }
 
@@ -123,6 +131,25 @@ class InsightsCalculatorTest {
         assertEquals(1, result.ratingCounts[5])
         assertEquals(1, result.ratingCounts[3])
         assertEquals(0, result.ratingCounts[0])
+    }
+
+    @Test
+    fun movieEstimatedMinutesUsesRuntimeOrFallback() {
+        val items = listOf(
+            item("series-1", currentEp = 2, totalEp = 10),
+            item("movie-known", type = MediaType.Movie, currentEp = 1, totalEp = 1, episodeDurationMin = 110),
+            item("movie-unknown", type = MediaType.Movie, currentEp = 1, totalEp = 1, episodeDurationMin = 0),
+            item("movie-unwatched", type = MediaType.Movie, currentEp = 0, totalEp = 1, episodeDurationMin = 95),
+            item("movie-planned", type = MediaType.Movie, status = WatchStatus.PlanToWatch, currentEp = 1, totalEp = 1, episodeDurationMin = 95)
+        )
+
+        val result = InsightsCalculator.calculate(items, emptyList(), now = now, zone = zone)
+
+        assertEquals(2, result.watchedEpisodes)
+        assertEquals(2, result.moviesWatched)
+        assertEquals(2 * 24, result.seriesEstimatedMinutes)
+        assertEquals(110 + 90, result.movieEstimatedMinutes)
+        assertEquals(2 * 24 + 110 + 90, result.estimatedMinutes)
     }
 
     @Test
