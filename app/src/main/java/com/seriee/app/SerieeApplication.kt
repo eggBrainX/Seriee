@@ -18,11 +18,13 @@ class SerieeApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
-        // Widgets resolve palettes without a ViewModel, so load the Neo tone here.
-        runCatching { NeoBrutalistColors.setTone(NeoTone.fromName(SerieeRepository(this).loadNeoTone())) }
-        // Metro needs its accent and square-corner switch before the first frame is drawn.
+        // One repository instance for all startup reads: each construction
+        // re-opens both SharedPreferences files and re-runs the key migration.
         runCatching {
             val repo = SerieeRepository(this)
+            // Widgets resolve palettes without a ViewModel, so load the Neo tone here.
+            NeoBrutalistColors.setTone(NeoTone.fromName(repo.loadNeoTone()))
+            // Metro needs its accent and square-corner switch before the first frame is drawn.
             MetroColors.setAccent(MetroAccent.fromName(repo.loadMetroAccent()))
             MetroState.active = repo.loadThemeStyle() == AppThemeStyle.Metro
         }

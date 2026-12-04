@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /** Parsed contents of an export file. [history] is null when the file has no history field. */
 data class BackupPayload(
@@ -36,6 +37,28 @@ class SerieeRepository(context: Context) {
     private val secretPrefs = context.applicationContext
         .getSharedPreferences("seriee_secrets", Context.MODE_PRIVATE)
 
+    /**
+     * Write-behind state, shared by every repository instance on the same
+     * SharedPreferences (widgets and the ViewModel each build their own
+     * instance). Keyed by the prefs object so tests, which create a fresh
+     * application per test, never see each other's queued snapshots.
+     */
+    private class WriteState {
+        var items: List<MediaItem>? = null
+        var history: List<WatchEvent>? = null
+    }
+
+    private val ws: WriteState = synchronized(writeStates) {
+        writeStates.getOrPut(prefs) { WriteState() }
+    }
+    private val writeLock: Any get() = ws
+    private var pendingItems: List<MediaItem>?
+        get() = ws.items
+        set(value) { ws.items = value }
+    private var pendingHistory: List<WatchEvent>?
+        get() = ws.history
+        set(value) { ws.history = value }
+
     init {
         migrateLegacyKeys()
     }
@@ -53,6 +76,9 @@ class SerieeRepository(context: Context) {
     }
 
     fun loadItems(): List<MediaItem> {
+        // Read-your-writes: a snapshot queued by saveItemsAsync but not yet on
+        // disk is newer than the stored string, so it wins.
+        synchronized(writeLock) { pendingItems }?.let { return it }
         val raw = prefs.getString(KEY_DATA, null)
         if (raw == null) {
             return emptyList()
@@ -67,14 +93,56 @@ class SerieeRepository(context: Context) {
         }
     }
 
+    /** Synchronous save. Supersedes any queued async snapshot. */
     fun saveItems(items: List<MediaItem>) {
+        synchronized(writeLock) {
+            pendingItems = null
+            prefs.edit().putString(KEY_DATA, serializeItems(items)).apply()
+        }
+    }
+
+    /**
+     * Saves without blocking the caller: JSON serialization of the whole
+     * library (the expensive part) runs on a single writer thread. Bursts
+     * coalesce, because each task writes the newest snapshot and later tasks
+     * find nothing left to do. [loadItems] returns the queued snapshot until it
+     * is written, so every reader in this process stays consistent.
+     */
+    fun saveItemsAsync(items: List<MediaItem>) {
+        synchronized(writeLock) { pendingItems = items }
+        writer.execute { flushItems() }
+    }
+
+    private fun flushItems() {
+        val snapshot = synchronized(writeLock) { pendingItems } ?: return
+        val json = serializeItems(snapshot)
+        synchronized(writeLock) {
+            // A newer snapshot (or a sync save) arrived while serializing:
+            // skip, the newer one has its own task.
+            if (pendingItems !== snapshot) return
+            prefs.edit().putString(KEY_DATA, json).apply()
+            pendingItems = null
+        }
+    }
+
+    private fun serializeItems(items: List<MediaItem>): String {
         val arr = JSONArray()
         items.forEach { arr.put(toJson(it)) }
-        prefs.edit().putString(KEY_DATA, arr.toString()).apply()
+        return arr.toString()
+    }
+
+    /**
+     * Blocks until queued writes are handed to SharedPreferences. Call when the
+     * UI goes to the background so a process kill cannot lose the last edit.
+     */
+    fun flushPendingWrites() {
+        flushItems()
+        flushHistory()
     }
 
     /** Watch events, newest first. Malformed entries are skipped. */
     fun loadHistory(): List<WatchEvent> {
+        synchronized(writeLock) { pendingHistory }?.let { return it }
         val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
@@ -87,13 +155,39 @@ class SerieeRepository(context: Context) {
     }
 
     fun saveHistory(events: List<WatchEvent>) {
+        synchronized(writeLock) {
+            pendingHistory = null
+            prefs.edit().putString(KEY_HISTORY, serializeHistory(events)).apply()
+        }
+    }
+
+    /** Non-blocking twin of [saveHistory]; same coalescing rules as [saveItemsAsync]. */
+    fun saveHistoryAsync(events: List<WatchEvent>) {
+        synchronized(writeLock) { pendingHistory = events }
+        writer.execute { flushHistory() }
+    }
+
+    private fun flushHistory() {
+        val snapshot = synchronized(writeLock) { pendingHistory } ?: return
+        val json = serializeHistory(snapshot)
+        synchronized(writeLock) {
+            if (pendingHistory !== snapshot) return
+            prefs.edit().putString(KEY_HISTORY, json).apply()
+            pendingHistory = null
+        }
+    }
+
+    private fun serializeHistory(events: List<WatchEvent>): String {
         val arr = JSONArray()
         events.forEach { arr.put(historyToJson(it)) }
-        prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
+        return arr.toString()
     }
 
     fun clearHistory() {
-        prefs.edit().remove(KEY_HISTORY).apply()
+        synchronized(writeLock) {
+            pendingHistory = null
+            prefs.edit().remove(KEY_HISTORY).apply()
+        }
     }
 
     /**
@@ -234,6 +328,13 @@ class SerieeRepository(context: Context) {
 
     fun saveProgressLocked(value: Boolean) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
+    }
+
+    /** Experimental: request 120 Hz refresh rate when the display supports it. */
+    fun loadExperimental120Hz(): Boolean = prefs.getBoolean(KEY_EXPERIMENTAL_120HZ, true)
+
+    fun saveExperimental120Hz(value: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
     }
 
     fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
@@ -663,6 +764,12 @@ class SerieeRepository(context: Context) {
     }
 
     private companion object {
+        /** One daemon thread serializes and writes queued snapshots in order. */
+        val writer = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "seriee-writer").apply { isDaemon = true }
+        }
+        val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
+
         const val KEY_DATA = "seriee_data_v2"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
@@ -683,6 +790,7 @@ class SerieeRepository(context: Context) {
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"

@@ -40,6 +40,7 @@ import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
+import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.rememberLensBackdrop
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -82,6 +84,10 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
+            }
+
+            LaunchedEffect(vm.experimental120Hz) {
+                runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
             }
 
             // Immersive mode (user settings): hide the status bar (on by
@@ -142,7 +148,11 @@ class MainActivity : AppCompatActivity() {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize()) {
                         Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
-                            if (welcome) {
+                            if (!vm.isLoaded) {
+                                // Library is still being read off the main thread;
+                                // the splash covers this (usually a few ms).
+                                Box(Modifier.fillMaxSize())
+                            } else if (welcome) {
                                 WelcomeScreen(onFinish = vm::finishWelcome)
                             } else {
                                 SerieeApp(
@@ -155,7 +165,8 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         AnimatedVisibility(
-                            visible = !splashDone,
+                            // Never reveal the UI before the data is in.
+                            visible = !splashDone || !vm.isLoaded,
                             enter = EnterTransition.None,
                             exit = fadeOut(tween(240))
                         ) {
@@ -187,7 +198,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // The widget writes straight to storage, so re-read it on return.
-        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].refreshFromStorage() }
+        val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
+        runCatching { vm?.refreshFromStorage() }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Queued background writes are handed to storage before we can be killed.
+        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].flushPendingWrites() }
     }
 
     /**
@@ -220,4 +239,5 @@ class MainActivity : AppCompatActivity() {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
     }
+
 }
