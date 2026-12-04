@@ -69,6 +69,7 @@
 
     <!-- Library -->
     <string name="search_library_placeholder">Cari serial atau film...</string>
+    <string name="library_show_filters">Tampilkan filter</string>
     <string name="clear">Hapus</string>
     <string name="grid">Grid</string>
     <string name="list">Daftar</string>
@@ -917,4 +918,9 @@
     <string name="unlock">Buka kunci</string>
     <string name="biometric_prompt_title">Buka kunci Seriee</string>
     <string name="biometric_prompt_subtitle">Verifikasi identitasmu untuk melanjutkan</string>
+
+    <!-- Fitur eksperimental -->
+    <string name="experimental_features">Fitur eksperimental</string>
+    <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
+    <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 </resources>

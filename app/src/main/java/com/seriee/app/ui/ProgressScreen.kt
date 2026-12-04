@@ -1,9 +1,16 @@
 package com.seriee.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,10 +67,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -114,6 +126,56 @@ fun ProgressScreen(
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
 
+    // Light version of the Library filter collapse: while the list scrolls
+    // down, the sticky control strip slims down (the search pill drops its
+    // label, the dropdown goes dense, the pill's padding tightens) and it
+    // expands again on the way back up. The controls themselves never
+    // disappear — search, filter and the lock stay one tap away. While the
+    // search field is open the strip never slims.
+    var stripSlim by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val stripScrollConnection = remember(density) {
+        val slimThreshold = with(density) { 56.dp.toPx() }
+        val expandThreshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            val accumulator = DirectionalScrollAccumulator()
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // Match the pager-level chrome connection: only react to
+                // NestedScrollSource.UserInput; flings, animations and
+                // layout adjustments (NestedScrollSource.SideEffect) must
+                // not slim or restore the strip. Nothing is consumed either
+                // way.
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                when {
+                    consumed.y < 0f -> {
+                        // A reversal restarts accumulation (see
+                        // DirectionalScrollAccumulator) so partial movement
+                        // can't count across an intervening opposite gesture.
+                        if (accumulator.add(consumed.y) < -slimThreshold && !searchExpanded) {
+                            stripSlim = true
+                            accumulator.reset()
+                        }
+                    }
+                    consumed.y > 0f -> {
+                        if (accumulator.add(consumed.y) > expandThreshold) {
+                            stripSlim = false
+                            accumulator.reset()
+                        }
+                    }
+                    else -> accumulator.reset()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) stripSlim = false
+    }
+
     // Every +/− tap confirms with a snackbar whose Undo runs the opposite step.
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
@@ -163,7 +225,11 @@ fun ProgressScreen(
     // the empty state (and its CTA) off-screen and underneath the floating nav
     // bar. The bottom content padding reserves that chrome so the last element
     // can always be scrolled above it.
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(stripScrollConnection)
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -213,6 +279,16 @@ fun ProgressScreen(
             LaunchedEffect(searchExpanded) {
                 if (searchExpanded) searchFocusRequester.requestFocus()
             }
+            val pillVPad by animateDpAsState(
+                targetValue = if (stripSlim) 3.dp else 6.dp,
+                animationSpec = tween(220, easing = SerieeMotion.StandardEasing),
+                label = "progressStripPillPad"
+            )
+            val searchPad by animateDpAsState(
+                targetValue = if (stripSlim) 7.dp else 10.dp,
+                animationSpec = tween(220, easing = SerieeMotion.StandardEasing),
+                label = "progressStripSearchPad"
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -231,7 +307,8 @@ fun ProgressScreen(
                         shape = RoundedCornerShape(24.dp),
                         tint = p.surface
                     )
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .animateContentSize(tween(220, easing = SerieeMotion.StandardEasing))
+                    .padding(horizontal = 8.dp, vertical = pillVPad)
             ) {
                 if (searchExpanded) {
                     Row(
@@ -298,7 +375,7 @@ fun ProgressScreen(
                                 .weight(1f)
                                 .then(pillStyle)
                                 .clickable(role = Role.Button) { searchExpanded = true }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = searchPad),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -307,14 +384,28 @@ fun ProgressScreen(
                                 tint = p.muted,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (query.isNotBlank()) query else stringResource(R.string.progress_search_button),
-                                fontSize = 13.sp,
-                                color = p.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            // In the slim state the label folds away and the
+                            // pill is just the icon — unless a query is
+                            // active, in which case the term stays visible
+                            // as the active-filter indicator.
+                            AnimatedVisibility(
+                                visible = !stripSlim || query.isNotBlank(),
+                                enter = expandHorizontally(tween(200, easing = SerieeMotion.StandardEasing)) +
+                                    fadeIn(tween(160, easing = SerieeMotion.StandardEasing)),
+                                exit = shrinkHorizontally(tween(180, easing = SerieeMotion.StandardEasing)) +
+                                    fadeOut(tween(120, easing = SerieeMotion.StandardEasing))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (query.isNotBlank()) query else stringResource(R.string.progress_search_button),
+                                        fontSize = 13.sp,
+                                        color = p.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                         DropdownField(
                             label = "",
@@ -322,6 +413,7 @@ fun ProgressScreen(
                             options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
                             onSelect = { filter = it },
                             accessibleLabel = stringResource(R.string.filter_status_label),
+                            dense = stripSlim,
                             modifier = Modifier
                                 .weight(1.3f)
                                 .testTag("progress-filter-status")

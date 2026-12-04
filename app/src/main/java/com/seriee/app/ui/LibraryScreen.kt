@@ -1,14 +1,18 @@
 package com.seriee.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -70,10 +75,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -209,18 +220,87 @@ fun LibraryScreen(
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
 
-    Column(
-        Modifier.fillMaxSize()
+    // The filter block is tall, so on scroll it collapses into a small
+    // floating pill and the posters get the screen. The nested scroll
+    // connection mirrors the app chrome's behaviour (scroll-aware chrome):
+    // steady downward scrolling collapses the block, pulling past the top
+    // of the list brings it back, and tapping the pill re-expands it
+    // manually. While the search field has focus the block never collapses
+    // — the user is typing in it.
+    var filtersCollapsed by rememberSaveable { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
+        (if (typeFilter != 0) 1 else 0) +
+        (if (statusFilter != LibraryFilter.All) 1 else 0) +
+        (if (tagFilter != null) 1 else 0) +
+        (if (listFilter != null) 1 else 0) +
+        (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
+        (if (yearMin != 0f || yearMax != 0f) 1 else 0)
+    val density = LocalDensity.current
+    val filterScrollConnection = remember(density) {
+        val collapseThreshold = with(density) { 72.dp.toPx() }
+        val expandThreshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            var accumulated = 0f
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                when {
+                    consumed.y < 0f -> {
+                        accumulated += consumed.y
+                        if (accumulated < -collapseThreshold && !searchFocused) {
+                            filtersCollapsed = true
+                            accumulated = 0f
+                        }
+                    }
+                    available.y > 0f -> {
+                        // The list can scroll no further up — it is at its
+                        // top and the user keeps pulling, so restore the
+                        // filter block.
+                        accumulated += available.y
+                        if (accumulated > expandThreshold) {
+                            filtersCollapsed = false
+                            accumulated = 0f
+                        }
+                    }
+                    else -> accumulated = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(filterScrollConnection)
     ) {
         Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxSize()
         ) {
+            AnimatedVisibility(
+                visible = !filtersCollapsed,
+                enter = expandVertically(tween(260, easing = SerieeMotion.StandardEasing)) +
+                    fadeIn(tween(200, easing = SerieeMotion.StandardEasing)),
+                exit = shrinkVertically(tween(240, easing = SerieeMotion.StandardEasing)) +
+                    fadeOut(tween(160, easing = SerieeMotion.StandardEasing))
+            ) {
+                Column(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
             SField(
                 value = query,
                 onChange = { query = it },
                 placeholder = stringResource(R.string.search_library_placeholder),
                 filled = true,
+                // SField applies `modifier` to a wrapper Box, not the inner
+                // TextField, so observe hasFocus (this node or a child) —
+                // isFocused would stay false and the block could collapse
+                // while the user is typing.
+                modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
                 leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailing = if (query.isNotBlank()) {
                     {
@@ -412,6 +492,7 @@ fun LibraryScreen(
                     }
                 }
             }
+            }
         }
 
         val viewMode = when {
@@ -510,6 +591,61 @@ fun LibraryScreen(
                                 placementSpec = SerieeMotion.PlacementSpring,
                                 fadeOutSpec = SerieeMotion.exitTween()
                             )
+                        )
+                    }
+                }
+            }
+        }
+        }
+
+        // Floating pill: the collapsed state of the filter block. Tap to
+        // bring the search field and filters back.
+        AnimatedVisibility(
+            visible = filtersCollapsed,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset + 8.dp),
+            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
+                scaleIn(initialScale = 0.85f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
+            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
+                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(50.dp),
+                        tint = p.surface
+                    )
+                    .clickable(role = Role.Button) { filtersCollapsed = false }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = p.text,
+                    modifier = Modifier.size(19.dp)
+                )
+                Icon(
+                    Icons.Filled.FilterList,
+                    contentDescription = stringResource(R.string.library_show_filters),
+                    tint = p.text,
+                    modifier = Modifier.size(19.dp)
+                )
+                if (activeFilterCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(p.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            activeFilterCount.toString(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.onAccent
                         )
                     }
                 }

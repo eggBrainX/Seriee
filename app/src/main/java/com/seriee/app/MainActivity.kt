@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,7 +41,9 @@ import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
+import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
+import com.seriee.app.ui.lens.LensSelfTest
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
@@ -64,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -82,6 +86,10 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
+            }
+
+            LaunchedEffect(vm.experimental120Hz) {
+                runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
             }
 
             // Immersive mode (user settings): hide the status bar (on by
@@ -137,10 +145,35 @@ class MainActivity : AppCompatActivity() {
             ) {
                 // One lens backdrop for the whole window: SerieeBackground
                 // records into it and Liquid-style surfaces refract it.
+                // The backdrop is only provided once the GPU has passed the
+                // lens self-test for this app version: some old GPUs return
+                // a black backdrop texture, and without a backdrop every
+                // glass surface falls back to the classic translucent
+                // rendering instead of turning black.
                 val lensBackdrop = rememberLensBackdrop()
-                CompositionLocalProvider(LocalLensBackdrop provides lensBackdrop) {
+                val appVersion = remember {
+                    runCatching {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode.toInt()
+                        } else {
+                            @Suppress("DEPRECATION") info.versionCode
+                        }
+                    }.getOrDefault(0)
+                }
+                val lensTested = vm.lensProbeVersion == appVersion
+                val lensAllowed = lensTested && vm.lensProbeVerdict == 1
+                CompositionLocalProvider(
+                    LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null
+                ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize()) {
+                        // The self-test scene renders underneath everything
+                        // (splash / first screen covers it) and removes
+                        // itself once the verdict is stored.
+                        if (!lensTested) {
+                            LensSelfTest { pass -> vm.setLensProbe(pass, appVersion) }
+                        }
                         Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
                             if (!vm.isLoaded) {
                                 // Library is still being read off the main thread;
@@ -192,7 +225,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // The widget writes straight to storage, so re-read it on return.
-        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].refreshFromStorage() }
+        val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
+        runCatching { vm?.refreshFromStorage() }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
     }
 
     override fun onStop() {
@@ -231,4 +266,5 @@ class MainActivity : AppCompatActivity() {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
     }
+
 }

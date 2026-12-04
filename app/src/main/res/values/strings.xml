@@ -73,6 +73,7 @@
 
     <!-- Library -->
     <string name="search_library_placeholder">Search series or movies...</string>
+    <string name="library_show_filters">Show filters</string>
     <string name="clear">Clear</string>
     <string name="grid">Grid</string>
     <string name="list">List</string>
@@ -943,4 +944,9 @@
     <string name="unlock">Unlock</string>
     <string name="biometric_prompt_title">Unlock Seriee</string>
     <string name="biometric_prompt_subtitle">Verify it\'s you to continue</string>
+
+    <!-- Experimental features -->
+    <string name="experimental_features">Experimental features</string>
+    <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
+    <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
 </resources>

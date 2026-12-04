@@ -288,6 +288,23 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
+    /**
+     * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
+     * returned a black backdrop (lens broken on this device), 1 = passed.
+     * Stored together with the app versionCode that produced it, so an app
+     * update re-runs the test.
+     */
+    fun loadLensProbeVerdict(): Int = prefs.getInt(KEY_LENS_PROBE_VERDICT, -1)
+
+    fun loadLensProbeVersion(): Int = prefs.getInt(KEY_LENS_PROBE_VERSION, -1)
+
+    fun saveLensProbe(verdict: Int, version: Int) {
+        prefs.edit()
+            .putInt(KEY_LENS_PROBE_VERDICT, verdict)
+            .putInt(KEY_LENS_PROBE_VERSION, version)
+            .apply()
+    }
+
     /** Full immersive: also hide the system navigation bar (off by default). */
     fun loadHideNavigationBar(): Boolean = prefs.getBoolean(KEY_HIDE_NAV_BAR, false)
 
@@ -328,6 +345,13 @@ class SerieeRepository(context: Context) {
 
     fun saveProgressLocked(value: Boolean) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
+    }
+
+    /** Experimental: request 120 Hz refresh rate when the display supports it. */
+    fun loadExperimental120Hz(): Boolean = prefs.getBoolean(KEY_EXPERIMENTAL_120HZ, true)
+
+    fun saveExperimental120Hz(value: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
     }
 
     fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
@@ -789,9 +813,12 @@ class SerieeRepository(context: Context) {
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
+        const val KEY_LENS_PROBE_VERDICT = "seriee_lens_probe_verdict"
+        const val KEY_LENS_PROBE_VERSION = "seriee_lens_probe_version"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_TMDB = "tmdb_api_key"

@@ -34,6 +34,12 @@ dialog is generated from the `changelog_*` strings in
   re-download posters against CDN cache headers; the poster crossfade is
   snappier (120 ms).
 
+- **Liquid Glass no longer turns black on old GPUs**: on first launch (and
+  again after each app update) Seriee quietly test-renders its glass lens
+  off-screen. On GPUs whose driver returns a black backdrop — for example a
+  Galaxy Note 9 running a ported ROM — Liquid now automatically uses the
+  classic translucent glass instead of black surfaces. GPUs that pass keep
+  the real lens.
 - **Faster startup, smoother saving**: the library no longer loads and
   re-saves as one big JSON string on the main thread. It now loads in the
   background behind the splash, and every edit is written by a background
@@ -57,6 +63,8 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **120 Hz refresh-rate capability**: on displays that support it, Seriee can request a 120 Hz mode (`preferredRefreshRate`/`preferredDisplayModeId`, version-gated, re-applied on resume) so smooth scrolling can run at up to 120 Hz; it is a no-op on 60 Hz screens and the system can still decline. The request is controlled by **Experimental features > High refresh rate (120 Hz)**. (Note: actual 120 Hz presentation also needs the OS to render at 120 and per-frame work to fit ~8.3 ms.)
+- **Experimental features**: a new **Experimental features** page in the menu holds opt-in/opt-out toggles, starting with **High refresh rate (120 Hz)**.
 - **Hide status bar (immersive mode)**: a new switch in the theme settings
   hides the system status bar while Seriee is open, for a full-screen view
   of your progress and posters; swipe down from the top edge to peek at the
@@ -66,6 +74,11 @@ dialog is generated from the `changelog_*` strings in
   bottom edge. Off by default.
 - **Keep screen on**: a switch that stops the screen sleeping while Seriee
   is open, handy for long schedule or list sessions. Off by default.
+- **Library filters collapse on scroll**: the Library search and filter
+  block no longer stays pinned while you browse — scrolling down shrinks
+  it into a small floating pill (with a badge counting the active filters)
+  so posters get the screen, even on small phones. Tap the pill, or pull
+  back to the top of the list, to bring the filters back.
 - **Progress controls slim down on scroll**: the sticky search / filter /
   lock pill on the Progress tab tightens while you scroll down — the
   search pill folds to just its icon and the filter dropdown goes compact
@@ -74,10 +87,10 @@ dialog is generated from the `changelog_*` strings in
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
-- **Settings popup**: the app-bar menu's three-dot icon is now a key icon, and
-  the menu opens as a centred popup card over a blurred backdrop that follows
-  the active theme — frosted glass on glass themes, a flat scrim on Metro and
-  Neo-Brutalism. On older Android versions the blur is replaced by a dim.
+- **Settings popup**: the app-bar menu now uses a gear icon, and the menu opens
+  as a centred popup card over a blurred backdrop that follows the active theme
+  — frosted glass on glass themes, a flat scrim on Metro and Neo-Brutalism. On
+  older Android versions the blur is replaced by a dim.
 - **Detail view layout**: the detail view is one tidy single column.
   The title card carries a mute bell in its top-right corner, a
   **Share Card** button at its bottom-right (opening a popup with the

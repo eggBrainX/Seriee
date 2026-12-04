@@ -134,10 +134,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val hideNavigationBar: Boolean get() = _hideNavigationBar.value
     private val _keepScreenOn = mutableStateOf(repo.loadKeepScreenOn())
     val keepScreenOn: Boolean get() = _keepScreenOn.value
+    private val _lensProbeVerdict = mutableStateOf(repo.loadLensProbeVerdict())
+    val lensProbeVerdict: Int get() = _lensProbeVerdict.value
+    private val _lensProbeVersion = mutableStateOf(repo.loadLensProbeVersion())
+    val lensProbeVersion: Int get() = _lensProbeVersion.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
     val progressLocked: Boolean get() = _progressLocked.value
+    private val _experimental120Hz = mutableStateOf(repo.loadExperimental120Hz())
+    val experimental120Hz: Boolean get() = _experimental120Hz.value
 
     // Unlock state lives in the ViewModel: it survives configuration changes but not
     // process death, so a killed process always starts locked.
@@ -709,6 +715,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = next.streakDays
         _bestStreak.value = next.bestStreak
         _watchDays.value = next.watchDays
+        // A streak edit counts as a local change too: an in-flight
+        // refreshFromStorage must not overwrite it with a stale read.
+        stateVersion++
         repo.saveStreak(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
     }
 
@@ -716,6 +725,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = 0
         _bestStreak.value = 0
         _watchDays.value = emptySet()
+        // See recordWatch: protect against a racing background refresh.
+        stateVersion++
         repo.saveStreak(0, 0, "", emptySet())
     }
 
@@ -1017,6 +1028,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveHideStatusBar(value)
     }
 
+    /** Records the Liquid Glass lens self-test result for [version]. */
+    fun setLensProbe(pass: Boolean, version: Int) {
+        val verdict = if (pass) 1 else 0
+        _lensProbeVerdict.value = verdict
+        _lensProbeVersion.value = version
+        repo.saveLensProbe(verdict, version)
+    }
+
     fun setHideNavigationBar(value: Boolean) {
         _hideNavigationBar.value = value
         repo.saveHideNavigationBar(value)
@@ -1035,6 +1054,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setProgressLocked(value: Boolean) {
         _progressLocked.value = value
         repo.saveProgressLocked(value)
+    }
+
+    fun setExperimental120Hz(value: Boolean) {
+        _experimental120Hz.value = value
+        repo.saveExperimental120Hz(value)
     }
 
     /** Portable text snapshot of the current theme, shared through the clipboard. */
