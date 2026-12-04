@@ -41,6 +41,7 @@ import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.WelcomeScreen
+import com.seriee.app.ui.lens.LensSelfTest
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
@@ -137,10 +138,35 @@ class MainActivity : AppCompatActivity() {
             ) {
                 // One lens backdrop for the whole window: SerieeBackground
                 // records into it and Liquid-style surfaces refract it.
+                // The backdrop is only provided once the GPU has passed the
+                // lens self-test for this app version: some old GPUs return
+                // a black backdrop texture, and without a backdrop every
+                // glass surface falls back to the classic translucent
+                // rendering instead of turning black.
                 val lensBackdrop = rememberLensBackdrop()
-                CompositionLocalProvider(LocalLensBackdrop provides lensBackdrop) {
+                val appVersion = remember {
+                    runCatching {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode.toInt()
+                        } else {
+                            @Suppress("DEPRECATION") info.versionCode
+                        }
+                    }.getOrDefault(0)
+                }
+                val lensTested = vm.lensProbeVersion == appVersion
+                val lensAllowed = lensTested && vm.lensProbeVerdict == 1
+                CompositionLocalProvider(
+                    LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null
+                ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     Box(Modifier.fillMaxSize()) {
+                        // The self-test scene renders underneath everything
+                        // (splash / first screen covers it) and removes
+                        // itself once the verdict is stored.
+                        if (!lensTested) {
+                            LensSelfTest { pass -> vm.setLensProbe(pass, appVersion) }
+                        }
                         Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
                             if (welcome) {
                                 WelcomeScreen(onFinish = vm::finishWelcome)

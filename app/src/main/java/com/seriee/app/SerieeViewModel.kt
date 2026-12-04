@@ -113,6 +113,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val hideNavigationBar: Boolean get() = _hideNavigationBar.value
     private val _keepScreenOn = mutableStateOf(repo.loadKeepScreenOn())
     val keepScreenOn: Boolean get() = _keepScreenOn.value
+    private val _lensProbeVerdict = mutableStateOf(repo.loadLensProbeVerdict())
+    val lensProbeVerdict: Int get() = _lensProbeVerdict.value
+    private val _lensProbeVersion = mutableStateOf(repo.loadLensProbeVersion())
+    val lensProbeVersion: Int get() = _lensProbeVersion.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
@@ -940,6 +944,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setHideStatusBar(value: Boolean) {
         _hideStatusBar.value = value
         repo.saveHideStatusBar(value)
+    }
+
+    /** Records the Liquid Glass lens self-test result for [version]. */
+    fun setLensProbe(pass: Boolean, version: Int) {
+        val verdict = if (pass) 1 else 0
+        _lensProbeVerdict.value = verdict
+        _lensProbeVersion.value = version
+        repo.saveLensProbe(verdict, version)
     }
 
     fun setHideNavigationBar(value: Boolean) {

@@ -8,6 +8,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Liquid Glass no longer turns black on old GPUs**: on first launch (and
+  again after each app update) Seriee quietly test-renders its glass lens
+  off-screen. On GPUs whose driver returns a black backdrop — for example a
+  Galaxy Note 9 running a ported ROM — Liquid now automatically uses the
+  classic translucent glass instead of black surfaces. GPUs that pass keep
+  the real lens.
 - **Smoother scrolling**: the scroll-aware top bar no longer recomposes and
   re-measures every page on each animation frame — the pages now slide in the
   draw phase while the inset stays constant. List rows also share one clock
