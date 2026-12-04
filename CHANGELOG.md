@@ -8,6 +8,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Liquid Glass no longer turns black on old GPUs**: on first launch (and
+  again after each app update) Seriee quietly test-renders its glass lens
+  off-screen. On GPUs whose driver returns a black backdrop — for example a
+  Galaxy Note 9 running a ported ROM — Liquid now automatically uses the
+  classic translucent glass instead of black surfaces. GPUs that pass keep
+  the real lens.
 - **Faster startup, smoother saving**: the library no longer loads and
   re-saves as one big JSON string on the main thread. It now loads in the
   background behind the splash, and every edit is written by a background
