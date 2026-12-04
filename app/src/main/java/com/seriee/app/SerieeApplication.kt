@@ -4,6 +4,10 @@ import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import android.os.Process
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.data.AppThemeStyle
@@ -14,7 +18,7 @@ import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.NeoTone
 import kotlin.system.exitProcess
 
-class SerieeApplication : Application() {
+class SerieeApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
@@ -31,6 +35,26 @@ class SerieeApplication : Application() {
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")
     }
+
+    /**
+     * App-wide Coil loader. Poster CDNs (AniList, TMDb) are immutable per URL,
+     * so ignoring their cache headers avoids re-downloading posters that
+     * Coil already has on disk; the bigger caches keep scrolling back and
+     * forth through a large library from hitting the decoder or network.
+     */
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this).maxSizePercent(0.30).build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(150L * 1024 * 1024)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .build()
 
     private fun installUncaughtExceptionHandler() {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()

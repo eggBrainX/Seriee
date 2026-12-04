@@ -414,6 +414,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAiringRefresh()
+        downscaleOldPostersOnce(app)
+    }
+
+    /** Shrinks oversized posters imported by older versions, once, in the background. */
+    private fun downscaleOldPostersOnce(app: Application) {
+        if (repo.loadPostersDownscaled()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { com.seriee.app.data.PosterStore.downscaleExisting(app) }
+            repo.savePostersDownscaled(true)
+        }
     }
 
     /**

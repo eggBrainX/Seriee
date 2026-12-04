@@ -24,6 +24,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Smoother library scrolling, faster posters**: gallery imports are no
+  longer stored at full camera size - posters are shrunk once at import
+  (960 px longest edge) and posters from older versions are migrated once
+  in the background, so scrolling never re-decodes multi-megabyte files.
+  EXIF orientation is baked into the pixels when a poster is shrunk, so
+  gallery photos keep the orientation they had in the gallery.
+  Coil now uses larger memory (30%) and disk (150 MB) caches and does not
+  re-download posters against CDN cache headers; the poster crossfade is
+  snappier (120 ms).
+
 - **Faster startup, smoother saving**: the library no longer loads and
   re-saves as one big JSON string on the main thread. It now loads in the
   background behind the splash, and every edit is written by a background
