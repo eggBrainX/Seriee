@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -370,7 +371,15 @@ fun SerieeApp(
         }
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The floating chrome must clear the front camera as well as the
+    // status bar: with the status bar hidden its inset is 0 and the top
+    // bar could slide up into the punch-hole zone and sit under the
+    // camera (seen on a Redmi Note 15, where it covered the top-bar
+    // buttons). The cutout's top inset is the floor on every device.
+    val statusBarTop = maxOf(
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+        WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    )
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // One progress value drives the whole top-chrome hide: the bar slides
     // up and fades while the pages slide up by the same amount, so content
