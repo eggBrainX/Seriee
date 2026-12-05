@@ -620,6 +620,17 @@
     <string name="settings_keep_screen_on_desc">Don\'t let the screen sleep while Seriee is open</string>
     <string name="settings_ui_size">Display size</string>
     <string name="settings_ui_size_desc">Scale the whole interface — icons, buttons, cards and text</string>
+    <string name="start_tab_title">Start tab</string>
+    <string name="start_tab_last_used">Last used</string>
+    <string name="settings_haptics">Haptic feedback</string>
+    <string name="settings_haptics_desc">Light vibration on taps and tab changes</string>
+    <string name="settings_reduce_motion">Reduce motion</string>
+    <string name="settings_reduce_motion_desc">Tab jumps and the splash wordmark appear without spring animations</string>
+    <string name="app_lock_timeout_title">Re-lock after</string>
+    <string name="app_lock_timeout_immediately">Immediately</string>
+    <string name="app_lock_timeout_30s">30 seconds</string>
+    <string name="app_lock_timeout_1m">1 minute</string>
+    <string name="app_lock_timeout_5m">5 minutes</string>
     <string name="theme_preview">Preview</string>
     <string name="theme_preview_card_title">Continue watching</string>
     <string name="theme_preview_chip">Watching</string>
@@ -897,8 +908,11 @@
     <string name="detail_create">Create</string>
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
-    <string name="auto_backup_title">Daily automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once a day).</string>
+    <string name="auto_backup_title">Automatic backup</string>
+    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval).</string>
+    <string name="auto_backup_interval_title">Backup interval</string>
+    <string name="auto_backup_daily">Daily</string>
+    <string name="auto_backup_weekly">Weekly</string>
     <string name="auto_backup_folder_set">Folder: selected</string>
     <string name="auto_backup_folder_unset">Folder: not selected</string>
     <string name="auto_backup_pick_folder">Choose backup folder</string>

@@ -143,10 +143,11 @@ fun SerieeApp(
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val nextTabLabel = stringResource(R.string.nav_next_tab)
     val previousTabLabel = stringResource(R.string.nav_previous_tab)
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(vm.initialTabIndex()) }
     var showForm by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -230,6 +231,8 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // Keep the "last used" start-tab target current.
+    LaunchedEffect(tab) { vm.noteTabVisited(tab) }
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
 
@@ -296,6 +299,12 @@ fun SerieeApp(
         fabVisible = true
         topBarVisible = true
         scope.launch(uiExceptionHandler) {
+            if (reduceMotion) {
+                // Reduce motion: land on the tab instantly, no teleport
+                // or spring.
+                pagerState.scrollToPage(index)
+                return@launch
+            }
             // Seriee.2 tab motion: teleport beside far targets so heavy
             // intermediate pages are never scrolled through, then spring
             // the last step (and adjacent taps) with the old app's spring

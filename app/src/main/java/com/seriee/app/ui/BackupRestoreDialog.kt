@@ -5,6 +5,7 @@ package com.seriee.app.ui
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,12 +49,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -562,6 +565,60 @@ fun BackupRestoreDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         autoBackupFolderLauncher.launch(null)
+                    }
+                    if (vm.autoBackupEnabled) {
+                        Text(
+                            stringResource(R.string.auto_backup_interval_title),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AutoBackupInterval.entries.forEach { option ->
+                                val isSelected = option == vm.autoBackupInterval
+                                val chipShape = RoundedCornerShape(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(chipShape)
+                                        .background(
+                                            when {
+                                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                                isSelected -> p.accentSoft
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .border(
+                                            BorderStroke(
+                                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                                when {
+                                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                                    isSelected -> p.accent
+                                                    else -> p.border
+                                                }
+                                            ),
+                                            chipShape
+                                        )
+                                        .selectable(
+                                            selected = isSelected,
+                                            role = Role.RadioButton
+                                        ) { vm.updateAutoBackupInterval(option) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        stringResource(option.labelRes),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                            isSelected -> p.accent
+                                            else -> p.text
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

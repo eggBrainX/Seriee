@@ -20,7 +20,10 @@ import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppLockTimeout
+import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.StartTab
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.EpisodeDecrement
 import com.seriee.app.data.EpisodeIncrement
@@ -140,6 +143,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val lensProbeVersion: Int get() = _lensProbeVersion.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
+
+    private val _appLockTimeout = mutableStateOf(repo.loadAppLockTimeout())
+    val appLockTimeout: AppLockTimeout get() = _appLockTimeout.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
     val progressLocked: Boolean get() = _progressLocked.value
     private val _experimental120Hz = mutableStateOf(repo.loadExperimental120Hz())
@@ -165,11 +171,49 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun shouldRelockOnResume(): Boolean {
         val started = backgroundedAt
         backgroundedAt = 0L
-        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime())
+        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime(), _appLockTimeout.value.millis)
     }
 
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
+
+    private val _startTab = mutableStateOf(repo.loadStartTab())
+    val startTab: StartTab get() = _startTab.value
+
+    private val _hapticsEnabled = mutableStateOf(repo.loadHapticsEnabled())
+    val hapticsEnabled: Boolean get() = _hapticsEnabled.value
+
+    private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
+    val reduceMotion: Boolean get() = _reduceMotion.value
+
+    /** Pager index the app should open on, resolving the LastUsed choice. */
+    fun initialTabIndex(): Int = when (val start = _startTab.value) {
+        StartTab.LastUsed -> repo.loadLastTab()
+        else -> start.page
+    }
+
+    /** Records the tab the user is on, for the StartTab LastUsed choice. */
+    fun noteTabVisited(index: Int) {
+        repo.saveLastTab(index)
+    }
+
+    fun setStartTab(value: StartTab) {
+        if (_startTab.value == value) return
+        _startTab.value = value
+        repo.saveStartTab(value)
+    }
+
+    fun setHapticsEnabled(value: Boolean) {
+        if (_hapticsEnabled.value == value) return
+        _hapticsEnabled.value = value
+        repo.saveHapticsEnabled(value)
+    }
+
+    fun setReduceMotion(value: Boolean) {
+        if (_reduceMotion.value == value) return
+        _reduceMotion.value = value
+        repo.saveReduceMotion(value)
+    }
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
 
@@ -1054,6 +1098,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAppLock(value)
     }
 
+    fun setAppLockTimeout(value: AppLockTimeout) {
+        if (_appLockTimeout.value == value) return
+        _appLockTimeout.value = value
+        repo.saveAppLockTimeout(value)
+    }
+
     fun setProgressLocked(value: Boolean) {
         _progressLocked.value = value
         repo.saveProgressLocked(value)
@@ -1271,6 +1321,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
         private set
+    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
+        private set
 
     fun updateAutoBackupEnabled(value: Boolean) {
         autoBackupEnabled = value
@@ -1282,11 +1334,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutoBackupFolderUri(uriString)
     }
 
-    /** Writes a backup into the picked folder when the last one is >24h old. */
+    fun updateAutoBackupInterval(value: AutoBackupInterval) {
+        if (autoBackupInterval == value) return
+        autoBackupInterval = value
+        repo.saveAutoBackupInterval(value)
+    }
+
+    /** Writes a backup into the picked folder when the last one is older than the chosen interval. */
     fun maybeAutoBackup(context: Context) {
         if (!autoBackupEnabled || autoBackupFolderUri.isBlank()) return
         val nowMs = System.currentTimeMillis()
-        if (nowMs - repo.loadLastAutoBackupAt() < 24L * 60L * 60L * 1000L) return
+        if (nowMs - repo.loadLastAutoBackupAt() < autoBackupInterval.millis) return
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {

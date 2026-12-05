@@ -336,6 +336,13 @@ class SerieeRepository(context: Context) {
     /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
     fun loadAppLock(): Boolean = prefs.getBoolean(KEY_APP_LOCK, false)
 
+    fun loadAppLockTimeout(): AppLockTimeout =
+        AppLockTimeout.fromName(prefs.getString(KEY_APP_LOCK_TIMEOUT, ""))
+
+    fun saveAppLockTimeout(timeout: AppLockTimeout) {
+        prefs.edit().putString(KEY_APP_LOCK_TIMEOUT, timeout.name).apply()
+    }
+
     fun saveAppLock(value: Boolean) {
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
     }
@@ -389,8 +396,40 @@ class SerieeRepository(context: Context) {
         prefs.edit().putInt(KEY_UI_SCALE_PERCENT, percent.coerceIn(85, 125)).apply()
     }
 
+    fun loadStartTab(): StartTab = StartTab.fromName(prefs.getString(KEY_START_TAB, ""))
+
+    fun saveStartTab(tab: StartTab) {
+        prefs.edit().putString(KEY_START_TAB, tab.name).apply()
+    }
+
+    /** Last tab the user actually visited; the StartTab.LastUsed target. */
+    fun loadLastTab(): Int = prefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
+
+    fun saveLastTab(index: Int) {
+        prefs.edit().putInt(KEY_LAST_TAB, index.coerceIn(0, 4)).apply()
+    }
+
+    fun loadHapticsEnabled(): Boolean = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
+
+    fun saveHapticsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
+    }
+
+    fun loadReduceMotion(): Boolean = prefs.getBoolean(KEY_REDUCE_MOTION, false)
+
+    fun saveReduceMotion(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+
+    fun loadAutoBackupInterval(): AutoBackupInterval =
+        AutoBackupInterval.fromName(prefs.getString(KEY_AUTO_BACKUP_INTERVAL, ""))
+
+    fun saveAutoBackupInterval(interval: AutoBackupInterval) {
+        prefs.edit().putString(KEY_AUTO_BACKUP_INTERVAL, interval.name).apply()
+    }
     fun saveAutoBackupEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
@@ -817,6 +856,7 @@ class SerieeRepository(context: Context) {
 
         const val KEY_DATA = "seriee_data_v2"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
         const val KEY_THEME = "seriee_theme"
@@ -834,6 +874,7 @@ class SerieeRepository(context: Context) {
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
+        const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
@@ -845,6 +886,10 @@ class SerieeRepository(context: Context) {
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
+        const val KEY_START_TAB = "seriee_start_tab"
+        const val KEY_LAST_TAB = "seriee_last_tab"
+        const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
+        const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"

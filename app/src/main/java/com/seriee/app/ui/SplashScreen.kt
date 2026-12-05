@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
 
     val composition by rememberLottieComposition(LottieCompositionSpec.Asset("splash_logo.json"))
     val lottieState = animateLottieCompositionAsState(composition = composition, iterations = 1)
@@ -57,10 +58,14 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) {
         launch {
             delay(500)
-            letters.forEachIndexed { i, anim ->
-                launch {
-                    delay(i * 55L)
-                    anim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f))
+            if (reduceMotion) {
+                letters.forEach { it.snapTo(1f) }
+            } else {
+                letters.forEachIndexed { i, anim ->
+                    launch {
+                        delay(i * 55L)
+                        anim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f))
+                    }
                 }
             }
         }

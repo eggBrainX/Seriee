@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SettingsBrightness
@@ -111,10 +112,12 @@ import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.StartTab
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, Experiments }
+private enum class MenuPage { Root, Language, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -399,6 +402,11 @@ fun SerieeOverflowMenu(
                         title = stringResource(R.string.language),
                         value = stringResource(vm.language.labelRes)
                     ) { page = MenuPage.Language }
+                    SettingRow(
+                        icon = Icons.Filled.Tab,
+                        title = stringResource(R.string.start_tab_title),
+                        value = stringResource(vm.startTab.labelRes)
+                    ) { page = MenuPage.StartTab }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SettingRow(
                         icon = Icons.Filled.CloudDownload,
@@ -532,8 +540,25 @@ fun SerieeOverflowMenu(
                         // fire it a second time and stack two verification prompts.
                         switchHandlesClick = false
                     )
+                    if (vm.appLockEnabled) {
+                        AppLockTimeoutRow(
+                            selected = vm.appLockTimeout,
+                            onSelect = vm::setAppLockTimeout
+                        )
+                    }
+                    SwitchRow(
+                        title = stringResource(R.string.settings_haptics),
+                        subtitle = stringResource(R.string.settings_haptics_desc),
+                        checked = vm.hapticsEnabled,
+                        onCheckedChange = vm::setHapticsEnabled
+                    )
                 }
 
+                MenuPage.StartTab -> StartTabPage(
+                    selected = vm.startTab,
+                    onBack = { page = MenuPage.Root },
+                    onSelect = vm::setStartTab
+                )
                 MenuPage.Language -> LanguagePage(
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
@@ -905,6 +930,12 @@ private fun ThemePage(
             subtitle = stringResource(R.string.theme_reduce_transparency_desc),
             checked = vm.reduceTransparency,
             onCheckedChange = vm::setReduceTransparency
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_reduce_motion),
+            subtitle = stringResource(R.string.settings_reduce_motion_desc),
+            checked = vm.reduceMotion,
+            onCheckedChange = vm::setReduceMotion
         )
         SwitchRow(
             title = stringResource(R.string.theme_battery_amoled),
@@ -1333,6 +1364,130 @@ internal fun ThemePreview(palette: SeriePalette) {
                                 .background(palette.primary)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLockTimeoutRow(
+    selected: AppLockTimeout,
+    onSelect: (AppLockTimeout) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.app_lock_timeout_title),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppLockTimeout.entries.forEach { option ->
+                val isSelected = option == selected
+                val pillShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .background(
+                            when {
+                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                isSelected -> p.accentSoft
+                                else -> Color.Transparent
+                            }
+                        )
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                when {
+                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                    isSelected -> p.accent
+                                    else -> p.border
+                                }
+                            ),
+                            pillShape
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton
+                        ) { onSelect(option) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(option.labelRes),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            isSelected -> p.accent
+                            else -> p.text
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartTabPage(
+    selected: StartTab,
+    onBack: () -> Unit,
+    onSelect: (StartTab) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth()) {
+        MenuHeader(stringResource(R.string.start_tab_title), onBack)
+        StartTab.entries.forEach { option ->
+            val isSelected = option == selected
+            val rowBg by animateColorAsState(
+                targetValue = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                    isSelected -> p.accentSoft
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                label = "startTabBg_${option.name}"
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .background(rowBg)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton
+                    ) { onSelect(option) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(option.labelRes),
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        isSelected -> p.accent
+                        else -> p.text
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
