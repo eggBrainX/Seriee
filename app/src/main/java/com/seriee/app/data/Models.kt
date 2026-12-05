@@ -23,6 +23,45 @@ enum class WatchStatus(@StringRes val labelRes: Int) {
  * Appearance and [AppThemeStyle] are independent axes: every style ships both
  * a light and a dark variant.
  */
+/** Which tab the app opens on. [page] is the pager index, -1 for LastUsed. */
+enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
+    LastUsed(R.string.start_tab_last_used, -1),
+    Progress(R.string.nav_progress, 0),
+    Library(R.string.nav_library, 1),
+    Insights(R.string.nav_insights, 2),
+    Calendar(R.string.nav_calendar, 3),
+    Discover(R.string.nav_discover, 4);
+
+    companion object {
+        fun fromName(name: String?): StartTab =
+            entries.firstOrNull { it.name == name } ?: LastUsed
+    }
+}
+
+/** How long the app may stay backgrounded before the biometric lock re-engages. */
+enum class AppLockTimeout(@StringRes val labelRes: Int, val millis: Long) {
+    Immediately(R.string.app_lock_timeout_immediately, 0L),
+    ThirtySeconds(R.string.app_lock_timeout_30s, 30_000L),
+    OneMinute(R.string.app_lock_timeout_1m, 60_000L),
+    FiveMinutes(R.string.app_lock_timeout_5m, 300_000L);
+
+    companion object {
+        fun fromName(name: String?): AppLockTimeout =
+            entries.firstOrNull { it.name == name } ?: ThirtySeconds
+    }
+}
+
+/** Cadence of the automatic backup, checked once per app start. */
+enum class AutoBackupInterval(@StringRes val labelRes: Int, val millis: Long) {
+    Daily(R.string.auto_backup_daily, 24L * 60 * 60 * 1000),
+    Weekly(R.string.auto_backup_weekly, 7L * 24 * 60 * 60 * 1000);
+
+    companion object {
+        fun fromName(name: String?): AutoBackupInterval =
+            entries.firstOrNull { it.name == name } ?: Daily
+    }
+}
+
 enum class AppThemeMode(@StringRes val labelRes: Int) {
     System(R.string.theme_mode_system),
     Light(R.string.theme_mode_light),

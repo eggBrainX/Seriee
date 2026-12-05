@@ -28,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -40,6 +43,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.ui.CustomThemeColors
+import com.seriee.app.ui.LocalReduceMotion
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
@@ -173,9 +177,23 @@ class MainActivity : AppCompatActivity() {
                         fontScale = baseDensity.fontScale
                     )
                 }
+                // Haptics setting: when off, every LocalHapticFeedback
+                // consumer in the app gets a no-op in one place.
+                val realHaptic = LocalHapticFeedback.current
+                val gatedHaptic = remember(realHaptic, vm.hapticsEnabled) {
+                    if (vm.hapticsEnabled) {
+                        realHaptic
+                    } else {
+                        object : HapticFeedback {
+                            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+                        }
+                    }
+                }
                 CompositionLocalProvider(
                     LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null,
-                    LocalDensity provides uiDensity
+                    LocalDensity provides uiDensity,
+                    LocalHapticFeedback provides gatedHaptic,
+                    LocalReduceMotion provides vm.reduceMotion
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     // One prompt per app task: a configuration change (rotation)
