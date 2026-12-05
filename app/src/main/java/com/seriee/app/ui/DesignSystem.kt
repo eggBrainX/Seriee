@@ -1111,6 +1111,158 @@ fun SegmentedTabs(
     }
 }
 
+/**
+ * Icon-only sibling of [SegmentedTabs]: the same sliding pill, but each
+ * tab shows an icon instead of a text label. Used for the appearance
+ * mode (system / light / dark), whose symbols are self-explanatory; the
+ * [contentDescriptions] keep every tab nameable for TalkBack.
+ */
+@Composable
+fun SegmentedIconTabs(
+    icons: List<ImageVector>,
+    contentDescriptions: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    if (icons.isEmpty()) return
+    val animatedIndex by animateFloatAsState(
+        targetValue = selected.coerceIn(0, icons.lastIndex).toFloat(),
+        animationSpec = SerieeMotion.SleekSpring,
+        label = "segmentedIconTabIndex"
+    )
+
+    if (p.isNeoBrutalist) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .neoBrutalist(
+                    backgroundColor = p.chip,
+                    borderColor = p.border,
+                    shadowColor = NeoBrutalistColors.Black,
+                    borderWidth = 2.5.dp,
+                    shadowOffset = 3.dp,
+                    cornerRadius = 8.dp
+                )
+                .padding(4.dp)
+        ) {
+            val pillShape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        val tabWidth = size.width / icons.size
+                        val left = tabWidth * animatedIndex
+                        val corner = CornerRadius(6.dp.toPx())
+                        drawRoundRect(
+                            color = NeoBrutalistColors.Yellow,
+                            topLeft = Offset(left, 0f),
+                            size = Size(tabWidth, size.height),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = NeoBrutalistColors.Black,
+                            topLeft = Offset(left, 0f),
+                            size = Size(tabWidth, size.height),
+                            cornerRadius = corner,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                icons.forEachIndexed { index, icon ->
+                    val active = index == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(pillShape)
+                            .selectable(selected = active, role = Role.Tab) { onSelect(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = contentDescriptions.getOrNull(index),
+                            tint = NeoBrutalistColors.Black,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val containerTint = if (p.isGlass) {
+        if (p.isLight) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f)
+    } else p.chip
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SerieeShape.pill)
+            .background(containerTint)
+            .themedBorder(p, SerieeShape.pill, width = if (p.isGlass) 0.75.dp else 1.dp)
+            .padding(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val tabWidth = size.width / icons.size
+                    val left = tabWidth * animatedIndex
+                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
+                        topLeft = Offset(left, 0f),
+                        size = Size(tabWidth, size.height),
+                        cornerRadius = corner
+                    )
+                    if (p.isGlass) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.45f),
+                            topLeft = Offset(left, 0f),
+                            size = Size(tabWidth, size.height),
+                            cornerRadius = corner,
+                            style = Stroke(width = 0.75.dp.toPx())
+                        )
+                    }
+                }
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            icons.forEachIndexed { index, icon ->
+                val active = index == selected
+                val iconTint by animateColorAsState(
+                    targetValue = if (active) p.onAccent else p.muted,
+                    animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                    label = "segIcon_$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(SerieeShape.pill)
+                        .selectable(
+                            selected = active,
+                            role = Role.Tab,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = contentDescriptions.getOrNull(index),
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun PrimaryButton(
     text: String,
