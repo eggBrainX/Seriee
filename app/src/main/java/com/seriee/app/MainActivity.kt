@@ -162,12 +162,14 @@ class MainActivity : AppCompatActivity() {
                 // Display size (user setting): scale the density for the
                 // whole composition, so every dp/sp in the app — icons,
                 // buttons, cards, text — grows or shrinks by the chosen
-                // factor in one place. Window insets convert through the
-                // same density, so their physical size is unchanged.
+                // percentage in one place. Window insets convert through
+                // the same density, so their physical size is unchanged.
+                // Because this wraps the whole UI, the theme settings
+                // slider previews the change live while it is dragged.
                 val baseDensity = LocalDensity.current
-                val uiDensity = remember(baseDensity, vm.uiSize) {
+                val uiDensity = remember(baseDensity, vm.uiScalePercent) {
                     Density(
-                        density = baseDensity.density * vm.uiSize.scale,
+                        density = baseDensity.density * vm.uiScalePercent / 100f,
                         fontScale = baseDensity.fontScale
                     )
                 }

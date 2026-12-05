@@ -599,10 +599,6 @@
     <string name="settings_keep_screen_on_desc">Layar tidak tidur selama Seriee dibuka</string>
     <string name="settings_ui_size">Ukuran tampilan</string>
     <string name="settings_ui_size_desc">Skalakan seluruh antarmuka — ikon, tombol, kartu, dan teks</string>
-    <string name="ui_size_small">Kecil</string>
-    <string name="ui_size_normal">Normal</string>
-    <string name="ui_size_large">Besar</string>
-    <string name="ui_size_extra_large">XL</string>
     <string name="theme_preview">Pratinjau</string>
     <string name="theme_preview_card_title">Lanjutkan menonton</string>
     <string name="theme_preview_chip">Sedang Ditonton</string>

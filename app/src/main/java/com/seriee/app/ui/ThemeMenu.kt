@@ -63,6 +63,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -107,7 +110,6 @@ import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
-import com.seriee.app.data.UiSize
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import kotlinx.coroutines.launch
@@ -929,21 +931,22 @@ private fun ThemePage(
             onCheckedChange = vm::setKeepScreenOn
         )
         UiSizeRow(
-            selected = vm.uiSize,
-            onSelect = vm::setUiSize
+            percent = vm.uiScalePercent,
+            onSelect = vm::setUiScalePercent
         )
     }
 }
 
 /**
- * Display-size picker: four density steps for the whole interface, shown
- * as a segmented row of pills under the display switches. The choice is
- * applied in MainActivity as a scaled [androidx.compose.ui.unit.Density].
+ * Display-size slider: 85–125% in 5% steps. Every step writes through
+ * to the ViewModel at once, and because MainActivity scales the whole
+ * composition's density from that value, the interface — this popup
+ * included — resizes live while the thumb is dragged.
  */
 @Composable
 private fun UiSizeRow(
-    selected: UiSize,
-    onSelect: (UiSize) -> Unit
+    percent: Int,
+    onSelect: (Int) -> Unit
 ) {
     val p = LocalPalette.current
     Column(
@@ -951,56 +954,47 @@ private fun UiSizeRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Text(
-            stringResource(R.string.settings_ui_size),
-            fontSize = 13.sp,
-            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-            color = p.text
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_ui_size),
+                fontSize = 13.sp,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "$percent%",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (p.isNeoBrutalist) p.text else p.accent
+            )
+        }
         Text(
             stringResource(R.string.settings_ui_size_desc),
             fontSize = 10.sp,
             color = p.muted,
             lineHeight = 14.sp
         )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UiSize.entries.forEach { option ->
-                val isSelected = option == selected
-                val bg = when {
-                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
-                    isSelected -> p.accentSoft
-                    else -> Color.Transparent
-                }
-                val fg = when {
-                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                    isSelected -> p.accent
-                    else -> p.text
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(bg, RoundedCornerShape(12.dp))
-                        .border(
-                            BorderStroke(
-                                if (p.isNeoBrutalist) 2.dp else 1.dp,
-                                if (isSelected && !p.isNeoBrutalist) p.accent else p.border
-                            ),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { onSelect(option) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        stringResource(option.labelRes),
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                        color = fg
-                    )
-                }
-            }
-        }
+        Slider(
+            value = percent.toFloat(),
+            onValueChange = { onSelect(it.roundToInt()) },
+            valueRange = 85f..125f,
+            steps = 7,
+            colors = if (p.isNeoBrutalist) {
+                SliderDefaults.colors(
+                    thumbColor = NeoBrutalistColors.Black,
+                    activeTrackColor = NeoBrutalistColors.Black,
+                    inactiveTrackColor = p.chip
+                )
+            } else {
+                SliderDefaults.colors(
+                    thumbColor = p.accent,
+                    activeTrackColor = p.accent,
+                    inactiveTrackColor = p.chip
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

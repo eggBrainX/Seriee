@@ -19,13 +19,20 @@ dialog is generated from the `changelog_*` strings in
   list was scrolled all the way back up. The pill's buttons work in
   place: search expands it into a search field, filter opens the status
   menu anchored to it, and the lock toggles where it sits.
-- **Display size setting**: a new picker in the theme settings scales the
-  whole interface — Small (0.9×), Normal (1.0×), Large (1.1×) or XL (1.2×).
-  On large, high-resolution screens the icons, buttons, cards and text no
-  longer have to stay small; one choice resizes everything at once,
-  applied as a scaled density for the entire app.
+- **Display size slider**: the Look & Feel settings now carry a slider
+  that scales the whole interface from 85% to 125% in 5% steps, with a
+  live preview while it is dragged. On large, high-resolution screens
+  the icons, buttons, cards and text no longer have to stay small; one
+  slider resizes everything at once, applied as a scaled density for
+  the entire app.
 
 ### Changed
+
+- **The Theme popup is now Look & Feel**: it holds more than themes, so
+  it takes the broader name. Appearance is picked with symbols (system,
+  sun, moon) instead of text, the styles form a two-column grid instead
+  of one long list, and the switches and display size below them are no
+  longer buried under a long scroll.
 
 - **The background glow settles**: on glass themes the luminous background
   used to drift back and forth forever, keeping the GPU busy for as long

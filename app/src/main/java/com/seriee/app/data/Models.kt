@@ -84,24 +84,6 @@ enum class AppLanguage(@StringRes val labelRes: Int, val tag: String) {
     }
 }
 
-/**
- * Global display-size preference: one scale factor applied to the whole
- * interface (icons, buttons, cards and text) through the composition's
- * density, so a big high-resolution screen can run everything a step
- * larger without per-component size settings.
- */
-enum class UiSize(@StringRes val labelRes: Int, val tag: String, val scale: Float) {
-    Small(R.string.ui_size_small, "small", 0.9f),
-    Normal(R.string.ui_size_normal, "normal", 1.0f),
-    Large(R.string.ui_size_large, "large", 1.1f),
-    ExtraLarge(R.string.ui_size_extra_large, "xlarge", 1.2f);
-
-    companion object {
-        fun fromTag(tag: String?): UiSize =
-            entries.firstOrNull { it.tag == (tag ?: "") } ?: Normal
-    }
-}
-
 data class EpisodeFile(
     val number: Int,
     val uri: String,

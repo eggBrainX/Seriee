@@ -19,7 +19,6 @@ import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
-import com.seriee.app.data.UiSize
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
@@ -174,8 +173,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
 
-    private val _uiSize = mutableStateOf(repo.loadUiSize())
-    val uiSize: UiSize get() = _uiSize.value
+    private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
+    val uiScalePercent: Int get() = _uiScalePercent.value
     private val _tmdbKey = mutableStateOf(repo.loadTmdbKey())
     val tmdbKey: String get() = _tmdbKey.value
     private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
@@ -1131,10 +1130,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveGridView(value)
     }
 
-    fun setUiSize(value: UiSize) {
-        if (_uiSize.value == value) return
-        _uiSize.value = value
-        repo.saveUiSize(value)
+    fun setUiScalePercent(value: Int) {
+        val coerced = value.coerceIn(85, 125)
+        if (_uiScalePercent.value == coerced) return
+        _uiScalePercent.value = coerced
+        repo.saveUiScalePercent(coerced)
     }
 
     fun setLanguage(value: AppLanguage) {
