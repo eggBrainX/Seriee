@@ -605,6 +605,11 @@
     <string name="settings_haptics_desc">Getaran halus saat mengetuk dan berpindah tab</string>
     <string name="settings_reduce_motion">Kurangi animasi</string>
     <string name="settings_reduce_motion_desc">Lompatan tab dan wordmark splash tampil tanpa animasi pegas</string>
+    <string name="app_lock_timeout_title">Kunci lagi setelah</string>
+    <string name="app_lock_timeout_immediately">Langsung</string>
+    <string name="app_lock_timeout_30s">30 detik</string>
+    <string name="app_lock_timeout_1m">1 menit</string>
+    <string name="app_lock_timeout_5m">5 menit</string>
     <string name="theme_preview">Pratinjau</string>
     <string name="theme_preview_card_title">Lanjutkan menonton</string>
     <string name="theme_preview_chip">Sedang Ditonton</string>

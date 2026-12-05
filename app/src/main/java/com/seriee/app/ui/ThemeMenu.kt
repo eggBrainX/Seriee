@@ -112,6 +112,7 @@ import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import kotlinx.coroutines.launch
@@ -539,6 +540,12 @@ fun SerieeOverflowMenu(
                         // fire it a second time and stack two verification prompts.
                         switchHandlesClick = false
                     )
+                    if (vm.appLockEnabled) {
+                        AppLockTimeoutRow(
+                            selected = vm.appLockTimeout,
+                            onSelect = vm::setAppLockTimeout
+                        )
+                    }
                     SwitchRow(
                         title = stringResource(R.string.settings_haptics),
                         subtitle = stringResource(R.string.settings_haptics_desc),
@@ -1364,6 +1371,74 @@ internal fun ThemePreview(palette: SeriePalette) {
 }
 
 @Composable
+@Composable
+private fun AppLockTimeoutRow(
+    selected: AppLockTimeout,
+    onSelect: (AppLockTimeout) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.app_lock_timeout_title),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppLockTimeout.entries.forEach { option ->
+                val isSelected = option == selected
+                val pillShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .background(
+                            when {
+                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                isSelected -> p.accentSoft
+                                else -> Color.Transparent
+                            }
+                        )
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                when {
+                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                    isSelected -> p.accent
+                                    else -> p.border
+                                }
+                            ),
+                            pillShape
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton
+                        ) { onSelect(option) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(option.labelRes),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            isSelected -> p.accent
+                            else -> p.text
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun StartTabPage(
     selected: StartTab,

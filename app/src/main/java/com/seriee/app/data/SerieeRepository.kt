@@ -336,6 +336,13 @@ class SerieeRepository(context: Context) {
     /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
     fun loadAppLock(): Boolean = prefs.getBoolean(KEY_APP_LOCK, false)
 
+    fun loadAppLockTimeout(): AppLockTimeout =
+        AppLockTimeout.fromName(prefs.getString(KEY_APP_LOCK_TIMEOUT, ""))
+
+    fun saveAppLockTimeout(timeout: AppLockTimeout) {
+        prefs.edit().putString(KEY_APP_LOCK_TIMEOUT, timeout.name).apply()
+    }
+
     fun saveAppLock(value: Boolean) {
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
     }
@@ -859,6 +866,7 @@ class SerieeRepository(context: Context) {
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
+        const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"

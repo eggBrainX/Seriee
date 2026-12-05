@@ -7,7 +7,9 @@ object AppLockPolicy {
     /**
      * True when the app was backgrounded for longer than the re-lock window.
      * [backgroundedAt] is an `elapsedRealtime` timestamp; 0 means not backgrounded.
+     * [timeoutMs] is the user-chosen window; the default keeps the
+     * historical 30-second rule.
      */
-    fun shouldRelock(backgroundedAt: Long, now: Long): Boolean =
-        backgroundedAt > 0L && now - backgroundedAt > RELOCK_AFTER_MS
+    fun shouldRelock(backgroundedAt: Long, now: Long, timeoutMs: Long = RELOCK_AFTER_MS): Boolean =
+        backgroundedAt > 0L && now - backgroundedAt > timeoutMs
 }

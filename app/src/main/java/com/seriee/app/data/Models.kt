@@ -38,6 +38,19 @@ enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
     }
 }
 
+/** How long the app may stay backgrounded before the biometric lock re-engages. */
+enum class AppLockTimeout(@StringRes val labelRes: Int, val millis: Long) {
+    Immediately(R.string.app_lock_timeout_immediately, 0L),
+    ThirtySeconds(R.string.app_lock_timeout_30s, 30_000L),
+    OneMinute(R.string.app_lock_timeout_1m, 60_000L),
+    FiveMinutes(R.string.app_lock_timeout_5m, 300_000L);
+
+    companion object {
+        fun fromName(name: String?): AppLockTimeout =
+            entries.firstOrNull { it.name == name } ?: ThirtySeconds
+    }
+}
+
 enum class AppThemeMode(@StringRes val labelRes: Int) {
     System(R.string.theme_mode_system),
     Light(R.string.theme_mode_light),

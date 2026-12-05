@@ -20,6 +20,7 @@ import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.CustomThemeExtras
@@ -141,6 +142,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val lensProbeVersion: Int get() = _lensProbeVersion.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
+
+    private val _appLockTimeout = mutableStateOf(repo.loadAppLockTimeout())
+    val appLockTimeout: AppLockTimeout get() = _appLockTimeout.value
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
     val progressLocked: Boolean get() = _progressLocked.value
     private val _experimental120Hz = mutableStateOf(repo.loadExperimental120Hz())
@@ -166,7 +170,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun shouldRelockOnResume(): Boolean {
         val started = backgroundedAt
         backgroundedAt = 0L
-        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime())
+        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime(), _appLockTimeout.value.millis)
     }
 
     private val _gridView = mutableStateOf(repo.loadGridView())
@@ -1091,6 +1095,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLockEnabled(value: Boolean) {
         _appLockEnabled.value = value
         repo.saveAppLock(value)
+    }
+
+    fun setAppLockTimeout(value: AppLockTimeout) {
+        if (_appLockTimeout.value == value) return
+        _appLockTimeout.value = value
+        repo.saveAppLockTimeout(value)
     }
 
     fun setProgressLocked(value: Boolean) {
