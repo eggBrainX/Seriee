@@ -161,12 +161,27 @@ class MainActivity : AppCompatActivity() {
                     LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
+                    // One prompt per app task: a configuration change (rotation)
+                    // recreates this composition with the same saved state, and
+                    // re-launching the dialog after a denial would burn the
+                    // second — and final — system prompt.
+                    var notificationAsked by rememberSaveable { mutableStateOf(false) }
                     // Ask for the notification permission only once the user
-                    // is actually in the app: splash finished, data loaded
-                    // and the welcome slides done — never over the splash.
+                    // is actually in the app: splash finished, data loaded and
+                    // the welcome/changelog flows done — never over a modal.
                     // The short delay lets the splash fade-out land first.
-                    LaunchedEffect(splashDone, vm.isLoaded, vm.showWelcome) {
-                        if (!splashDone || !vm.isLoaded || vm.showWelcome) return@LaunchedEffect
+                    LaunchedEffect(
+                        splashDone,
+                        vm.isLoaded,
+                        vm.showWelcome,
+                        vm.showChangelog,
+                        notificationAsked
+                    ) {
+                        if (notificationAsked || !splashDone || !vm.isLoaded ||
+                            vm.showWelcome || vm.showChangelog
+                        ) {
+                            return@LaunchedEffect
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(
                                 this@MainActivity,
@@ -174,6 +189,7 @@ class MainActivity : AppCompatActivity() {
                             ) != PackageManager.PERMISSION_GRANTED
                         ) {
                             delay(400)
+                            notificationAsked = true
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
