@@ -172,6 +172,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val gridView: Boolean get() = _gridView.value
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
+
+    private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
+    val uiScalePercent: Int get() = _uiScalePercent.value
     private val _tmdbKey = mutableStateOf(repo.loadTmdbKey())
     val tmdbKey: String get() = _tmdbKey.value
     private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
@@ -1125,6 +1128,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setGridView(value: Boolean) {
         _gridView.value = value
         repo.saveGridView(value)
+    }
+
+    fun setUiScalePercent(value: Int) {
+        val coerced = value.coerceIn(85, 125)
+        if (_uiScalePercent.value == coerced) return
+        _uiScalePercent.value = coerced
+        repo.saveUiScalePercent(coerced)
     }
 
     fun setLanguage(value: AppLanguage) {

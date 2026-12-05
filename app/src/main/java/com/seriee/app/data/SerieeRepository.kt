@@ -367,6 +367,28 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
     }
 
+    /**
+     * Display size as a percentage (85–125, default 100), applied to the
+     * whole interface through the composition's density. The first
+     * display-size build stored one of four step tags instead; those are
+     * migrated to their percentages on first read.
+     */
+    fun loadUiScalePercent(): Int {
+        if (prefs.contains(KEY_UI_SCALE_PERCENT)) {
+            return prefs.getInt(KEY_UI_SCALE_PERCENT, 100).coerceIn(85, 125)
+        }
+        return when (prefs.getString(KEY_UI_SIZE, "")) {
+            "small" -> 90
+            "large" -> 110
+            "xlarge" -> 120
+            else -> 100
+        }
+    }
+
+    fun saveUiScalePercent(percent: Int) {
+        prefs.edit().putInt(KEY_UI_SCALE_PERCENT, percent.coerceIn(85, 125)).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
     fun saveAutoBackupEnabled(value: Boolean) {
@@ -821,6 +843,8 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_VERSION = "seriee_lens_probe_version"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
+        const val KEY_UI_SIZE = "seriee_ui_size"
+        const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"

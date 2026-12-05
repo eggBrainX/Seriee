@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
@@ -157,8 +159,23 @@ class MainActivity : AppCompatActivity() {
                 }
                 val lensTested = vm.lensProbeVersion == appVersion
                 val lensAllowed = lensTested && vm.lensProbeVerdict == 1
+                // Display size (user setting): scale the density for the
+                // whole composition, so every dp/sp in the app — icons,
+                // buttons, cards, text — grows or shrinks by the chosen
+                // percentage in one place. Window insets convert through
+                // the same density, so their physical size is unchanged.
+                // Because this wraps the whole UI, the theme settings
+                // slider previews the change live while it is dragged.
+                val baseDensity = LocalDensity.current
+                val uiDensity = remember(baseDensity, vm.uiScalePercent) {
+                    Density(
+                        density = baseDensity.density * vm.uiScalePercent / 100f,
+                        fontScale = baseDensity.fontScale
+                    )
+                }
                 CompositionLocalProvider(
-                    LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null
+                    LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null,
+                    LocalDensity provides uiDensity
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
                     // One prompt per app task: a configuration change (rotation)

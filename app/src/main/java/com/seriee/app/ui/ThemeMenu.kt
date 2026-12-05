@@ -44,6 +44,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -60,6 +63,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -96,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -644,93 +650,130 @@ private fun ThemePage(
 
         SectionLabel(stringResource(R.string.theme_appearance))
         Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-            SegmentedTabs(
-                labels = AppThemeMode.entries.map { stringResource(it.labelRes) },
+            // Symbols only: the three modes read fine as icons (system =
+            // half-and-half, light = sun, dark = moon). The text labels
+            // stay as content descriptions so TalkBack still names them.
+            SegmentedIconTabs(
+                icons = listOf(
+                    Icons.Filled.SettingsBrightness,
+                    Icons.Filled.LightMode,
+                    Icons.Filled.DarkMode
+                ),
+                contentDescriptions = AppThemeMode.entries.map { stringResource(it.labelRes) },
                 selected = vm.themeMode.ordinal,
                 onSelect = { index -> vm.setThemeMode(AppThemeMode.entries[index]) }
             )
         }
 
         SectionLabel(stringResource(R.string.theme_style))
-        AppThemeStyle.entries.forEach { style ->
-            val isSelected = style == vm.themeStyle
-            val selectedBg by animateColorAsState(
-                targetValue = when {
-                    !isSelected -> Color.Transparent
-                    p.isNeoBrutalist -> NeoBrutalistColors.Yellow
-                    p.isMetro -> p.accent
-                    else -> p.accentSoft
-                },
-                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
-                label = "themeRowBg_${style.name}"
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .background(selectedBg)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.RadioButton
-                    ) {
-                        vm.setThemeStyle(style)
-                        // Custom is an editor, not a dead end: selecting it opens
-                        // the colour/surface controls straight away.
-                        if (style == AppThemeStyle.Custom) onCustomize()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ThemeSwatch(
-                    mode = vm.themeMode,
-                    style = style,
-                    systemDark = systemDark,
-                    custom = custom
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(style.labelRes),
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = when {
-                            p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
-                            p.isNeoBrutalist -> p.text
-                            p.isMetro && isSelected -> p.onAccent
-                            isSelected -> p.accent
-                            else -> p.text
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Two-column grid: the old full-width rows (swatch + name +
+            // description each) made this page so tall that the switches
+            // below were effectively hidden until a long scroll. A cell
+            // now carries swatch + name only; the selected style's
+            // description sits under the grid, and its extra controls
+            // (Metro accents, Neo tones, the Custom editor) open below.
+            AppThemeStyle.entries.chunked(2).forEach { rowStyles ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowStyles.forEach { style ->
+                        val isSelected = style == vm.themeStyle
+                        val selectedBg by animateColorAsState(
+                            targetValue = when {
+                                !isSelected -> Color.Transparent
+                                p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                p.isMetro -> p.accent
+                                else -> p.accentSoft
+                            },
+                            animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                            label = "themeCellBg_${style.name}"
+                        )
+                        val cellShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 14.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .clip(cellShape)
+                                .background(selectedBg)
+                                .border(
+                                    BorderStroke(
+                                        if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                        when {
+                                            p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                            isSelected -> p.accent
+                                            else -> p.border
+                                        }
+                                    ),
+                                    cellShape
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton
+                                ) {
+                                    vm.setThemeStyle(style)
+                                    // Custom is an editor, not a dead end: selecting it opens
+                                    // the colour/surface controls straight away.
+                                    if (style == AppThemeStyle.Custom) onCustomize()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ThemeSwatch(
+                                    mode = vm.themeMode,
+                                    style = style,
+                                    systemDark = systemDark,
+                                    custom = custom
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(style.labelRes),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = when {
+                                        p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
+                                        p.isNeoBrutalist -> p.text
+                                        p.isMetro && isSelected -> p.onAccent
+                                        isSelected -> p.accent
+                                        else -> p.text
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = when {
+                                        p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                        p.isMetro -> p.onAccent
+                                        else -> p.accent
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(14.dp)
+                                )
+                            }
                         }
-                    )
-                    Text(
-                        stringResource(style.descriptionRes),
-                        fontSize = 10.sp,
-                        color = when {
-                            p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black.copy(alpha = 0.78f)
-                            p.isMetro && isSelected -> p.onAccent.copy(alpha = 0.85f)
-                            else -> p.muted
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isSelected) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = when {
-                            p.isNeoBrutalist -> NeoBrutalistColors.Black
-                            p.isMetro -> p.onAccent
-                            else -> p.accent
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
+                    }
+                    if (rowStyles.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
-            if (style == AppThemeStyle.Metro && isSelected) {
+            Text(
+                stringResource(vm.themeStyle.descriptionRes),
+                fontSize = 11.sp,
+                color = p.muted,
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+            )
+            if (vm.themeStyle == AppThemeStyle.Metro) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 58.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                        .padding(start = 2.dp, top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
@@ -774,11 +817,11 @@ private fun ThemePage(
                     }
                 }
             }
-            if (style == AppThemeStyle.NeoBrutalism && isSelected) {
+            if (vm.themeStyle == AppThemeStyle.NeoBrutalism) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 58.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+                        .padding(start = 2.dp, top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
@@ -826,13 +869,13 @@ private fun ThemePage(
                     }
                 }
             }
-            if (style == AppThemeStyle.Custom) {
+            if (vm.themeStyle == AppThemeStyle.Custom) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 42.dp)
                         .clickable(onClick = onCustomize)
-                        .padding(start = 58.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                        .padding(start = 2.dp, top = 2.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -886,6 +929,71 @@ private fun ThemePage(
             subtitle = stringResource(R.string.settings_keep_screen_on_desc),
             checked = vm.keepScreenOn,
             onCheckedChange = vm::setKeepScreenOn
+        )
+        UiSizeRow(
+            percent = vm.uiScalePercent,
+            onSelect = vm::setUiScalePercent
+        )
+    }
+}
+
+/**
+ * Display-size slider: 85–125% in 5% steps. Every step writes through
+ * to the ViewModel at once, and because MainActivity scales the whole
+ * composition's density from that value, the interface — this popup
+ * included — resizes live while the thumb is dragged.
+ */
+@Composable
+private fun UiSizeRow(
+    percent: Int,
+    onSelect: (Int) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_ui_size),
+                fontSize = 13.sp,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "$percent%",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (p.isNeoBrutalist) p.text else p.accent
+            )
+        }
+        Text(
+            stringResource(R.string.settings_ui_size_desc),
+            fontSize = 10.sp,
+            color = p.muted,
+            lineHeight = 14.sp
+        )
+        Slider(
+            value = percent.toFloat(),
+            onValueChange = { onSelect(it.roundToInt()) },
+            valueRange = 85f..125f,
+            steps = 7,
+            colors = if (p.isNeoBrutalist) {
+                SliderDefaults.colors(
+                    thumbColor = NeoBrutalistColors.Black,
+                    activeTrackColor = NeoBrutalistColors.Black,
+                    inactiveTrackColor = p.chip
+                )
+            } else {
+                SliderDefaults.colors(
+                    thumbColor = p.accent,
+                    activeTrackColor = p.accent,
+                    inactiveTrackColor = p.chip
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

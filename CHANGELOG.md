@@ -19,8 +19,20 @@ dialog is generated from the `changelog_*` strings in
   list was scrolled all the way back up. The pill's buttons work in
   place: search expands it into a search field, filter opens the status
   menu anchored to it, and the lock toggles where it sits.
+- **Display size slider**: the Look & Feel settings now carry a slider
+  that scales the whole interface from 85% to 125% in 5% steps, with a
+  live preview while it is dragged. On large, high-resolution screens
+  the icons, buttons, cards and text no longer have to stay small; one
+  slider resizes everything at once, applied as a scaled density for
+  the entire app.
 
 ### Changed
+
+- **The Theme popup is now Look & Feel**: it holds more than themes, so
+  it takes the broader name. Appearance is picked with symbols (system,
+  sun, moon) instead of text, the styles form a two-column grid instead
+  of one long list, and the switches and display size below them are no
+  longer buried under a long scroll.
 
 - **The background glow settles**: on glass themes the luminous background
   used to drift back and forth forever, keeping the GPU busy for as long
@@ -44,6 +56,12 @@ dialog is generated from the `changelog_*` strings in
   as finished before it had even loaded, so the splash handed over
   immediately and the logo was barely seen. The splash now waits for the
   animation to load and play to its end, with a minimum on-screen time.
+- **The top bar clears the front camera on every device**: the floating
+  chrome only respected the status-bar inset, so with the status bar
+  hidden it could slide up into the punch-hole zone and sit under the
+  camera (on a Redmi Note 15 it covered the top-bar buttons). The top
+  inset is now floored at the display cutout's height, so the bar always
+  stays below the camera.
 - **The Library filter pill clears the front camera**: the floating pill
   hung centred at the top, right where a punch-hole camera sits, and the
   page inset never accounted for the display cutout (with the status bar

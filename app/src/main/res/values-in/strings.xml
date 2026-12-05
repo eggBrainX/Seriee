@@ -19,7 +19,7 @@
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>
-    <string name="theme">Tema</string>
+    <string name="theme">Look &amp; Feel</string>
     <string name="language">Bahasa</string>
     <string name="more_options">Opsi lainnya</string>
 
@@ -597,6 +597,8 @@
     <string name="settings_hide_nav_bar_desc">Imersif penuh — geser dari tepi bawah untuk mengintipnya</string>
     <string name="settings_keep_screen_on">Layar tetap menyala</string>
     <string name="settings_keep_screen_on_desc">Layar tidak tidur selama Seriee dibuka</string>
+    <string name="settings_ui_size">Ukuran tampilan</string>
+    <string name="settings_ui_size_desc">Skalakan seluruh antarmuka — ikon, tombol, kartu, dan teks</string>
     <string name="theme_preview">Pratinjau</string>
     <string name="theme_preview_card_title">Lanjutkan menonton</string>
     <string name="theme_preview_chip">Sedang Ditonton</string>
