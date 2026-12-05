@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1110,6 +1111,9 @@ fun SegmentedTabs(
         }
     }
 }
+
+/** True when the user turned on Reduce motion (Look & Feel settings). */
+val LocalReduceMotion = compositionLocalOf { false }
 
 /**
  * Icon-only sibling of [SegmentedTabs]: the same sliding pill, but each

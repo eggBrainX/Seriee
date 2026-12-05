@@ -21,6 +21,7 @@ import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.StartTab
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.EpisodeDecrement
 import com.seriee.app.data.EpisodeIncrement
@@ -170,6 +171,44 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
+
+    private val _startTab = mutableStateOf(repo.loadStartTab())
+    val startTab: StartTab get() = _startTab.value
+
+    private val _hapticsEnabled = mutableStateOf(repo.loadHapticsEnabled())
+    val hapticsEnabled: Boolean get() = _hapticsEnabled.value
+
+    private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
+    val reduceMotion: Boolean get() = _reduceMotion.value
+
+    /** Pager index the app should open on, resolving the LastUsed choice. */
+    fun initialTabIndex(): Int = when (val start = _startTab.value) {
+        StartTab.LastUsed -> repo.loadLastTab()
+        else -> start.page
+    }
+
+    /** Records the tab the user is on, for the StartTab LastUsed choice. */
+    fun noteTabVisited(index: Int) {
+        repo.saveLastTab(index)
+    }
+
+    fun setStartTab(value: StartTab) {
+        if (_startTab.value == value) return
+        _startTab.value = value
+        repo.saveStartTab(value)
+    }
+
+    fun setHapticsEnabled(value: Boolean) {
+        if (_hapticsEnabled.value == value) return
+        _hapticsEnabled.value = value
+        repo.saveHapticsEnabled(value)
+    }
+
+    fun setReduceMotion(value: Boolean) {
+        if (_reduceMotion.value == value) return
+        _reduceMotion.value = value
+        repo.saveReduceMotion(value)
+    }
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
 

@@ -389,6 +389,31 @@ class SerieeRepository(context: Context) {
         prefs.edit().putInt(KEY_UI_SCALE_PERCENT, percent.coerceIn(85, 125)).apply()
     }
 
+    fun loadStartTab(): StartTab = StartTab.fromName(prefs.getString(KEY_START_TAB, ""))
+
+    fun saveStartTab(tab: StartTab) {
+        prefs.edit().putString(KEY_START_TAB, tab.name).apply()
+    }
+
+    /** Last tab the user actually visited; the StartTab.LastUsed target. */
+    fun loadLastTab(): Int = prefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
+
+    fun saveLastTab(index: Int) {
+        prefs.edit().putInt(KEY_LAST_TAB, index.coerceIn(0, 4)).apply()
+    }
+
+    fun loadHapticsEnabled(): Boolean = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
+
+    fun saveHapticsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
+    }
+
+    fun loadReduceMotion(): Boolean = prefs.getBoolean(KEY_REDUCE_MOTION, false)
+
+    fun saveReduceMotion(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
     fun saveAutoBackupEnabled(value: Boolean) {
@@ -845,6 +870,10 @@ class SerieeRepository(context: Context) {
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
+        const val KEY_START_TAB = "seriee_start_tab"
+        const val KEY_LAST_TAB = "seriee_last_tab"
+        const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
+        const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"

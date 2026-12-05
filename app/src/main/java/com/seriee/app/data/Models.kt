@@ -23,6 +23,21 @@ enum class WatchStatus(@StringRes val labelRes: Int) {
  * Appearance and [AppThemeStyle] are independent axes: every style ships both
  * a light and a dark variant.
  */
+/** Which tab the app opens on. [page] is the pager index, -1 for LastUsed. */
+enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
+    LastUsed(R.string.start_tab_last_used, -1),
+    Progress(R.string.nav_progress, 0),
+    Library(R.string.nav_library, 1),
+    Insights(R.string.nav_insights, 2),
+    Calendar(R.string.nav_calendar, 3),
+    Discover(R.string.nav_discover, 4);
+
+    companion object {
+        fun fromName(name: String?): StartTab =
+            entries.firstOrNull { it.name == name } ?: LastUsed
+    }
+}
+
 enum class AppThemeMode(@StringRes val labelRes: Int) {
     System(R.string.theme_mode_system),
     Light(R.string.theme_mode_light),
