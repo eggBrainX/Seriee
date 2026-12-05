@@ -255,8 +255,11 @@ fun ProgressScreen(
     var pillSearchOpen by rememberSaveable { mutableStateOf(false) }
     var pillFilterOpen by remember { mutableStateOf(false) }
     val pillSearchFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(pillSearchOpen) {
-        if (pillSearchOpen) pillSearchFocusRequester.requestFocus()
+    LaunchedEffect(controlsScrolledAway, pillSearchOpen) {
+        // Only while the field is actually composed: the pill is removed as
+        // soon as the strip returns, and requesting focus for a missing field
+        // would throw.
+        if (controlsScrolledAway && pillSearchOpen) pillSearchFocusRequester.requestFocus()
     }
     LaunchedEffect(controlsScrolledAway) {
         if (!controlsScrolledAway) {

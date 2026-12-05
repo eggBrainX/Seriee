@@ -26,8 +26,9 @@ dialog is generated from the `changelog_*` strings in
   used to drift back and forth forever, keeping the GPU busy for as long
   as the app was open. It now drifts once when a theme appears and then
   rests — an idle screen is now truly idle.
-- **Quicker splash hand-over**: the splash switches to the app the moment
-  the logo animation ends; the short extra pause after it is gone.
+- **Splash hand-over follows the logo**: the extra fixed pause after the
+  logo animation is gone; the splash hands over as soon as the animation
+  finishes, with a short minimum so a fast install still shows it.
 
 ### Fixed
 
@@ -35,7 +36,9 @@ dialog is generated from the `changelog_*` strings in
   system dialog used to pop up over the splash screen, because the
   request only waited for the welcome slides — a state that is already
   settled before the splash finishes. It now asks once the splash is
-  done, the library is loaded and the welcome flow is finished.
+  done, the library is loaded and the welcome and What's New flows are
+  finished, and at most once per session so a rotation cannot re-prompt
+  after a denial.
 - **The splash logo plays in full again**: on a fast first install the
   data load finishes almost instantly and Lottie reported its animation
   as finished before it had even loaded, so the splash handed over
