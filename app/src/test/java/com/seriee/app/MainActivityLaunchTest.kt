@@ -225,13 +225,13 @@ class MainActivityLaunchTest {
         // The dropdown measures its content with intrinsic sizes, so anything
         // built on SubcomposeLayout (e.g. BoxWithConstraints) inside it crashes.
         // Switching the segmented control re-measures the animated pill.
-        composeRule.onNodeWithText(context.getString(AppThemeMode.Dark.labelRes)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.Dark.labelRes)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(AppThemeMode.System.labelRes)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.System.labelRes)).performClick()
         composeRule.waitForIdle()
 
         // Customize opens the full-screen Theme Studio; make sure it composes too.
-        composeRule.onNodeWithText(context.getString(R.string.theme_customize)).performClick()
+        composeRule.onNodeWithText(context.getString(AppThemeStyle.Custom.labelRes)).performClick()
         composeRule.waitForIdle()
     }
 
