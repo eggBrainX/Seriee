@@ -908,8 +908,11 @@
     <string name="detail_create">Create</string>
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
-    <string name="auto_backup_title">Daily automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once a day).</string>
+    <string name="auto_backup_title">Automatic backup</string>
+    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval).</string>
+    <string name="auto_backup_interval_title">Backup interval</string>
+    <string name="auto_backup_daily">Daily</string>
+    <string name="auto_backup_weekly">Weekly</string>
     <string name="auto_backup_folder_set">Folder: selected</string>
     <string name="auto_backup_folder_unset">Folder: not selected</string>
     <string name="auto_backup_pick_folder">Choose backup folder</string>

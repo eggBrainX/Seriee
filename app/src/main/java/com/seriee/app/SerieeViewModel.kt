@@ -21,6 +21,7 @@ import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
+import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.CustomThemeExtras
@@ -1320,6 +1321,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
         private set
+    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
+        private set
 
     fun updateAutoBackupEnabled(value: Boolean) {
         autoBackupEnabled = value
@@ -1331,11 +1334,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutoBackupFolderUri(uriString)
     }
 
-    /** Writes a backup into the picked folder when the last one is >24h old. */
+    fun setAutoBackupInterval(value: AutoBackupInterval) {
+        if (autoBackupInterval == value) return
+        autoBackupInterval = value
+        repo.saveAutoBackupInterval(value)
+    }
+
+    /** Writes a backup into the picked folder when the last one is older than the chosen interval. */
     fun maybeAutoBackup(context: Context) {
         if (!autoBackupEnabled || autoBackupFolderUri.isBlank()) return
         val nowMs = System.currentTimeMillis()
-        if (nowMs - repo.loadLastAutoBackupAt() < 24L * 60L * 60L * 1000L) return
+        if (nowMs - repo.loadLastAutoBackupAt() < autoBackupInterval.millis) return
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {

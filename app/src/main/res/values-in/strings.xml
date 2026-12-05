@@ -881,8 +881,11 @@
     <string name="detail_create">Buat</string>
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
-    <string name="auto_backup_title">Backup Otomatis Harian</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x sehari).</string>
+    <string name="auto_backup_title">Backup Otomatis</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan).</string>
+    <string name="auto_backup_interval_title">Interval backup</string>
+    <string name="auto_backup_daily">Harian</string>
+    <string name="auto_backup_weekly">Mingguan</string>
     <string name="auto_backup_folder_set">Folder: sudah dipilih</string>
     <string name="auto_backup_folder_unset">Folder: belum dipilih</string>
     <string name="auto_backup_pick_folder">Pilih Folder Backup</string>

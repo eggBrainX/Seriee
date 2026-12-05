@@ -51,6 +51,17 @@ enum class AppLockTimeout(@StringRes val labelRes: Int, val millis: Long) {
     }
 }
 
+/** Cadence of the automatic backup, checked once per app start. */
+enum class AutoBackupInterval(@StringRes val labelRes: Int, val millis: Long) {
+    Daily(R.string.auto_backup_daily, 24L * 60 * 60 * 1000),
+    Weekly(R.string.auto_backup_weekly, 7L * 24 * 60 * 60 * 1000);
+
+    companion object {
+        fun fromName(name: String?): AutoBackupInterval =
+            entries.firstOrNull { it.name == name } ?: Daily
+    }
+}
+
 enum class AppThemeMode(@StringRes val labelRes: Int) {
     System(R.string.theme_mode_system),
     Light(R.string.theme_mode_light),

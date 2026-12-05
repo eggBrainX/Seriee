@@ -423,6 +423,13 @@ class SerieeRepository(context: Context) {
 
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+
+    fun loadAutoBackupInterval(): AutoBackupInterval =
+        AutoBackupInterval.fromName(prefs.getString(KEY_AUTO_BACKUP_INTERVAL, ""))
+
+    fun saveAutoBackupInterval(interval: AutoBackupInterval) {
+        prefs.edit().putString(KEY_AUTO_BACKUP_INTERVAL, interval.name).apply()
+    }
     fun saveAutoBackupEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
@@ -849,6 +856,7 @@ class SerieeRepository(context: Context) {
 
         const val KEY_DATA = "seriee_data_v2"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
         const val KEY_THEME = "seriee_theme"

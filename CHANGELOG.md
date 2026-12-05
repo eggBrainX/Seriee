@@ -19,6 +19,19 @@ dialog is generated from the `changelog_*` strings in
   list was scrolled all the way back up. The pill's buttons work in
   place: search expands it into a search field, filter opens the status
   menu anchored to it, and the lock toggles where it sits.
+- **Start tab setting**: choose which tab the app opens on — the last
+  one you used, or always Progress, Library, Insights, Calendar or
+  Discover.
+- **Haptic feedback toggle**: the light tap and tab-change vibrations
+  can be turned off.
+- **Reduce motion setting**: tab jumps land instantly and the splash
+  wordmark appears without its spring animation — kinder to older GPUs
+  and to motion-sensitive users.
+- **App lock re-lock delay**: the biometric lock can re-engage
+  immediately, or after 30 seconds (as before), 1 minute or 5 minutes
+  in the background.
+- **Auto-backup interval**: the automatic backup to your chosen folder
+  can now run weekly instead of daily.
 - **Display size slider**: the Look & Feel settings now carry a slider
   that scales the whole interface from 85% to 125% in 5% steps, with a
   live preview while it is dragged. On large, high-resolution screens
