@@ -234,11 +234,13 @@ fun ProgressScreen(
     // Hoisted so the floating controls pill below can watch the scroll
     // position and scroll back to the strip on tap.
     val listState = rememberLazyListState()
-    val pillShowOffsetPx = with(density) { 72.dp.roundToPx() }
     val controlsScrolledAway by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                listState.firstVisibleItemScrollOffset > pillShowOffsetPx
+            // The header (title, subtitle, streak card) is item 0. The pill
+            // takes over only once that header has fully scrolled past the
+            // viewport start and the sticky controls strip is pinned under
+            // the floating chrome.
+            listState.firstVisibleItemIndex > 0
         }
     }
     // Same cutout-aware drop as the Library pill: centred at the top is
