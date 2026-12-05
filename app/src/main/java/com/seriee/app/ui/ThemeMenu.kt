@@ -104,6 +104,7 @@ import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
+import com.seriee.app.data.UiSize
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import kotlinx.coroutines.launch
@@ -887,6 +888,79 @@ private fun ThemePage(
             checked = vm.keepScreenOn,
             onCheckedChange = vm::setKeepScreenOn
         )
+        UiSizeRow(
+            selected = vm.uiSize,
+            onSelect = vm::setUiSize
+        )
+    }
+}
+
+/**
+ * Display-size picker: four density steps for the whole interface, shown
+ * as a segmented row of pills under the display switches. The choice is
+ * applied in MainActivity as a scaled [androidx.compose.ui.unit.Density].
+ */
+@Composable
+private fun UiSizeRow(
+    selected: UiSize,
+    onSelect: (UiSize) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.settings_ui_size),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Text(
+            stringResource(R.string.settings_ui_size_desc),
+            fontSize = 10.sp,
+            color = p.muted,
+            lineHeight = 14.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UiSize.entries.forEach { option ->
+                val isSelected = option == selected
+                val bg = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                    isSelected -> p.accentSoft
+                    else -> Color.Transparent
+                }
+                val fg = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                    isSelected -> p.accent
+                    else -> p.text
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(bg, RoundedCornerShape(12.dp))
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                if (isSelected && !p.isNeoBrutalist) p.accent else p.border
+                            ),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelect(option) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(option.labelRes),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                        color = fg
+                    )
+                }
+            }
+        }
     }
 }
 

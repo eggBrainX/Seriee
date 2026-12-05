@@ -19,6 +19,7 @@ import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.AppLanguage
+import com.seriee.app.data.UiSize
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
@@ -172,6 +173,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val gridView: Boolean get() = _gridView.value
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
+
+    private val _uiSize = mutableStateOf(repo.loadUiSize())
+    val uiSize: UiSize get() = _uiSize.value
     private val _tmdbKey = mutableStateOf(repo.loadTmdbKey())
     val tmdbKey: String get() = _tmdbKey.value
     private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
@@ -1125,6 +1129,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setGridView(value: Boolean) {
         _gridView.value = value
         repo.saveGridView(value)
+    }
+
+    fun setUiSize(value: UiSize) {
+        if (_uiSize.value == value) return
+        _uiSize.value = value
+        repo.saveUiSize(value)
     }
 
     fun setLanguage(value: AppLanguage) {

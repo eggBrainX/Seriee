@@ -618,6 +618,12 @@
     <string name="settings_hide_nav_bar_desc">Full immersive — swipe from the bottom edge to peek at it</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
     <string name="settings_keep_screen_on_desc">Don\'t let the screen sleep while Seriee is open</string>
+    <string name="settings_ui_size">Display size</string>
+    <string name="settings_ui_size_desc">Scale the whole interface — icons, buttons, cards and text</string>
+    <string name="ui_size_small">Small</string>
+    <string name="ui_size_normal">Normal</string>
+    <string name="ui_size_large">Large</string>
+    <string name="ui_size_extra_large">XL</string>
     <string name="theme_preview">Preview</string>
     <string name="theme_preview_card_title">Continue watching</string>
     <string name="theme_preview_chip">Watching</string>

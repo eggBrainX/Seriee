@@ -367,6 +367,12 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
     }
 
+    fun loadUiSize(): UiSize = UiSize.fromTag(prefs.getString(KEY_UI_SIZE, ""))
+
+    fun saveUiSize(size: UiSize) {
+        prefs.edit().putString(KEY_UI_SIZE, size.tag).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
     fun saveAutoBackupEnabled(value: Boolean) {
@@ -821,6 +827,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_VERSION = "seriee_lens_probe_version"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
+        const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
