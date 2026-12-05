@@ -1371,8 +1371,7 @@ internal fun ThemePreview(palette: SeriePalette) {
 }
 
 @Composable
-@Composable
-private fun AppLockTimeoutRow(
+private fun AppLockTimeoutRow
     selected: AppLockTimeout,
     onSelect: (AppLockTimeout) -> Unit
 ) {
