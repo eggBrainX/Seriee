@@ -602,7 +602,7 @@ fun BackupRestoreDialog(
                                         .selectable(
                                             selected = isSelected,
                                             role = Role.RadioButton
-                                        ) { vm.setAutoBackupInterval(option) }
+                                        ) { vm.updateAutoBackupInterval(option) }
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {

@@ -1334,7 +1334,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutoBackupFolderUri(uriString)
     }
 
-    fun setAutoBackupInterval(value: AutoBackupInterval) {
+    fun updateAutoBackupInterval(value: AutoBackupInterval) {
         if (autoBackupInterval == value) return
         autoBackupInterval = value
         repo.saveAutoBackupInterval(value)
