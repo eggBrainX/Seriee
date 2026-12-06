@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -80,8 +82,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -748,7 +753,10 @@ private fun ThemePage(
                                 }
                                 .padding(horizontal = 4.dp, vertical = 8.dp)
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 ThemeSwatch(
                                     mode = vm.themeMode,
                                     style = style,
@@ -1120,21 +1128,21 @@ private fun ThemeSwatch(
     if (style == AppThemeStyle.NeoBrutalism) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .neoBrutalist(
                     backgroundColor = palette.bg,
                     borderColor = NeoBrutalistColors.Black,
                     shadowColor = NeoBrutalistColors.Black,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
-                    cornerRadius = 6.dp
+                    cornerRadius = 8.dp
                 )
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(3.dp)
-                    .size(10.dp)
+                    .size(11.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(NeoBrutalistColors.Yellow)
                     .border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(3.dp))
@@ -1143,19 +1151,73 @@ private fun ThemeSwatch(
         return
     }
     if (style == AppThemeStyle.Metro) {
-        // A flat tile with a single accent square, outlined so white-on-white stays visible.
+        // Flat accent tiles, outlined so white-on-white stays visible.
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .background(palette.bg)
                 .border(1.dp, LocalPalette.current.muted.copy(alpha = 0.6f))
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-                    .size(11.dp)
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .background(MetroColors.accent.copy(alpha = 0.55f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .size(13.dp)
                     .background(MetroColors.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .background(MetroColors.accent.copy(alpha = 0.75f))
+            )
+        }
+        return
+    }
+    if (style == AppThemeStyle.Custom) {
+        // An artist's palette: this style is the user's own mix of colours.
+        Canvas(Modifier.size(32.dp)) {
+            drawRoundRect(
+                color = palette.card,
+                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx())
+            )
+            drawRoundRect(
+                color = palette.text.copy(alpha = 0.28f),
+                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = Color(0xFFC69868),
+                radius = size.minDimension * 0.34f,
+                center = Offset(size.width * 0.50f, size.height * 0.48f)
+            )
+            drawCircle(
+                color = palette.accent,
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.38f, size.height * 0.34f)
+            )
+            drawCircle(
+                color = Color(0xFFE95A82),
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.62f, size.height * 0.32f)
+            )
+            drawCircle(
+                color = Color(0xFFF9BC05),
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.33f, size.height * 0.58f)
+            )
+            drawCircle(
+                color = palette.card,
+                radius = size.minDimension * 0.09f,
+                center = Offset(size.width * 0.63f, size.height * 0.60f)
             )
         }
         return
@@ -1171,18 +1233,51 @@ private fun ThemeSwatch(
         else -> Brush.linearGradient(listOf(palette.bg, palette.card))
     }
     val outline = if (palette.isLight) palette.text.copy(alpha = 0.28f) else palette.border
+    val swatchShape = RoundedCornerShape(9.dp)
     Box(
         modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
+            .size(32.dp)
+            .clip(swatchShape)
             .background(brush)
-            .border(1.dp, outline, CircleShape)
+            .border(1.dp, outline, swatchShape)
     ) {
+        if (palette.isGlass) {
+            // A soft diagonal sheen so the glass styles read as glass.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.38f), Color.Transparent)
+                        )
+                    )
+            )
+        }
+        // Two little text lines, like a tiny card preview.
+        Column(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 5.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(width = 13.dp, height = 3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.text.copy(alpha = 0.30f))
+            )
+            Box(
+                Modifier
+                    .size(width = 9.dp, height = 3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.text.copy(alpha = 0.30f))
+            )
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .size(8.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(palette.accent)
                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)

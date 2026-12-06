@@ -51,7 +51,10 @@ dialog is generated from the `changelog_*` strings in
   toggle rows are tightened (slimmer padding, one-line subtitles), so
   the whole popup — appearance, every style, all six switches and the
   display-size slider — is visible at once on a typical phone instead
-  of the lower settings hiding below the fold.
+  of the lower settings hiding below the fold. The style swatches are
+  also redrawn as rounded-square mini previews in one consistent set
+  (Custom gets an artist's-palette glyph), with the style names
+  centred under them.
 
 - **The background glow settles**: on glass themes the luminous background
   used to drift back and forth forever, keeping the GPU busy for as long
