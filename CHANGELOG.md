@@ -55,6 +55,10 @@ dialog is generated from the `changelog_*` strings in
   plus, Neon and Coin, each with a tap animation and a gentle idle
   motion — and every preview in the menu is the real
   button, tap animation included.
+- **The lock screen gets the cat too**: the app-lock gate now shows
+  the cat chained to its padlock — sad brows, a falling tear, and
+  every few seconds it tugs at the chain while the padlock rattles
+  and the LOCKED banner pulses.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the
   toggle rows are tightened (slimmer padding, one-line subtitles), so
