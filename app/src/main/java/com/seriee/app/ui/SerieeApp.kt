@@ -113,6 +113,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -722,12 +723,13 @@ fun SerieeApp(
                     animationSpec = MotionTokens.standard()
                 ) + fadeOut(MotionTokens.standard())
             ) {
+                val addLabel = stringResource(R.string.add)
                 CatPlusButton(
                     modifier = Modifier
                         .testTag("fab_add_button")
                         .size(64.dp)
                         .semantics {
-                            contentDescription = stringResource(R.string.add)
+                            contentDescription = addLabel
                             role = Role.Button
                         },
                     onClick = {
