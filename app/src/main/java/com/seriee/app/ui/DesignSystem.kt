@@ -1643,10 +1643,10 @@ fun GradientProgressBar(
         PixelProgressBar(
             fraction = fraction,
             fill = colors?.firstOrNull() ?: p.accent,
-            track = track,
+            track = track ?: p.chip,
             border = p.border,
             modifier = modifier,
-            height = height
+            height = height ?: 16.dp
         )
         return
     }

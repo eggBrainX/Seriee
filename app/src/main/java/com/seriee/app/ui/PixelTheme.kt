@@ -286,7 +286,12 @@ fun Modifier.pixelBox(
         .drawBehind {
             val o = off.toPx()
             translate(o, o) {
-                drawOutline(shape.createOutline(size, layoutDirection, this), shadow)
+                // drawOutline is not available in this Compose version; an
+                // outline-filled path draws the identical hard shadow.
+                drawPath(
+                    Path().apply { addOutline(shape.createOutline(size, layoutDirection, this)) },
+                    color = shadow
+                )
             }
         }
         .clip(shape)
