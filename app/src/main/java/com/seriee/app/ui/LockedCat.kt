@@ -62,7 +62,7 @@ private val TearEdge = Color(0xFF5BAFD6)
 // ---------- Bentuk (path SVG, koordinat 400x400) ----------
 private fun String.toPath(): Path = PathParser().parsePathString(this).toPath()
 
-private class Shapes {
+private class LockedShapes {
     val head = "M75,256 C63,230 62,195 68,160 L40,102 C32,92 33,80 44,75 C70,70 105,78 130,89 C158,70 242,68 270,87 C296,78 330,70 356,75 C367,80 368,92 360,102 L332,160 C338,195 337,230 327,258 L322,300 L80,300 Z".toPath()
     val earL = "M54,90 C80,92 110,98 131,104 C112,118 100,135 93,148 C70,130 58,110 54,90 Z".toPath()
     val earR = "M346,90 C320,92 290,98 269,104 C288,118 300,135 307,148 C330,130 342,110 346,90 Z".toPath()
@@ -106,7 +106,7 @@ private class TextAssets {
  */
 @Composable
 fun LockedCat(modifier: Modifier = Modifier) {
-    val shapes = remember { Shapes() }
+    val shapes = remember { LockedShapes() }
     val text = remember { TextAssets() }
     val t = rememberInfiniteTransition(label = "locked")
 
@@ -210,7 +210,7 @@ private fun DrawScope.line(p: Path, w: Float, color: Color = Dark) {
 }
 
 private fun DrawScope.drawLockedCat(
-    sh: Shapes, text: TextAssets,
+    sh: LockedShapes, text: TextAssets,
     bob: Float, tilt: Float, blink: Float, lookX: Float, lookY: Float, ear: Float,
     shake: Float, pull: Float, tearT: Float, tearAlpha: Float
 ) {
