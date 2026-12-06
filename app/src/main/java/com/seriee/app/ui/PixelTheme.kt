@@ -3,6 +3,7 @@ package com.seriee.app.ui
 import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,17 +115,18 @@ class PixelShape(private val step: Dp = 4.dp) : Shape {
 
 /*
  * Material 3 Shapes only accept CornerBasedShape, which the stair-step
- * PixelShape is not — so the slots use the shape shim (RoundedCornerShape),
- * which returns CutCornerShape while Pixel is active, the same pattern
- * MetroShapes uses. The stair-step PixelShape itself stays on pixelBox,
- * clip and border, where a plain Shape is accepted.
+ * PixelShape is not — so the slots use CutCornerShape directly, exactly
+ * what the shape shim returns while Pixel is active. A val built through
+ * the shim would freeze whatever it returned at first read (rounded,
+ * before PixelState flips). The stair-step PixelShape itself stays on
+ * pixelBox, clip and border, where a plain Shape is accepted.
  */
 val PixelShapes: Shapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(4.dp),
-    large = RoundedCornerShape(6.dp),
-    extraLarge = RoundedCornerShape(6.dp)
+    extraSmall = CutCornerShape(2.dp),
+    small = CutCornerShape(2.dp),
+    medium = CutCornerShape(4.dp),
+    large = CutCornerShape(6.dp),
+    extraLarge = CutCornerShape(6.dp)
 )
 
 /*
@@ -285,13 +287,15 @@ fun Modifier.pixelBox(
         .offset(x = if (pressed) shadowOffset else 0.dp, y = if (pressed) shadowOffset else 0.dp)
         .drawBehind {
             val o = off.toPx()
+            // The outline is built here, where `this` is the DrawScope
+            // (a Density). Inside translate it would be the Path.
+            val outline = shape.createOutline(size, layoutDirection, this)
             translate(o, o) {
-                // drawOutline is not available in this Compose version; an
-                // outline-filled path draws the identical hard shadow.
-                drawPath(
-                    Path().apply { addOutline(shape.createOutline(size, layoutDirection, this)) },
-                    color = shadow
-                )
+                // drawOutline is not available in this Compose version, and
+                // Path has no addOutline: draw the outline's own path.
+                if (outline is Outline.Generic) {
+                    drawPath(outline.path, color = shadow)
+                }
             }
         }
         .clip(shape)
