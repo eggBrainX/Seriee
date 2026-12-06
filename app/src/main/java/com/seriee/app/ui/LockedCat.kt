@@ -108,6 +108,19 @@ private class TextAssets {
 fun LockedCat(modifier: Modifier = Modifier) {
     val shapes = remember { LockedShapes() }
     val text = remember { TextAssets() }
+    if (LocalReduceMotion.current) {
+        Canvas(modifier = modifier.aspectRatio(1f)) {
+            val s = size.minDimension / 400f
+            scale(s, s, pivot = Offset.Zero) {
+                drawLockedCat(
+                    sh = shapes, text = text, bob = 0f, tilt = 0f, blink = 1f,
+                    lookX = 0f, lookY = 0f, ear = 0f, shake = 0f, pull = 0f,
+                    tearT = 0f, tearAlpha = 0f
+                )
+            }
+        }
+        return
+    }
     val t = rememberInfiniteTransition(label = "locked")
 
     // satu siklus 3,5 detik: air mata -> meronta -> diam
