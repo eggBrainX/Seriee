@@ -542,6 +542,7 @@ fun LibraryScreen(
                             } else {
                                 stringResource(R.string.no_library_items)
                             },
+                            notFound = true,
                             hint = if (list.isEmpty()) {
                                 stringResource(R.string.empty_library_hint)
                             } else {

@@ -59,6 +59,10 @@ dialog is generated from the `changelog_*` strings in
   the cat chained to its padlock — sad brows, a falling tear, and
   every few seconds it tugs at the chain while the padlock rattles
   and the LOCKED banner pulses.
+- **Not found gets the cat too**: when a Library or Progress
+  search or filter matches nothing, the plain icon is replaced by
+  the cat — it looks left and right, shakes its head, and the X on
+  its desk rattles under the NOT FOUND banner.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the
   toggle rows are tightened (slimmer padding, one-line subtitles), so
