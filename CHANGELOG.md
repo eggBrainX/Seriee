@@ -52,7 +52,8 @@ dialog is generated from the `changelog_*` strings in
   and when tapped its paws press down while the + spins a quarter
   turn. Look & Feel gains an **Add button** choice with six styles —
   Cat, Classic (the previous themed orb), Clapperboard, Spinning
-  plus, Neon and Coin — and every preview in the menu is the real
+  plus, Neon and Coin, each with a tap animation and a gentle idle
+  motion — and every preview in the menu is the real
   button, tap animation included.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the

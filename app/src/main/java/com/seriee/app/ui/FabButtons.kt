@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.FabStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -93,6 +95,18 @@ private fun DrawScope.drawPlus(center: Offset, arm: Float, width: Float, color: 
 private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
+    val spinOnce: suspend () -> Unit = {
+        rotation.animateTo(
+            rotation.value + 90f,
+            spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
+        )
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3400)
+            spinOnce()
+        }
+    }
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
@@ -100,12 +114,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch {
-                    rotation.animateTo(
-                        rotation.value + 90f,
-                        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
-                    )
-                }
+                scope.launch { spinOnce() }
                 onClick()
             }
     ) {
@@ -124,6 +133,8 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
 /** Black badge with a neon plus whose glow breathes while idle. */
 @Composable
 private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val flash = remember { Animatable(0f) }
     val t = rememberInfiniteTransition(label = "neonGlow")
     val glow by t.animateFloat(
         0.72f, 1f,
@@ -136,19 +147,30 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { onClick() }
+            ) {
+                scope.launch {
+                    flash.snapTo(1f)
+                    flash.animateTo(0f, tween(450))
+                }
+                onClick()
+            }
     ) {
         val s = size.minDimension / 400f
         scale(s, s, pivot = Offset.Zero) {
             val c = Offset(200f, 200f)
+            val boost = flash.value
             drawCircle(Color(0xFF0A0A10), 190f, c)
             drawCircle(
-                Color(0xFF00E5FF), 172f, c,
-                style = Stroke(6f), alpha = 0.45f + 0.55f * glow
+                Color(0xFF00E5FF), 178f, c,
+                style = Stroke(30f), alpha = 0.08f + 0.10f * glow + 0.25f * boost
             )
-            drawPlus(c, 170f, 60f, Color(0xFFFF2E88).copy(alpha = 0.40f * glow))
-            drawPlus(c, 170f, 44f, Color(0xFF00E5FF).copy(alpha = 0.70f * glow))
-            drawPlus(c, 170f, 27f, Color(0xFFE8FFFF))
+            drawCircle(
+                Color(0xFF00E5FF), 172f, c,
+                style = Stroke(6f), alpha = (0.35f + 0.65f * glow + boost).coerceAtMost(1f)
+            )
+            drawPlus(c, 170f, 62f, Color(0xFFFF2E88).copy(alpha = (0.35f * glow + 0.55f * boost).coerceAtMost(1f)))
+            drawPlus(c, 170f, 46f, Color(0xFF00E5FF).copy(alpha = (0.65f * glow + boost).coerceAtMost(1f)))
+            drawPlus(c, 170f, 25f + 7f * glow + 9f * boost, Color(0xFFE8FFFF))
         }
     }
 }
@@ -158,6 +180,16 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
 private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
     val scope = rememberCoroutineScope()
     val flip = remember { Animatable(0f) }
+    val flipOnce: suspend () -> Unit = {
+        flip.snapTo(0f)
+        flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5200)
+            flipOnce()
+        }
+    }
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
@@ -169,10 +201,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch {
-                    flip.snapTo(0f)
-                    flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
-                }
+                scope.launch { flipOnce() }
                 onClick()
             }
     ) {
@@ -198,6 +227,19 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
 private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clap = remember { Animatable(-26f) }
+    val snapOnce: suspend () -> Unit = {
+        clap.animateTo(0f, tween(90))
+        clap.animateTo(
+            -26f,
+            spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
+        )
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4300)
+            snapOnce()
+        }
+    }
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
@@ -205,13 +247,7 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch {
-                    clap.animateTo(0f, tween(90))
-                    clap.animateTo(
-                        -26f,
-                        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
-                    )
-                }
+                scope.launch { snapOnce() }
                 onClick()
             }
     ) {
