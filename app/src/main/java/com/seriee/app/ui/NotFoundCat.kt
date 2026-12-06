@@ -84,7 +84,7 @@ private class NotFoundShapes {
     val eyeClipR = Path().apply { addOval(Rect(Offset(255f, 190f), 28f)) }
 }
 
-private class TextAssets {
+private class NotFoundTextAssets {
     val paint = NativePaint().apply {
         isAntiAlias = true
         color = Dark.toArgb()
@@ -109,7 +109,7 @@ private class TextAssets {
 @Composable
 fun NotFoundCat(modifier: Modifier = Modifier) {
     val shapes = remember { NotFoundShapes() }
-    val text = remember { TextAssets() }
+    val text = remember { NotFoundTextAssets() }
     val t = rememberInfiniteTransition(label = "notfound")
 
     // satu siklus 4 detik: mencari -> menggeleng -> diam
@@ -236,7 +236,7 @@ private fun DrawScope.drawEye(
 }
 
 private fun DrawScope.drawNotFoundCat(
-    sh: NotFoundShapes, text: TextAssets,
+    sh: NotFoundShapes, text: NotFoundTextAssets,
     sag: Float, headTilt: Float, blink: Float, lookX: Float, ear: Float,
     pawL: Float, pawR: Float, xRot: Float, pulse: Float, tearT: Float, tearAlpha: Float
 ) {
