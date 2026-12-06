@@ -8,6 +8,7 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Pixel theme**: a new cheerful retro style — stair-step corners, thick outlines, hard offset shadows, a segmented HP-bar progress bar, fixed per-status colours, twinkling-star (dark) and dither (light) backgrounds, bundled Press Start 2P / Pixelify Sans fonts, and Mungkis redrawn as a pixel sprite. Eight selectable accents (Pink by default) persist and travel in shared theme codes.
 - **Baseline Profile**: the app now ships a baseline profile covering its
   own classes and the Compose hot paths, so Android can compile them ahead
   of time at install instead of JIT-ing them on the first launches —
