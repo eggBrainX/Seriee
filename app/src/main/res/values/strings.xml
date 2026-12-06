@@ -869,6 +869,17 @@
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Flat tiles, square corners, light type, one accent</string>
+    <string name="theme_style_pixel">Pixel</string>
+    <string name="theme_style_pixel_desc">Chunky pixel art, bold outlines, colorful</string>
+    <string name="theme_pixel_accent">Accent</string>
+    <string name="pixel_accent_pink">Pink</string>
+    <string name="pixel_accent_cyan">Cyan</string>
+    <string name="pixel_accent_lime">Lime</string>
+    <string name="pixel_accent_orange">Orange</string>
+    <string name="pixel_accent_yellow">Yellow</string>
+    <string name="pixel_accent_purple">Purple</string>
+    <string name="pixel_accent_red">Red</string>
+    <string name="pixel_accent_blue">Blue</string>
     <string name="theme_metro_accent">Accent</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Green</string>

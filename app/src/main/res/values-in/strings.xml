@@ -842,6 +842,17 @@
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Ubin datar, sudut persegi, huruf tipis, satu aksen</string>
+    <string name="theme_style_pixel">Pixel</string>
+    <string name="theme_style_pixel_desc">Pixel art tebal, outline tegas, penuh warna</string>
+    <string name="theme_pixel_accent">Aksen</string>
+    <string name="pixel_accent_pink">Pink</string>
+    <string name="pixel_accent_cyan">Sian</string>
+    <string name="pixel_accent_lime">Lime</string>
+    <string name="pixel_accent_orange">Oranye</string>
+    <string name="pixel_accent_yellow">Kuning</string>
+    <string name="pixel_accent_purple">Ungu</string>
+    <string name="pixel_accent_red">Merah</string>
+    <string name="pixel_accent_blue">Biru</string>
     <string name="theme_metro_accent">Aksen</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Hijau</string>

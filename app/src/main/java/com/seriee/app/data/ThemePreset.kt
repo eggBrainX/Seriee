@@ -93,6 +93,8 @@ data class ThemePreset(
     val neoTone: String = "Yellow",
     /** Metro accent name (e.g. "Cyan", "Crimson"). */
     val metroAccent: String = "Cyan",
+    /** Pixel accent name (e.g. "Pink", "Lime"). */
+    val pixelAccent: String = "Pink",
     /** Colour overrides and image tuning. The image file itself is never part of a code. */
     val extras: CustomThemeExtras = CustomThemeExtras()
 )
@@ -119,7 +121,8 @@ object ThemePresetCodec {
             "contrast" to if (preset.highContrast) "1" else "0",
             "flat" to if (preset.reduceTransparency) "1" else "0",
             "neo" to preset.neoTone,
-            "metro" to preset.metroAccent
+            "metro" to preset.metroAccent,
+            "pixel" to preset.pixelAccent
         )
         val x = preset.extras
         listOf(
@@ -162,6 +165,7 @@ object ThemePresetCodec {
             reduceTransparency = fields["flat"]?.let { it != "0" } ?: defaults.reduceTransparency,
             neoTone = fields["neo"] ?: defaults.neoTone,
             metroAccent = fields["metro"] ?: defaults.metroAccent,
+            pixelAccent = fields["pixel"] ?: defaults.pixelAccent,
             extras = CustomThemeExtras(
                 text = fields["t_text"]?.let(::parseColor),
                 muted = fields["t_muted"]?.let(::parseColor),

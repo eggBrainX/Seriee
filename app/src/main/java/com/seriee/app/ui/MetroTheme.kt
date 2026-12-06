@@ -6,7 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.CircleShape as FoundationCircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape as FoundationRoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -128,41 +130,66 @@ private val MetroSquare = FoundationRoundedCornerShape(0.dp)
  * composing subscribes the caller, so no call site needs to know about Metro.
  */
 
-fun RoundedCornerShape(size: Dp): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Dp): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(size: Float): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Float): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(CornerSize(size))
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(percent: Int): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(percent)
+fun RoundedCornerShape(percent: Int): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(percent)
+    else -> FoundationRoundedCornerShape(percent)
+}
 
-fun RoundedCornerShape(size: CornerSize): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: CornerSize): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
 fun RoundedCornerShape(
     topStart: Dp = 0.dp,
     topEnd: Dp = 0.dp,
     bottomEnd: Dp = 0.dp,
     bottomStart: Dp = 0.dp
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+    else -> FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
 
 fun RoundedCornerShape(
     topStartPercent: Int = 0,
     topEndPercent: Int = 0,
     bottomEndPercent: Int = 0,
     bottomStartPercent: Int = 0
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    PixelState.active -> CutCornerShape(
         topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
     )
+    else -> FoundationRoundedCornerShape(
+        topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
+    )
+}
 
-/** A circle everywhere except Metro, where circles become squares. */
+/**
+ * A circle everywhere except Metro, where circles become squares, and
+ * Pixel, where they become stair-stepped blobs.
+ */
 val CircleShape: Shape
-    get() = if (MetroState.active) RectangleShape else FoundationCircleShape
+    get() = when {
+        MetroState.active -> RectangleShape
+        PixelState.active -> PixelShape(4.dp)
+        else -> FoundationCircleShape
+    }
 
 /** A circle that stays round in every style, for the few Metro elements that are round by design. */
 val TrueCircleShape: Shape = FoundationCircleShape

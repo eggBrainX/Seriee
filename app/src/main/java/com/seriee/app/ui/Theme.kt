@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -98,7 +99,9 @@ data class SeriePalette(
     /** Neo-Brutalism style: crisp borders, hard offset shadows, tactile press physics. */
     val isNeoBrutalist: Boolean = false,
     /** Metro style: flat solid tiles, square corners, light type, no chrome effects. */
-    val isMetro: Boolean = false
+    val isMetro: Boolean = false,
+    /** Pixel style: retro pixel art, stair-step corners, hard shadows, pixel fonts. */
+    val isPixel: Boolean = false
 )
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -145,7 +148,8 @@ private fun basePalette(
     isLiquidGlass: Boolean = false,
     animatedGradient: Boolean = false,
     isNeoBrutalist: Boolean = false,
-    isMetro: Boolean = false
+    isMetro: Boolean = false,
+    isPixel: Boolean = false
 ) = SeriePalette(
     bg = bg,
     card = card,
@@ -155,7 +159,12 @@ private fun basePalette(
     border = border,
     primary = primary,
     accent = accent,
-    accentSoft = accent.copy(alpha = if (isNeoBrutalist) 1f else 0.16f),
+    accentSoft = when {
+        isNeoBrutalist -> accent
+        // Pixel edges are never translucent: a solid blend toward the card.
+        isPixel -> lerp(card, accent, 0.25f)
+        else -> accent.copy(alpha = 0.16f)
+    },
     onAccent = if (isNeoBrutalist) neoContrastOn(accent) else contrastOn(accent),
     text = text,
     muted = muted,
@@ -171,7 +180,8 @@ private fun basePalette(
     isLiquidGlass = isLiquidGlass,
     animatedGradient = animatedGradient,
     isNeoBrutalist = isNeoBrutalist,
-    isMetro = isMetro
+    isMetro = isMetro,
+    isPixel = isPixel
 )
 
 // ------------------------------------------------------------------ palettes
@@ -449,6 +459,54 @@ private val MetroLight: SeriePalette get() = basePalette(
     isMetro = true
 )
 
+/*
+ * Pixel: a cheerful retro game. The dark palette is a deep indigo night with
+ * warm cream type; the light palette is parchment with dark-plum outlines.
+ * Borders are near-black (dark) or dark plum (light) — the thick pixel
+ * outline every surface carries.
+ */
+private val PixelDark: SeriePalette get() = basePalette(
+    bg = Color(0xFF1A1033),
+    card = Color(0xFF2B1D52),
+    surface = Color(0xFF231642),
+    elevated = Color(0xFF3A2A6B),
+    chip = Color(0xFF34255F),
+    border = Color(0xFF0A0516),
+    primary = PixelColors.accent,
+    accent = PixelColors.accent,
+    text = Color(0xFFFFF4D6),
+    muted = Color(0xFFB3A6DB),
+    success = Color(0xFF5CFF8F),
+    warning = Color(0xFFFFD93D),
+    danger = Color(0xFFFF5C6C),
+    isLight = false,
+    info = Color(0xFF4DB8FF),
+    reminder = Color(0xFFFF9F43),
+    star = Color(0xFFFFD93D),
+    isPixel = true
+)
+
+private val PixelLight: SeriePalette get() = basePalette(
+    bg = Color(0xFFFFF1D0),
+    card = Color(0xFFFFFBEF),
+    surface = Color(0xFFFFF7E3),
+    elevated = Color(0xFFFFFFFF),
+    chip = Color(0xFFFFE3A8),
+    border = Color(0xFF2A1A4A),
+    primary = PixelColors.accent,
+    accent = PixelColors.accent,
+    text = Color(0xFF2A1A4A),
+    muted = Color(0xFF6B5A8E),
+    success = Color(0xFF12B45A),
+    warning = Color(0xFFF5A300),
+    danger = Color(0xFFE5383B),
+    isLight = true,
+    info = Color(0xFF2563EB),
+    reminder = Color(0xFFFF7A1A),
+    star = Color(0xFFF5A300),
+    isPixel = true
+)
+
 // ------------------------------------------------------------------ resolving
 
 /** True when a palette would use translucent surfaces. */
@@ -623,6 +681,7 @@ fun resolvePalette(
         AppThemeStyle.Custom -> customPalette(custom)
         AppThemeStyle.NeoBrutalism -> if (dark) NeoBrutalistDark else NeoBrutalistLight
         AppThemeStyle.Metro -> if (dark) MetroDark else MetroLight
+        AppThemeStyle.Pixel -> if (dark) PixelDark else PixelLight
     }
     return if (reduceTransparency) resolved.opaque() else resolved
 }
@@ -685,6 +744,7 @@ private fun Color.onto(base: Color, alpha: Float): Color =
 /** Complete Material 3 scheme so stock components never fall back to purple. */
 private fun schemeFor(p: SeriePalette): ColorScheme {
     if (p.isMetro) return metroColorScheme(p)
+    if (p.isPixel) return pixelColorScheme(p)
     if (p.isNeoBrutalist) {
         return (if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme)
             .toMaterialColorScheme()
@@ -921,7 +981,10 @@ fun SerieeTheme(
     }
 
     // Square corners are driven by snapshot state so call sites never branch on the style.
-    SideEffect { MetroState.active = target.isMetro }
+    SideEffect {
+        MetroState.active = target.isMetro
+        PixelState.active = target.isPixel
+    }
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
@@ -940,11 +1003,13 @@ fun SerieeTheme(
             typography = when {
                 p.isNeoBrutalist -> NeoBrutalistTypography
                 p.isMetro -> MetroTypography
+                p.isPixel -> PixelTypography
                 else -> Typography()
             },
             shapes = when {
                 p.isNeoBrutalist -> NeoBrutalistShapes
                 p.isMetro -> MetroShapes
+                p.isPixel -> PixelShapes
                 else -> Shapes()
             },
             content = content
