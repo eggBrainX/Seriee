@@ -157,6 +157,19 @@ internal val gradientPresets = listOf(
 )
 
 /** Localised TalkBack name for each Metro accent swatch. */
+/** Localised TalkBack name for each Pixel accent swatch. */
+private val PixelAccent.labelRes: Int
+    get() = when (this) {
+        PixelAccent.Pink -> R.string.pixel_accent_pink
+        PixelAccent.Cyan -> R.string.pixel_accent_cyan
+        PixelAccent.Lime -> R.string.pixel_accent_lime
+        PixelAccent.Orange -> R.string.pixel_accent_orange
+        PixelAccent.Yellow -> R.string.pixel_accent_yellow
+        PixelAccent.Purple -> R.string.pixel_accent_purple
+        PixelAccent.Red -> R.string.pixel_accent_red
+        PixelAccent.Blue -> R.string.pixel_accent_blue
+    }
+
 private val MetroAccent.labelRes: Int
     get() = when (this) {
         MetroAccent.Lime -> R.string.metro_accent_lime
@@ -272,6 +285,13 @@ private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
         dimAmount = 0.45f,
         cardAlpha = 1f,
         shape = RoundedCornerShape(0.dp)
+    )
+    // Pixel is flat and solid: no blur, a plain dim, stair-step corners.
+    p.isPixel -> OverflowBackdropSpec(
+        blurRadius = 0.dp,
+        dimAmount = 0.4f,
+        cardAlpha = 1f,
+        shape = PixelShape(6.dp)
     )
     // Neo-Brutalism is flat and solid too: no blur, its usual corners and border.
     p.isNeoBrutalist -> OverflowBackdropSpec(
@@ -663,8 +683,12 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
 internal fun SectionLabel(text: String) {
     val p = LocalPalette.current
     Text(
-        text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        text = if (p.isNeoBrutalist || p.isPixel) text.uppercase() else text,
+        fontFamily = when {
+            p.isPixel -> PixelDisplayFont
+            p.isNeoBrutalist -> FontFamily.Monospace
+            else -> FontFamily.Default
+        },
         fontSize = 10.sp,
         fontWeight = FontWeight.ExtraBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -920,6 +944,58 @@ private fun ThemePage(
                                         tint = NeoBrutalistColors.Black,
                                         modifier = Modifier.size(16.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (vm.themeStyle == AppThemeStyle.Pixel) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_pixel_accent),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.text
+                    )
+                    // Eight saturated accents, four per row, as chunky pixel blocks.
+                    PixelAccent.entries.chunked(4).forEach { rowAccents ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowAccents.forEach { accent ->
+                                val accentSelected = accent == vm.pixelAccent
+                                val accentLabel = stringResource(accent.labelRes)
+                                val swatchShape = PixelShape(3.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(swatchShape)
+                                        .background(accent.color)
+                                        .border(
+                                            if (accentSelected) 3.dp else 2.dp,
+                                            if (accentSelected) p.text else p.border,
+                                            swatchShape
+                                        )
+                                        // Colour swatches have no text, so name them for TalkBack.
+                                        .semantics { contentDescription = accentLabel }
+                                        .selectable(
+                                            selected = accentSelected,
+                                            role = Role.RadioButton
+                                        ) { vm.setPixelAccent(accent) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (accentSelected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = contrastOn(accent.color),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1228,6 +1304,33 @@ private fun ThemeSwatch(
                     .clip(RoundedCornerShape(3.dp))
                     .background(NeoBrutalistColors.Yellow)
                     .border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(3.dp))
+            )
+        }
+        return
+    }
+    if (style == AppThemeStyle.Pixel) {
+        // A chunky tile in the style's own palette: thick outline, accent block.
+        val tile = PixelShape(3.dp)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(tile)
+                .background(palette.bg)
+                .border(2.dp, palette.border, tile)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .size(13.dp)
+                    .background(PixelColors.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(7.dp)
+                    .background(palette.text)
             )
         }
         return

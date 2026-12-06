@@ -256,6 +256,7 @@ fun statusColor(status: WatchStatus): Color {
             WatchStatus.Dropped -> NeoBrutalistColors.CoralRed
         }
     }
+    if (p.isPixel) return pixelStatusColor(status, p.isLight)
     return when (status) {
         WatchStatus.Watching -> p.primary
         WatchStatus.Completed -> p.success
@@ -316,6 +317,18 @@ fun Modifier.liquidGlass(
             borderWidth = if (withBorder) 2.5.dp else 0.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp
+        )
+    }
+
+    // Pixel: every card, chip, button and field becomes a pixel box with a
+    // hard shadow. A caller tint is the fill, so the primary CTA turns into
+    // a solid accent block with no extra code at the call site.
+    if (p.isPixel) {
+        val fill = (tint ?: p.card).let { if (it.alpha < 0.999f) it.compositeOver(p.bg) else it }
+        return@composed this.pixelBox(
+            fill = fill,
+            border = p.border,
+            shadow = p.border
         )
     }
 
@@ -407,6 +420,8 @@ fun Modifier.glassChrome(
 ): Modifier = composed {
     // Metro chrome is a flat solid bar: no border, no shadow, no glass.
     if (p.isMetro) return@composed this.background(p.surface)
+    // Pixel chrome is a thick pixel box on the surface colour.
+    if (p.isPixel) return@composed this.pixelBox(fill = p.surface, border = p.border, shadow = p.border)
     if (p.isNeoBrutalist) {
         return@composed this.neoBrutalist(
             backgroundColor = p.surface,
@@ -452,6 +467,17 @@ fun LiquidSheetHost(
             modifier = modifier
                 .fillMaxWidth()
                 .background(p.surface)
+        ) {
+            content()
+        }
+        return
+    }
+    if (p.isPixel) {
+        // Sheets and dialogs carry a big pixel box (6 dp step) on the surface.
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .pixelBox(fill = p.surface, border = p.border, shadow = p.border, step = 6.dp)
         ) {
             content()
         }
@@ -504,6 +530,10 @@ fun LiquidSheetHost(
  */
 @Composable
 fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
+    if (p.isPixel) {
+        PixelBackground(p, modifier)
+        return
+    }
     val gradient = p.gradient
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -673,6 +703,11 @@ fun SerieeSurface(
                 borderWidth = 2.5.dp,
                 shadowOffset = 4.dp,
                 cornerRadius = 8.dp
+            )
+            level > 0 && p.isPixel -> modifier.pixelBox(
+                fill = bg,
+                border = p.border,
+                shadow = p.border
             )
             level > 0 && p.isGlass -> modifier.liquidGlass(
                 shape = shape,
@@ -1060,7 +1095,7 @@ fun SegmentedTabs(
                 .drawBehind {
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    val corner = if (p.isMetro || p.isPixel) CornerRadius.Zero else CornerRadius(size.height / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
                         topLeft = Offset(left, 0f),
@@ -1216,7 +1251,7 @@ fun SegmentedIconTabs(
                 .drawBehind {
                     val tabWidth = size.width / icons.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    val corner = if (p.isMetro || p.isPixel) CornerRadius.Zero else CornerRadius(size.height / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
                         topLeft = Offset(left, 0f),
@@ -1604,6 +1639,17 @@ fun GradientProgressBar(
         )
         return
     }
+    if (p.isPixel) {
+        PixelProgressBar(
+            fraction = fraction,
+            fill = colors?.firstOrNull() ?: p.accent,
+            track = track,
+            border = p.border,
+            modifier = modifier,
+            height = height
+        )
+        return
+    }
     val clamped = fraction.coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
@@ -1680,6 +1726,33 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
                     style = MetroLabelStyle,
                     fontSize = 10.sp,
                     color = Color.White
+                )
+            }
+        }
+        return
+    }
+    if (p.isPixel) {
+        // A solid status block: fixed per-status colour, dark outline, pixel type.
+        val tagShape = PixelShape(2.dp)
+        val onTag = contrastOn(color)
+        Box(
+            modifier = modifier
+                .clip(tagShape)
+                .background(color)
+                .border(2.dp, p.border, tagShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (status == WatchStatus.Completed) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = onTag, modifier = Modifier.size(10.dp))
+                    Spacer(Modifier.width(3.dp))
+                }
+                Text(
+                    stringResource(status.labelRes).uppercase(),
+                    fontFamily = PixelDisplayFont,
+                    fontSize = 8.sp,
+                    color = onTag,
+                    maxLines = 1
                 )
             }
         }

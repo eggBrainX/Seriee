@@ -919,6 +919,25 @@ private fun LiquidAddOrb(
         }
         return
     }
+    if (p.isPixel) {
+        // A chunky pixel block: accent fill, dark outline, hard shadow.
+        Box(
+            modifier = Modifier
+                .testTag("fab_add_button")
+                .size(60.dp)
+                .pixelBox(fill = p.accent, border = p.border, shadow = p.border, step = 6.dp)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = stringResource(R.string.add),
+                tint = p.onAccent,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        return
+    }
     if (p.isMetro) {
         // A solid accent tile that tips away from the finger.
         val metroInteraction = remember { MutableInteractionSource() }
@@ -1318,7 +1337,7 @@ private fun SerieeNavBar(
                         val slotPx = (lerp(weights[i0] * unitPx, weights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
                         val heightPx = (size.height - 2 * padPx).coerceAtLeast(0f)
                         val radius = when {
-                            p.isMetro -> 0f
+                            p.isMetro || p.isPixel -> 0f
                             p.isNeoBrutalist -> 6.dp.toPx()
                             else -> heightPx / 2f
                         }
@@ -1455,8 +1474,16 @@ private fun SerieeNavBar(
                                     if (p.isMetro) label.lowercase() else label,
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist) 11.sp else 12.sp,
+                                    fontFamily = when {
+                                        p.isPixel -> PixelDisplayFont
+                                        p.isNeoBrutalist -> FontFamily.Monospace
+                                        else -> FontFamily.Default
+                                    },
+                                    fontSize = when {
+                                        p.isPixel -> 8.sp
+                                        p.isNeoBrutalist -> 11.sp
+                                        else -> 12.sp
+                                    },
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )

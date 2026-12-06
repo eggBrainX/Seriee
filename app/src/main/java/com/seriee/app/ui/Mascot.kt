@@ -220,7 +220,12 @@ private fun DrawScope.paw(lift: Float) {
  */
 @Composable
 fun SerieeMascot(modifier: Modifier = Modifier) {
-    FlatPeekingCat(modifier.size(190.dp))
+    if (LocalPalette.current.isPixel) {
+        // The Pixel style redraws Mungkis as a cell-by-cell sprite.
+        PixelMascotSprite(modifier.size(190.dp))
+    } else {
+        FlatPeekingCat(modifier.size(190.dp))
+    }
 }
 
 /* ---------- Public composable ---------- */
