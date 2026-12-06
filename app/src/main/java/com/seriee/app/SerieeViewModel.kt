@@ -24,6 +24,7 @@ import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
+import com.seriee.app.data.FabStyle
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.EpisodeDecrement
 import com.seriee.app.data.EpisodeIncrement
@@ -180,6 +181,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _startTab = mutableStateOf(repo.loadStartTab())
     val startTab: StartTab get() = _startTab.value
 
+    private val _fabStyle = mutableStateOf(repo.loadFabStyle())
+    val fabStyle: FabStyle get() = _fabStyle.value
+
     private val _hapticsEnabled = mutableStateOf(repo.loadHapticsEnabled())
     val hapticsEnabled: Boolean get() = _hapticsEnabled.value
 
@@ -201,6 +205,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (_startTab.value == value) return
         _startTab.value = value
         repo.saveStartTab(value)
+    }
+
+    fun setFabStyle(value: FabStyle) {
+        if (_fabStyle.value == value) return
+        _fabStyle.value = value
+        repo.saveFabStyle(value)
     }
 
     fun setHapticsEnabled(value: Boolean) {
