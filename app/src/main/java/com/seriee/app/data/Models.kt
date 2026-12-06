@@ -38,6 +38,21 @@ enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
     }
 }
 
+/** Which add (+) button the bottom bar shows; chosen in Look & Feel. */
+enum class FabStyle(@StringRes val labelRes: Int) {
+    Cat(R.string.fab_style_cat),
+    Classic(R.string.fab_style_classic),
+    Clapper(R.string.fab_style_clapper),
+    Spin(R.string.fab_style_spin),
+    Neon(R.string.fab_style_neon),
+    Coin(R.string.fab_style_coin);
+
+    companion object {
+        fun fromName(name: String?): FabStyle =
+            entries.firstOrNull { it.name == name } ?: Cat
+    }
+}
+
 /** How long the app may stay backgrounded before the biometric lock re-engages. */
 enum class AppLockTimeout(@StringRes val labelRes: Int, val millis: Long) {
     Immediately(R.string.app_lock_timeout_immediately, 0L),

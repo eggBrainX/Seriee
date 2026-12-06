@@ -724,7 +724,8 @@ fun SerieeApp(
                 ) + fadeOut(MotionTokens.standard())
             ) {
                 val addLabel = stringResource(R.string.add)
-                CatPlusButton(
+                SerieeAddButton(
+                    style = vm.fabStyle,
                     modifier = Modifier
                         .testTag("fab_add_button")
                         .size(64.dp)

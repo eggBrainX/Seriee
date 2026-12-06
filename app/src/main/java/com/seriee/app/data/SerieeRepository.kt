@@ -402,6 +402,12 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_START_TAB, tab.name).apply()
     }
 
+    fun loadFabStyle(): FabStyle = FabStyle.fromName(prefs.getString(KEY_FAB_STYLE, ""))
+
+    fun saveFabStyle(style: FabStyle) {
+        prefs.edit().putString(KEY_FAB_STYLE, style.name).apply()
+    }
+
     /** Last tab the user actually visited; the StartTab.LastUsed target. */
     fun loadLastTab(): Int = prefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
 
@@ -887,6 +893,7 @@ class SerieeRepository(context: Context) {
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_START_TAB = "seriee_start_tab"
+        const val KEY_FAB_STYLE = "seriee_fab_style"
         const val KEY_LAST_TAB = "seriee_last_tab"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
