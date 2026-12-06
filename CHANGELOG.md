@@ -8,6 +8,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Cyber theme**: a ninth look in Look & Feel — a neon terminal with a
+  void-black canvas, chamfered (cut-corner) panels, monospace type, a
+  graph-paper grid backdrop and one full-screen CRT pass (scanlines,
+  vignette, a one-shot boot sweep). Eight neon accents (Cyan, Matrix,
+  Magenta, Violet, Amber, Crimson, Lime, Azure) pair into duotone
+  gradients and are picked under the style grid; the light variant is a
+  printed-blueprint version with ink-dark accents and no glow. "Reduce
+  transparency" turns the glow and scanlines off while the shapes, type
+  and colours stay. The accent is part of shareable theme codes.
+
 - **Baseline Profile**: the app now ships a baseline profile covering its
   own classes and the Compose hot paths, so Android can compile them ahead
   of time at install instead of JIT-ing them on the first launches —
