@@ -104,7 +104,9 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
         )
     }
     LaunchedEffect(reduceMotion) {
-        if (!reduceMotion) {
+        if (reduceMotion) {
+            rotation.snapTo(0f)
+        } else {
             while (true) {
                 delay(3400)
                 spinOnce()
@@ -151,6 +153,9 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
         )
     }
     val glow by glowState
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) flash.snapTo(0f)
+    }
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
@@ -196,7 +201,9 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
         flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(reduceMotion) {
-        if (!reduceMotion) {
+        if (reduceMotion) {
+            flip.snapTo(0f)
+        } else {
             while (true) {
                 delay(5200)
                 flipOnce()
@@ -249,7 +256,9 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
         )
     }
     LaunchedEffect(reduceMotion) {
-        if (!reduceMotion) {
+        if (reduceMotion) {
+            clap.snapTo(-26f)
+        } else {
             while (true) {
                 delay(4300)
                 snapOnce()
