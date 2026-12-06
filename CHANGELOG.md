@@ -46,6 +46,15 @@ dialog is generated from the `changelog_*` strings in
   sun, moon) instead of text, the styles form a two-column grid instead
   of one long list, and the switches and display size below them are no
   longer buried under a long scroll.
+- **Look & Feel fits on one screen**: the style grid is now four
+  columns of vertical swatch-and-name cells instead of two, and the
+  toggle rows are tightened (slimmer padding, one-line subtitles), so
+  the whole popup — appearance, every style, all six switches and the
+  display-size slider — is visible at once on a typical phone instead
+  of the lower settings hiding below the fold. The style swatches are
+  also redrawn as rounded-square mini previews in one consistent set
+  (Custom gets an artist's-palette glyph), with the style names
+  centred under them.
 
 - **The background glow settles**: on glass themes the luminous background
   used to drift back and forth forever, keeping the GPU busy for as long
