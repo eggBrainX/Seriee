@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +107,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -210,6 +213,16 @@ fun SerieeThemeMenu(
         LocalConfiguration.current.screenHeightDp.dp * 0.88f
     ).coerceAtLeast(120.dp)
 
+    // Display-size preview state: while the slider is dragged, only the
+    // preview sample inside the page follows the thumb (see UiSizeRow);
+    // the ViewModel value — which rescales the whole app — is committed
+    // once, when the thumb is released. Reset on every open, so an
+    // interrupted drag never leaves a stale preview behind.
+    var previewPercent by remember { mutableStateOf(vm.uiScalePercent) }
+    LaunchedEffect(expanded) {
+        if (expanded) previewPercent = vm.uiScalePercent
+    }
+
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -228,7 +241,10 @@ fun SerieeThemeMenu(
             onCustomize = {
                 onDismiss()
                 onOpenStudio()
-            }
+            },
+            previewPercent = previewPercent,
+            onPreviewChange = { previewPercent = it },
+            onPreviewFinished = { vm.setUiScalePercent(previewPercent) }
         )
     }
 }
@@ -662,7 +678,10 @@ private fun ThemePage(
     systemDark: Boolean,
     maxHeight: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
-    onCustomize: () -> Unit
+    onCustomize: () -> Unit,
+    previewPercent: Int,
+    onPreviewChange: (Int) -> Unit,
+    onPreviewFinished: () -> Unit
 ) {
     val p = LocalPalette.current
     val custom = CustomThemeColors(
@@ -981,22 +1000,25 @@ private fun ThemePage(
             compact = true
         )
         UiSizeRow(
-            percent = vm.uiScalePercent,
-            onSelect = vm::setUiScalePercent
+            percent = previewPercent,
+            onSelect = onPreviewChange,
+            onFinished = onPreviewFinished
         )
     }
 }
 
 /**
- * Display-size slider: 85–125% in 5% steps. Every step writes through
- * to the ViewModel at once, and because MainActivity scales the whole
- * composition's density from that value, the interface — this popup
- * included — resizes live while the thumb is dragged.
+ * Display-size slider: 85–125% in 5% steps. While the thumb moves,
+ * [onSelect] only updates the preview percent: the sample card below
+ * the slider re-renders at that size, and nothing else re-measures.
+ * [onFinished] commits the value to the ViewModel on release, and the
+ * whole interface rescales once, from MainActivity's root density.
  */
 @Composable
 private fun UiSizeRow(
     percent: Int,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    onFinished: () -> Unit
 ) {
     val p = LocalPalette.current
     Column(
@@ -1030,6 +1052,7 @@ private fun UiSizeRow(
         Slider(
             value = percent.toFloat(),
             onValueChange = { onSelect(it.roundToInt()) },
+            onValueChangeFinished = onFinished,
             valueRange = 85f..125f,
             steps = 7,
             colors = if (p.isNeoBrutalist) {
@@ -1047,6 +1070,65 @@ private fun UiSizeRow(
             },
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(Modifier.height(8.dp))
+        // Live preview sample: a miniature card rendered at the preview
+        // density. The popup window runs on its own density — a
+        // provider around the DropdownMenu cannot reach its content —
+        // and scaling the whole page would resize the slider under the
+        // finger, so the preview lives in this fixed-size, clipped
+        // sample instead. Only this small subtree re-measures while
+        // the thumb moves.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.chip)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = baseDensity.density * (percent / 100f),
+                    fontScale = baseDensity.fontScale
+                )
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(width = 30.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(p.accentSoft)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_ui_size_preview),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.text,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(p.border)
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.6f)
+                                    .fillMaxHeight()
+                                    .background(p.accent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
