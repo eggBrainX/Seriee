@@ -74,7 +74,12 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
     val p = LocalPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val effectiveShape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else shape
-    val borderMod = if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, effectiveShape) else Modifier
+    val borderMod = when {
+        p.isNeoBrutalist -> Modifier.border(2.dp, p.border, effectiveShape)
+        // Cyber: a thin neon frame, so posters read as framed screens.
+        p.isCyber -> Modifier.border(1.dp, p.accent.copy(alpha = if (p.isLight) 0.8f else 0.45f), effectiveShape)
+        else -> Modifier
+    }
     if (url.isNotBlank()) {
         val model: Any? = remember(url) {
             when {

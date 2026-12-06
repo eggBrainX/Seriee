@@ -842,6 +842,18 @@
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Ubin datar, sudut persegi, huruf tipis, satu aksen</string>
+    <!-- Tema Cyber -->
+    <string name="theme_style_cyber">Cyber</string>
+    <string name="theme_style_cyber_desc">Terminal neon: hitam pekat, tepi menyala, huruf mono, garis pindai CRT</string>
+    <string name="theme_cyber_accent">Neon</string>
+    <string name="cyber_accent_cyan">Cyan</string>
+    <string name="cyber_accent_matrix">Matrix</string>
+    <string name="cyber_accent_magenta">Magenta</string>
+    <string name="cyber_accent_violet">Ungu</string>
+    <string name="cyber_accent_amber">Amber</string>
+    <string name="cyber_accent_crimson">Merah tua</string>
+    <string name="cyber_accent_lime">Lime</string>
+    <string name="cyber_accent_azure">Biru langit</string>
     <string name="theme_metro_accent">Aksen</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Hijau</string>

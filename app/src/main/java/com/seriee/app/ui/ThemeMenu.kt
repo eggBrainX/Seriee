@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -157,6 +158,19 @@ internal val gradientPresets = listOf(
 )
 
 /** Localised TalkBack name for each Metro accent swatch. */
+/** Localised TalkBack name for each Cyber neon accent swatch. */
+private val CyberAccent.labelRes: Int
+    get() = when (this) {
+        CyberAccent.Cyan -> R.string.cyber_accent_cyan
+        CyberAccent.Matrix -> R.string.cyber_accent_matrix
+        CyberAccent.Magenta -> R.string.cyber_accent_magenta
+        CyberAccent.Violet -> R.string.cyber_accent_violet
+        CyberAccent.Amber -> R.string.cyber_accent_amber
+        CyberAccent.Crimson -> R.string.cyber_accent_crimson
+        CyberAccent.Lime -> R.string.cyber_accent_lime
+        CyberAccent.Azure -> R.string.cyber_accent_azure
+    }
+
 private val MetroAccent.labelRes: Int
     get() = when (this) {
         MetroAccent.Lime -> R.string.metro_accent_lime
@@ -272,6 +286,13 @@ private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
         dimAmount = 0.45f,
         cardAlpha = 1f,
         shape = RoundedCornerShape(0.dp)
+    )
+    // Cyber is a solid console panel: no blur, a deep dim, chamfered corners.
+    p.isCyber -> OverflowBackdropSpec(
+        blurRadius = 0.dp,
+        dimAmount = 0.55f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(14.dp)
     )
     // Neo-Brutalism is flat and solid too: no blur, its usual corners and border.
     p.isNeoBrutalist -> OverflowBackdropSpec(
@@ -663,8 +684,8 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
 internal fun SectionLabel(text: String) {
     val p = LocalPalette.current
     Text(
-        text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        text = if (p.isNeoBrutalist || p.isCyber) text.uppercase() else text,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontSize = 10.sp,
         fontWeight = FontWeight.ExtraBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -920,6 +941,67 @@ private fun ThemePage(
                                         tint = NeoBrutalistColors.Black,
                                         modifier = Modifier.size(16.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (vm.themeStyle == AppThemeStyle.Cyber) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_cyber_accent),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.text
+                    )
+                    // Eight neons, four per row. Each swatch shows its duotone partner as a corner chip.
+                    CyberAccent.entries.chunked(4).forEach { rowAccents ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowAccents.forEach { accent ->
+                                val accentSelected = accent == vm.cyberAccent
+                                val accentLabel = stringResource(accent.labelRes)
+                                val swatchShape = CutCornerShape(
+                                    topStart = 8.dp,
+                                    topEnd = 0.dp,
+                                    bottomEnd = 8.dp,
+                                    bottomStart = 0.dp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(swatchShape)
+                                        .background(accent.color)
+                                        .then(
+                                            if (accentSelected) Modifier.border(2.dp, p.text, swatchShape) else Modifier
+                                        )
+                                        // Colour swatches have no text, so name them for TalkBack.
+                                        .semantics { contentDescription = accentLabel }
+                                        .selectable(
+                                            selected = accentSelected,
+                                            role = Role.RadioButton
+                                        ) { vm.setCyberAccent(accent) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .size(width = 12.dp, height = 4.dp)
+                                            .background(accent.pair)
+                                    )
+                                    if (accentSelected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = cyberContrastOn(accent.color),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1228,6 +1310,33 @@ private fun ThemeSwatch(
                     .clip(RoundedCornerShape(3.dp))
                     .background(NeoBrutalistColors.Yellow)
                     .border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(3.dp))
+            )
+        }
+        return
+    }
+    if (style == AppThemeStyle.Cyber) {
+        // A void tile with a chamfered neon edge, an accent rail and a duotone corner chip.
+        val tile = CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(tile)
+                .background(CyberColors.Void)
+                .border(1.dp, CyberColors.accent.copy(alpha = 0.9f), tile)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 7.dp, top = 6.dp)
+                    .size(width = 12.dp, height = 2.dp)
+                    .background(CyberColors.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .size(7.dp)
+                    .background(CyberColors.pair)
             )
         }
         return
