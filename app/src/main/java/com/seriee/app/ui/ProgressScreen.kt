@@ -512,6 +512,7 @@ fun ProgressScreen(
                             stringResource(R.string.no_shows)
                         },
                         hint = stringResource(R.string.empty_progress_hint),
+                        notFound = true,
                         modifier = Modifier.padding(top = 20.dp)
                     )
                 }
