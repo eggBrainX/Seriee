@@ -98,6 +98,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -695,13 +696,13 @@ private fun ThemePage(
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Two-column grid: the old full-width rows (swatch + name +
-            // description each) made this page so tall that the switches
-            // below were effectively hidden until a long scroll. A cell
+            // Four-column grid of vertical cells (swatch over name):
+            // even the two-column grid left this page tall enough that
+            // the switches below stayed hidden until a scroll. A cell
             // now carries swatch + name only; the selected style's
             // description sits under the grid, and its extra controls
             // (Metro accents, Neo tones, the Custom editor) open below.
-            AppThemeStyle.entries.chunked(2).forEach { rowStyles ->
+            AppThemeStyle.entries.chunked(4).forEach { rowStyles ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowStyles.forEach { style ->
                         val isSelected = style == vm.themeStyle
@@ -719,7 +720,7 @@ private fun ThemePage(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 70.dp)
                                 .clip(cellShape)
                                 .background(selectedBg)
                                 .border(
@@ -742,19 +743,20 @@ private fun ThemePage(
                                     // the colour/surface controls straight away.
                                     if (style == AppThemeStyle.Custom) onCustomize()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 ThemeSwatch(
                                     mode = vm.themeMode,
                                     style = style,
                                     systemDark = systemDark,
                                     custom = custom
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     stringResource(style.labelRes),
-                                    fontSize = 12.sp,
+                                    fontSize = 10.5.sp,
+                                    textAlign = TextAlign.Center,
                                     fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = when {
                                         p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
@@ -783,7 +785,7 @@ private fun ThemePage(
                             }
                         }
                     }
-                    if (rowStyles.size == 1) {
+                    repeat(4 - rowStyles.size) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
@@ -923,43 +925,49 @@ private fun ThemePage(
         HorizontalDivider(
             color = p.border,
             thickness = if (p.isNeoBrutalist) 2.dp else 1.dp,
-            modifier = Modifier.padding(top = 6.dp)
+            modifier = Modifier.padding(top = 2.dp)
         )
         SwitchRow(
             title = stringResource(R.string.theme_reduce_transparency),
             subtitle = stringResource(R.string.theme_reduce_transparency_desc),
             checked = vm.reduceTransparency,
-            onCheckedChange = vm::setReduceTransparency
+            onCheckedChange = vm::setReduceTransparency,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.settings_reduce_motion),
             subtitle = stringResource(R.string.settings_reduce_motion_desc),
             checked = vm.reduceMotion,
-            onCheckedChange = vm::setReduceMotion
+            onCheckedChange = vm::setReduceMotion,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.theme_battery_amoled),
             subtitle = stringResource(R.string.theme_battery_amoled_desc),
             checked = vm.batterySaverAmoled,
-            onCheckedChange = vm::setBatterySaverAmoled
+            onCheckedChange = vm::setBatterySaverAmoled,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.settings_hide_status_bar),
             subtitle = stringResource(R.string.settings_hide_status_bar_desc),
             checked = vm.hideStatusBar,
-            onCheckedChange = vm::setHideStatusBar
+            onCheckedChange = vm::setHideStatusBar,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.settings_hide_nav_bar),
             subtitle = stringResource(R.string.settings_hide_nav_bar_desc),
             checked = vm.hideNavigationBar,
-            onCheckedChange = vm::setHideNavigationBar
+            onCheckedChange = vm::setHideNavigationBar,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.settings_keep_screen_on),
             subtitle = stringResource(R.string.settings_keep_screen_on_desc),
             checked = vm.keepScreenOn,
-            onCheckedChange = vm::setKeepScreenOn
+            onCheckedChange = vm::setKeepScreenOn,
+            compact = true
         )
         UiSizeRow(
             percent = vm.uiScalePercent,
@@ -983,7 +991,7 @@ private fun UiSizeRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1004,7 +1012,9 @@ private fun UiSizeRow(
             stringResource(R.string.settings_ui_size_desc),
             fontSize = 10.sp,
             color = p.muted,
-            lineHeight = 14.sp
+            lineHeight = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Slider(
             value = percent.toFloat(),
@@ -1036,14 +1046,16 @@ internal fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     /** Set false when [onCheckedChange] must be invoked exactly once (e.g. it opens a prompt). */
-    switchHandlesClick: Boolean = true
+    switchHandlesClick: Boolean = true,
+    /** Tighter padding and a single-line subtitle; used where many rows must fit one screen. */
+    compact: Boolean = false
 ) {
     val p = LocalPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -1053,7 +1065,14 @@ internal fun SwitchRow(
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
                 color = p.text
             )
-            Text(subtitle, fontSize = 10.sp, color = p.muted, lineHeight = 14.sp)
+            Text(
+                subtitle,
+                fontSize = 10.sp,
+                color = p.muted,
+                lineHeight = 14.sp,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Spacer(Modifier.width(10.dp))
         Switch(
