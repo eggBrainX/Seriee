@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -93,6 +94,7 @@ private fun DrawScope.drawPlus(center: Offset, arm: Float, width: Float, color: 
 /** Dark badge with an amber ring; the plus spins a quarter turn per tap. */
 @Composable
 private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
     val spinOnce: suspend () -> Unit = {
@@ -101,10 +103,12 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
         )
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(3400)
-            spinOnce()
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) {
+            while (true) {
+                delay(3400)
+                spinOnce()
+            }
         }
     }
     Canvas(
@@ -114,7 +118,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch { spinOnce() }
+                if (!reduceMotion) scope.launch { spinOnce() }
                 onClick()
             }
     ) {
@@ -133,14 +137,20 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
 /** Black badge with a neon plus whose glow breathes while idle. */
 @Composable
 private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
     val t = rememberInfiniteTransition(label = "neonGlow")
-    val glow by t.animateFloat(
-        0.72f, 1f,
-        infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "glow"
-    )
+    val glowState = if (reduceMotion) {
+        remember { mutableStateOf(1f) }
+    } else {
+        t.animateFloat(
+            0.72f, 1f,
+            infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "glow"
+        )
+    }
+    val glow by glowState
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
@@ -148,7 +158,7 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch {
+                if (!reduceMotion) scope.launch {
                     flash.snapTo(1f)
                     flash.animateTo(0f, tween(450))
                 }
@@ -178,16 +188,19 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
 /** Gold coin with an embossed plus; flips once per tap. */
 @Composable
 private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flip = remember { Animatable(0f) }
     val flipOnce: suspend () -> Unit = {
         flip.snapTo(0f)
         flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5200)
-            flipOnce()
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) {
+            while (true) {
+                delay(5200)
+                flipOnce()
+            }
         }
     }
     Canvas(
@@ -201,7 +214,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch { flipOnce() }
+                if (!reduceMotion) scope.launch { flipOnce() }
                 onClick()
             }
     ) {
@@ -225,6 +238,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
 /** The app's clapperboard mark on a cream badge; the clapper snaps shut per tap. */
 @Composable
 private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val clap = remember { Animatable(-26f) }
     val snapOnce: suspend () -> Unit = {
@@ -234,10 +248,12 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
         )
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(4300)
-            snapOnce()
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) {
+            while (true) {
+                delay(4300)
+                snapOnce()
+            }
         }
     }
     Canvas(
@@ -247,7 +263,7 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                scope.launch { snapOnce() }
+                if (!reduceMotion) scope.launch { snapOnce() }
                 onClick()
             }
     ) {
