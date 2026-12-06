@@ -139,8 +139,9 @@ class PixelThemeTest {
         // tests cannot touch — so the step math it runs on is tested here.
         assertEquals(4f, pixelStepPx(4.dp, Size(96f, 96f), density), 0.001f)
         assertEquals(2f, pixelStepPx(2.dp, Size(96f, 96f), density), 0.001f)
-        // A 6 px box cannot fit a 4 px step twice: the step clamps to 1.5 px.
-        assertEquals(1.5f, pixelStepPx(4.dp, Size(6f, 6f), density), 0.001f)
+        // A 6 px box cannot fit a 4 px step twice: the step clamps to 6/4,
+        // then rounds to a whole pixel.
+        assertEquals(2f, pixelStepPx(4.dp, Size(6f, 6f), density), 0.001f)
         assertTrue(PixelShape(4.dp) is androidx.compose.ui.graphics.Shape)
     }
 
