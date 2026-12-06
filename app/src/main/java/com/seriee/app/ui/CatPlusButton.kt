@@ -85,6 +85,26 @@ fun CatPlusButton(
     onClick: () -> Unit = {}
 ) {
     val shapes = remember { Shapes() }
+    if (LocalReduceMotion.current) {
+        Canvas(
+            modifier = modifier
+                .aspectRatio(1f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+        ) {
+            val s = size.minDimension / 400f
+            scale(s, s, pivot = Offset.Zero) {
+                drawCat(
+                    sh = shapes, bob = 0f, tilt = 0f, blink = 1f, lookX = 0f, ear = 0f,
+                    pawL = 0f, pawR = 3f, plusScale = 1f, plusRot = 0f, twinkle = 0.5f
+                )
+            }
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     val t = rememberInfiniteTransition(label = "cat")
 
