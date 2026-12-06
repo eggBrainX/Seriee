@@ -197,9 +197,12 @@ fun SerieeThemeMenu(
 ) {
     val p = LocalPalette.current
     val systemDark = isSystemInDarkTheme()
+    // Tall enough for the whole Look & Feel page: the old 560 dp cap
+    // kept the lower settings below the fold no matter how compact the
+    // content got, so the cap rises together with the compact layout.
     val maxHeight = minOf(
-        560.dp,
-        LocalConfiguration.current.screenHeightDp.dp * 0.72f
+        720.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.88f
     ).coerceAtLeast(120.dp)
 
     DropdownMenu(
@@ -210,7 +213,7 @@ fun SerieeThemeMenu(
         tonalElevation = 0.dp,
         shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
         border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
-        modifier = Modifier.width(312.dp)
+        modifier = Modifier.width(336.dp)
     ) {
         ThemePage(
             vm = vm,
@@ -755,7 +758,7 @@ private fun ThemePage(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     stringResource(style.labelRes),
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     textAlign = TextAlign.Center,
                                     fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = when {
