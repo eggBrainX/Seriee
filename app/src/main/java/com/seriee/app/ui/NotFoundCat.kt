@@ -110,6 +110,19 @@ private class NotFoundTextAssets {
 fun NotFoundCat(modifier: Modifier = Modifier) {
     val shapes = remember { NotFoundShapes() }
     val text = remember { NotFoundTextAssets() }
+    if (LocalReduceMotion.current) {
+        Canvas(modifier = modifier.aspectRatio(1f)) {
+            val s = size.minDimension / 400f
+            scale(s, s, pivot = Offset.Zero) {
+                drawNotFoundCat(
+                    sh = shapes, text = text, sag = 0f, headTilt = 0f, blink = 1f,
+                    lookX = 0f, ear = 0f, pawL = 0f, pawR = 3f, xRot = 0f,
+                    pulse = 0f, tearT = 0f, tearAlpha = 0f
+                )
+            }
+        }
+        return
+    }
     val t = rememberInfiniteTransition(label = "notfound")
 
     // satu siklus 4 detik: mencari -> menggeleng -> diam
