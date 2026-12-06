@@ -46,6 +46,11 @@ dialog is generated from the `changelog_*` strings in
   sun, moon) instead of text, the styles form a two-column grid instead
   of one long list, and the switches and display size below them are no
   longer buried under a long scroll.
+- **The add button is now the cat**: the round + button in the bottom
+  bar is replaced by the app's cat as an animated button — it blinks,
+  looks around and twinkles while idle, and when tapped its paws
+  press down while the + spins a quarter turn. The button keeps one
+  fixed look in every theme.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the
   toggle rows are tightened (slimmer padding, one-line subtitles), so

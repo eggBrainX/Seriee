@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +112,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -722,7 +722,14 @@ fun SerieeApp(
                     animationSpec = MotionTokens.standard()
                 ) + fadeOut(MotionTokens.standard())
             ) {
-                LiquidAddOrb(
+                CatPlusButton(
+                    modifier = Modifier
+                        .testTag("fab_add_button")
+                        .size(64.dp)
+                        .semantics {
+                            contentDescription = stringResource(R.string.add)
+                            role = Role.Button
+                        },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingId = null
@@ -887,118 +894,6 @@ fun SerieeApp(
                 }
             )
         }
-    }
-}
-
-@Composable
-private fun LiquidAddOrb(
-    onClick: () -> Unit
-) {
-    val p = LocalPalette.current
-    if (p.isNeoBrutalist) {
-        NeoBrutalistBox(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp),
-            onClick = onClick,
-            role = Role.Button,
-            backgroundColor = NeoBrutalistColors.Yellow,
-            borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
-            borderWidth = 2.5.dp,
-            shadowOffset = 4.dp,
-            cornerRadius = 8.dp,
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = NeoBrutalistColors.Black,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    if (p.isMetro) {
-        // A solid accent tile that tips away from the finger.
-        val metroInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp)
-                .shadow(12.dp, RectangleShape)
-                .metroTilt(metroInteraction)
-                .background(p.accent)
-                .border(3.dp, p.bg, RectangleShape)
-                .clickable(
-                    interactionSource = metroInteraction,
-                    indication = null,
-                    onClick = onClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = p.onAccent,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
-        ),
-        label = "fabScale"
-    )
-    Box(
-        modifier = Modifier
-            .testTag("fab_add_button")
-            .size(60.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(16.dp, CircleShape)
-            .liquidGlass(
-                shape = CircleShape,
-                tint = p.primary.copy(alpha = if (p.isGlass) 0.92f else 1f),
-                blurRadius = 20.dp,
-                refractionHeight = 16.dp,
-                refractionAmount = 32.dp,
-                chromaticAberration = true,
-                elevated = true,
-                withHighlight = true,
-                withBorder = true
-            )
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
-                    )
-                ),
-                CircleShape
-            )
-            .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
-            tint = p.onAccent,
-            modifier = Modifier.size(26.dp)
-        )
     }
 }
 
