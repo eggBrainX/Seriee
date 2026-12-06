@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -31,12 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -113,35 +112,43 @@ class PixelShape(private val step: Dp = 4.dp) : Shape {
     }
 }
 
+/*
+ * Material 3 Shapes only accept CornerBasedShape, which the stair-step
+ * PixelShape is not — so the slots use the shape shim (RoundedCornerShape),
+ * which returns CutCornerShape while Pixel is active, the same pattern
+ * MetroShapes uses. The stair-step PixelShape itself stays on pixelBox,
+ * clip and border, where a plain Shape is accepted.
+ */
 val PixelShapes: Shapes = Shapes(
-    extraSmall = PixelShape(2.dp),
-    small = PixelShape(2.dp),
-    medium = PixelShape(4.dp),
-    large = PixelShape(6.dp),
-    extraLarge = PixelShape(6.dp)
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(2.dp),
+    medium = RoundedCornerShape(4.dp),
+    large = RoundedCornerShape(6.dp),
+    extraLarge = RoundedCornerShape(6.dp)
 )
 
 /*
  * Pixel fonts. Neither face ships real weights, so every FontWeight maps
- * to the single file with synthesis off — fake bold would smear the
- * pixels (the same trick MetroFontFamily uses for its weights).
+ * to the single file (the same trick MetroFontFamily uses for its weights).
+ * This Compose version's Font() has no synthesis parameter, so there is
+ * nothing to turn off — the single face is used as-is for every weight.
  */
 val PixelDisplayFont: FontFamily = FontFamily(
-    Font(R.font.press_start_2p, FontWeight.Light, synthesis = FontSynthesis.None),
-    Font(R.font.press_start_2p, FontWeight.Normal, synthesis = FontSynthesis.None),
-    Font(R.font.press_start_2p, FontWeight.Medium, synthesis = FontSynthesis.None),
-    Font(R.font.press_start_2p, FontWeight.SemiBold, synthesis = FontSynthesis.None),
-    Font(R.font.press_start_2p, FontWeight.Bold, synthesis = FontSynthesis.None),
-    Font(R.font.press_start_2p, FontWeight.ExtraBold, synthesis = FontSynthesis.None)
+    Font(R.font.press_start_2p, FontWeight.Light),
+    Font(R.font.press_start_2p, FontWeight.Normal),
+    Font(R.font.press_start_2p, FontWeight.Medium),
+    Font(R.font.press_start_2p, FontWeight.SemiBold),
+    Font(R.font.press_start_2p, FontWeight.Bold),
+    Font(R.font.press_start_2p, FontWeight.ExtraBold)
 )
 
 val PixelBodyFont: FontFamily = FontFamily(
-    Font(R.font.pixelify_sans, FontWeight.Light, synthesis = FontSynthesis.None),
-    Font(R.font.pixelify_sans, FontWeight.Normal, synthesis = FontSynthesis.None),
-    Font(R.font.pixelify_sans, FontWeight.Medium, synthesis = FontSynthesis.None),
-    Font(R.font.pixelify_sans, FontWeight.SemiBold, synthesis = FontSynthesis.None),
-    Font(R.font.pixelify_sans, FontWeight.Bold, synthesis = FontSynthesis.None),
-    Font(R.font.pixelify_sans, FontWeight.ExtraBold, synthesis = FontSynthesis.None)
+    Font(R.font.pixelify_sans, FontWeight.Light),
+    Font(R.font.pixelify_sans, FontWeight.Normal),
+    Font(R.font.pixelify_sans, FontWeight.Medium),
+    Font(R.font.pixelify_sans, FontWeight.SemiBold),
+    Font(R.font.pixelify_sans, FontWeight.Bold),
+    Font(R.font.pixelify_sans, FontWeight.ExtraBold)
 )
 
 /** Press Start 2P is wide: display styles shrink to ~0.68x with looser leading. */
