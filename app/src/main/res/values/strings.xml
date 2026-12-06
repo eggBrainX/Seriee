@@ -620,6 +620,7 @@
     <string name="settings_keep_screen_on_desc">Don\'t let the screen sleep while Seriee is open</string>
     <string name="settings_ui_size">Display size</string>
     <string name="settings_ui_size_desc">Scale the whole interface — icons, buttons, cards and text</string>
+    <string name="settings_ui_size_preview">Preview</string>
     <string name="start_tab_title">Start tab</string>
     <string name="start_tab_last_used">Last used</string>
     <string name="settings_haptics">Haptic feedback</string>

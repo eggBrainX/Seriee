@@ -66,6 +66,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The display-size slider drags smoothly**: every 5% step used to
+  write straight to the root density, so the whole app re-measured on
+  each step and the drag stuttered. A preview sample in the menu now
+  scales live while the thumb moves, and the whole interface
+  rescales once when the thumb is released.
 - **The notification permission waits until you are in the app**: the
   system dialog used to pop up over the splash screen, because the
   request only waited for the welcome slides — a state that is already

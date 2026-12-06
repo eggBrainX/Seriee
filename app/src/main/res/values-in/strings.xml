@@ -599,6 +599,7 @@
     <string name="settings_keep_screen_on_desc">Layar tidak tidur selama Seriee dibuka</string>
     <string name="settings_ui_size">Ukuran tampilan</string>
     <string name="settings_ui_size_desc">Skalakan seluruh antarmuka — ikon, tombol, kartu, dan teks</string>
+    <string name="settings_ui_size_preview">Pratinjau</string>
     <string name="start_tab_title">Tab awal</string>
     <string name="start_tab_last_used">Terakhir dipakai</string>
     <string name="settings_haptics">Getaran sentuh</string>
