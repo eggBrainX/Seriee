@@ -484,7 +484,7 @@ private val PixelDark: SeriePalette get() = basePalette(
     reminder = Color(0xFFFF9F43),
     star = Color(0xFFFFD93D),
     isPixel = true
-)
+).copy(onAccent = pixelOnAccent(PixelColors.accent))
 
 private val PixelLight: SeriePalette get() = basePalette(
     bg = Color(0xFFFFF1D0),
@@ -505,7 +505,7 @@ private val PixelLight: SeriePalette get() = basePalette(
     reminder = Color(0xFFFF7A1A),
     star = Color(0xFFF5A300),
     isPixel = true
-)
+).copy(onAccent = pixelOnAccent(PixelColors.accent))
 
 // ------------------------------------------------------------------ resolving
 

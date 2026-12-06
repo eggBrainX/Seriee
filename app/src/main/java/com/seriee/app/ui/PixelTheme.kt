@@ -92,13 +92,29 @@ object PixelState {
 }
 
 /**
+ * Max-contrast text on an accent fill. The shared contrastOn() flips to
+ * white below a 0.55 luminance, which reads under 4.5:1 on six of the eight
+ * Pixel accents — dark ink wins on all of them, but compute it so a future
+ * accent stays honest.
+ */
+internal fun pixelOnAccent(accent: Color): Color {
+    val dark = Color(0xFF0F172A)
+    return if (contrastRatio(accent, Color.White) > contrastRatio(accent, dark)) Color.White else dark
+}
+
+/** The stair-step size in px, clamped so tiny shapes keep a 1 px step. */
+internal fun pixelStepPx(step: Dp, size: Size, density: Density): Float {
+    val raw = with(density) { step.toPx() }
+    return round(minOf(raw, size.minDimension / 4f)).coerceAtLeast(1f)
+}
+
+/**
  * A stair-step corner: each corner climbs two pixel steps instead of
  * rounding. The step is clamped so tiny shapes keep at least a 1 px step.
  */
 class PixelShape(private val step: Dp = 4.dp) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val raw = with(density) { step.toPx() }
-        val s = round(minOf(raw, size.minDimension / 4f)).coerceAtLeast(1f)
+        val s = pixelStepPx(step, size, density)
         val w = size.width
         val h = size.height
         val path = Path().apply {

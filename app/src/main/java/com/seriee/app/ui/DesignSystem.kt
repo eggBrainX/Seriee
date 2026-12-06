@@ -1734,7 +1734,7 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
     if (p.isPixel) {
         // A solid status block: fixed per-status colour, dark outline, pixel type.
         val tagShape = PixelShape(2.dp)
-        val onTag = contrastOn(color)
+        val onTag = pixelOnAccent(color)
         Box(
             modifier = modifier
                 .clip(tagShape)

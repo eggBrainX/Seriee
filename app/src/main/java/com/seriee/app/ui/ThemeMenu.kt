@@ -888,7 +888,7 @@ private fun ThemePage(
                                         Icon(
                                             Icons.Filled.Check,
                                             contentDescription = null,
-                                            tint = contrastOn(accent.color),
+                                            tint = pixelOnAccent(accent.color),
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }

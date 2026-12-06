@@ -4,7 +4,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.material3.Typography
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -135,12 +134,14 @@ class PixelThemeTest {
     }
 
     @Test
-    fun `pixel shape draws a stair-stepped generic outline`() {
-        val outline = PixelShape(4.dp).createOutline(Size(96f, 96f), androidx.compose.ui.unit.LayoutDirection.Ltr, density)
-        assertTrue(outline is Outline.Generic)
-        // A tiny shape still gets a valid outline (the step clamps to 1 px).
-        val tiny = PixelShape(4.dp).createOutline(Size(6f, 6f), androidx.compose.ui.unit.LayoutDirection.Ltr, density)
-        assertTrue(tiny is Outline.Generic)
+    fun `pixel shape steps are two cells wide and clamp on tiny shapes`() {
+        // createOutline builds an android.graphics.Path, which plain JVM
+        // tests cannot touch — so the step math it runs on is tested here.
+        assertEquals(4f, pixelStepPx(4.dp, Size(96f, 96f), density), 0.001f)
+        assertEquals(2f, pixelStepPx(2.dp, Size(96f, 96f), density), 0.001f)
+        // A 6 px box cannot fit a 4 px step twice: the step clamps to 1.5 px.
+        assertEquals(1.5f, pixelStepPx(4.dp, Size(6f, 6f), density), 0.001f)
+        assertTrue(PixelShape(4.dp) is androidx.compose.ui.graphics.Shape)
     }
 
     @Test
