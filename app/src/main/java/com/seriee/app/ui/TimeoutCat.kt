@@ -123,6 +123,21 @@ private fun tri(c: Float, a: Float, peak: Float, b: Float): Float = when {
 fun TimeoutCat(modifier: Modifier = Modifier) {
     val shapes = remember { TimeoutShapes() }
     val text = remember { TimeoutTextAssets() }
+    if (LocalReduceMotion.current) {
+        Canvas(modifier = modifier.aspectRatio(1f)) {
+            val s = size.minDimension / 400f
+            scale(s, s, pivot = Offset.Zero) {
+                drawTimeoutCat(
+                    sh = shapes, text = text, nodY = 0f, nodR = 0f, droop = 1f,
+                    blink = 1f, ear = 0f, pawBob = 0f, browLift = 0f, txtPulse = 0f,
+                    tapL = 0f, tapR = 0f, w1 = 0.25f, w2 = 0.25f, w3 = 0.25f,
+                    xbScale = 1f, xbRot = 0f, exScale = 1f, flip = 0f,
+                    sandTopScale = 1f, sandBotScale = 0f, streamAlpha = 1f, minuteRot = 0f
+                )
+            }
+        }
+        return
+    }
     val t = rememberInfiniteTransition(label = "timeout")
 
     // satu siklus 5 detik: mengantuk -> kaget "timeout" -> mengetuk meja
