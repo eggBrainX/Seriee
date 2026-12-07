@@ -397,4 +397,45 @@ class WidgetDataTest {
         assertEquals(2, month.todayDay)
         assertEquals(setOf(5), month.airingDays)
     }
+
+    // ---------------------------------------------------------------
+    // App lock redaction (issue #102)
+    // ---------------------------------------------------------------
+
+    @Test
+    fun appLockEnabled_hidesItemsAndHistoryFromWidgets() {
+        val items = listOf(item("a"), item("b"))
+        val history = listOf(event("a", LocalDate.of(2026, 12, 2)))
+        assertTrue(WidgetData.visibleItems(items, appLockEnabled = true).isEmpty())
+        assertTrue(WidgetData.visibleHistory(history, appLockEnabled = true).isEmpty())
+    }
+
+    @Test
+    fun appLockDisabled_passesItemsAndHistoryThrough() {
+        val items = listOf(item("a"), item("b"))
+        val history = listOf(event("a", LocalDate.of(2026, 12, 2)))
+        assertEquals(items, WidgetData.visibleItems(items, appLockEnabled = false))
+        assertEquals(history, WidgetData.visibleHistory(history, appLockEnabled = false))
+    }
+
+    @Test
+    fun appLockEnabled_derivedWidgetContentCollapses() {
+        val items = listOf(item("a", currentEp = 3, updatedAt = now))
+        val history = listOf(
+            event("a", LocalDate.of(2026, 12, 2)),
+            event("a", LocalDate.of(2026, 12, 1)),
+        )
+        // Sanity: unlocked, the same data produces real widget content.
+        assertEquals("a", WidgetData.continueWatching(items, history)?.id)
+        assertEquals(2, WidgetData.weeklyStats(items, history, now, streakDays = 2, zone = zone).streakDays)
+
+        val lockedItems = WidgetData.visibleItems(items, appLockEnabled = true)
+        val lockedHistory = WidgetData.visibleHistory(history, appLockEnabled = true)
+        assertNull(WidgetData.continueWatching(lockedItems, lockedHistory))
+        assertTrue(WidgetData.posterWall(lockedItems, lockedHistory).isEmpty())
+        assertNull(WidgetData.onThisDay(lockedItems, lockedHistory, now, zone))
+        val stats = WidgetData.weeklyStats(lockedItems, lockedHistory, now, streakDays = 0, zone = zone)
+        assertEquals(0, stats.totalEpisodes)
+        assertEquals(0, stats.streakDays)
+    }
 }

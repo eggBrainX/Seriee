@@ -175,6 +175,11 @@ dialog is generated from the `changelog_*` strings in
   Keystore; keys saved by older versions are migrated automatically on
   first launch, and a device whose Keystore is unavailable keeps using
   the existing store so no keys are lost.
+- **Widgets respect the app lock**: the home-screen widgets sit outside
+  the biometric lock, so they used to keep showing your titles, posters
+  and progress to anyone holding the phone. While the app lock is on,
+  widgets now receive no library content at all and show their neutral
+  empty states instead; turning the lock off brings them back.
 - **The Calendar no longer piles up the past**: elapsed airing and
   release dates used to stay listed in the Calendar tab forever, so it
   grew longer and longer with dates that had already gone by. Only
