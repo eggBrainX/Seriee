@@ -16,6 +16,7 @@ import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.MetroState
 import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.NeoTone
+import okhttp3.OkHttpClient
 import kotlin.system.exitProcess
 
 class SerieeApplication : Application(), ImageLoaderFactory {
@@ -51,6 +52,14 @@ class SerieeApplication : Application(), ImageLoaderFactory {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
                     .maxSizeBytes(150L * 1024 * 1024)
+                    .build()
+            }
+            .callFactory {
+                // Coil's fetcher does not enforce the network security
+                // config, so the loader's client refuses cleartext
+                // poster URLs itself (see HttpsOnlyInterceptor).
+                OkHttpClient.Builder()
+                    .addNetworkInterceptor(HttpsOnlyInterceptor)
                     .build()
             }
             .respectCacheHeaders(false)

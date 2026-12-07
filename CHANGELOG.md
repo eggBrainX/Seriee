@@ -88,6 +88,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Poster images now only load over HTTPS**: image loading enforces
+  the same no-cleartext rule the rest of the app already follows, so a
+  poster link that still points at plain HTTP — typed in by hand or
+  arriving through an import — no longer loads in the clear and simply
+  stays blank. Local posters and HTTPS posters are unaffected.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
