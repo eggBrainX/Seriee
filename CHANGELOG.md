@@ -164,6 +164,10 @@ dialog is generated from the `changelog_*` strings in
   poster link that still points at plain HTTP — typed in by hand or
   arriving through an import — no longer loads in the clear and simply
   stays blank. Local posters and HTTPS posters are unaffected.
+- **Restored backups are depth-checked before parsing**: a backup file
+  crafted with absurdly deep JSON nesting is now rejected as invalid
+  by a quick pre-scan instead of driving the JSON parser into the
+  ground. Normal backups are completely unaffected.
 - **Restored themes no longer trust a foreign background path**: a
   backup's custom-theme image is kept only when the backup actually
   bundled the image file, re-rooted under this device's theme folder;

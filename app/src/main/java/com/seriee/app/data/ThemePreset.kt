@@ -71,6 +71,10 @@ data class CustomThemeExtras(
         fun fromJson(raw: String?): CustomThemeExtras {
             if (raw.isNullOrBlank()) return CustomThemeExtras()
             return runCatching {
+                // theme_extras.json rides in the same untrusted backup
+                // archive as backup.json; cap its nesting before the
+                // recursive org.json parse, exactly as parseBackupJson does.
+                requireJsonDepthWithinCap(raw)
                 val o = org.json.JSONObject(raw)
                 fun color(key: String): Long? =
                     if (o.has(key)) o.getLong(key) and 0xFFFFFFFFL else null
