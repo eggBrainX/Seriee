@@ -88,6 +88,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
