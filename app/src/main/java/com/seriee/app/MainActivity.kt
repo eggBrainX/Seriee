@@ -130,6 +130,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // App lock privacy: while the biometric app lock is on, hold
+            // FLAG_SECURE so the recents thumbnail is blanked and
+            // screenshots / screen recording are blocked — the lock gate
+            // is only an in-window overlay, and without this flag the
+            // snapshot Android captures for recents still shows the
+            // library. The flag follows the lock switch itself (no
+            // separate setting) and updates live when it is toggled.
+            LaunchedEffect(vm.appLockEnabled) {
+                if (vm.appLockEnabled) {
+                    this@MainActivity.window.addFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                }
+            }
+
             SerieeTheme(
                 mode = vm.themeMode,
                 style = vm.themeStyle,
