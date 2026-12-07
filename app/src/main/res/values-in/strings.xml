@@ -416,6 +416,23 @@
     <string name="backup_reminder_desc">Anda baru saja menambah atau mengimpor judul. Simpan file JSON agar data tetap aman.</string>
     <string name="backup_now">Cadangkan sekarang</string>
 
+    <!-- Pemulihan pustaka (data tersimpan yang rusak) -->
+    <string name="library_issue_title">Masalah data pustaka</string>
+    <string name="library_issue_desc_unrecoverable">Pustaka tersimpan Anda tidak dapat dibaca. Data asli disimpan terpisah — pulihkan atau ekspor agar tidak hilang.</string>
+    <string name="library_issue_desc_partial">%1$d entri tersimpan tidak dapat dibaca dan dilewati. Data asli disimpan terpisah untuk pemulihan.</string>
+    <string name="library_issue_desc_kept">Salinan data pustaka yang rusak disimpan terpisah. Pulihkan, ekspor, atau buang salinan tersebut.</string>
+    <string name="library_issue_action">Pulihkan</string>
+    <string name="library_recovery_title">Pulihkan data pustaka</string>
+    <string name="library_recovery_restore">Pulihkan data tersimpan</string>
+    <string name="library_recovery_restored">%1$d entri dipulihkan</string>
+    <string name="library_recovery_restore_failed">Tidak ada yang dapat dipulihkan dari salinan tersimpan</string>
+    <string name="library_recovery_export">Ekspor salinan mentah</string>
+    <string name="library_recovery_exported">Salinan mentah diekspor</string>
+    <string name="library_recovery_export_failed">Tidak dapat mengekspor salinan mentah</string>
+    <string name="library_recovery_discard">Buang salinan</string>
+    <string name="library_recovery_discard_confirm_title">Buang salinan tersimpan?</string>
+    <string name="library_recovery_discard_confirm_desc">Ini akan menghapus secara permanen salinan data pustaka rusak yang disimpan terpisah. Tindakan ini tidak dapat dibatalkan.</string>
+
     <!-- Penanganan crash / overlay debug -->
     <string name="crash_dialog_title">Terjadi Kesalahan</string>
     <string name="crash_dialog_subtitle">Seriee menangkap kesalahan tak terduga agar tidak force close. Data pustaka Anda tetap aman.</string>

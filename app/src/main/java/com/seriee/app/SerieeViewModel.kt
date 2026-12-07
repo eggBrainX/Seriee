@@ -37,6 +37,7 @@ import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.BackupArchiveException
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.MediaItem
@@ -126,6 +127,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     // In-app update check (GitHub Releases). Non-null [updateInfo] shows the dialog.
     private val _updateInfo = mutableStateOf<UpdateInfo?>(null)
     val updateInfo: UpdateInfo? get() = _updateInfo.value
+
+    // Library load health (issue #88): non-null while a damaged stored
+    // library awaits restore, export or discard; drives the recovery banner.
+    private val _libraryLoadIssue = mutableStateOf<LibraryLoadIssue?>(null)
+    val libraryLoadIssue: LibraryLoadIssue? get() = _libraryLoadIssue.value
     private var updateCheckRunning = false
     private val _reduceTransparency = mutableStateOf(repo.loadReduceTransparency())
     val reduceTransparency: Boolean get() = _reduceTransparency.value
@@ -380,6 +386,48 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Recovery for a damaged stored library (issue #88): re-reads the
+     * quarantined payload with the lenient decoder and merges whatever could
+     * be salvaged back into the library. Entries already in the library win
+     * (they are newer); the quarantine is cleared only when at least one
+     * entry came back. [onResult] receives how many entries were restored.
+     */
+    fun restoreFromQuarantine(onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val recovered = withContext(Dispatchers.IO) { repo.recoverQuarantinedItems() }
+            val missing = recovered.filter { entry -> items.none { it.id == entry.id } }
+            if (missing.isEmpty()) {
+                onResult(0)
+                return@launch
+            }
+            // Commit first: the save's overwrite boundary would otherwise
+            // preserve the still-damaged payload again after the slot clears.
+            commit(items + missing)
+            repo.discardQuarantinedData()
+            _libraryLoadIssue.value = null
+            onResult(missing.size)
+        }
+    }
+
+    /** Throws the quarantined payload away; the UI asks for confirmation first. */
+    fun discardQuarantinedData() {
+        repo.discardQuarantinedData()
+        _libraryLoadIssue.value = repo.loadIssue()
+    }
+
+    /** Writes the raw quarantined payload to [uri] so the user keeps a copy. */
+    fun exportQuarantinedData(context: Context, uri: Uri): Result<Unit> {
+        return runCatching {
+            val raw = repo.quarantinedData()
+                ?: error(getApplication<Application>().getString(R.string.error_open_output))
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(raw.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+        }
+    }
+
+    /**
      * Re-reads storage after the widget changed it. Runs on a background
      * thread (it used to parse the whole library on the main thread on every
      * resume) and is dropped if the user edited anything while it was reading.
@@ -394,11 +442,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     history = repo.loadHistory(),
                     streakDays = repo.loadStreakDays(),
                     bestStreak = repo.loadBestStreak(),
-                    watchDays = repo.loadWatchDays()
+                    watchDays = repo.loadWatchDays(),
+                    loadIssue = repo.loadIssue()
                 )
             }
             if (startedAt != stateVersion) return@launch
             if (snapshot.items != items) items = snapshot.items
+            if (snapshot.loadIssue != _libraryLoadIssue.value) {
+                _libraryLoadIssue.value = snapshot.loadIssue
+            }
             if (snapshot.history != history) history = snapshot.history
             if (snapshot.streakDays != _streakDays.value) _streakDays.value = snapshot.streakDays
             if (snapshot.bestStreak != _bestStreak.value) _bestStreak.value = snapshot.bestStreak
@@ -411,7 +463,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val history: List<WatchEvent>,
         val streakDays: Int,
         val bestStreak: Int,
-        val watchDays: Set<String>
+        val watchDays: Set<String>,
+        val loadIssue: LibraryLoadIssue?
     )
 
     /** Forces queued writes to storage; call when the app leaves the foreground. */
@@ -442,6 +495,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
             itemsState.value = storedItems
             historyState.value = storedHistory
+            _libraryLoadIssue.value = repo.loadIssue()
             isLoaded = true
             onDataLoaded(app, storedItems)
         }

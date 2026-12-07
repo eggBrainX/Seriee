@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +87,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -122,6 +124,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
@@ -157,6 +160,7 @@ fun SerieeApp(
     var showThemeStudio by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showLibraryRecovery by rememberSaveable { mutableStateOf(false) }
     var showDebugOverlay by rememberSaveable { mutableStateOf(false) }
     var fabVisible by remember { mutableStateOf(true) }
     // Scroll-aware chrome: the top bar hides on scroll down (and returns on
@@ -206,6 +210,7 @@ fun SerieeApp(
             showThemeStudio = false
             showImport = false
             showNotifications = false
+            showLibraryRecovery = false
         }
     }
     // F2: run the daily automatic backup check once per app start.
@@ -222,6 +227,18 @@ fun SerieeApp(
                 onFailure = { err ->
                     context.getString(R.string.backup_failed, err.localizedMessage ?: "error")
                 }
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+    // Issue #88 recovery: export of the raw quarantined library payload.
+    val corruptExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val msg = vm.exportQuarantinedData(context, uri).fold(
+                onSuccess = { context.getString(R.string.library_recovery_exported) },
+                onFailure = { context.getString(R.string.library_recovery_export_failed) }
             )
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
@@ -600,7 +617,14 @@ fun SerieeApp(
                 }
             )
 
-            if (vm.showBackupReminder) {
+            val loadIssue = vm.libraryLoadIssue
+            if (loadIssue != null) {
+                LibraryIssueBanner(
+                    issue = loadIssue,
+                    topPadding = statusBarTop + 76.dp,
+                    onRecover = { showLibraryRecovery = true }
+                )
+            } else if (vm.showBackupReminder) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -826,6 +850,14 @@ fun SerieeApp(
         )
     }
 
+    if (showLibraryRecovery && !appLocked) {
+        LibraryRecoveryDialog(
+            vm = vm,
+            onDismiss = { showLibraryRecovery = false },
+            onExport = { corruptExportLauncher.launch("seriee-damaged-library.json") }
+        )
+    }
+
     if (showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
@@ -1000,6 +1032,153 @@ private fun LiquidAddOrb(
             modifier = Modifier.size(26.dp)
         )
     }
+}
+
+/** Issue #88: description line shared by the recovery banner and dialog. */
+@Composable
+private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
+    issue?.unrecoverable == true -> stringResource(R.string.library_issue_desc_unrecoverable)
+    (issue?.skippedEntries ?: 0) > 0 ->
+        stringResource(R.string.library_issue_desc_partial, issue?.skippedEntries ?: 0)
+    else -> stringResource(R.string.library_issue_desc_kept)
+}
+
+/**
+ * Issue #88: persistent warning shown while a damaged stored library awaits
+ * recovery. It has no dismiss button on purpose — it clears only when the
+ * quarantined payload is restored, or discarded after confirmation.
+ */
+@Composable
+private fun LibraryIssueBanner(
+    issue: LibraryLoadIssue,
+    topPadding: Dp,
+    onRecover: () -> Unit
+) {
+    val p = LocalPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topPadding, start = 16.dp, end = 16.dp)
+            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+            .background(p.card)
+            .then(
+                if (p.isNeoBrutalist) {
+                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                } else Modifier
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            Icons.Filled.WarningAmber,
+            contentDescription = null,
+            tint = p.accent,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.library_issue_title),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Text(
+                libraryIssueDescription(issue),
+                fontSize = 11.sp,
+                color = p.muted,
+                lineHeight = 14.sp
+            )
+        }
+        Button(
+            onClick = onRecover,
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = p.accent,
+                contentColor = p.onAccent
+            )
+        ) {
+            Text(
+                stringResource(R.string.library_issue_action),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+
+/** Issue #88: restore / export / discard actions for the quarantined payload. */
+@Composable
+private fun LibraryRecoveryDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit,
+    onExport: () -> Unit
+) {
+    val context = LocalContext.current
+    var confirmDiscard by remember { mutableStateOf(false) }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.library_recovery_discard_confirm_title)) },
+            text = { Text(stringResource(R.string.library_recovery_discard_confirm_desc)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.discardQuarantinedData()
+                    confirmDiscard = false
+                    onDismiss()
+                }) {
+                    Text(stringResource(R.string.discard))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.library_recovery_title)) },
+        text = {
+            Column {
+                Text(
+                    libraryIssueDescription(vm.libraryLoadIssue),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onExport) {
+                    Text(stringResource(R.string.library_recovery_export))
+                }
+                TextButton(onClick = { confirmDiscard = true }) {
+                    Text(stringResource(R.string.library_recovery_discard))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                vm.restoreFromQuarantine { restored ->
+                    val msg = if (restored > 0) {
+                        context.getString(R.string.library_recovery_restored, restored)
+                    } else {
+                        context.getString(R.string.library_recovery_restore_failed)
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    if (restored > 0) onDismiss()
+                }
+            }) {
+                Text(stringResource(R.string.library_recovery_restore))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 /** Update offer: the GitHub release notes (changelog) with a download action. */
