@@ -175,6 +175,11 @@ dialog is generated from the `changelog_*` strings in
   Keystore; keys saved by older versions are migrated automatically on
   first launch, and a device whose Keystore is unavailable keeps using
   the existing store so no keys are lost.
+- **Widgets respect the app lock**: the home-screen widgets sit outside
+  the biometric lock, so they used to keep showing your titles, posters
+  and progress to anyone holding the phone. While the app lock is on,
+  widgets now receive no library content at all and show their neutral
+  empty states instead; turning the lock off brings them back.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
