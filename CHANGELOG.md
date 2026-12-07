@@ -88,6 +88,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Restored themes no longer trust a foreign background path**: a
+  backup's custom-theme image is kept only when the backup actually
+  bundled the image file, re-rooted under this device's theme folder;
+  otherwise the image is dropped instead of pointing the app at the
+  other device's absolute path. The background picture is also decoded
+  with bounds now, so a very large image file can no longer be loaded
+  into memory at full size.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

@@ -1496,14 +1496,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             val imported = prepared.parsed.payload.items
                             if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
-                            val extras = staged.extrasJson?.let { raw ->
-                                val parsedExtras = CustomThemeExtras.fromJson(raw)
-                                parsedExtras.imagePath?.let { old ->
-                                    val f = java.io.File(app.filesDir, "theme/" + java.io.File(old).name)
-                                    if (f.exists()) parsedExtras.copy(imagePath = f.absolutePath) else parsedExtras
-                                } ?: parsedExtras
-                            }
-
                             val finalItems = if (replace) {
                                 imported
                             } else {
@@ -1520,6 +1512,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 throw IllegalStateException(app.getString(R.string.error_read_backup), error)
                             }
                             try {
+                                // The bundled files are in place only now, so the
+                                // theme extras' background image is resolved here:
+                                // withRestoredImagePath keeps it only when the
+                                // backup actually restored the bundled file, and
+                                // drops the making device's absolute path otherwise.
+                                val extras = staged.extrasJson?.let { raw ->
+                                    CustomThemeExtras.fromJson(raw)
+                                        .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
+                                }
                                 commit(finalItems)
                                 val restoredHistory = if (replace) {
                                     WatchHistoryRules.trim(prepared.parsed.payload.history ?: emptyList())
