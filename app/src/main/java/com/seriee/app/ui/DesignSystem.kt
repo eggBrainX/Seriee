@@ -1547,7 +1547,8 @@ fun EmptyState(
     ctaLabel: String? = null,
     onCta: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    mascot: Boolean = false
+    mascot: Boolean = false,
+    notFound: Boolean = false
 ) {
     val p = LocalPalette.current
     Column(
@@ -1558,7 +1559,9 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (p.isNeoBrutalist) {
-            if (mascot) {
+            if (notFound) {
+                NotFoundCat(Modifier.size(170.dp))
+            } else if (mascot) {
                 SerieeMascot()
             } else {
                 Box(
@@ -1605,7 +1608,9 @@ fun EmptyState(
             }
             return
         }
-        if (mascot) {
+        if (notFound) {
+            NotFoundCat(Modifier.size(170.dp))
+        } else if (mascot) {
             SerieeMascot()
         } else {
             Box(

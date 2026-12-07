@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +28,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -110,17 +113,36 @@ fun DiscoverScreen(
                 }
             } else if (failed && results.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        TimeoutCat(Modifier.size(170.dp))
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             stringResource(R.string.discover_load_failed),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = p.text
+                            color = p.text,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onRefresh) {
                             Text(stringResource(R.string.discover_retry), color = p.text)
                         }
                     }
+                }
+            } else if (results.isEmpty()) {
+                // Successful load with zero results: say so explicitly
+                // instead of leaving a blank area under the header (issue #91).
+                item {
+                    EmptyState(
+                        icon = Icons.Filled.SearchOff,
+                        title = stringResource(R.string.discover_empty_title),
+                        hint = stringResource(R.string.discover_empty_hint),
+                        ctaLabel = stringResource(R.string.discover_retry),
+                        onCta = onRefresh,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
                 }
             }
             items(results, key = { "disc-${it.source}-${it.sourceId}" }) { r ->

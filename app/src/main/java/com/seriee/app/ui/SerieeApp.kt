@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +113,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -232,6 +233,20 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // Issue #110: after process death, rememberSaveable revives `tab` (and
+    // the pager's own saved page) from the moment the process died, so the
+    // vm.initialTabIndex() initializer above never runs and a configured
+    // fixed start tab loses to the restored page. The ViewModel survives
+    // configuration changes but not process death, so its one-shot override
+    // fires exactly here — once per process start — and jumps the pager to
+    // the fixed start tab before the restored page settles. LastUsed consumes
+    // the shot too and keeps the restored page, as before.
+    LaunchedEffect(Unit) {
+        vm.consumeColdStartPage(tab)?.let { page ->
+            tab = page
+            pagerState.scrollToPage(page)
+        }
+    }
     // Keep the "last used" start-tab target current.
     LaunchedEffect(tab) { vm.noteTabVisited(tab) }
     val scope = rememberCoroutineScope()
@@ -723,7 +738,16 @@ fun SerieeApp(
                     animationSpec = MotionTokens.standard()
                 ) + fadeOut(MotionTokens.standard())
             ) {
-                LiquidAddOrb(
+                val addLabel = stringResource(R.string.add)
+                SerieeAddButton(
+                    style = vm.fabStyle,
+                    modifier = Modifier
+                        .testTag("fab_add_button")
+                        .size(64.dp)
+                        .semantics {
+                            contentDescription = addLabel
+                            role = Role.Button
+                        },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingId = null
@@ -891,152 +915,6 @@ fun SerieeApp(
                 }
             )
         }
-    }
-}
-
-@Composable
-private fun LiquidAddOrb(
-    onClick: () -> Unit
-) {
-    val p = LocalPalette.current
-    if (p.isNeoBrutalist) {
-        NeoBrutalistBox(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp),
-            onClick = onClick,
-            role = Role.Button,
-            backgroundColor = NeoBrutalistColors.Yellow,
-            borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
-            borderWidth = 2.5.dp,
-            shadowOffset = 4.dp,
-            cornerRadius = 8.dp,
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = NeoBrutalistColors.Black,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    if (p.isCyber) {
-        // A chamfered neon slab: solid accent fill, bright edge, halo.
-        val cyberInteraction = remember { MutableInteractionSource() }
-        val cyberPressed by cyberInteraction.collectIsPressedAsState()
-        val cyberScale by animateFloatAsState(
-            targetValue = if (cyberPressed) 0.92f else 1f,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
-            label = "cyberFabScale"
-        )
-        Box(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp)
-                .graphicsLayer {
-                    scaleX = cyberScale
-                    scaleY = cyberScale
-                }
-                .cyberPanel(p, RoundedCornerShape(20.dp), p.accent, elevated = true)
-                .clickable(
-                    interactionSource = cyberInteraction,
-                    indication = null,
-                    onClick = onClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = p.onAccent,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    if (p.isMetro) {
-        // A solid accent tile that tips away from the finger.
-        val metroInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp)
-                .shadow(12.dp, RectangleShape)
-                .metroTilt(metroInteraction)
-                .background(p.accent)
-                .border(3.dp, p.bg, RectangleShape)
-                .clickable(
-                    interactionSource = metroInteraction,
-                    indication = null,
-                    onClick = onClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = p.onAccent,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
-        ),
-        label = "fabScale"
-    )
-    Box(
-        modifier = Modifier
-            .testTag("fab_add_button")
-            .size(60.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(16.dp, CircleShape)
-            .liquidGlass(
-                shape = CircleShape,
-                tint = p.primary.copy(alpha = if (p.isGlass) 0.92f else 1f),
-                blurRadius = 20.dp,
-                refractionHeight = 16.dp,
-                refractionAmount = 32.dp,
-                chromaticAberration = true,
-                elevated = true,
-                withHighlight = true,
-                withBorder = true
-            )
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
-                    )
-                ),
-                CircleShape
-            )
-            .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
-            tint = p.onAccent,
-            modifier = Modifier.size(26.dp)
-        )
     }
 }
 
@@ -1608,12 +1486,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            Icon(
-                painterResource(R.drawable.ic_seriee_mark),
-                contentDescription = null,
-                tint = p.text,
-                modifier = Modifier.size(84.dp)
-            )
+            LockedCat(Modifier.size(190.dp))
             Spacer(Modifier.height(16.dp))
             Text(
                 "Seriee",

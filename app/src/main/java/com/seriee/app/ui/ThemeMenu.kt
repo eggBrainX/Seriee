@@ -125,6 +125,7 @@ import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
+import com.seriee.app.data.FabStyle
 import kotlinx.coroutines.launch
 
 private enum class MenuPage { Root, Language, Experiments, StartTab }
@@ -223,8 +224,8 @@ fun SerieeThemeMenu(
     // kept the lower settings below the fold no matter how compact the
     // content got, so the cap rises together with the compact layout.
     val maxHeight = minOf(
-        720.dp,
-        LocalConfiguration.current.screenHeightDp.dp * 0.88f
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
     ).coerceAtLeast(120.dp)
 
     // Display-size preview state: while the slider is dragged, only the
@@ -1086,6 +1087,96 @@ private fun ThemePage(
             onSelect = onPreviewChange,
             onFinished = onPreviewFinished
         )
+        FabStyleRow(
+            selected = vm.fabStyle,
+            onSelect = vm::setFabStyle
+        )
+    }
+}
+
+/**
+ * Add-button picker: one live preview per [FabStyle] — each preview is
+ * the real button at small size, so tapping one plays its tap
+ * animation and selects it in the same gesture.
+ */
+@Composable
+private fun FabStyleRow(
+    selected: FabStyle,
+    onSelect: (FabStyle) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_fab_style),
+                fontSize = 13.sp,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                color = p.text
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(selected.labelRes),
+                fontSize = 11.sp,
+                color = p.muted
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            FabStyle.entries.forEach { style ->
+                FabPreviewCell(
+                    style = style,
+                    selected = style == selected,
+                    onSelect = { onSelect(style) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FabPreviewCell(
+    style: FabStyle,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .size(52.dp)
+            .background(
+                if (selected) p.accentSoft else Color.Transparent,
+                RoundedCornerShape(14.dp)
+            )
+            .then(
+                if (selected) Modifier.border(2.dp, p.accent, RoundedCornerShape(14.dp))
+                else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        SerieeAddButton(
+            style = style,
+            modifier = Modifier.size(44.dp),
+            onClick = onSelect
+        )
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = p.accent,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(15.dp)
+                    .background(p.surface, CircleShape)
+                    .padding(1.dp)
+            )
+        }
     }
 }
 

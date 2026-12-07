@@ -58,6 +58,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +90,8 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val EPISODES_PAGE_SIZE = 50
 private const val EPISODES_UNPAGED_LIMIT = 100
@@ -107,11 +111,54 @@ internal fun showMissingOnlyChip(
     filterActive: Boolean
 ): Boolean = hasEpisodes && (filterActive || missingCount in 1..(total - 1))
 
-private data class SeasonDraft(
+internal data class SeasonDraft(
     val number: Int,
     val totalEpStr: String,
     val currentEpStr: String,
     val episodes: Map<Int, EpisodeFile> = emptyMap()
+)
+
+/**
+ * Saves the season drafts as one JSON string so the whole seasons editor
+ * survives configuration changes and process death (issue #90). SeasonDraft
+ * holds a Map and is not Bundle-saveable on its own; org.json is the same
+ * encoding the library store already uses. Episode rows are stored as
+ * [number, uri, displayName] triples.
+ */
+internal val SeasonDraftsSaver: Saver<MutableList<SeasonDraft>, String> = Saver(
+    save = { drafts ->
+        val arr = JSONArray()
+        for (d in drafts) {
+            val eps = JSONArray()
+            for ((num, f) in d.episodes) {
+                eps.put(JSONArray().put(num).put(f.uri).put(f.displayName))
+            }
+            arr.put(
+                JSONObject()
+                    .put("n", d.number)
+                    .put("t", d.totalEpStr)
+                    .put("c", d.currentEpStr)
+                    .put("e", eps)
+            )
+        }
+        arr.toString()
+    },
+    restore = { raw ->
+        val arr = JSONArray(raw)
+        val out = mutableListOf<SeasonDraft>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val epsArr = o.optJSONArray("e") ?: JSONArray()
+            val eps = LinkedHashMap<Int, EpisodeFile>()
+            for (j in 0 until epsArr.length()) {
+                val e = epsArr.getJSONArray(j)
+                val num = e.getInt(0)
+                eps[num] = EpisodeFile(num, e.getString(1), e.getString(2))
+            }
+            out.add(SeasonDraft(o.getInt("n"), o.getString("t"), o.getString("c"), eps))
+        }
+        out
+    }
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,38 +173,38 @@ fun MediaFormDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
     // Hidden names from the metadata source (romaji / native / synonyms).
-    var altTitles by remember { mutableStateOf(initial?.altTitles ?: emptyList()) }
-    var type by remember { mutableStateOf(initial?.type ?: MediaType.Series) }
-    var status by remember { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
-    var poster by remember { mutableStateOf(initial?.poster ?: "") }
-    var posterIsStorage by remember { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
-    var description by remember { mutableStateOf(initial?.description ?: "") }
-    var source by remember { mutableStateOf(initial?.source ?: "") }
-    var sourceId by remember { mutableStateOf(initial?.sourceId ?: "") }
-    var streamUrl by remember { mutableStateOf(initial?.streamUrl ?: "") }
-    var videoPath by remember { mutableStateOf(initial?.videoPath ?: "") }
-    var videoUri by remember { mutableStateOf(initial?.videoUri ?: "") }
-    var releaseDate by remember { mutableStateOf(initial?.releaseDate) }
-    var reminderEnabled by remember {
+    var altTitles by rememberSaveable { mutableStateOf(initial?.altTitles ?: emptyList()) }
+    var type by rememberSaveable { mutableStateOf(initial?.type ?: MediaType.Series) }
+    var status by rememberSaveable { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
+    var poster by rememberSaveable { mutableStateOf(initial?.poster ?: "") }
+    var posterIsStorage by rememberSaveable { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
+    var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
+    var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
+    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
+    var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
+    var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
+    var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
+    var releaseDate by rememberSaveable { mutableStateOf(initial?.releaseDate) }
+    var reminderEnabled by rememberSaveable {
         mutableStateOf(initial?.reminderEnabled ?: (initial?.status == WatchStatus.ComingSoon))
     }
     // Airing schedule facts from the metadata source (kept in sync on fetch,
     // persisted on save so the Ongoing badge can render even without new data).
-    var airing by remember { mutableStateOf(initial?.airing ?: false) }
-    var airingStarted by remember { mutableStateOf(initial?.airingStarted ?: false) }
-    var nextEpisode by remember { mutableStateOf(initial?.nextEpisode) }
-    var nextEpisodeSeason by remember { mutableStateOf(initial?.nextEpisodeSeason) }
-    var nextAirAt by remember { mutableStateOf(initial?.nextAirAt) }
-    var airingCheckedAt by remember { mutableStateOf(initial?.airingCheckedAt ?: 0L) }
-    var episodeDurationMin by remember { mutableStateOf(initial?.episodeDurationMin ?: 0) }
-    var tags by remember { mutableStateOf(initial?.tags ?: emptyList()) }
-    var rating by remember { mutableStateOf(initial?.rating ?: 0) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var airing by rememberSaveable { mutableStateOf(initial?.airing ?: false) }
+    var airingStarted by rememberSaveable { mutableStateOf(initial?.airingStarted ?: false) }
+    var nextEpisode by rememberSaveable { mutableStateOf(initial?.nextEpisode) }
+    var nextEpisodeSeason by rememberSaveable { mutableStateOf(initial?.nextEpisodeSeason) }
+    var nextAirAt by rememberSaveable { mutableStateOf(initial?.nextAirAt) }
+    var airingCheckedAt by rememberSaveable { mutableStateOf(initial?.airingCheckedAt ?: 0L) }
+    var episodeDurationMin by rememberSaveable { mutableStateOf(initial?.episodeDurationMin ?: 0) }
+    var tags by rememberSaveable { mutableStateOf(initial?.tags ?: emptyList()) }
+    var rating by rememberSaveable { mutableStateOf(initial?.rating ?: 0) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     // seasons drafts
-    var seasonsDraft by remember {
+    var seasonsDraft by rememberSaveable(stateSaver = SeasonDraftsSaver) {
         mutableStateOf(
             run {
                 val eff = initial?.effectiveSeasons
@@ -180,7 +227,7 @@ fun MediaFormDialog(
     val episodeListOpenBySeason = remember { mutableStateMapOf<Int, Boolean>() }
 
     // fetch state
-    var fetchQuery by remember { mutableStateOf(initial?.title ?: "") }
+    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: "") }
     var fetchResults by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var fetchLoading by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -258,7 +305,7 @@ fun MediaFormDialog(
     }
 
     // single file picker (movie / per-episode manual replace target)
-    var manualTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (seasonIdx, epNum)
+    var manualTarget by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) } // (seasonIdx, epNum)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
