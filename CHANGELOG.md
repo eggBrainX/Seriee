@@ -8,6 +8,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Pixel theme**: a ninth theme style with a chunky pixel-art look —
+  stair-step corners, hard offset shadows and ink outlines (it reuses the
+  Neo-Brutalism rendering path), segmented HP-bar progress bars, the
+  bundled Pixelify Sans and Press Start 2P fonts, a star (dark) / cloud
+  (light) backdrop, and eight selectable accents (Pink, Cyan, Lime,
+  Orange, Yellow, Purple, Red, Blue) in Look & Feel.
 - **Baseline Profile**: the app now ships a baseline profile covering its
   own classes and the Compose hot paths, so Android can compile them ahead
   of time at install instead of JIT-ing them on the first launches —
