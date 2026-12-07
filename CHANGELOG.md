@@ -159,6 +159,11 @@ dialog is generated from the `changelog_*` strings in
   expansion are now read through the same streaming limit as backups
   (64 MB), so an oversized or crafted export is refused with the usual
   "invalid file" message instead of being loaded into memory without bound.
+- **Poster images now only load over HTTPS**: image loading enforces
+  the same no-cleartext rule the rest of the app already follows, so a
+  poster link that still points at plain HTTP — typed in by hand or
+  arriving through an import — no longer loads in the clear and simply
+  stays blank. Local posters and HTTPS posters are unaffected.
 - **Restored backups are depth-checked before parsing**: a backup file
   crafted with absurdly deep JSON nesting is now rejected as invalid
   by a quick pre-scan instead of driving the JSON parser into the
