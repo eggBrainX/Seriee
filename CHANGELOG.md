@@ -112,6 +112,12 @@ dialog is generated from the `changelog_*` strings in
   the sheet wiped clean. All fields — including the per-season episode
   drafts — are now held in saveable state and come back exactly as you
   left them.
+- **The Library year filter can no longer crash on a shrunken library**:
+  the year range slider remembered the years you picked while its limits
+  come from the titles currently in the library, so deleting the oldest
+  or newest titles could leave the slider holding years outside its own
+  range. The value is now clamped to the years the library actually
+  spans before the slider sees it.
 - **Stream links only open web addresses**: the watch-online link on a
   title's detail sheet now opens http(s) URLs only. A stream link carrying
   any other kind of scheme — something a malformed or hand-crafted backup
