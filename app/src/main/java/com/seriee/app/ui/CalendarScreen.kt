@@ -33,7 +33,8 @@ import java.util.Locale
 
 /**
  * F4: Weekly airing calendar. Groups every title with a known next-airing
- * time (plus Coming Soon releases) by local calendar day, soonest first.
+ * time (plus Coming Soon releases) by local calendar day, from today
+ * onward, soonest first.
  */
 @Composable
 fun CalendarScreen(
@@ -48,14 +49,7 @@ fun CalendarScreen(
     val now = rememberNow()
     val zone = ZoneId.systemDefault()
     val today: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val grouped = remember(list, today, zone) {
-        val entries = list.mapNotNull { item ->
-            val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
-            val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-            Triple(date, at, item)
-        }.sortedWith(compareBy({ it.first }, { it.second }))
-        entries.groupBy { it.first }
-    }
+    val grouped = remember(list, today, zone) { groupCalendarEntries(list, zone, today) }
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
@@ -98,7 +92,7 @@ fun CalendarScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
-            items(dayEntries, key = { "cal-${it.third.id}-${it.second}" }) { (_, at, item) ->
+            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }) { (_, at, item) ->
                 Row(
                     modifier = Modifier
                         .animateItem(
@@ -134,4 +128,26 @@ fun CalendarScreen(
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
+}
+
+/** One calendar row: the local day it falls on, its exact instant, and the item. */
+internal data class CalendarEntry(val date: LocalDate, val at: Long, val item: MediaItem)
+
+/**
+ * Groups upcoming airings and releases by local day, soonest first. Days
+ * before [today] are dropped — the calendar only looks forward, so elapsed
+ * releases do not pile up in the tab forever (issue #105).
+ */
+internal fun groupCalendarEntries(
+    list: List<MediaItem>,
+    zone: ZoneId,
+    today: LocalDate
+): Map<LocalDate, List<CalendarEntry>> {
+    val entries = list.mapNotNull { item ->
+        val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
+        val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        CalendarEntry(date, at, item)
+    }.filter { !it.date.isBefore(today) }
+        .sortedWith(compareBy({ it.date }, { it.at }))
+    return entries.groupBy { it.date }
 }

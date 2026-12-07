@@ -88,6 +88,10 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The Calendar no longer piles up the past**: elapsed airing and
+  release dates used to stay listed in the Calendar tab forever, so it
+  grew longer and longer with dates that had already gone by. Only
+  today and upcoming days are shown now.
 - **The Calendar keeps up with the clock**: its "today" used to be read
   once, when the screen was first opened, so after midnight — or a
   timezone change — the day labels and grouping stayed stuck on the old
