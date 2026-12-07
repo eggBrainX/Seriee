@@ -804,9 +804,9 @@ class SerieeRepository(context: Context) {
             val arr = JSONArray(json)
             return ParsedBackup(
                 BackupPayload(
-                    items = (0 until arr.length())
-                        .map { fromJson(arr.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-                        .distinctBy { it.id },
+                    items = (0 until arr.length()).mapNotNull { i ->
+                        runCatching { fromJson(arr.getJSONObject(i)).copy(airingCheckedAt = 0L) }.getOrNull()
+                    }.distinctBy { it.id },
                     history = null
                 ),
                 streak = null
@@ -840,9 +840,11 @@ class SerieeRepository(context: Context) {
             null
         }
         val itemsArray = root.optJSONArray("items") ?: JSONArray()
-        val items = (0 until itemsArray.length())
-            .map { fromJson(itemsArray.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-            .distinctBy { it.id }
+        // Skip malformed entries one by one (the same policy history above
+        // already uses): a single bad entry must not fail the whole restore.
+        val items = (0 until itemsArray.length()).mapNotNull { i ->
+            runCatching { fromJson(itemsArray.getJSONObject(i)).copy(airingCheckedAt = 0L) }.getOrNull()
+        }.distinctBy { it.id }
         return ParsedBackup(BackupPayload(items = items, history = history), streak)
     }
 
