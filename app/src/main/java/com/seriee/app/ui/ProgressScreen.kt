@@ -471,20 +471,26 @@ fun ProgressScreen(
                         )
                         Box(
                             Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (progressLocked) p.primary else p.chip)
+                                .size(48.dp)
                                 .clickable(role = Role.Button) { onToggleProgressLock(!progressLocked) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                contentDescription = stringResource(
-                                    if (progressLocked) R.string.unlock_progress else R.string.lock_progress
-                                ),
-                                tint = if (progressLocked) p.onAccent else p.muted,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (progressLocked) p.primary else p.chip),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    contentDescription = stringResource(
+                                        if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                                    ),
+                                    tint = if (progressLocked) p.onAccent else p.muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1336,19 +1342,25 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 12.dp)
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(shape)
-            .background(p.primary)
+            .size(48.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.onAccent,
-            modifier = Modifier.semantics { contentDescription = description }
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(shape)
+                .background(p.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.onAccent,
+                modifier = Modifier.semantics { contentDescription = description }
+            )
+        }
     }
 }
 

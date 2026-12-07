@@ -88,6 +88,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Small controls are easier to tap**: the weekly-goal −/+ steppers,
+  the rating stars in the form and on the detail poster, and the
+  progress lock button kept their look but their touch targets now
+  meet the 48dp accessibility minimum, so they no longer need a
+  precise tap.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

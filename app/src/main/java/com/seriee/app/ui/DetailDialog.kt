@@ -2045,40 +2045,52 @@ private fun PosterRatingStars(
     val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
 
     Column(Modifier.width(112.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(Modifier.fillMaxWidth()) {
             for (i in 1..5) {
                 val isFilled = i <= rating
+                // The tap target takes an equal share of the poster's width
+                // and the full 48.dp height; the 20x28.dp visual star stays
+                // flush with the poster's edges (first star left, last star
+                // right), exactly as before.
                 Box(
                     modifier = Modifier
-                        .size(width = 20.dp, height = 28.dp)
-                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                        .then(
-                            if (p.isNeoBrutalist && isFilled) {
-                                Modifier
-                                    .background(NeoBrutalistColors.Yellow)
-                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                            } else Modifier
-                        )
+                        .weight(1f)
+                        .height(48.dp)
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 onRatingChange(if (rating == i) 0 else i)
                             }
                         },
-                    contentAlignment = Alignment.Center
+                    contentAlignment = when (i) {
+                        1 -> Alignment.CenterStart
+                        5 -> Alignment.CenterEnd
+                        else -> Alignment.Center
+                    }
                 ) {
-                    Icon(
-                        imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = stringResource(R.string.rating_content_desc, i, 5),
-                        tint = if (isFilled) {
-                            if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
-                        } else {
-                            p.muted.copy(alpha = 0.45f)
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 20.dp, height = 28.dp)
+                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                            .then(
+                                if (p.isNeoBrutalist && isFilled) {
+                                    Modifier
+                                        .background(NeoBrutalistColors.Yellow)
+                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = stringResource(R.string.rating_content_desc, i, 5),
+                            tint = if (isFilled) {
+                                if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
+                            } else {
+                                p.muted.copy(alpha = 0.45f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

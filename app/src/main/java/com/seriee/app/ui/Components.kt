@@ -550,15 +550,7 @@ fun StarRatingBar(
 
                 Box(
                     modifier = Modifier
-                        .size(starSize + 8.dp)
-                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                        .then(
-                            if (p.isNeoBrutalist && isFilled) {
-                                Modifier
-                                    .background(NeoBrutalistColors.Yellow)
-                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                            } else Modifier
-                        )
+                        .size(48.dp)
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 val newRating = if (rating == i) 0 else i
@@ -567,12 +559,26 @@ fun StarRatingBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(R.string.rating_content_desc, i, maxStars),
-                        tint = tint,
-                        modifier = Modifier.size(starSize)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(starSize + 8.dp)
+                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                            .then(
+                                if (p.isNeoBrutalist && isFilled) {
+                                    Modifier
+                                        .background(NeoBrutalistColors.Yellow)
+                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = stringResource(R.string.rating_content_desc, i, maxStars),
+                            tint = tint,
+                            modifier = Modifier.size(starSize)
+                        )
+                    }
                 }
             }
             if (showLabel && !labelBelow) {
