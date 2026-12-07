@@ -164,6 +164,10 @@ dialog is generated from the `changelog_*` strings in
   poster link that still points at plain HTTP — typed in by hand or
   arriving through an import — no longer loads in the clear and simply
   stays blank. Local posters and HTTPS posters are unaffected.
+- **Restored backups are depth-checked before parsing**: a backup file
+  crafted with absurdly deep JSON nesting is now rejected as invalid
+  by a quick pre-scan instead of driving the JSON parser into the
+  ground. Normal backups are completely unaffected.
 - **The Calendar no longer piles up the past**: elapsed airing and
   release dates used to stay listed in the Calendar tab forever, so it
   grew longer and longer with dates that had already gone by. Only
