@@ -88,6 +88,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The Library year filter can no longer crash on a shrunken library**:
+  the year range slider remembered the years you picked while its limits
+  come from the titles currently in the library, so deleting the oldest
+  or newest titles could leave the slider holding years outside its own
+  range. The value is now clamped to the years the library actually
+  spans before the slider sees it.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
