@@ -16,12 +16,28 @@ import java.util.zip.GZIPInputStream
  */
 object MalXmlParser {
 
-    fun parse(input: InputStream): List<MalEntry> = parseBytes(input.readBytes())
+    /**
+     * Cap on the size of a MAL export, applied to the raw stream and again to
+     * the gzip expansion. A real export is a few MB at most, so 64 MB is far
+     * above any legitimate file (and matches the plain-backup cap), but a
+     * crafted archive can no longer expand without bound and exhaust memory
+     * while it is being read.
+     */
+    const val MAX_BYTES: Long = 64L * 1024 * 1024
+
+    fun parse(input: InputStream): List<MalEntry> {
+        val bytes = try {
+            input.readPlainBackup(MAX_BYTES)
+        } catch (e: Exception) {
+            throw ImportException(ImportError.FileInvalid, e)
+        }
+        return parseBytes(bytes)
+    }
 
     fun parseBytes(bytes: ByteArray): List<MalEntry> {
         val decoded = try {
             if (isGzip(bytes)) {
-                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
+                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readPlainBackup(MAX_BYTES) }
             } else {
                 bytes
             }
