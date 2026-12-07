@@ -427,14 +427,14 @@ class WidgetDataTest {
         )
         // Sanity: unlocked, the same data produces real widget content.
         assertEquals("a", WidgetData.continueWatching(items, history)?.id)
-        assertEquals(2, WidgetData.weeklyStats(items, history, now, zone).streakDays)
+        assertEquals(2, WidgetData.weeklyStats(items, history, now, streakDays = 2, zone = zone).streakDays)
 
         val lockedItems = WidgetData.visibleItems(items, appLockEnabled = true)
         val lockedHistory = WidgetData.visibleHistory(history, appLockEnabled = true)
         assertNull(WidgetData.continueWatching(lockedItems, lockedHistory))
         assertTrue(WidgetData.posterWall(lockedItems, lockedHistory).isEmpty())
         assertNull(WidgetData.onThisDay(lockedItems, lockedHistory, now, zone))
-        val stats = WidgetData.weeklyStats(lockedItems, lockedHistory, now, zone)
+        val stats = WidgetData.weeklyStats(lockedItems, lockedHistory, now, streakDays = 0, zone = zone)
         assertEquals(0, stats.totalEpisodes)
         assertEquals(0, stats.streakDays)
     }

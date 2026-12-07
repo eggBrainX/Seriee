@@ -56,7 +56,7 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
         history = WidgetData.visibleHistory(repo.loadHistory(), locked),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
-        streakDays = repo.loadStreakDays(),
+        streakDays = if (locked) 0 else repo.loadStreakDays(),
     )
 }
 
