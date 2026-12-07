@@ -150,6 +150,11 @@ dialog is generated from the `changelog_*` strings in
   is opened or deleted, so a value that points anywhere else — for
   example one carried in by a restored backup — is treated as
   "no poster" and never reaches other app files.
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
 - **MyAnimeList imports are size-capped**: the export file and its gzip
   expansion are now read through the same streaming limit as backups
   (64 MB), so an oversized or crafted export is refused with the usual
