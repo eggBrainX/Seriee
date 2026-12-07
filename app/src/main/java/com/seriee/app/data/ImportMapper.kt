@@ -191,20 +191,22 @@ object ImportMapper {
         private val bySource = existing
             .filter { it.sourceId.isNotBlank() }
             .associateBy { it.source.trim().lowercase() to it.sourceId.trim() }
-        private val byTitle = existing.associateBy { normalize(it.title) to it.type }
+        private val byTitle = existing.groupBy { normalize(it.title) to it.type }
 
         fun find(imported: MediaItem): MediaItem? {
             if (imported.sourceId.isNotBlank()) {
                 bySource[imported.source.lowercase() to imported.sourceId]?.let { return it }
             }
-            return byTitle[normalize(imported.title) to imported.type]
+            val titleKey = normalize(imported.title)
+            if (titleKey.isEmpty()) return null
+            return byTitle[titleKey to imported.type]?.singleOrNull()
         }
     }
 
     // ---------------------------------------------------------------- helpers
 
     fun normalize(title: String): String =
-        title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        title.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), " ").trim()
 
     private fun stableId(source: String, sourceId: String, title: String): String {
         val prefix = if (source == SOURCE_ANILIST) "anilist" else "mal"

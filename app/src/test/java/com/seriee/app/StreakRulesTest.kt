@@ -96,4 +96,18 @@ class StreakRulesTest {
         assertEquals(1, next.streakDays)
         assertEquals(12, next.bestStreak)
     }
+
+    @Test
+    fun futureLastWatchDay_keepsCurrentStreak() {
+        val state = empty().copy(
+            streakDays = 12,
+            bestStreak = 12,
+            lastWatchDay = today.plusDays(1).toString(),
+        )
+
+        val next = StreakRules.advance(state, today)
+
+        assertEquals(12, next.streakDays)
+        assertEquals(12, next.bestStreak)
+    }
 }
