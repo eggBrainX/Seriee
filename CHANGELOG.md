@@ -168,6 +168,13 @@ dialog is generated from the `changelog_*` strings in
   crafted with absurdly deep JSON nesting is now rejected as invalid
   by a quick pre-scan instead of driving the JSON parser into the
   ground. Normal backups are completely unaffected.
+- **API keys and the AniList token are now encrypted at rest**: they
+  used to sit in a plaintext preferences file (already excluded from
+  backups and device transfer). They now live in an
+  EncryptedSharedPreferences store whose key is held by the Android
+  Keystore; keys saved by older versions are migrated automatically on
+  first launch, and a device whose Keystore is unavailable keeps using
+  the existing store so no keys are lost.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
