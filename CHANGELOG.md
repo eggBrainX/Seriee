@@ -63,6 +63,11 @@ dialog is generated from the `changelog_*` strings in
   search or filter matches nothing, the plain icon is replaced by
   the cat — it looks left and right, shakes its head, and the X on
   its desk rattles under the NOT FOUND banner.
+- **Discover's failure state gets the cat too**: when Discover
+  cannot load (offline, timeout), the plain error text is joined
+  by the sleepy cat — it nods off waiting, startles when the
+  connection fails (Wi-Fi arcs die, the X badge rattles), then
+  taps the desk impatiently while the hourglass turns.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the
   toggle rows are tightened (slimmer padding, one-line subtitles), so

@@ -26,6 +26,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -110,13 +111,19 @@ fun DiscoverScreen(
                 }
             } else if (failed && results.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        TimeoutCat(Modifier.size(170.dp))
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             stringResource(R.string.discover_load_failed),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = p.text
+                            color = p.text,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onRefresh) {
                             Text(stringResource(R.string.discover_retry), color = p.text)
                         }
