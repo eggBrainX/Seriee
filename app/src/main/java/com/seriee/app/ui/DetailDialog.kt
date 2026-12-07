@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -649,8 +650,9 @@ fun DetailDialog(
                 // season switcher) above a paged grid of round buttons for
                 // the active season; tapping one jumps progress to that
                 // episode via onSelectEpisode. The switcher drives the same
-                // selectedSeasonIdx state the rest of the sheet uses. No
-                // ratings or notes here by design.
+                // selectedSeasonIdx state the rest of the sheet uses. The
+                // grid itself carries no ratings or notes; a chip under it
+                // opens the note editor for the current episode.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
@@ -789,6 +791,34 @@ fun DetailDialog(
                                     onClick = { episodePage = safeEpisodePage + 1 }
                                 )
                             }
+                        }
+                        // F1: episode-note entry point. The note editor
+                        // further down could never open — nothing ever set
+                        // noteEditTarget. This chip opens it for the season's
+                        // current episode (tap a grid button first to make
+                        // another episode current); its label gains a check
+                        // once that episode has a note.
+                        if (onEpisodeNote != null &&
+                            activeSeason.currentEp in 1..totalEp.coerceAtLeast(1)
+                        ) {
+                            val noteEp = activeSeason.currentEp
+                            val hasNote = !item.episodeNotes[
+                                episodeKey(activeSeason.number, noteEp)
+                            ].isNullOrBlank()
+                            Spacer(Modifier.height(10.dp))
+                            DetailHeaderChip(
+                                text = stringResource(
+                                    if (hasNote) {
+                                        R.string.detail_note_saved
+                                    } else {
+                                        R.string.detail_note_short
+                                    }
+                                ) + " • S${activeSeason.number}E$noteEp",
+                                icon = Icons.Filled.StickyNote2,
+                                onClick = {
+                                    noteEditTarget = activeSeason.number to noteEp
+                                }
+                            )
                         }
                     }
                 }
@@ -1019,8 +1049,12 @@ fun DetailDialog(
                             }
                             val totalEpSafe = season.totalEp.coerceAtLeast(1)
                             val epListState = rememberLazyListState()
-                            // Start at current episode instead of E1.
-                            LaunchedEffect(season.number, season.currentEp, totalEpSafe) {
+                            // Start at the current episode instead of E1 —
+                            // but only when the sheet opens or the season
+                            // changes. Keying this effect on currentEp made
+                            // the row re-scroll after every episode change
+                            // made from inside this very picker.
+                            LaunchedEffect(item.id, season.number) {
                                 val targetIdx = (season.currentEp - 1).coerceIn(0, (totalEpSafe - 1).coerceAtLeast(0))
                                 epListState.scrollToItem(targetIdx)
                             }
