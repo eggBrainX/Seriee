@@ -1358,17 +1358,19 @@ private fun SerieeNavBar(
                                         )
                                     }
                                     is Outline.Rounded -> {
+                                        val rrTopLeft = Offset(outline.roundRect.left, outline.roundRect.top)
+                                        val rrSize = Size(outline.roundRect.width, outline.roundRect.height)
                                         drawRoundRect(
                                             NeoBrutalistColors.Yellow,
-                                            outline.roundRect.rect.topLeft,
-                                            outline.roundRect.rect.size,
-                                            outline.roundRect.rect.topLeftCornerRadius
+                                            rrTopLeft,
+                                            rrSize,
+                                            outline.roundRect.topLeftCornerRadius
                                         )
                                         drawRoundRect(
                                             p.border,
-                                            outline.roundRect.rect.topLeft,
-                                            outline.roundRect.rect.size,
-                                            outline.roundRect.rect.topLeftCornerRadius,
+                                            rrTopLeft,
+                                            rrSize,
+                                            outline.roundRect.topLeftCornerRadius,
                                             style = Stroke(width = 3.dp.toPx())
                                         )
                                     }
