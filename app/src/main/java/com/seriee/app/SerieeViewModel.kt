@@ -196,6 +196,23 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         else -> start.page
     }
 
+    private var coldStartPageConsumed = false
+
+    /**
+     * One-shot cold-start page override (issue #110). SerieeApp calls this
+     * once when its pager is first composed and jumps to the returned page
+     * when it is non-null. The flag lives in the ViewModel — which survives
+     * configuration changes but not process death — so the override fires
+     * exactly once per process start: on a process-death restore the fixed
+     * start tab wins over the page `rememberSaveable` revived, while
+     * rotation restores and in-session navigation are never overridden.
+     */
+    fun consumeColdStartPage(restoredPage: Int): Int? {
+        if (coldStartPageConsumed) return null
+        coldStartPageConsumed = true
+        return StartTabRestorePolicy.coldStartPage(_startTab.value, restoredPage)
+    }
+
     /** Records the tab the user is on, for the StartTab LastUsed choice. */
     fun noteTabVisited(index: Int) {
         repo.saveLastTab(index)

@@ -118,6 +118,13 @@ dialog is generated from the `changelog_*` strings in
   or newest titles could leave the slider holding years outside its own
   range. The value is now clamped to the years the library actually
   spans before the slider sees it.
+- **A fixed start tab survives an app kill**: with a fixed start tab
+  chosen in the settings, reopening the app after it had been killed
+  restored whichever tab happened to be open last — the tab state is
+  restored from the saved UI state, so the start-tab setting was never
+  re-applied. The chosen start tab is now applied once per process
+  start and wins over the restored tab; "Last used" still reopens
+  exactly where you left off.
 - **Episode notes can finally be edited**: the note editor in the detail
   sheet could never open — no control in the UI ever triggered it, so a
   note could only arrive inside an imported backup and never be changed.
