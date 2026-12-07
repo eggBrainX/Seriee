@@ -1106,6 +1106,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLockEnabled(value: Boolean) {
         _appLockEnabled.value = value
         repo.saveAppLock(value)
+        // Widgets live outside the lock, so refresh them right away:
+        // turning the lock on blanks their content (issue #102) instead of
+        // waiting for the next data change or daily cycle, and turning it
+        // off restores it.
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
     }
 
     fun setAppLockTimeout(value: AppLockTimeout) {

@@ -44,9 +44,12 @@ internal val widgetExecutor = Executors.newSingleThreadExecutor { runnable ->
 
 internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
     val repo = SerieeRepository(context)
+    // Issue #102: widgets sit outside the app lock, so a locked app hands
+    // them an empty library (see WidgetData.visibleItems).
+    val locked = repo.loadAppLock()
     return WidgetSnapshot(
-        items = repo.loadItems(),
-        history = repo.loadHistory(),
+        items = WidgetData.visibleItems(repo.loadItems(), locked),
+        history = WidgetData.visibleHistory(repo.loadHistory(), locked),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
     )
