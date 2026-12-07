@@ -150,6 +150,11 @@ dialog is generated from the `changelog_*` strings in
   is opened or deleted, so a value that points anywhere else — for
   example one carried in by a restored backup — is treated as
   "no poster" and never reaches other app files.
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
 - **Restored backups are depth-checked before parsing**: a backup file
   crafted with absurdly deep JSON nesting is now rejected as invalid
   by a quick pre-scan instead of driving the JSON parser into the
