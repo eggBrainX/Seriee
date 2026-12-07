@@ -131,6 +131,9 @@ dependencies {
     // Installs the baseline/startup profile on first run (faster cold start).
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
+    // EncryptedSharedPreferences for the API-key store (see SecretStore).
+    implementation("androidx.security:security-crypto:1.0.0")
+
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
 
