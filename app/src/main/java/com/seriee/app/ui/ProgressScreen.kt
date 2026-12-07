@@ -421,11 +421,17 @@ fun ProgressScreen(
                                 .background(p.card)
                                 .border(1.dp, p.border, pillShape)
                         }
+                        val searchDescription = if (query.isNotBlank()) {
+                            query
+                        } else {
+                            stringResource(R.string.progress_search_button)
+                        }
                         Row(
                             Modifier
                                 .weight(1f)
                                 .then(pillStyle)
                                 .clickable(role = Role.Button) { searchExpanded = true }
+                                .semantics { contentDescription = searchDescription }
                                 .padding(horizontal = 14.dp, vertical = searchPad),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -469,10 +475,14 @@ fun ProgressScreen(
                                 .weight(1.3f)
                                 .testTag("progress-filter-status")
                         )
+                        val lockDescription = stringResource(
+                            if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                        )
                         Box(
                             Modifier
                                 .size(48.dp)
-                                .clickable(role = Role.Button) { onToggleProgressLock(!progressLocked) },
+                                .clickable(role = Role.Button) { onToggleProgressLock(!progressLocked) }
+                                .semantics { contentDescription = lockDescription },
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -484,9 +494,7 @@ fun ProgressScreen(
                             ) {
                                 Icon(
                                     imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                    contentDescription = stringResource(
-                                        if (progressLocked) R.string.unlock_progress else R.string.lock_progress
-                                    ),
+                                    contentDescription = null,
                                     tint = if (progressLocked) p.onAccent else p.muted,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1343,7 +1351,8 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1357,8 +1366,7 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
                 label,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = p.onAccent,
-                modifier = Modifier.semantics { contentDescription = description }
+                color = p.onAccent
             )
         }
     }

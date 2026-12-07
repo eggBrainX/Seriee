@@ -542,6 +542,7 @@ fun StarRatingBar(
             for (i in 1..maxStars) {
                 val isFilled = i <= rating
                 val icon = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder
+                val starDescription = stringResource(R.string.rating_content_desc, i, maxStars)
                 val tint = if (isFilled) {
                     if (p.isNeoBrutalist) NeoBrutalistColors.Black else starColor
                 } else {
@@ -556,7 +557,8 @@ fun StarRatingBar(
                                 val newRating = if (rating == i) 0 else i
                                 onRatingChange(newRating)
                             }
-                        },
+                        }
+                        .semantics { contentDescription = starDescription },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -574,7 +576,7 @@ fun StarRatingBar(
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = stringResource(R.string.rating_content_desc, i, maxStars),
+                            contentDescription = null,
                             tint = tint,
                             modifier = Modifier.size(starSize)
                         )

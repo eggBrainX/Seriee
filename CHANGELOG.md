@@ -88,6 +88,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Screen readers name the controls they land on**: the weekly-goal
+  steppers, the rating stars and the progress lock and search pills
+  carried their spoken labels on inner text or icons, so TalkBack
+  focus landed on an unlabeled button. The labels now sit on the
+  clickable elements themselves.
 - **Small controls are easier to tap**: the weekly-goal −/+ steppers,
   the rating stars in the form and on the detail poster, and the
   progress lock button kept their look but their touch targets now

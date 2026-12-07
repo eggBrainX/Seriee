@@ -88,6 +88,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -2048,6 +2050,7 @@ private fun PosterRatingStars(
         Row(Modifier.fillMaxWidth()) {
             for (i in 1..5) {
                 val isFilled = i <= rating
+                val starDescription = stringResource(R.string.rating_content_desc, i, 5)
                 // The tap target takes an equal share of the poster's width
                 // and the full 48.dp height; the 20x28.dp visual star stays
                 // flush with the poster's edges (first star left, last star
@@ -2060,7 +2063,8 @@ private fun PosterRatingStars(
                             if (onRatingChange != null) {
                                 onRatingChange(if (rating == i) 0 else i)
                             }
-                        },
+                        }
+                        .semantics { contentDescription = starDescription },
                     contentAlignment = when (i) {
                         1 -> Alignment.CenterStart
                         5 -> Alignment.CenterEnd
@@ -2082,7 +2086,7 @@ private fun PosterRatingStars(
                     ) {
                         Icon(
                             imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = stringResource(R.string.rating_content_desc, i, 5),
+                            contentDescription = null,
                             tint = if (isFilled) {
                                 if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
                             } else {
