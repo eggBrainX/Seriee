@@ -66,6 +66,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **A damaged library entry can no longer wipe the library**: the saved
+  library used to be parsed all-or-nothing, so one malformed entry made
+  the whole collection load as empty — and the next edit then saved that
+  empty list over the real data. Entries are now skipped one by one
+  (the same policy watch history already used), and if a stored payload
+  cannot be read at all, a copy is kept aside under a separate key
+  before the app continues, so the data is never silently destroyed.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

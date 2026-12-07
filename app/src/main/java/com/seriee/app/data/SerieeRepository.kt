@@ -83,14 +83,34 @@ class SerieeRepository(context: Context) {
         if (raw == null) {
             return emptyList()
         }
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length())
-                .map { fromJson(arr.getJSONObject(it)) }
-                .distinctBy { it.id }
+        val arr = try {
+            JSONArray(raw)
         } catch (e: Exception) {
-            emptyList()
+            // The stored payload cannot be read as a whole. Preserve a copy
+            // under a separate key before returning empty, so the next save
+            // cannot silently destroy the only remaining trace of the
+            // library (issue #88).
+            quarantineCorruptData(raw)
+            return emptyList()
         }
+        // Skip malformed entries one by one (the same policy loadHistory
+        // already uses): a single bad entry must not take the whole library
+        // down with it.
+        val items = (0 until arr.length())
+            .mapNotNull { i -> runCatching { fromJson(arr.getJSONObject(i)) }.getOrNull() }
+            .distinctBy { it.id }
+        if (items.isEmpty() && arr.length() > 0) {
+            // Nothing in the array could be recovered; preserve the payload
+            // before a later save overwrites it.
+            quarantineCorruptData(raw)
+        }
+        return items
+    }
+
+    /** Keeps the first unreadable library payload aside for later recovery. */
+    private fun quarantineCorruptData(raw: String) {
+        if (prefs.getString(KEY_DATA_CORRUPT, null) != null) return
+        prefs.edit().putString(KEY_DATA_CORRUPT, raw).apply()
     }
 
     /** Synchronous save. Supersedes any queued async snapshot. */
@@ -855,6 +875,7 @@ class SerieeRepository(context: Context) {
         val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
         const val KEY_DATA = "seriee_data_v2"
+        const val KEY_DATA_CORRUPT = "seriee_data_corrupt_backup"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
