@@ -3,6 +3,7 @@ package com.seriee.app.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
@@ -110,6 +111,41 @@ class MalXmlParserTest {
 
         val title = MalXmlParser.parseBytes(xml.toByteArray()).single().title
         assertEquals("Bad &#xD800; and &#x110000; and &#99999999999;", title)
+    }
+
+    @Test
+    fun `parses a gzip export from a stream`() {
+        val gz = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(sampleXml.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+
+        assertEquals(2, MalXmlParser.parse(ByteArrayInputStream(gz)).size)
+    }
+
+    @Test
+    fun `rejects a gzip that expands past the size cap`() {
+        // Highly compressible payload generated in memory: a small archive
+        // whose decompressed size crosses the cap must be refused while it is
+        // being read, not after it has been fully expanded.
+        val oversized = ByteArray((MalXmlParser.MAX_BYTES + 1024 * 1024).toInt())
+        val gz = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(oversized) }
+        }.toByteArray()
+
+        val error = runCatching { MalXmlParser.parseBytes(gz) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+        assertEquals(ImportError.FileInvalid, (error as ImportException).error)
+    }
+
+    @Test
+    fun `rejects a raw stream past the size cap`() {
+        val oversized = ByteArrayInputStream(ByteArray((MalXmlParser.MAX_BYTES + 1).toInt()))
+
+        val error = runCatching { MalXmlParser.parse(oversized) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+        assertEquals(ImportError.FileInvalid, (error as ImportException).error)
     }
 
     @Test
