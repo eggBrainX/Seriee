@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -88,6 +89,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -649,8 +652,9 @@ fun DetailDialog(
                 // season switcher) above a paged grid of round buttons for
                 // the active season; tapping one jumps progress to that
                 // episode via onSelectEpisode. The switcher drives the same
-                // selectedSeasonIdx state the rest of the sheet uses. No
-                // ratings or notes here by design.
+                // selectedSeasonIdx state the rest of the sheet uses. The
+                // grid itself carries no ratings or notes; a chip under it
+                // opens the note editor for the current episode.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
@@ -789,6 +793,34 @@ fun DetailDialog(
                                     onClick = { episodePage = safeEpisodePage + 1 }
                                 )
                             }
+                        }
+                        // F1: episode-note entry point. The note editor
+                        // further down could never open — nothing ever set
+                        // noteEditTarget. This chip opens it for the season's
+                        // current episode (tap a grid button first to make
+                        // another episode current); its label gains a check
+                        // once that episode has a note.
+                        if (onEpisodeNote != null &&
+                            activeSeason.currentEp in 1..totalEp.coerceAtLeast(1)
+                        ) {
+                            val noteEp = activeSeason.currentEp
+                            val hasNote = !item.episodeNotes[
+                                episodeKey(activeSeason.number, noteEp)
+                            ].isNullOrBlank()
+                            Spacer(Modifier.height(10.dp))
+                            DetailHeaderChip(
+                                text = stringResource(
+                                    if (hasNote) {
+                                        R.string.detail_note_saved
+                                    } else {
+                                        R.string.detail_note_short
+                                    }
+                                ) + " • S${activeSeason.number}E$noteEp",
+                                icon = Icons.Filled.StickyNote2,
+                                onClick = {
+                                    noteEditTarget = activeSeason.number to noteEp
+                                }
+                            )
                         }
                     }
                 }
@@ -1019,8 +1051,12 @@ fun DetailDialog(
                             }
                             val totalEpSafe = season.totalEp.coerceAtLeast(1)
                             val epListState = rememberLazyListState()
-                            // Start at current episode instead of E1.
-                            LaunchedEffect(season.number, season.currentEp, totalEpSafe) {
+                            // Start at the current episode instead of E1 —
+                            // but only when the sheet opens or the season
+                            // changes. Keying this effect on currentEp made
+                            // the row re-scroll after every episode change
+                            // made from inside this very picker.
+                            LaunchedEffect(item.id, season.number) {
                                 val targetIdx = (season.currentEp - 1).coerceIn(0, (totalEpSafe - 1).coerceAtLeast(0))
                                 epListState.scrollToItem(targetIdx)
                             }
@@ -2045,40 +2081,54 @@ private fun PosterRatingStars(
     val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
 
     Column(Modifier.width(112.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(Modifier.fillMaxWidth()) {
             for (i in 1..5) {
                 val isFilled = i <= rating
+                val starDescription = stringResource(R.string.rating_content_desc, i, 5)
+                // The tap target takes an equal share of the poster's width
+                // and the full 48.dp height; the 20x28.dp visual star stays
+                // flush with the poster's edges (first star left, last star
+                // right), exactly as before.
                 Box(
                     modifier = Modifier
-                        .size(width = 20.dp, height = 28.dp)
-                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                        .then(
-                            if (p.isNeoBrutalist && isFilled) {
-                                Modifier
-                                    .background(NeoBrutalistColors.Yellow)
-                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                            } else Modifier
-                        )
+                        .weight(1f)
+                        .height(48.dp)
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 onRatingChange(if (rating == i) 0 else i)
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                        }
+                        .semantics { contentDescription = starDescription },
+                    contentAlignment = when (i) {
+                        1 -> Alignment.CenterStart
+                        5 -> Alignment.CenterEnd
+                        else -> Alignment.Center
+                    }
                 ) {
-                    Icon(
-                        imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = stringResource(R.string.rating_content_desc, i, 5),
-                        tint = if (isFilled) {
-                            if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
-                        } else {
-                            p.muted.copy(alpha = 0.45f)
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 20.dp, height = 28.dp)
+                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                            .then(
+                                if (p.isNeoBrutalist && isFilled) {
+                                    Modifier
+                                        .background(NeoBrutalistColors.Yellow)
+                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = null,
+                            tint = if (isFilled) {
+                                if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
+                            } else {
+                                p.muted.copy(alpha = 0.45f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

@@ -196,6 +196,23 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         else -> start.page
     }
 
+    private var coldStartPageConsumed = false
+
+    /**
+     * One-shot cold-start page override (issue #110). SerieeApp calls this
+     * once when its pager is first composed and jumps to the returned page
+     * when it is non-null. The flag lives in the ViewModel — which survives
+     * configuration changes but not process death — so the override fires
+     * exactly once per process start: on a process-death restore the fixed
+     * start tab wins over the page `rememberSaveable` revived, while
+     * rotation restores and in-session navigation are never overridden.
+     */
+    fun consumeColdStartPage(restoredPage: Int): Int? {
+        if (coldStartPageConsumed) return null
+        coldStartPageConsumed = true
+        return StartTabRestorePolicy.coldStartPage(_startTab.value, restoredPage)
+    }
+
     /** Records the tab the user is on, for the StartTab LastUsed choice. */
     fun noteTabVisited(index: Int) {
         repo.saveLastTab(index)
@@ -562,7 +579,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (m.id != id) return@map m
             if (m.seasons.isNotEmpty()) {
                 val newSeasons = m.seasons.map { s ->
-                    if (s.number == seasonNo) s.copy(currentEp = epNo.coerceIn(0, s.totalEp)) else s
+                    if (s.number == seasonNo) s.copy(currentEp = epNo.coerceIn(0, s.totalEp.coerceAtLeast(1))) else s
                 }
                 val watched = newSeasons.sumOf { it.currentEp }
                 val total = newSeasons.sumOf { it.totalEp }
@@ -824,7 +841,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun upsert(item: MediaItem) {
         val synced = if (item.seasons.isNotEmpty()) {
-            val watched = item.seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp) }
+            val watched = item.seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
             val total = item.seasons.sumOf { it.totalEp.coerceAtLeast(1) }
             val active = item.seasons.firstOrNull { it.currentEp < it.totalEp } ?: item.seasons.lastOrNull()
             item.copy(season = active?.number ?: item.season, currentEp = watched, totalEp = total.coerceAtLeast(1))
@@ -1106,6 +1123,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLockEnabled(value: Boolean) {
         _appLockEnabled.value = value
         repo.saveAppLock(value)
+        // Widgets live outside the lock, so refresh them right away:
+        // turning the lock on blanks their content (issue #102) instead of
+        // waiting for the next data change or daily cycle, and turning it
+        // off restores it.
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
     }
 
     fun setAppLockTimeout(value: AppLockTimeout) {
@@ -1272,8 +1295,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         importJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw ImportException(ImportError.FileInvalid)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
                 }
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
@@ -1496,14 +1520,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             val imported = prepared.parsed.payload.items
                             if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
-                            val extras = staged.extrasJson?.let { raw ->
-                                val parsedExtras = CustomThemeExtras.fromJson(raw)
-                                parsedExtras.imagePath?.let { old ->
-                                    val f = java.io.File(app.filesDir, "theme/" + java.io.File(old).name)
-                                    if (f.exists()) parsedExtras.copy(imagePath = f.absolutePath) else parsedExtras
-                                } ?: parsedExtras
-                            }
-
                             val finalItems = if (replace) {
                                 imported
                             } else {
@@ -1520,6 +1536,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 throw IllegalStateException(app.getString(R.string.error_read_backup), error)
                             }
                             try {
+                                // The bundled files are in place only now, so the
+                                // theme extras' background image is resolved here:
+                                // withRestoredImagePath keeps it only when the
+                                // backup actually restored the bundled file, and
+                                // drops the making device's absolute path otherwise.
+                                val extras = staged.extrasJson?.let { raw ->
+                                    CustomThemeExtras.fromJson(raw)
+                                        .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
+                                }
                                 commit(finalItems)
                                 val restoredHistory = if (replace) {
                                     WatchHistoryRules.trim(prepared.parsed.payload.history ?: emptyList())

@@ -33,9 +33,13 @@ class SerieeRepository(context: Context) {
 
     // API keys are kept in a separate preferences file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
-    // and res/xml/data_extraction_rules.xml).
-    private val secretPrefs = context.applicationContext
-        .getSharedPreferences("seriee_secrets", Context.MODE_PRIVATE)
+    // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
+    // rest (EncryptedSharedPreferences, Keystore-held key) and migrates any
+    // plaintext values written by older versions on first use.
+    private val secretPrefs = SecretStore.prefs(
+        context,
+        listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+    )
 
     /**
      * Write-behind state, shared by every repository instance on the same
@@ -690,8 +694,8 @@ class SerieeRepository(context: Context) {
                 } else emptyList()
                 Season(
                     number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
+                    currentEp = sj.optInt("currentEp", 0).coerceAtLeast(0),
+                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
                     episodes = eps
                 )
             }
@@ -800,6 +804,10 @@ class SerieeRepository(context: Context) {
      */
     fun parseBackupJson(rawJson: String): ParsedBackup {
         val json = rawJson.trim()
+        // Reject absurd nesting up front: the org.json parser below is
+        // recursive, so a payload of nested brackets could exhaust the
+        // stack before it ever gets to fail as invalid JSON.
+        requireJsonDepthWithinCap(json)
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
             return ParsedBackup(

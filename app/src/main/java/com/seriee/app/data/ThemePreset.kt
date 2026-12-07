@@ -29,6 +29,25 @@ data class CustomThemeExtras(
 ) {
     val hasImage: Boolean get() = imageEnabled && !imagePath.isNullOrBlank()
 
+    /**
+     * This extras copy as a backup restore may keep it. [imagePath] names a
+     * file on the device that made the backup, so it is re-rooted under this
+     * device's [themeDir] by file name — and dropped (with the image
+     * disabled) when no bundled file was restored there, so a foreign
+     * absolute path is never trusted as the backdrop. Call only after the
+     * backup's bundled files have been committed into [themeDir], so the
+     * existence check sees the restored file.
+     */
+    fun withRestoredImagePath(themeDir: java.io.File): CustomThemeExtras {
+        val path = imagePath ?: return this
+        val bundled = java.io.File(themeDir, java.io.File(path).name)
+        return if (bundled.isFile) {
+            copy(imagePath = bundled.absolutePath)
+        } else {
+            copy(imagePath = null, imageEnabled = false)
+        }
+    }
+
     fun hasColorOverrides(): Boolean = listOf(
         text, muted, card, surface, border, success, warning, danger, info, reminder, star
     ).any { it != null }
@@ -52,6 +71,10 @@ data class CustomThemeExtras(
         fun fromJson(raw: String?): CustomThemeExtras {
             if (raw.isNullOrBlank()) return CustomThemeExtras()
             return runCatching {
+                // theme_extras.json rides in the same untrusted backup
+                // archive as backup.json; cap its nesting before the
+                // recursive org.json parse, exactly as parseBackupJson does.
+                requireJsonDepthWithinCap(raw)
                 val o = org.json.JSONObject(raw)
                 fun color(key: String): Long? =
                     if (o.has(key)) o.getLong(key) and 0xFFFFFFFFL else null
