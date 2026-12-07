@@ -232,6 +232,20 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // Issue #110: after process death, rememberSaveable revives `tab` (and
+    // the pager's own saved page) from the moment the process died, so the
+    // vm.initialTabIndex() initializer above never runs and a configured
+    // fixed start tab loses to the restored page. The ViewModel survives
+    // configuration changes but not process death, so its one-shot override
+    // fires exactly here — once per process start — and jumps the pager to
+    // the fixed start tab before the restored page settles. LastUsed consumes
+    // the shot too and keeps the restored page, as before.
+    LaunchedEffect(Unit) {
+        vm.consumeColdStartPage(tab)?.let { page ->
+            tab = page
+            pagerState.scrollToPage(page)
+        }
+    }
     // Keep the "last used" start-tab target current.
     LaunchedEffect(tab) { vm.noteTabVisited(tab) }
     val scope = rememberCoroutineScope()
