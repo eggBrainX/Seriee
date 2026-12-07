@@ -48,8 +48,9 @@ fun CalendarScreen(
     // of freezing on whatever day the screen was first composed (issue #106).
     val now = rememberNow()
     val zone = ZoneId.systemDefault()
-    val today: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val grouped = remember(list, today, zone) { groupCalendarEntries(list, zone, today) }
+    val state = remember(list, now, zone) { calendarState(list, now, zone) }
+    val today = state.today
+    val grouped = state.grouped
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
@@ -128,6 +129,29 @@ fun CalendarScreen(
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
+}
+
+/** Everything [CalendarScreen] renders for one clock reading. */
+internal data class CalendarState(
+    val today: LocalDate,
+    val grouped: Map<LocalDate, List<CalendarEntry>>
+)
+
+/**
+ * Derives the calendar's render state from a single clock reading: [today]
+ * is the local date of [nowMillis] in [zone], and the grouped entries keep
+ * only days from that today onward. Keeping the whole derivation in this
+ * one pure (list, now, zone) function is what lets tests prove "today"
+ * follows the ticking clock and the current zone instead of freezing at
+ * first composition (issue #106).
+ */
+internal fun calendarState(
+    list: List<MediaItem>,
+    nowMillis: Long,
+    zone: ZoneId
+): CalendarState {
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    return CalendarState(today, groupCalendarEntries(list, zone, today))
 }
 
 /** One calendar row: the local day it falls on, its exact instant, and the item. */
