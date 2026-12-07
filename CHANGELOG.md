@@ -88,6 +88,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **A fixed start tab survives an app kill**: with a fixed start tab
+  chosen in the settings, reopening the app after it had been killed
+  restored whichever tab happened to be open last — the tab state is
+  restored from the saved UI state, so the start-tab setting was never
+  re-applied. The chosen start tab is now applied once per process
+  start and wins over the restored tab; "Last used" still reopens
+  exactly where you left off.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
