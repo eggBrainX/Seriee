@@ -216,6 +216,7 @@
     <string name="backup_success">✅ Successfully backed up %1$d items to JSON!</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_success">✅ Successfully restored %1$d items from backup!</string>
+    <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
     <string name="backup_to_json_desc">Save your full list of series, episodes, poster covers, and release schedules to a JSON file on your device storage.</string>
