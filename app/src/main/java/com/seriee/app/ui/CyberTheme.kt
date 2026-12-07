@@ -515,11 +515,16 @@ internal fun CyberBackdrop(p: SeriePalette, modifier: Modifier = Modifier) {
 @Composable
 internal fun CyberOverlay(p: SeriePalette, modifier: Modifier = Modifier) {
     if (!p.isCyber || !p.cyberEffects || p.isLight) return
+    val reduceMotion = LocalReduceMotion.current
     val sweep = remember { Animatable(1f) }
     val accent = CyberColors.accent
-    LaunchedEffect(accent) {
-        sweep.snapTo(0f)
-        sweep.animateTo(1f, tween(durationMillis = 1300, easing = LinearEasing))
+    LaunchedEffect(accent, reduceMotion) {
+        if (reduceMotion) {
+            sweep.snapTo(1f)
+        } else {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, tween(durationMillis = 1300, easing = LinearEasing))
+        }
     }
     Box(
         modifier = modifier
@@ -588,8 +593,13 @@ internal fun CyberCursor(
     width: Dp = 9.dp,
     height: Dp = 18.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     var on by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            on = true
+            return@LaunchedEffect
+        }
         repeat(8) {
             delay(450)
             on = !on
@@ -616,9 +626,10 @@ internal fun CyberProgressBar(
     height: Dp? = null
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val animated by animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else SerieeMotion.SmoothSpring,
         label = "cyberProgress"
     )
     val fillColors = progressGradientColors(colors, p.primary, cyberPair(p))
@@ -670,6 +681,60 @@ internal fun CyberProgressBar(
  */
 @Composable
 internal fun CyberIndeterminateProgressBar(
+    modifier: Modifier = Modifier,
+    fillColor: Color? = null,
+    trackColor: Color? = null,
+    height: Dp = 3.dp,
+    cells: Int = 16
+) {
+    val reduceMotion = LocalReduceMotion.current
+    if (reduceMotion) {
+        CyberIndeterminateProgressBarStatic(modifier, fillColor, trackColor, height, cells)
+    } else {
+        CyberIndeterminateProgressBarAnimated(modifier, fillColor, trackColor, height, cells)
+    }
+}
+
+@Composable
+private fun CyberIndeterminateProgressBarStatic(
+    modifier: Modifier = Modifier,
+    fillColor: Color? = null,
+    trackColor: Color? = null,
+    height: Dp = 3.dp,
+    cells: Int = 16
+) {
+    val p = LocalPalette.current
+    val resolvedFill = fillColor ?: p.primary
+    val resolvedTrack = trackColor ?: p.chip
+    Box(
+        modifier = modifier
+            .height(height)
+            .progressSemantics()
+            .clip(RectangleShape)
+            .background(resolvedTrack)
+            .drawBehind {
+                val gap = 1.5.dp.toPx()
+                val cellW = size.width / cells
+                val head = cells / 2
+                for (i in 0 until cells) {
+                    val behind = (head - i).toFloat()
+                    val lit = when {
+                        behind < 0f -> 0.22f
+                        behind <= 4f -> 1f - (behind / 4f) * 0.78f
+                        else -> 0.22f
+                    }
+                    drawRect(
+                        color = resolvedFill.copy(alpha = lit),
+                        topLeft = Offset(i * cellW + gap / 2f, 0f),
+                        size = Size((cellW - gap).coerceAtLeast(0f), size.height)
+                    )
+                }
+            }
+    )
+}
+
+@Composable
+private fun CyberIndeterminateProgressBarAnimated(
     modifier: Modifier = Modifier,
     fillColor: Color? = null,
     trackColor: Color? = null,

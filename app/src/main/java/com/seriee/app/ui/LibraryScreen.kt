@@ -1048,6 +1048,7 @@ private fun GridItem(
             Column {
                 posterOverlay()
                 Spacer(Modifier.size(8.dp))
+                val reduceMotion = LocalReduceMotion.current
                 Text(
                     item.title,
                     fontSize = 12.sp,
@@ -1055,7 +1056,7 @@ private fun GridItem(
                     color = p.text,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
                 )
                 if (item.tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -1102,6 +1103,7 @@ private fun GridItem(
     ) {
         posterOverlay()
         Spacer(Modifier.size(6.dp))
+        val reduceMotion = LocalReduceMotion.current
         Text(
             item.title,
             fontSize = 12.sp,
@@ -1109,7 +1111,7 @@ private fun GridItem(
             color = p.text,
             maxLines = 1,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
         )
         if (item.tags.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
