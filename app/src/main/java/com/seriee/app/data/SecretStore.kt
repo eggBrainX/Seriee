@@ -2,8 +2,10 @@ package com.seriee.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.seriee.app.BuildConfig
 import java.util.WeakHashMap
 
 /**
@@ -18,7 +20,10 @@ import java.util.WeakHashMap
  *
  * One-time migration: values written by older versions sit in the file as
  * plaintext under their literal key names. On first use they are copied
- * into the encrypted store and the plaintext entries are removed. Encrypted
+ * into the encrypted store and the plaintext entries are removed. Both
+ * steps use synchronous `commit()` — the encrypted write must be durable
+ * before the plaintext entries are dropped, so a crash mid-migration can
+ * neither lose a secret nor leave the migration half-applied. Encrypted
  * entries are stored under encrypted key names, so the migration is
  * idempotent — a later run simply finds no plaintext entries left.
  *
@@ -29,6 +34,7 @@ import java.util.WeakHashMap
 internal object SecretStore {
 
     private const val PREFS_NAME = "seriee_secrets"
+    private const val TAG = "SecretStore"
 
     /**
      * Resolved stores, keyed by the plaintext prefs object — the same
@@ -64,7 +70,12 @@ internal object SecretStore {
         } catch (e: Exception) {
             // Keystore/encrypted store unavailable on this device: keep the
             // existing plaintext store rather than locking the user out of
-            // their own keys.
+            // their own keys. Debug builds note the fallback in logcat
+            // (exception type only — never key names or values) so the
+            // failure stays diagnosable.
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Encrypted store unavailable (${e.javaClass.simpleName}); using plaintext store")
+            }
             return plain
         }
         migratePlaintextSecrets(plain, encrypted, keys)
@@ -76,6 +87,13 @@ internal object SecretStore {
      * removes the plaintext entries. Values already present in [target] win,
      * so a re-run after a partial migration never overwrites a secret that
      * was already migrated (or newly saved).
+     *
+     * Both writes use `commit()` rather than `apply()`: [plain] and
+     * [target] are two editors over the same underlying file, and this
+     * one-time migration must be strictly ordered — the encrypted copy is
+     * durable first, only then are the plaintext entries removed. If the
+     * encrypted commit fails, the plaintext entries are left untouched and
+     * the migration is retried on a later launch.
      */
     internal fun migratePlaintextSecrets(
         plain: SharedPreferences,
@@ -94,9 +112,14 @@ internal object SecretStore {
                 wrote = true
             }
         }
-        if (wrote) editor.apply()
-        plain.edit().apply {
-            for ((key, _) in pending) remove(key)
-        }.apply()
+        if (wrote && !editor.commit()) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Secret migration commit failed; plaintext entries kept for a later retry")
+            }
+            return
+        }
+        val removal = plain.edit()
+        for ((key, _) in pending) removal.remove(key)
+        removal.commit()
     }
 }

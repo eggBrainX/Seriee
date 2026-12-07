@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,25 @@ class SecretStoreMigrationTest {
     }
 
     @Test
+    fun `migration keeps plaintext entries when the target commit fails`() {
+        val plain = context.getSharedPreferences("secret_test_plain_c", Context.MODE_PRIVATE)
+        plain.edit()
+            .putString(KEY_TMDB, "tmdb-value")
+            .putString(KEY_OMDB, "omdb-value")
+            .commit()
+        // A target whose durable write fails: commit() reports failure and
+        // the buffered values never land (apply() would have hidden this).
+        val target = FakeSharedPreferences(commitSucceeds = false)
+
+        SecretStore.migratePlaintextSecrets(plain, target, keys)
+
+        assertEquals("tmdb-value", plain.getString(KEY_TMDB, null))
+        assertEquals("omdb-value", plain.getString(KEY_OMDB, null))
+        assertFalse(target.contains(KEY_TMDB))
+        assertFalse(target.contains(KEY_OMDB))
+    }
+
+    @Test
     fun `repository secret accessors round-trip`() {
         val repo = SerieeRepository(context)
         repo.saveTmdbKey("tmdb-roundtrip")
@@ -83,5 +103,71 @@ class SecretStoreMigrationTest {
         assertEquals("tmdb-roundtrip", repo.loadTmdbKey())
         assertEquals("omdb-roundtrip", repo.loadOmdbKey())
         assertEquals("anilist-roundtrip", repo.loadAniListToken())
+    }
+}
+
+/**
+ * Minimal in-memory [SharedPreferences] whose editor can be told to fail
+ * its durable write, so the migration's commit-failure path is testable
+ * without a real Keystore. A failed [SharedPreferences.Editor.commit]
+ * applies nothing and returns false, mirroring a durable-write failure.
+ */
+private class FakeSharedPreferences(
+    private val commitSucceeds: Boolean
+) : SharedPreferences {
+
+    private val values = mutableMapOf<String, Any?>()
+
+    override fun getAll(): Map<String, *> = values.toMap()
+    override fun getString(key: String, defValue: String?): String? =
+        values[key] as? String ?: defValue
+    override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? = defValues
+    override fun getInt(key: String, defValue: Int): Int = defValue
+    override fun getLong(key: String, defValue: Long): Long = defValue
+    override fun getFloat(key: String, defValue: Float): Float = defValue
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = defValue
+    override fun contains(key: String): Boolean = values.containsKey(key)
+    override fun edit(): SharedPreferences.Editor = Editor()
+    override fun registerOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?
+    ) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?
+    ) = Unit
+
+    private inner class Editor : SharedPreferences.Editor {
+        private val puts = mutableMapOf<String, Any?>()
+        private val removals = mutableSetOf<String>()
+        private var clearAll = false
+
+        override fun putString(key: String, value: String?): SharedPreferences.Editor =
+            apply { puts[key] = value }
+        override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor =
+            apply { puts[key] = values }
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor =
+            apply { puts[key] = value }
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor =
+            apply { puts[key] = value }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor =
+            apply { puts[key] = value }
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor =
+            apply { puts[key] = value }
+        override fun remove(key: String): SharedPreferences.Editor =
+            apply { removals.add(key) }
+        override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+
+        override fun commit(): Boolean {
+            if (!commitSucceeds) return false
+            flush()
+            return true
+        }
+
+        override fun apply() = flush()
+
+        private fun flush() {
+            if (clearAll) values.clear()
+            values.keys.removeAll(removals)
+            values.putAll(puts)
+        }
     }
 }
