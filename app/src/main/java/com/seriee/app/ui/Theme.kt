@@ -475,7 +475,7 @@ private val CyberDark: SeriePalette get() = basePalette(
     surface = CyberColors.Bar,
     elevated = CyberColors.PanelHigh,
     chip = CyberColors.Inset,
-    border = CyberColors.accent.copy(alpha = 0.34f).compositeOver(CyberColors.Void),
+    border = CyberColors.accent.copy(alpha = 0.50f).compositeOver(CyberColors.Void),
     primary = CyberColors.accent,
     accent = CyberColors.accent,
     text = CyberColors.Ink,

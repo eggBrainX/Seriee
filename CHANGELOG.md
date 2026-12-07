@@ -17,6 +17,12 @@ dialog is generated from the `changelog_*` strings in
   printed-blueprint version with ink-dark accents and no glow. "Reduce
   transparency" turns the glow and scanlines off while the shapes, type
   and colours stay. The accent is part of shareable theme codes.
+  Polished after the first pass: every small label now uses the terminal
+  monospace face under Cyber (not just the chrome), imports get a
+  segmented sweeping-cell progress bar instead of the stock spinner bar,
+  and the dark palette's panel borders glow stronger (accent at 50%
+  instead of 34%) so cards separate more clearly from the void-black
+  canvas.
 
 - **Baseline Profile**: the app now ships a baseline profile covering its
   own classes and the Compose hot paths, so Android can compile them ahead
