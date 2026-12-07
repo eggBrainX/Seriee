@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -128,6 +130,19 @@ fun DiscoverScreen(
                             Text(stringResource(R.string.discover_retry), color = p.text)
                         }
                     }
+                }
+            } else if (results.isEmpty()) {
+                // Successful load with zero results: say so explicitly
+                // instead of leaving a blank area under the header (issue #91).
+                item {
+                    EmptyState(
+                        icon = Icons.Filled.SearchOff,
+                        title = stringResource(R.string.discover_empty_title),
+                        hint = stringResource(R.string.discover_empty_hint),
+                        ctaLabel = stringResource(R.string.discover_retry),
+                        onCta = onRefresh,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
                 }
             }
             items(results, key = { "disc-${it.source}-${it.sourceId}" }) { r ->
