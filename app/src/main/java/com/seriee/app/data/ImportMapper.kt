@@ -203,8 +203,17 @@ object ImportMapper {
 
     // ---------------------------------------------------------------- helpers
 
-    fun normalize(title: String): String =
-        title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    fun normalize(title: String): String {
+        val latin = title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        if (latin.isNotEmpty()) return latin
+        // A title written entirely in a non-Latin script (Japanese, Chinese,
+        // Arabic, Cyrillic, ...) loses every character above and would share
+        // one empty key with every other such title, so unrelated entries
+        // false-matched each other during import merge. Fall back to the raw
+        // title with whitespace collapsed: distinct titles stay distinct,
+        // while the same title still produces the same key.
+        return title.lowercase().replace(Regex("\\s+"), " ").trim()
+    }
 
     private fun stableId(source: String, sourceId: String, title: String): String {
         val prefix = if (source == SOURCE_ANILIST) "anilist" else "mal"

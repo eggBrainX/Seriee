@@ -88,6 +88,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Imports no longer merge unrelated titles written in non-Latin
+  scripts**: duplicate matching reduced each title to its Latin
+  letters and digits, so a title written entirely in Japanese,
+  Chinese, Arabic or Cyrillic shrank to an empty key — and every such
+  title shared that key, letting an import merge into the wrong
+  entry. Those titles now key off the title itself, so distinct
+  titles stay distinct while the same title still merges as before.
 - **Travelling across time zones no longer resets your streak**: the
   last watch day is a local-calendar date, so after crossing the date
   line (or a clock correction) it can sit in the future — and the

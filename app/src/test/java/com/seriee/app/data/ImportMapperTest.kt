@@ -208,6 +208,32 @@ class ImportMapperTest {
     }
 
     @Test
+    fun `normalize keeps distinct non-Latin titles distinct`() {
+        // Both titles lose every character to the [a-z0-9] filter; without
+        // the raw-title fallback they would share one empty dedupe key.
+        val a = ImportMapper.normalize("進撃の巨人")
+        val b = ImportMapper.normalize("鬼滅の刃")
+        assertTrue(a.isNotEmpty())
+        assertTrue(b.isNotEmpty())
+        assertTrue(a != b)
+        assertTrue(ImportMapper.normalize("Врата Штейна") != ImportMapper.normalize("Тетрадь смерти"))
+    }
+
+    @Test
+    fun `normalize gives the same key for the same non-Latin title`() {
+        assertEquals(
+            ImportMapper.normalize("進撃の巨人"),
+            ImportMapper.normalize("  進撃の巨人  ")
+        )
+    }
+
+    @Test
+    fun `normalize of Latin titles is unchanged`() {
+        assertEquals("some show", ImportMapper.normalize("Some: Show!!"))
+        assertEquals("attack on titan", ImportMapper.normalize("Attack on Titan"))
+    }
+
+    @Test
     fun `synthesised id stays positive when the title hash is Int MIN_VALUE`() {
         // "polygenelubricants".hashCode() == Int.MIN_VALUE; abs() of that is
         // still negative, which used to produce an id like "mal--2147483648".

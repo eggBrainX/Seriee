@@ -151,4 +151,31 @@ class ImportMergeTest {
         assertEquals(1, preview.updatedCount)
         assertEquals(0, preview.unchangedCount)
     }
+
+    @Test
+    fun `different non-Latin titles do not merge into each other`() {
+        // Without a sourceId match, matching falls back to the title key.
+        // Both titles used to normalize to "" and collapse into one entry.
+        val local = item("local-1", title = "進撃の巨人", sourceId = "", currentEp = 3)
+        val imported = item("imp-1", title = "鬼滅の刃", sourceId = "", currentEp = 8)
+        val (items, result) = ImportMapper.merge(listOf(imported), listOf(local))
+
+        assertEquals(2, items.size)
+        assertEquals(1, result.added)
+        assertEquals(0, result.updated)
+        assertEquals(3, items.first { it.id == "local-1" }.currentEp)
+    }
+
+    @Test
+    fun `the same non-Latin title still merges`() {
+        val local = item("local-1", title = "進撃の巨人", sourceId = "", currentEp = 3)
+        val imported = item("imp-1", title = "進撃の巨人", sourceId = "", currentEp = 8)
+        val (items, result) = ImportMapper.merge(listOf(imported), listOf(local))
+
+        assertEquals(1, items.size)
+        assertEquals(0, result.added)
+        assertEquals(1, result.updated)
+        assertEquals("local-1", items.single().id)
+        assertEquals(8, items.single().currentEp)
+    }
 }
