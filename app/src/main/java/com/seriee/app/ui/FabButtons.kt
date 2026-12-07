@@ -50,8 +50,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.FabStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+/** A replacement animation cancels this step, not the long-lived idle loop. */
+internal suspend fun continueAfterAnimationCancellation(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+    }
+}
 
 /**
  * The add (+) button of the bottom bar, in the style the user picked
@@ -109,7 +121,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
         } else {
             while (true) {
                 delay(3400)
-                spinOnce()
+                continueAfterAnimationCancellation { spinOnce() }
             }
         }
     }
@@ -206,7 +218,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
         } else {
             while (true) {
                 delay(5200)
-                flipOnce()
+                continueAfterAnimationCancellation { flipOnce() }
             }
         }
     }
@@ -261,7 +273,7 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
         } else {
             while (true) {
                 delay(4300)
-                snapOnce()
+                continueAfterAnimationCancellation { snapOnce() }
             }
         }
     }
