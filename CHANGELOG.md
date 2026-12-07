@@ -180,6 +180,13 @@ dialog is generated from the `changelog_*` strings in
   and progress to anyone holding the phone. While the app lock is on,
   widgets now receive no library content at all and show their neutral
   empty states instead; turning the lock off brings them back.
+- **Restored themes no longer trust a foreign background path**: a
+  backup's custom-theme image is kept only when the backup actually
+  bundled the image file, re-rooted under this device's theme folder;
+  otherwise the image is dropped instead of pointing the app at the
+  other device's absolute path. The background picture is also decoded
+  with bounds now, so a very large image file can no longer be loaded
+  into memory at full size.
 - **The Calendar no longer piles up the past**: elapsed airing and
   release dates used to stay listed in the Calendar tab forever, so it
   grew longer and longer with dates that had already gone by. Only
