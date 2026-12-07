@@ -23,10 +23,11 @@ object StreakRules {
     fun advance(current: StreakState, today: LocalDate = LocalDate.now()): StreakState {
         val todayStr = today.toString()
         val last = runCatching { LocalDate.parse(current.lastWatchDay) }.getOrNull()
-        val newStreak = when (last) {
-            null -> 1
-            today -> current.streakDays
-            today.minusDays(1) -> current.streakDays + 1
+        val newStreak = when {
+            last == null -> 1
+            last == today -> current.streakDays
+            last.isAfter(today) -> current.streakDays
+            last == today.minusDays(1) -> current.streakDays + 1
             else -> 1
         }
         val newBest = maxOf(current.bestStreak, newStreak)

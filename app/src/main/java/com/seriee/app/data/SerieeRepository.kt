@@ -690,8 +690,8 @@ class SerieeRepository(context: Context) {
                 } else emptyList()
                 Season(
                     number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
+                    currentEp = sj.optInt("currentEp", 0).coerceAtLeast(0),
+                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
                     episodes = eps
                 )
             }
