@@ -13,8 +13,34 @@ import com.seriee.app.data.MediaItem
 const val VLC_PACKAGE = "org.videolan.vlc"
 const val MX_PACKAGE = "com.mxtech.videoplayer.ad"
 
+private val webSchemeRegex = Regex("""^([A-Za-z][A-Za-z0-9+.-]*):""")
+
+/**
+ * Normalises [url] into a safe http(s) URL, or returns null when the input
+ * carries any other scheme. Scheme-less input is treated as a bare host and
+ * gets `https://` prepended (a `host:port` prefix is not a scheme). Stream
+ * URLs come from item data — including imported backups — so anything that
+ * is not a plain web address must never reach the ACTION_VIEW intent.
+ */
+internal fun sanitizeWebUrl(url: String): String? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return null
+    val match = webSchemeRegex.find(trimmed) ?: return "https://$trimmed"
+    val scheme = match.groupValues[1].lowercase()
+    if (scheme == "http" || scheme == "https") return trimmed
+    // A bare host with a port ("example.com:8080/…") looks scheme-like at
+    // first glance; the segment after the ':' is all digits there.
+    val afterColon = trimmed.substring(match.value.length)
+    val port = afterColon.takeWhile { it != '/' && it != '?' && it != '#' }
+    return if (port.isNotEmpty() && port.all { it.isDigit() }) "https://$trimmed" else null
+}
+
 fun openUrl(context: Context, url: String) {
-    val fixed = if (url.contains("://")) url else "https://$url"
+    val fixed = sanitizeWebUrl(url)
+    if (fixed == null) {
+        Toast.makeText(context, context.getString(R.string.cannot_open_link), Toast.LENGTH_SHORT).show()
+        return
+    }
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fixed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
