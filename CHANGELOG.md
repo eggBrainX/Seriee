@@ -125,6 +125,16 @@ dialog is generated from the `changelog_*` strings in
   re-applied. The chosen start tab is now applied once per process
   start and wins over the restored tab; "Last used" still reopens
   exactly where you left off.
+- **Episode notes can finally be edited**: the note editor in the detail
+  sheet could never open — no control in the UI ever triggered it, so a
+  note could only arrive inside an imported backup and never be changed.
+  A Note chip under the episode grid now opens the editor for the current
+  episode, and its label gains a check once that episode has a note.
+- **The offline episode picker stays where you left it**: its chip row
+  re-scrolled to the current episode after every episode change made
+  from inside the picker itself, yanking the row away mid-browse. It now
+  scrolls to the current episode only when the sheet opens or the season
+  changes.
 - **API keys and the AniList token are now encrypted at rest**: they
   used to sit in a plaintext preferences file (already excluded from
   backups and device transfer). They now live in an
