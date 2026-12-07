@@ -2,10 +2,15 @@ package com.seriee.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -74,7 +79,8 @@ import kotlinx.coroutines.delay
  * Rules the implementation keeps on purpose:
  *  - No endless animations. An idle screen must stay idle (battery, and the
  *    Compose UI tests would never go idle). Every motion here is one-shot or a
- *    short, finite blink.
+ *    short, finite blink. The single exception is [CyberIndeterminateProgressBar]:
+ *    it animates only while an import is actually running, never at idle.
  *  - "Reduce transparency" switches every glow / scanline off through
  *    [SeriePalette.cyberEffects]; the angular shapes, mono type and colours stay.
  *  - Light mode is a printed-blueprint variant: same shapes, grid and mono type,
@@ -651,6 +657,69 @@ internal fun CyberProgressBar(
                         Offset((w - 2.dp.toPx()).coerceAtLeast(0f), 0f),
                         Size(2.dp.toPx().coerceAtMost(w), size.height)
                     )
+                }
+            }
+    )
+}
+
+/**
+ * Indeterminate sibling of [CyberProgressBar] for the import sheet: the track is
+ * cut into cells and a bright head sweeps across them, leaving a short fading
+ * trail. This is the one endless animation Cyber allows itself, and only because
+ * it is composed solely while an import is in flight — it never runs at idle.
+ */
+@Composable
+internal fun CyberIndeterminateProgressBar(
+    modifier: Modifier = Modifier,
+    fillColor: Color? = null,
+    trackColor: Color? = null,
+    height: Dp = 3.dp,
+    cells: Int = 16
+) {
+    val p = LocalPalette.current
+    val resolvedFill = fillColor ?: p.primary
+    val resolvedTrack = trackColor ?: p.chip
+    val glow = p.cyberEffects && !p.isLight
+    val transition = rememberInfiniteTransition(label = "cyberIndeterminateProgress")
+    val sweep by transition.animateFloat(
+        initialValue = -4f,
+        targetValue = cells.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cyberIndeterminateSweep"
+    )
+    Box(
+        modifier = modifier
+            .height(height)
+            .progressSemantics()
+            .clip(RectangleShape)
+            .background(resolvedTrack)
+            .drawBehind {
+                val gap = 1.5.dp.toPx()
+                val cellW = size.width / cells
+                for (i in 0 until cells) {
+                    // Distance behind the sweep head: 0 at the head, growing along the trail.
+                    val behind = sweep - i
+                    val lit = when {
+                        behind < 0f -> 0.22f
+                        behind <= 4f -> 1f - (behind / 4f) * 0.78f
+                        else -> 0.22f
+                    }
+                    drawRect(
+                        color = resolvedFill.copy(alpha = lit),
+                        topLeft = Offset(i * cellW + gap / 2f, 0f),
+                        size = Size((cellW - gap).coerceAtLeast(0f), size.height)
+                    )
+                    // Bright core on the head cell, like CyberProgressBar's leading edge.
+                    if (glow && behind >= 0f && behind < 1f) {
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.55f * (1f - behind)),
+                            topLeft = Offset(i * cellW + gap / 2f, 0f),
+                            size = Size((cellW - gap).coerceAtLeast(0f), size.height)
+                        )
+                    }
                 }
             }
     )
