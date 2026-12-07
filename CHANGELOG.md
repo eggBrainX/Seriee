@@ -88,6 +88,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The Calendar keeps up with the clock**: its "today" used to be read
+  once, when the screen was first opened, so after midnight — or a
+  timezone change — the day labels and grouping stayed stuck on the old
+  day until the app was restarted. It now follows the same ticking clock
+  as the Progress tab, so the current day rolls over on its own.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

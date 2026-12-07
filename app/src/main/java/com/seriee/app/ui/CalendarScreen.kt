@@ -42,8 +42,13 @@ fun CalendarScreen(
     onOpen: (MediaItem) -> Unit
 ) {
     val p = LocalPalette.current
-    val zone = remember { ZoneId.systemDefault() }
-    val grouped = remember(list) {
+    // Follow the shared ticking clock (which also re-reads on resume) so
+    // "today" rolls over at midnight and follows timezone changes, instead
+    // of freezing on whatever day the screen was first composed (issue #106).
+    val now = rememberNow()
+    val zone = ZoneId.systemDefault()
+    val today: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val grouped = remember(list, today, zone) {
         val entries = list.mapNotNull { item ->
             val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
             val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
@@ -51,7 +56,6 @@ fun CalendarScreen(
         }.sortedWith(compareBy({ it.first }, { it.second }))
         entries.groupBy { it.first }
     }
-    val today = remember { LocalDate.now(zone) }
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
