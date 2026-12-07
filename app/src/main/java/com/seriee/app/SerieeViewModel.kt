@@ -1289,8 +1289,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         importJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw ImportException(ImportError.FileInvalid)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
                 }
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
