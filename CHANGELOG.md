@@ -100,6 +100,12 @@ dialog is generated from the `changelog_*` strings in
   answered successfully but returned no titles, the Discover tab used
   to show only its header above an empty area, which read as a broken
   screen. It now shows an explicit empty state with a Try Again action.
+- **The Weekly Stats widget streak matches the app again**: the widget
+  used to recount the streak from the watch history, but the history
+  only keeps the newest 500 events and can be cleared on its own —
+  either one made the widget's streak quietly drift away from the
+  streak shown in the app. The widget now reads the same persisted
+  streak the app shows.
 - **Stream links only open web addresses**: the watch-online link on a
   title's detail sheet now opens http(s) URLs only. A stream link carrying
   any other kind of scheme — something a malformed or hand-crafted backup
