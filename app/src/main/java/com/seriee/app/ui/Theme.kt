@@ -98,7 +98,12 @@ data class SeriePalette(
     /** Neo-Brutalism style: crisp borders, hard offset shadows, tactile press physics. */
     val isNeoBrutalist: Boolean = false,
     /** Metro style: flat solid tiles, square corners, light type, no chrome effects. */
-    val isMetro: Boolean = false
+    val isMetro: Boolean = false,
+    /**
+     * Pixel style: chunky pixel art. Always set together with [isNeoBrutalist], because
+     * Pixel reuses the Neo-Brutalism rendering path and swaps shapes, colours and fonts.
+     */
+    val isPixel: Boolean = false
 )
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -145,7 +150,8 @@ private fun basePalette(
     isLiquidGlass: Boolean = false,
     animatedGradient: Boolean = false,
     isNeoBrutalist: Boolean = false,
-    isMetro: Boolean = false
+    isMetro: Boolean = false,
+    isPixel: Boolean = false
 ) = SeriePalette(
     bg = bg,
     card = card,
@@ -171,7 +177,8 @@ private fun basePalette(
     isLiquidGlass = isLiquidGlass,
     animatedGradient = animatedGradient,
     isNeoBrutalist = isNeoBrutalist,
-    isMetro = isMetro
+    isMetro = isMetro,
+    isPixel = isPixel
 )
 
 // ------------------------------------------------------------------ palettes
@@ -449,6 +456,56 @@ private val MetroLight: SeriePalette get() = basePalette(
     isMetro = true
 )
 
+/*
+ * Pixel: a colourful retro-game look. Night is a deep indigo sky with cream text, Light is
+ * warm parchment with ink-purple text. The accent is user-picked ([PixelAccent]).
+ * Both palettes also set isNeoBrutalist so the Neo rendering path (outlines, hard shadows,
+ * tactile presses) is reused; PixelState then swaps the shapes, colours and fonts.
+ */
+private val PixelDark: SeriePalette get() = basePalette(
+    bg = PixelColors.NightBg,
+    card = PixelColors.NightCard,
+    surface = PixelColors.NightSurface,
+    elevated = PixelColors.NightElevated,
+    chip = PixelColors.NightChip,
+    border = PixelColors.Ink,
+    primary = PixelColors.accent,
+    accent = PixelColors.accent,
+    text = PixelColors.Cream,
+    muted = PixelColors.NightMuted,
+    success = Color(0xFF5CFF8F),
+    warning = PixelColors.Sun,
+    danger = Color(0xFFFF5C6C),
+    isLight = false,
+    info = Color(0xFF4DB8FF),
+    reminder = Color(0xFFFF9F43),
+    star = PixelColors.Sun,
+    isNeoBrutalist = true,
+    isPixel = true
+)
+
+private val PixelLight: SeriePalette get() = basePalette(
+    bg = PixelColors.Cream,
+    card = PixelColors.Paper,
+    surface = PixelColors.Paper,
+    elevated = Color(0xFFFFFFFF),
+    chip = PixelColors.Sand,
+    border = PixelColors.Ink,
+    primary = PixelColors.accent,
+    accent = PixelColors.accent,
+    text = PixelColors.LightText,
+    muted = PixelColors.LightMuted,
+    success = Color(0xFF12B45A),
+    warning = Color(0xFFF5A300),
+    danger = Color(0xFFE5383B),
+    isLight = true,
+    info = Color(0xFF2563EB),
+    reminder = Color(0xFFFF7A1A),
+    star = Color(0xFFF5A300),
+    isNeoBrutalist = true,
+    isPixel = true
+)
+
 // ------------------------------------------------------------------ resolving
 
 /** True when a palette would use translucent surfaces. */
@@ -623,6 +680,7 @@ fun resolvePalette(
         AppThemeStyle.Custom -> customPalette(custom)
         AppThemeStyle.NeoBrutalism -> if (dark) NeoBrutalistDark else NeoBrutalistLight
         AppThemeStyle.Metro -> if (dark) MetroDark else MetroLight
+        AppThemeStyle.Pixel -> if (dark) PixelDark else PixelLight
     }
     return if (reduceTransparency) resolved.opaque() else resolved
 }
@@ -921,7 +979,10 @@ fun SerieeTheme(
     }
 
     // Square corners are driven by snapshot state so call sites never branch on the style.
-    SideEffect { MetroState.active = target.isMetro }
+    SideEffect {
+        MetroState.active = target.isMetro
+        PixelState.active = target.isPixel
+    }
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
@@ -938,11 +999,13 @@ fun SerieeTheme(
         MaterialTheme(
             colorScheme = materialScheme,
             typography = when {
+                p.isPixel -> PixelTypography
                 p.isNeoBrutalist -> NeoBrutalistTypography
                 p.isMetro -> MetroTypography
                 else -> Typography()
             },
             shapes = when {
+                p.isPixel -> PixelShapes
                 p.isNeoBrutalist -> NeoBrutalistShapes
                 p.isMetro -> MetroShapes
                 else -> Shapes()

@@ -85,6 +85,7 @@ enum class AppThemeStyle(
     MaterialYou(R.string.theme_style_material_you, R.string.theme_style_material_you_desc),
     NeoBrutalism(R.string.theme_style_neo_brutalism, R.string.theme_style_neo_brutalism_desc),
     Metro(R.string.theme_style_metro, R.string.theme_style_metro_desc),
+    Pixel(R.string.theme_style_pixel, R.string.theme_style_pixel_desc),
     // Keep Custom last: the theme chooser follows enum order and places the
     // transparency toggles directly after the style list.
     Custom(R.string.theme_style_custom, R.string.theme_style_custom_desc);
