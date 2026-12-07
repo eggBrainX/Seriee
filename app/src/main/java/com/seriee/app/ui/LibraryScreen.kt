@@ -117,6 +117,27 @@ private fun releaseYearOf(ts: Long): Int {
     return cal.get(java.util.Calendar.YEAR)
 }
 
+/**
+ * Effective value for the Library year RangeSlider. The stored filter keeps
+ * 0f as an "unbounded" sentinel per side; resolve each side against the
+ * current data [bounds], then clamp into them. The stored values survive in
+ * `rememberSaveable` while [bounds] shrink with the library (titles deleted),
+ * and RangeSlider requires its value inside valueRange — an unclamped stale
+ * value (e.g. 2010..2015 against data bounds 2018..2024) throws (#111).
+ * The end is clamped against the clamped start so start <= end always holds.
+ */
+internal fun clampedYearRange(
+    yearMin: Float,
+    yearMax: Float,
+    bounds: Pair<Int, Int>
+): ClosedFloatingPointRange<Float> {
+    val lo = bounds.first.toFloat()
+    val hi = bounds.second.toFloat()
+    val start = (if (yearMin == 0f) lo else yearMin).coerceIn(lo, hi)
+    val end = (if (yearMax == 0f) hi else yearMax).coerceIn(start, hi)
+    return start..end
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -479,6 +500,10 @@ fun LibraryScreen(
                     )
                     val bounds = yearDataBounds
                     if (bounds != null && bounds.first < bounds.second) {
+                        // Stored year values can sit outside the current data
+                        // bounds after the library shrinks; clamp before the
+                        // slider (and its label) ever sees them (#111).
+                        val yearRange = clampedYearRange(yearMin, yearMax, bounds)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 stringResource(R.string.filter_year_range),
@@ -487,13 +512,14 @@ fun LibraryScreen(
                                 color = p.text,
                                 modifier = Modifier.weight(1f)
                             )
-                            val lo = if (yearMin == 0f) bounds.first else yearMin.toInt()
-                            val hi = if (yearMax == 0f) bounds.second else yearMax.toInt()
-                            Text("$lo – $hi", fontSize = 12.sp, color = p.muted)
+                            Text(
+                                "${yearRange.start.toInt()} – ${yearRange.endInclusive.toInt()}",
+                                fontSize = 12.sp,
+                                color = p.muted
+                            )
                         }
                         RangeSlider(
-                            value = (if (yearMin == 0f) bounds.first.toFloat() else yearMin)..
-                                (if (yearMax == 0f) bounds.second.toFloat() else yearMax),
+                            value = yearRange,
                             onValueChange = { range ->
                                 yearMin = range.start
                                 yearMax = range.endInclusive
@@ -542,6 +568,7 @@ fun LibraryScreen(
                             } else {
                                 stringResource(R.string.no_library_items)
                             },
+                            notFound = true,
                             hint = if (list.isEmpty()) {
                                 stringResource(R.string.empty_library_hint)
                             } else {

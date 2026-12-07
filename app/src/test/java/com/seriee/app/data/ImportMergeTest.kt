@@ -127,6 +127,48 @@ class ImportMergeTest {
     }
 
     @Test
+    fun `non-Latin titles match only the corresponding existing title`() {
+        val local = item(
+            id = "local-ja",
+            title = "進撃の巨人",
+            source = "",
+            sourceId = "",
+            currentEp = 1,
+        )
+        val unrelated = item(
+            id = "local-ja-unrelated",
+            title = "鋼の錬金術師",
+            source = "",
+            sourceId = "",
+            currentEp = 2,
+        )
+        val imported = item(
+            id = "imported-ja",
+            title = "進撃の巨人",
+            source = "AniList",
+            sourceId = "",
+            currentEp = 5,
+        )
+
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local, unrelated))
+
+        assertEquals(5, merged.first { it.id == local.id }.currentEp)
+        assertEquals(2, merged.first { it.id == unrelated.id }.currentEp)
+    }
+
+    @Test
+    fun `duplicate normalized titles do not silently overwrite each other`() {
+        val first = item(id = "duplicate-a", title = "進撃の巨人", source = "", sourceId = "", currentEp = 1)
+        val second = item(id = "duplicate-b", title = "進撃の巨人", source = "", sourceId = "", currentEp = 2)
+        val imported = item(id = "imported", title = "進撃の巨人", source = "AniList", sourceId = "", currentEp = 5)
+
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(first, second))
+
+        assertEquals(1, merged.first { it.id == first.id }.currentEp)
+        assertEquals(2, merged.first { it.id == second.id }.currentEp)
+    }
+
+    @Test
     fun `replace keeps only the imported set`() {
         val local = item("local-1", title = "Keep?", sourceId = "1")
         val imported = listOf(item("anilist-2", sourceId = "2"), item("anilist-3", sourceId = "3"))

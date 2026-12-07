@@ -46,6 +46,28 @@ dialog is generated from the `changelog_*` strings in
   sun, moon) instead of text, the styles form a two-column grid instead
   of one long list, and the switches and display size below them are no
   longer buried under a long scroll.
+- **The add button is now the cat — and you can pick it**: the round
+  + button in the bottom bar is replaced by the app's cat as an
+  animated button — it blinks, looks around and twinkles while idle,
+  and when tapped its paws press down while the + spins a quarter
+  turn. Look & Feel gains an **Add button** choice with six styles —
+  Cat, Classic (the previous themed orb), Clapperboard, Spinning
+  plus, Neon and Coin, each with a tap animation and a gentle idle
+  motion — and every preview in the menu is the real
+  button, tap animation included.
+- **The lock screen gets the cat too**: the app-lock gate now shows
+  the cat chained to its padlock — sad brows, a falling tear, and
+  every few seconds it tugs at the chain while the padlock rattles
+  and the LOCKED banner pulses.
+- **Not found gets the cat too**: when a Library or Progress
+  search or filter matches nothing, the plain icon is replaced by
+  the cat — it looks left and right, shakes its head, and the X on
+  its desk rattles under the NOT FOUND banner.
+- **Discover's failure state gets the cat too**: when Discover
+  cannot load (offline, timeout), the plain error text is joined
+  by the sleepy cat — it nods off waiting, startles when the
+  connection fails (Wi-Fi arcs die, the X badge rattles), then
+  taps the desk impatiently while the hourglass turns.
 - **Look & Feel fits on one screen**: the style grid is now four
   columns of vertical swatch-and-name cells instead of two, and the
   toggle rows are tightened (slimmer padding, one-line subtitles), so
@@ -66,6 +88,114 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Corrupt season progress no longer crashes displays**: negative
+  `totalEp` / `currentEp` values in stored or restored seasons are clamped
+  to safe bounds instead of making `coerceIn` throw.
+- **Streaks survive clock and time-zone shifts**: a last-watch day in
+  the future keeps the current streak instead of resetting it to 1.
+- **Imports match non-Latin titles safely**: title normalization keeps
+  Unicode letters and numbers; ambiguous duplicate titles no longer
+  silently overwrite or receive progress for a different title.
+- **Discover no longer goes blank on an empty feed**: when AniList
+  answered successfully but returned no titles, the Discover tab used
+  to show only its header above an empty area, which read as a broken
+  screen. It now shows an explicit empty state with a Try Again action.
+- **The Weekly Stats widget streak matches the app again**: the widget
+  used to recount the streak from the watch history, but the history
+  only keeps the newest 500 events and can be cleared on its own —
+  either one made the widget's streak quietly drift away from the
+  streak shown in the app. The widget now reads the same persisted
+  streak the app shows.
+- **The add/edit form no longer loses your input on rotation**: every
+  field in the add/edit sheet used to live in plain in-memory state, so
+  rotating the phone (or a font-size, theme or language change) reopened
+  the sheet wiped clean. All fields — including the per-season episode
+  drafts — are now held in saveable state and come back exactly as you
+  left them.
+- **The Library year filter can no longer crash on a shrunken library**:
+  the year range slider remembered the years you picked while its limits
+  come from the titles currently in the library, so deleting the oldest
+  or newest titles could leave the slider holding years outside its own
+  range. The value is now clamped to the years the library actually
+  spans before the slider sees it.
+- **A fixed start tab survives an app kill**: with a fixed start tab
+  chosen in the settings, reopening the app after it had been killed
+  restored whichever tab happened to be open last — the tab state is
+  restored from the saved UI state, so the start-tab setting was never
+  re-applied. The chosen start tab is now applied once per process
+  start and wins over the restored tab; "Last used" still reopens
+  exactly where you left off.
+- **Episode notes can finally be edited**: the note editor in the detail
+  sheet could never open — no control in the UI ever triggered it, so a
+  note could only arrive inside an imported backup and never be changed.
+  A Note chip under the episode grid now opens the editor for the current
+  episode, and its label gains a check once that episode has a note.
+- **The offline episode picker stays where you left it**: its chip row
+  re-scrolled to the current episode after every episode change made
+  from inside the picker itself, yanking the row away mid-browse. It now
+  scrolls to the current episode only when the sheet opens or the season
+  changes.
+- **Screen readers name the controls they land on**: the weekly-goal
+  steppers, the rating stars and the progress lock and search pills
+  carried their spoken labels on inner text or icons, so TalkBack
+  focus landed on an unlabeled button. The labels now sit on the
+  clickable elements themselves.
+- **Small controls are easier to tap**: the weekly-goal −/+ steppers,
+  the rating stars in the form and on the detail poster, and the
+  progress lock button kept their look but their touch targets now
+  meet the 48dp accessibility minimum, so they no longer need a
+  precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
+- **MyAnimeList imports are size-capped**: the export file and its gzip
+  expansion are now read through the same streaming limit as backups
+  (64 MB), so an oversized or crafted export is refused with the usual
+  "invalid file" message instead of being loaded into memory without bound.
+- **Poster images now only load over HTTPS**: image loading enforces
+  the same no-cleartext rule the rest of the app already follows, so a
+  poster link that still points at plain HTTP — typed in by hand or
+  arriving through an import — no longer loads in the clear and simply
+  stays blank. Local posters and HTTPS posters are unaffected.
+- **Restored backups are depth-checked before parsing**: a backup file
+  crafted with absurdly deep JSON nesting is now rejected as invalid
+  by a quick pre-scan instead of driving the JSON parser into the
+  ground. Normal backups are completely unaffected.
+- **API keys and the AniList token are now encrypted at rest**: they
+  used to sit in a plaintext preferences file (already excluded from
+  backups and device transfer). They now live in an
+  EncryptedSharedPreferences store whose key is held by the Android
+  Keystore; keys saved by older versions are migrated automatically on
+  first launch, and a device whose Keystore is unavailable keeps using
+  the existing store so no keys are lost.
+- **Widgets respect the app lock**: the home-screen widgets sit outside
+  the biometric lock, so they used to keep showing your titles, posters
+  and progress to anyone holding the phone. While the app lock is on,
+  widgets now receive no library content at all and show their neutral
+  empty states instead; turning the lock off brings them back.
+- **Restored themes no longer trust a foreign background path**: a
+  backup's custom-theme image is kept only when the backup actually
+  bundled the image file, re-rooted under this device's theme folder;
+  otherwise the image is dropped instead of pointing the app at the
+  other device's absolute path. The background picture is also decoded
+  with bounds now, so a very large image file can no longer be loaded
+  into memory at full size.
+- **The Calendar no longer piles up the past**: elapsed airing and
+  release dates used to stay listed in the Calendar tab forever, so it
+  grew longer and longer with dates that had already gone by. Only
+  today and upcoming days are shown now.
+- **The Calendar keeps up with the clock**: its "today" used to be read
+  once, when the screen was first opened, so after midnight — or a
+  timezone change — the day labels and grouping stayed stuck on the old
+  day until the app was restarted. It now follows the same ticking clock
+  as the Progress tab, so the current day rolls over on its own.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

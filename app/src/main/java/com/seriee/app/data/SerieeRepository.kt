@@ -46,9 +46,13 @@ class SerieeRepository(context: Context) {
 
     // API keys are kept in a separate preferences file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
-    // and res/xml/data_extraction_rules.xml).
-    private val secretPrefs = context.applicationContext
-        .getSharedPreferences("seriee_secrets", Context.MODE_PRIVATE)
+    // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
+    // rest (EncryptedSharedPreferences, Keystore-held key) and migrates any
+    // plaintext values written by older versions on first use.
+    private val secretPrefs = SecretStore.prefs(
+        context,
+        listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+    )
 
     /**
      * Write-behind state, shared by every repository instance on the same
@@ -566,6 +570,12 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_START_TAB, tab.name).apply()
     }
 
+    fun loadFabStyle(): FabStyle = FabStyle.fromName(prefs.getString(KEY_FAB_STYLE, ""))
+
+    fun saveFabStyle(style: FabStyle) {
+        prefs.edit().putString(KEY_FAB_STYLE, style.name).apply()
+    }
+
     /** Last tab the user actually visited; the StartTab.LastUsed target. */
     fun loadLastTab(): Int = prefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
 
@@ -881,8 +891,8 @@ class SerieeRepository(context: Context) {
                 } else emptyList()
                 Season(
                     number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
+                    currentEp = sj.optInt("currentEp", 0).coerceAtLeast(0),
+                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
                     episodes = eps
                 )
             }
@@ -991,6 +1001,10 @@ class SerieeRepository(context: Context) {
      */
     fun parseBackupJson(rawJson: String): ParsedBackup {
         val json = rawJson.trim()
+        // Reject absurd nesting up front: the org.json parser below is
+        // recursive, so a payload of nested brackets could exhaust the
+        // stack before it ever gets to fail as invalid JSON.
+        requireJsonDepthWithinCap(json)
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
             return ParsedBackup(
@@ -1085,6 +1099,7 @@ class SerieeRepository(context: Context) {
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_START_TAB = "seriee_start_tab"
+        const val KEY_FAB_STYLE = "seriee_fab_style"
         const val KEY_LAST_TAB = "seriee_last_tab"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"

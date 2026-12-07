@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,6 +114,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -248,6 +249,20 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // Issue #110: after process death, rememberSaveable revives `tab` (and
+    // the pager's own saved page) from the moment the process died, so the
+    // vm.initialTabIndex() initializer above never runs and a configured
+    // fixed start tab loses to the restored page. The ViewModel survives
+    // configuration changes but not process death, so its one-shot override
+    // fires exactly here — once per process start — and jumps the pager to
+    // the fixed start tab before the restored page settles. LastUsed consumes
+    // the shot too and keeps the restored page, as before.
+    LaunchedEffect(Unit) {
+        vm.consumeColdStartPage(tab)?.let { page ->
+            tab = page
+            pagerState.scrollToPage(page)
+        }
+    }
     // Keep the "last used" start-tab target current.
     LaunchedEffect(tab) { vm.noteTabVisited(tab) }
     val scope = rememberCoroutineScope()
@@ -746,7 +761,16 @@ fun SerieeApp(
                     animationSpec = MotionTokens.standard()
                 ) + fadeOut(MotionTokens.standard())
             ) {
-                LiquidAddOrb(
+                val addLabel = stringResource(R.string.add)
+                SerieeAddButton(
+                    style = vm.fabStyle,
+                    modifier = Modifier
+                        .testTag("fab_add_button")
+                        .size(64.dp)
+                        .semantics {
+                            contentDescription = addLabel
+                            role = Role.Button
+                        },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingId = null
@@ -920,265 +944,6 @@ fun SerieeApp(
             )
         }
     }
-}
-
-@Composable
-private fun LiquidAddOrb(
-    onClick: () -> Unit
-) {
-    val p = LocalPalette.current
-    if (p.isNeoBrutalist) {
-        NeoBrutalistBox(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp),
-            onClick = onClick,
-            role = Role.Button,
-            backgroundColor = NeoBrutalistColors.Yellow,
-            borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
-            borderWidth = 2.5.dp,
-            shadowOffset = 4.dp,
-            cornerRadius = 8.dp,
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = NeoBrutalistColors.Black,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    if (p.isMetro) {
-        // A solid accent tile that tips away from the finger.
-        val metroInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp)
-                .shadow(12.dp, RectangleShape)
-                .metroTilt(metroInteraction)
-                .background(p.accent)
-                .border(3.dp, p.bg, RectangleShape)
-                .clickable(
-                    interactionSource = metroInteraction,
-                    indication = null,
-                    onClick = onClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = p.onAccent,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
-        ),
-        label = "fabScale"
-    )
-    Box(
-        modifier = Modifier
-            .testTag("fab_add_button")
-            .size(60.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(16.dp, CircleShape)
-            .liquidGlass(
-                shape = CircleShape,
-                tint = p.primary.copy(alpha = if (p.isGlass) 0.92f else 1f),
-                blurRadius = 20.dp,
-                refractionHeight = 16.dp,
-                refractionAmount = 32.dp,
-                chromaticAberration = true,
-                elevated = true,
-                withHighlight = true,
-                withBorder = true
-            )
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
-                    )
-                ),
-                CircleShape
-            )
-            .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
-            tint = p.onAccent,
-            modifier = Modifier.size(26.dp)
-        )
-    }
-}
-
-/** Issue #88: description line shared by the recovery banner and dialog. */
-@Composable
-private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
-    issue?.unrecoverable == true -> stringResource(R.string.library_issue_desc_unrecoverable)
-    (issue?.skippedEntries ?: 0) > 0 ->
-        stringResource(R.string.library_issue_desc_partial, issue?.skippedEntries ?: 0)
-    else -> stringResource(R.string.library_issue_desc_kept)
-}
-
-/**
- * Issue #88: persistent warning shown while a damaged stored library awaits
- * recovery. It has no dismiss button on purpose — it clears only when the
- * quarantined payload is restored, or discarded after confirmation.
- */
-@Composable
-private fun LibraryIssueBanner(
-    issue: LibraryLoadIssue,
-    topPadding: Dp,
-    onRecover: () -> Unit
-) {
-    val p = LocalPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = topPadding, start = 16.dp, end = 16.dp)
-            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-            .background(p.card)
-            .then(
-                if (p.isNeoBrutalist) {
-                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                } else Modifier
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        Icon(
-            Icons.Filled.WarningAmber,
-            contentDescription = null,
-            tint = p.accent,
-            modifier = Modifier.size(20.dp)
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.library_issue_title),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-            Text(
-                libraryIssueDescription(issue),
-                fontSize = 11.sp,
-                color = p.muted,
-                lineHeight = 14.sp
-            )
-        }
-        Button(
-            onClick = onRecover,
-            shape = RoundedCornerShape(8.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = p.accent,
-                contentColor = p.onAccent
-            )
-        ) {
-            Text(
-                stringResource(R.string.library_issue_action),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-    }
-}
-
-/** Issue #88: restore / export / discard actions for the quarantined payload. */
-@Composable
-private fun LibraryRecoveryDialog(
-    vm: SerieeViewModel,
-    onDismiss: () -> Unit,
-    onExport: () -> Unit
-) {
-    val context = LocalContext.current
-    var confirmDiscard by remember { mutableStateOf(false) }
-    if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text(stringResource(R.string.library_recovery_discard_confirm_title)) },
-            text = { Text(stringResource(R.string.library_recovery_discard_confirm_desc)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.discardQuarantinedData()
-                    confirmDiscard = false
-                    onDismiss()
-                }) {
-                    Text(stringResource(R.string.discard))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.library_recovery_title)) },
-        text = {
-            Column {
-                Text(
-                    libraryIssueDescription(vm.libraryLoadIssue),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onExport) {
-                    Text(stringResource(R.string.library_recovery_export))
-                }
-                TextButton(onClick = { confirmDiscard = true }) {
-                    Text(stringResource(R.string.library_recovery_discard))
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                vm.restoreFromQuarantine { restored ->
-                    val msg = if (restored > 0) {
-                        context.getString(R.string.library_recovery_restored, restored)
-                    } else {
-                        context.getString(R.string.library_recovery_restore_failed)
-                    }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    if (restored > 0) onDismiss()
-                }
-            }) {
-                Text(stringResource(R.string.library_recovery_restore))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
 }
 
 /** Update offer: the GitHub release notes (changelog) with a download action. */
@@ -1697,12 +1462,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            Icon(
-                painterResource(R.drawable.ic_seriee_mark),
-                contentDescription = null,
-                tint = p.text,
-                modifier = Modifier.size(84.dp)
-            )
+            LockedCat(Modifier.size(190.dp))
             Spacer(Modifier.height(16.dp))
             Text(
                 "Seriee",
