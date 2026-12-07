@@ -88,6 +88,18 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Corrupt season progress no longer crashes displays**: negative
+  `totalEp` / `currentEp` values in stored or restored seasons are clamped
+  to safe bounds instead of making `coerceIn` throw.
+- **Streaks survive clock and time-zone shifts**: a last-watch day in
+  the future keeps the current streak instead of resetting it to 1.
+- **Imports match non-Latin titles safely**: title normalization keeps
+  Unicode letters and numbers; ambiguous duplicate titles no longer
+  silently overwrite or receive progress for a different title.
+- **Discover no longer goes blank on an empty feed**: when AniList
+  answered successfully but returned no titles, the Discover tab used
+  to show only its header above an empty area, which read as a broken
+  screen. It now shows an explicit empty state with a Try Again action.
 - **API keys and the AniList token are now encrypted at rest**: they
   used to sit in a plaintext preferences file (already excluded from
   backups and device transfer). They now live in an
