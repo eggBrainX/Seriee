@@ -346,7 +346,7 @@ fun BackupRestoreDialog(
                     Text(
                         stringResource(R.string.current_data, vm.items.size),
                         fontSize = 12.sp,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.text,
                         modifier = Modifier.weight(1f)
@@ -355,7 +355,7 @@ fun BackupRestoreDialog(
                         if (vm.streakDays > 0) stringResource(R.string.streak_days, vm.streakDays)
                         else stringResource(R.string.best_streak, vm.bestStreak),
                         fontSize = 11.sp,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.muted
                     )
@@ -669,7 +669,7 @@ fun BackupRestoreDialog(
                         Text(
                             stringResource(R.string.restore_method),
                             fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontWeight = FontWeight.Bold,
                             color = p.text
                         )

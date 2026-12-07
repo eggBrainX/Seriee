@@ -521,7 +521,7 @@ fun SerieeOverflowMenu(
                         ) {
                             Text(
                                 stringResource(R.string.new_badge),
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
@@ -1518,7 +1518,7 @@ internal fun HexColorField(
         Text(
             label,
             fontSize = 10.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.Bold,
             color = p.muted
         )
@@ -1625,7 +1625,7 @@ internal fun ThemePreview(palette: SeriePalette) {
                     Text(
                         stringResource(R.string.theme_preview_chip),
                         fontSize = 8.sp,
-                        fontFamily = if (useNeo) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (useNeo || palette.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = FontWeight.Bold,
                         color = if (useNeo) NeoBrutalistColors.Black else palette.accent
                     )

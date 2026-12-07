@@ -319,7 +319,7 @@ fun DetailDialog(
                                 Text(
                                     stringResource(item.type.labelRes),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else headerAccent
                                 )
@@ -399,7 +399,7 @@ fun DetailDialog(
                                     stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
                                 },
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.text,
                                 maxLines = 1
@@ -410,7 +410,7 @@ fun DetailDialog(
                                     Text(
                                         stringResource(R.string.season_format, active.number),
                                         fontSize = 12.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted
                                     )
@@ -1027,7 +1027,7 @@ fun DetailDialog(
                             Text(
                                 stringResource(R.string.select_episode_title),
                                 fontSize = 11.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted
                             )
@@ -1908,7 +1908,7 @@ private fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
         fontSize = 11.sp,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
         letterSpacing = 1.sp,
@@ -2085,7 +2085,7 @@ private fun PosterRatingStars(
         Spacer(Modifier.height(4.dp))
         Text(
             text = labelText,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontSize = 12.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = labelColor,
