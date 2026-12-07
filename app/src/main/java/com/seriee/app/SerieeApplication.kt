@@ -54,14 +54,14 @@ class SerieeApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(150L * 1024 * 1024)
                     .build()
             }
-            .callFactory {
-                // Coil's fetcher does not enforce the network security
-                // config, so the loader's client refuses cleartext
-                // poster URLs itself (see HttpsOnlyInterceptor).
-                OkHttpClient.Builder()
-                    .addNetworkInterceptor(HttpsOnlyInterceptor)
-                    .build()
-            }
+            // Coil's fetcher does not enforce the network security
+            // config, so the loader's client refuses cleartext poster
+            // URLs itself (see HttpsOnlyInterceptor). The client is one
+            // shared instance (see imageHttpClient): Coil's lazy
+            // callFactory lambda overload may run per request, which
+            // would build a fresh client — and a fresh connection
+            // pool — for every poster load.
+            .callFactory(imageHttpClient)
             .respectCacheHeaders(false)
             .build()
 
@@ -130,5 +130,20 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     companion object {
         const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
         private const val SAFE_MODE_CRASH_STREAK = 2
+
+        /**
+         * The single OkHttp client behind every Coil loader this
+         * process builds, created once on first use. The cleartext
+         * policy is unchanged: [HttpsOnlyInterceptor] is registered
+         * exactly once, as a network interceptor, so every network
+         * hop — including redirect downgrades — is still refused
+         * before any bytes move. Internal so tests can assert the
+         * loader really is handed this shared instance.
+         */
+        internal val imageHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .addNetworkInterceptor(HttpsOnlyInterceptor)
+                .build()
+        }
     }
 }
