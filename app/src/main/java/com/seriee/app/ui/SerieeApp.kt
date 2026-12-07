@@ -1416,12 +1416,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            Icon(
-                painterResource(R.drawable.ic_seriee_mark),
-                contentDescription = null,
-                tint = p.text,
-                modifier = Modifier.size(84.dp)
-            )
+            LockedCat(Modifier.size(190.dp))
             Spacer(Modifier.height(16.dp))
             Text(
                 "Seriee",
