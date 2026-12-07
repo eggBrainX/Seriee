@@ -179,7 +179,7 @@ fun SerieeApp(
     }
 
     val context = LocalContext.current
-    // Biometric app lock: starts locked, re-locks after >30 s in the background.
+    // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
     val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
