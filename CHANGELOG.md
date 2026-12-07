@@ -145,6 +145,11 @@ dialog is generated from the `changelog_*` strings in
   progress lock button kept their look but their touch targets now
   meet the 48dp accessibility minimum, so they no longer need a
   precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
 - **API keys and the AniList token are now encrypted at rest**: they
   used to sit in a plaintext preferences file (already excluded from
   backups and device transfer). They now live in an
