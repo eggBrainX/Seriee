@@ -1049,8 +1049,12 @@ fun DetailDialog(
                             }
                             val totalEpSafe = season.totalEp.coerceAtLeast(1)
                             val epListState = rememberLazyListState()
-                            // Start at current episode instead of E1.
-                            LaunchedEffect(season.number, season.currentEp, totalEpSafe) {
+                            // Start at the current episode instead of E1 —
+                            // but only when the sheet opens or the season
+                            // changes. Keying this effect on currentEp made
+                            // the row re-scroll after every episode change
+                            // made from inside this very picker.
+                            LaunchedEffect(item.id, season.number) {
                                 val targetIdx = (season.currentEp - 1).coerceIn(0, (totalEpSafe - 1).coerceAtLeast(0))
                                 epListState.scrollToItem(targetIdx)
                             }

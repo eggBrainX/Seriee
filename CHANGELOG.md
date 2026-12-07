@@ -93,6 +93,11 @@ dialog is generated from the `changelog_*` strings in
   note could only arrive inside an imported backup and never be changed.
   A Note chip under the episode grid now opens the editor for the current
   episode, and its label gains a check once that episode has a note.
+- **The offline episode picker stays where you left it**: its chip row
+  re-scrolled to the current episode after every episode change made
+  from inside the picker itself, yanking the row away mid-browse. It now
+  scrolls to the current episode only when the sheet opens or the season
+  changes.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
