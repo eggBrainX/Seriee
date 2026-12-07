@@ -21,7 +21,10 @@ import kotlin.random.Random
  * Mirrors the repo's "Rules" style (see AiringRules / WatchHistoryRules):
  * everything is derived from the persisted [MediaItem] list and the
  * [WatchEvent] history, with `now` and `zone` injected so the logic is
- * JVM-testable. No Android types beyond the data models.
+ * JVM-testable. No Android types beyond the data models. The one exception
+ * is the streak: it is passed in as the persisted value
+ * (SerieeRepository.loadStreakDays), because history is capped and can be
+ * cleared while the streak must survive both.
  */
 object WidgetData {
 
@@ -92,6 +95,9 @@ object WidgetData {
     data class WeeklyStats(
         val totalEpisodes: Int,
         val estimatedMinutes: Int,
+        /** The persisted streak, exactly as the app shows it. Never derived
+         *  from history: history is capped (500 events / 365 days) and can be
+         *  cleared without touching the streak. */
         val streakDays: Int,
         /** Episode counts for the current week, index 0 = Monday .. 6 = Sunday. */
         val dailyCounts: List<Int>,
@@ -101,6 +107,7 @@ object WidgetData {
         items: List<MediaItem>,
         history: List<WatchEvent>,
         now: Long,
+        streakDays: Int,
         zone: ZoneId = ZoneId.systemDefault(),
     ): WeeklyStats {
         val byId = items.associateBy { it.id }
@@ -115,7 +122,7 @@ object WidgetData {
         return WeeklyStats(
             totalEpisodes = counts.sum(),
             estimatedMinutes = minutes,
-            streakDays = streakDays(history, now, zone),
+            streakDays = streakDays,
             dailyCounts = counts,
         )
     }
@@ -142,31 +149,6 @@ object WidgetData {
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Int = episodesThisWeek(history, now, zone).sum()
-
-    /**
-     * Consecutive watch days ending today — or yesterday, so a streak is not
-     * shown as broken before the user has had a chance to watch today.
-     */
-    fun streakDays(
-        history: List<WatchEvent>,
-        now: Long,
-        zone: ZoneId = ZoneId.systemDefault(),
-    ): Int {
-        if (history.isEmpty()) return 0
-        val days = history.mapTo(HashSet()) { dateOf(it.watchedAt, zone) }
-        val today = dateOf(now, zone)
-        var cursor = when {
-            today in days -> today
-            today.minusDays(1) in days -> today.minusDays(1)
-            else -> return 0
-        }
-        var streak = 0
-        while (cursor in days) {
-            streak++
-            cursor = cursor.minusDays(1)
-        }
-        return streak
-    }
 
     // ------------------------------------------------------------------
     // 4. Random pick

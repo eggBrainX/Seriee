@@ -35,6 +35,10 @@ data class WidgetSnapshot(
     val history: List<WatchEvent>,
     val palette: SeriePalette,
     val weeklyGoal: Int,
+    /** The persisted streak (SerieeRepository.loadStreakDays) — the same
+     *  value the app shows, so the Weekly Stats widget cannot drift from it
+     *  when history is capped or cleared. */
+    val streakDays: Int,
 )
 
 /** Storage reads and RemoteViews work must stay off the main thread. */
@@ -49,6 +53,7 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
         history = repo.loadHistory(),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
+        streakDays = repo.loadStreakDays(),
     )
 }
 
