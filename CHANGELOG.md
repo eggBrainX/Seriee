@@ -150,6 +150,11 @@ dialog is generated from the `changelog_*` strings in
   is opened or deleted, so a value that points anywhere else — for
   example one carried in by a restored backup — is treated as
   "no poster" and never reaches other app files.
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
 - **Widgets respect the app lock**: the home-screen widgets sit outside
   the biometric lock, so they used to keep showing your titles, posters
   and progress to anyone holding the phone. While the app lock is on,
