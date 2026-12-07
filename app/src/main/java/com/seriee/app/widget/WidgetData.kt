@@ -412,6 +412,29 @@ object WidgetData {
     }
 
     // ------------------------------------------------------------------
+    // 13. App lock
+    // ------------------------------------------------------------------
+
+    /**
+     * The library items a widget may render. Widgets live on the home
+     * screen, outside the app lock, so while the lock is enabled they are
+     * handed an empty library: no titles, no posters and no per-item
+     * progress can leak, and every widget falls back to its neutral empty
+     * state. With the lock off the list passes through untouched.
+     */
+    fun visibleItems(items: List<MediaItem>, appLockEnabled: Boolean): List<MediaItem> =
+        if (appLockEnabled) emptyList() else items
+
+    /**
+     * History twin of [visibleItems]. Watch events carry title snapshots,
+     * and every aggregate (weekly stats, streak, goal progress) is derived
+     * from this list, so emptying it keeps locked widgets at zero instead
+     * of leaking real counts.
+     */
+    fun visibleHistory(history: List<WatchEvent>, appLockEnabled: Boolean): List<WatchEvent> =
+        if (appLockEnabled) emptyList() else history
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
