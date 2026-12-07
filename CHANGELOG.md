@@ -164,6 +164,10 @@ dialog is generated from the `changelog_*` strings in
   poster link that still points at plain HTTP — typed in by hand or
   arriving through an import — no longer loads in the clear and simply
   stays blank. Local posters and HTTPS posters are unaffected.
+- **Restored backups are depth-checked before parsing**: a backup file
+  crafted with absurdly deep JSON nesting is now rejected as invalid
+  by a quick pre-scan instead of driving the JSON parser into the
+  ground. Normal backups are completely unaffected.
 - **Widgets respect the app lock**: the home-screen widgets sit outside
   the biometric lock, so they used to keep showing your titles, posters
   and progress to anyone holding the phone. While the app lock is on,
