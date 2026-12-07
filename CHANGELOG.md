@@ -145,6 +145,11 @@ dialog is generated from the `changelog_*` strings in
   progress lock button kept their look but their touch targets now
   meet the 48dp accessibility minimum, so they no longer need a
   precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
 - **Poster images now only load over HTTPS**: image loading enforces
   the same no-cleartext rule the rest of the app already follows, so a
   poster link that still points at plain HTTP — typed in by hand or
