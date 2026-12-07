@@ -804,6 +804,10 @@ class SerieeRepository(context: Context) {
      */
     fun parseBackupJson(rawJson: String): ParsedBackup {
         val json = rawJson.trim()
+        // Reject absurd nesting up front: the org.json parser below is
+        // recursive, so a payload of nested brackets could exhaust the
+        // stack before it ever gets to fail as invalid JSON.
+        requireJsonDepthWithinCap(json)
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
             return ParsedBackup(
