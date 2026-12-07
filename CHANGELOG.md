@@ -106,6 +106,12 @@ dialog is generated from the `changelog_*` strings in
   either one made the widget's streak quietly drift away from the
   streak shown in the app. The widget now reads the same persisted
   streak the app shows.
+- **The add/edit form no longer loses your input on rotation**: every
+  field in the add/edit sheet used to live in plain in-memory state, so
+  rotating the phone (or a font-size, theme or language change) reopened
+  the sheet wiped clean. All fields — including the per-season episode
+  drafts — are now held in saveable state and come back exactly as you
+  left them.
 - **A fixed start tab survives an app kill**: with a fixed start tab
   chosen in the settings, reopening the app after it had been killed
   restored whichever tab happened to be open last — the tab state is
