@@ -155,6 +155,10 @@ dialog is generated from the `changelog_*` strings in
   any other kind of scheme — something a malformed or hand-crafted backup
   could plant in a title — is refused with the usual "cannot open link"
   message instead of being handed to the system.
+- **MyAnimeList imports are size-capped**: the export file and its gzip
+  expansion are now read through the same streaming limit as backups
+  (64 MB), so an oversized or crafted export is refused with the usual
+  "invalid file" message instead of being loaded into memory without bound.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
