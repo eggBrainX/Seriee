@@ -400,10 +400,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(0)
                 return@launch
             }
-            // Commit first: the save's overwrite boundary would otherwise
-            // preserve the still-damaged payload again after the slot clears.
-            commit(items + missing)
-            repo.discardQuarantinedData()
+            val merged = (items + missing).distinctBy { it.id }
+            withContext(Dispatchers.IO) {
+                // Save synchronously BEFORE clearing the quarantine: the
+                // save's overwrite boundary re-reads the still-damaged stored
+                // payload, and it must find the quarantine slot occupied
+                // (first copy wins) instead of re-quarantining it after the
+                // slot clears. An async save here races the discard below:
+                // the writer thread's overwrite boundary runs after the slot
+                // is empty and resurrects the quarantine — the banner and the
+                // backup come back even though the library is clean now.
+                repo.saveItems(merged)
+                repo.discardQuarantinedData()
+            }
+            // The state updates commit() performs, minus the async save that
+            // has already landed above.
+            items = merged
+            latestActivePosters = merged
+                .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
+                .toSet()
+            scheduleMaintenance()
             _libraryLoadIssue.value = null
             onResult(missing.size)
         }
