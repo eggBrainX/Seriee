@@ -208,6 +208,14 @@ class ImportMapperTest {
     }
 
     @Test
+    fun `normalization preserves non-Latin letters`() {
+        assertEquals("進撃の巨人", ImportMapper.normalize("進撃の巨人"))
+        assertEquals("鋼の錬金術師", ImportMapper.normalize("鋼の錬金術師"))
+        assertEquals("العربية", ImportMapper.normalize("العربية"))
+        assertEquals("café", ImportMapper.normalize("Café!!"))
+    }
+
+    @Test
     fun `synthesised id stays positive when the title hash is Int MIN_VALUE`() {
         // "polygenelubricants".hashCode() == Int.MIN_VALUE; abs() of that is
         // still negative, which used to produce an id like "mal--2147483648".

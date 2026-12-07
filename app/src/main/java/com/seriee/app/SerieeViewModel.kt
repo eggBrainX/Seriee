@@ -562,7 +562,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (m.id != id) return@map m
             if (m.seasons.isNotEmpty()) {
                 val newSeasons = m.seasons.map { s ->
-                    if (s.number == seasonNo) s.copy(currentEp = epNo.coerceIn(0, s.totalEp)) else s
+                    if (s.number == seasonNo) s.copy(currentEp = epNo.coerceIn(0, s.totalEp.coerceAtLeast(1))) else s
                 }
                 val watched = newSeasons.sumOf { it.currentEp }
                 val total = newSeasons.sumOf { it.totalEp }
@@ -824,7 +824,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun upsert(item: MediaItem) {
         val synced = if (item.seasons.isNotEmpty()) {
-            val watched = item.seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp) }
+            val watched = item.seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
             val total = item.seasons.sumOf { it.totalEp.coerceAtLeast(1) }
             val active = item.seasons.firstOrNull { it.currentEp < it.totalEp } ?: item.seasons.lastOrNull()
             item.copy(season = active?.number ?: item.season, currentEp = watched, totalEp = total.coerceAtLeast(1))
