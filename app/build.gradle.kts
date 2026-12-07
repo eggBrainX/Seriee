@@ -132,7 +132,9 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // EncryptedSharedPreferences for the API-key store (see SecretStore).
-    implementation("androidx.security:security-crypto:1.0.0")
+    // 1.1.0 is the minimum: 1.0.0 ships only the legacy MasterKeys helper,
+    // the MasterKey.Builder API the store uses arrived in 1.1.0-alpha01.
+    implementation("androidx.security:security-crypto:1.1.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
