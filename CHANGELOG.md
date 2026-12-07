@@ -106,6 +106,12 @@ dialog is generated from the `changelog_*` strings in
   either one made the widget's streak quietly drift away from the
   streak shown in the app. The widget now reads the same persisted
   streak the app shows.
+- **The add/edit form no longer loses your input on rotation**: every
+  field in the add/edit sheet used to live in plain in-memory state, so
+  rotating the phone (or a font-size, theme or language change) reopened
+  the sheet wiped clean. All fields — including the per-season episode
+  drafts — are now held in saveable state and come back exactly as you
+  left them.
 - **MyAnimeList imports are size-capped**: the export file and its gzip
   expansion are now read through the same streaming limit as backups
   (64 MB), so an oversized or crafted export is refused with the usual
