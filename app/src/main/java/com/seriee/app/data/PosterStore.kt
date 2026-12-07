@@ -161,21 +161,36 @@ object PosterStore {
         return if (ext in ALLOWED_EXTENSIONS) ext else DEFAULT_EXTENSION
     }
 
-    fun fileFor(context: Context, relativePath: String): File? {
-        if (relativePath.startsWith("posters/")) {
-            val f = File(context.filesDir, relativePath)
-            return if (f.exists()) f else null
+    /**
+     * Resolves a stored poster value to a file inside the posters
+     * directory, or null when the value does not name a file under it.
+     * Stored values can arrive via restored backups, so they are never
+     * trusted: the canonical path must stay inside the canonical posters
+     * directory — the same containment rule [resolveBackupDestination]
+     * applies to restored files. A value that escapes is treated as
+     * "no poster" by every caller.
+     */
+    private fun resolveLocalFile(context: Context, relativePath: String): File? {
+        if (!relativePath.startsWith("posters/")) return null
+        return try {
+            val postersDir = File(context.filesDir, "posters").canonicalFile
+            val resolved = File(context.filesDir, relativePath).canonicalFile
+            if (resolved.path.startsWith(postersDir.path + File.separator)) resolved else null
+        } catch (_: Exception) {
+            null
         }
-        return null
+    }
+
+    fun fileFor(context: Context, relativePath: String): File? {
+        val f = resolveLocalFile(context, relativePath) ?: return null
+        return if (f.exists()) f else null
     }
 
     fun deleteIfLocal(context: Context, poster: String) {
-        if (poster.startsWith("posters/")) {
-            try {
-                val f = File(context.filesDir, poster)
-                if (f.exists()) f.delete()
-            } catch (_: Exception) { }
-        }
+        val f = resolveLocalFile(context, poster) ?: return
+        try {
+            if (f.exists()) f.delete()
+        } catch (_: Exception) { }
     }
 
     fun isLocalPath(poster: String): Boolean = poster.startsWith("posters/")

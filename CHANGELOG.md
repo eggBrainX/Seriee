@@ -145,6 +145,11 @@ dialog is generated from the `changelog_*` strings in
   progress lock button kept their look but their touch targets now
   meet the 48dp accessibility minimum, so they no longer need a
   precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
