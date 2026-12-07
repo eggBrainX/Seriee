@@ -284,9 +284,9 @@ private fun DrawScope.drawNeoShadow(
                 is Outline.Rectangle -> drawRect(color, outline.rect.topLeft, outline.rect.size)
                 is Outline.Rounded -> drawRoundRect(
                     color = color,
-                    topLeft = outline.roundRect.topLeft,
-                    size = outline.roundRect.size,
-                    cornerRadius = outline.roundRect.topLeftCornerRadius
+                    topLeft = outline.roundRect.rect.topLeft,
+                    size = outline.roundRect.rect.size,
+                    cornerRadius = outline.roundRect.rect.topLeftCornerRadius
                 )
             }
         }

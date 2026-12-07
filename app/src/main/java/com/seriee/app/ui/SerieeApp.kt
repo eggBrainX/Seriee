@@ -1360,15 +1360,15 @@ private fun SerieeNavBar(
                                     is Outline.Rounded -> {
                                         drawRoundRect(
                                             NeoBrutalistColors.Yellow,
-                                            outline.roundRect.topLeft,
-                                            outline.roundRect.size,
-                                            outline.roundRect.topLeftCornerRadius
+                                            outline.roundRect.rect.topLeft,
+                                            outline.roundRect.rect.size,
+                                            outline.roundRect.rect.topLeftCornerRadius
                                         )
                                         drawRoundRect(
                                             p.border,
-                                            outline.roundRect.topLeft,
-                                            outline.roundRect.size,
-                                            outline.roundRect.topLeftCornerRadius,
+                                            outline.roundRect.rect.topLeft,
+                                            outline.roundRect.rect.size,
+                                            outline.roundRect.rect.topLeftCornerRadius,
                                             style = Stroke(width = 3.dp.toPx())
                                         )
                                     }
