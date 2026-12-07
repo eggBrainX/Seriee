@@ -1,38 +1,29 @@
 package com.seriee.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+/**
+ * Pins the lifecycle of the Coil call factory: Coil 2.7.0 does not
+ * expose the factory back off a built ImageLoader, so the sharing
+ * guarantee is asserted at the seam the loader is wired from —
+ * [SerieeApplication.imageHttpClient] must be one process-wide
+ * instance, and it must carry exactly the HTTPS-only network
+ * interceptor the cleartext policy depends on.
+ */
 class SerieeApplicationImageLoaderTest {
 
     @Test
-    fun `shared image client is one instance carrying the https only interceptor`() {
-        val client = SerieeApplication.imageHttpClient
-        assertSame(client, SerieeApplication.imageHttpClient)
-        assertTrue(client.networkInterceptors.contains(HttpsOnlyInterceptor))
+    fun `image http client is a single shared instance`() {
+        assertSame(SerieeApplication.imageHttpClient, SerieeApplication.imageHttpClient)
     }
 
     @Test
-    fun `every image loader is handed the shared client as its call factory`() {
-        val app = RuntimeEnvironment.getApplication() as SerieeApplication
-        val first = app.newImageLoader()
-        val firstFactory = first.callFactory
-        // Shut the first loader down before building a second one so the
-        // two loaders never hold the on-disk image cache open at once.
-        first.shutdown()
-        val second = app.newImageLoader()
-        try {
-            assertSame(SerieeApplication.imageHttpClient, firstFactory)
-            assertSame(firstFactory, second.callFactory)
-        } finally {
-            second.shutdown()
-        }
+    fun `image http client carries exactly the https only network interceptor`() {
+        assertEquals(
+            listOf(HttpsOnlyInterceptor),
+            SerieeApplication.imageHttpClient.networkInterceptors
+        )
     }
 }
