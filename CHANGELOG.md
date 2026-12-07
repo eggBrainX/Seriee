@@ -88,6 +88,14 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Corrupt season progress no longer crashes displays**: negative
+  `totalEp` / `currentEp` values in stored or restored seasons are clamped
+  to safe bounds instead of making `coerceIn` throw.
+- **Streaks survive clock and time-zone shifts**: a last-watch day in
+  the future keeps the current streak instead of resetting it to 1.
+- **Imports match non-Latin titles safely**: title normalization keeps
+  Unicode letters and numbers; ambiguous duplicate titles no longer
+  silently overwrite or receive progress for a different title.
 - **The Calendar no longer piles up the past**: elapsed airing and
   release dates used to stay listed in the Calendar tab forever, so it
   grew longer and longer with dates that had already gone by. Only
