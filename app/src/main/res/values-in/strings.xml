@@ -212,6 +212,7 @@
     <string name="backup_success">✅ Berhasil mencadangkan %1$d item ke file JSON!</string>
     <string name="backup_failed">Gagal mencadangkan: %1$s</string>
     <string name="restore_success">✅ Berhasil memulihkan %1$d item dari file cadangan!</string>
+    <string name="restore_success_with_skipped">✅ Berhasil memulihkan %1$d item dari file cadangan! %2$d entri rusak atau duplikat dilewati.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
     <string name="backup_to_json_desc">Simpan seluruh daftar series, episode, poster cover, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda.</string>

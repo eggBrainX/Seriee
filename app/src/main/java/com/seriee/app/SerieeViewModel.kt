@@ -1529,7 +1529,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         context: Context,
         uri: Uri,
         replace: Boolean,
-        onResult: (Result<Int>) -> Unit
+        onResult: (Result<BackupImportResult>) -> Unit
     ) {
         if (backupImportInProgress) {
             onResult(Result.failure(IllegalStateException(
@@ -1644,7 +1644,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 staged.rollbackFiles()
                                 throw error
                             }
-                            imported.size
+                            BackupImportResult(
+                                restoredCount = imported.size,
+                                skippedMalformed = prepared.parsed.skippedMalformedItems,
+                                skippedDuplicates = prepared.parsed.skippedDuplicateItems
+                            )
                         } finally {
                             staged.discard()
                         }
@@ -1705,3 +1709,12 @@ private data class PreparedBackup(
     val staged: StagedBackup,
     val parsed: ParsedBackup
 )
+
+/** A finished restore: how many items came in, plus the backup entries skipped while parsing. */
+data class BackupImportResult(
+    val restoredCount: Int,
+    val skippedMalformed: Int,
+    val skippedDuplicates: Int
+) {
+    val skippedTotal: Int get() = skippedMalformed + skippedDuplicates
+}

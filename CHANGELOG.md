@@ -88,6 +88,15 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **A damaged library entry can no longer wipe the library**: the saved
+  library used to be parsed all-or-nothing, so one malformed entry made
+  the whole collection load as empty — and the next edit then saved that
+  empty list over the real data. Entries are now decoded strictly and
+  skipped one by one (the same policy watch history already used), every
+  save first preserves a damaged stored payload under a separate
+  quarantine key, and a persistent warning offers restore, export or
+  discard for the preserved copy until it has been dealt with — damaged
+  data is surfaced and recoverable instead of being silently dropped.
 - **Corrupt season progress no longer crashes displays**: negative
   `totalEp` / `currentEp` values in stored or restored seasons are clamped
   to safe bounds instead of making `coerceIn` throw.
@@ -196,15 +205,13 @@ dialog is generated from the `changelog_*` strings in
   timezone change — the day labels and grouping stayed stuck on the old
   day until the app was restarted. It now follows the same ticking clock
   as the Progress tab, so the current day rolls over on its own.
-- **A damaged library entry can no longer wipe the library**: the saved
-  library used to be parsed all-or-nothing, so one malformed entry made
-  the whole collection load as empty — and the next edit then saved that
-  empty list over the real data. Entries are now decoded strictly and
-  skipped one by one (the same policy watch history already used), every
-  save first preserves a damaged stored payload under a separate
-  quarantine key, and a persistent warning offers restore, export or
-  discard for the preserved copy until it has been dealt with — damaged
-  data is surfaced and recoverable instead of being silently dropped.
+- **One damaged entry can no longer fail a whole backup restore**:
+  backup items used to be parsed all-or-nothing, so a single malformed
+  entry in the items array rejected the entire file with a generic
+  error. Items are now skipped one by one — the same policy watch
+  history already used — so a restore keeps every entry that is intact,
+  and the restore result now reports how many damaged or duplicate
+  entries were skipped instead of dropping them silently.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

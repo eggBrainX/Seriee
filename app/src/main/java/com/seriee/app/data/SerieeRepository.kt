@@ -22,7 +22,11 @@ data class BackupStreak(
 
 data class ParsedBackup(
     val payload: BackupPayload,
-    val streak: BackupStreak?
+    val streak: BackupStreak?,
+    /** Item entries dropped while parsing because they were not parseable objects. */
+    val skippedMalformedItems: Int = 0,
+    /** Item entries dropped because an earlier entry already used the same id. */
+    val skippedDuplicateItems: Int = 0
 )
 
 /**
@@ -995,6 +999,45 @@ class SerieeRepository(context: Context) {
         return root.toString(2)
     }
 
+    /** Item entries of one backup array, with the drops counted where they happen. */
+    private class ItemEntries(
+        val items: List<MediaItem>,
+        val malformed: Int,
+        val duplicates: Int
+    )
+
+    /**
+     * Parses item entries one by one — the same per-entry policy history uses —
+     * counting every drop at the point it happens:
+     * - an entry that is not a JSON object (or fails to parse) is *malformed*:
+     *   skipped instead of failing the whole restore;
+     * - an entry whose id an earlier entry already used is a *duplicate*:
+     *   dropped, first occurrence wins.
+     *
+     * Object entries with individually invalid fields are NOT skipped:
+     * [fromJson] repairs them with defaults (a fresh id when the id is missing
+     * or blank, default type/status for unknown values, clamped numbers,
+     * malformed nested seasons dropped while the item itself is kept), so they
+     * restore normally and are not counted in either bucket.
+     */
+    private fun parseItemEntries(arr: JSONArray): ItemEntries {
+        val seenIds = HashSet<String>()
+        val items = ArrayList<MediaItem>()
+        var malformed = 0
+        var duplicates = 0
+        for (i in 0 until arr.length()) {
+            val item = runCatching {
+                fromJson(arr.getJSONObject(i)).copy(airingCheckedAt = 0L)
+            }.getOrNull()
+            when {
+                item == null -> malformed++
+                !seenIds.add(item.id) -> duplicates++
+                else -> items.add(item)
+            }
+        }
+        return ItemEntries(items, malformed, duplicates)
+    }
+
     /**
      * Parses a backup without touching any storage. Callers apply [ParsedBackup.streak]
      * only after the rest of the restore has been validated and committed.
@@ -1007,14 +1050,12 @@ class SerieeRepository(context: Context) {
         requireJsonDepthWithinCap(json)
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
+            val entries = parseItemEntries(arr)
             return ParsedBackup(
-                BackupPayload(
-                    items = (0 until arr.length())
-                        .map { fromJson(arr.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-                        .distinctBy { it.id },
-                    history = null
-                ),
-                streak = null
+                BackupPayload(items = entries.items, history = null),
+                streak = null,
+                skippedMalformedItems = entries.malformed,
+                skippedDuplicateItems = entries.duplicates
             )
         }
         val root = JSONObject(json)
@@ -1045,18 +1086,25 @@ class SerieeRepository(context: Context) {
             null
         }
         val itemsArray = root.optJSONArray("items") ?: JSONArray()
-        val items = (0 until itemsArray.length())
-            .map { fromJson(itemsArray.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-            .distinctBy { it.id }
-        return ParsedBackup(BackupPayload(items = items, history = history), streak)
+        // Skip malformed entries one by one (the same policy history above
+        // already uses): a single bad entry must not fail the whole restore.
+        val entries = parseItemEntries(itemsArray)
+        return ParsedBackup(
+            BackupPayload(items = entries.items, history = history),
+            streak,
+            skippedMalformedItems = entries.malformed,
+            skippedDuplicateItems = entries.duplicates
+        )
     }
 
-    /** Convenience wrapper for callers that only need the payload. */
-    fun importBackupJson(rawJson: String): BackupPayload {
-        val parsed = parseBackupJson(rawJson)
-        parsed.streak?.let { saveStreak(it.days, it.best, it.lastWatchDay, it.watchDays) }
-        return parsed.payload
-    }
+    /**
+     * Convenience wrapper for callers that only need the payload. Like
+     * [parseBackupJson] it touches no storage: the backup's streak is NOT
+     * applied here (it is only available from [parseBackupJson], for the
+     * caller to apply after the restore has been validated and committed),
+     * and neither are items or history written.
+     */
+    fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
     private companion object {
         /** One daemon thread serializes and writes queued snapshots in order. */
