@@ -145,6 +145,11 @@ dialog is generated from the `changelog_*` strings in
   progress lock button kept their look but their touch targets now
   meet the 48dp accessibility minimum, so they no longer need a
   precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
 - **MyAnimeList imports are size-capped**: the export file and its gzip
   expansion are now read through the same streaming limit as backups
   (64 MB), so an oversized or crafted export is refused with the usual
