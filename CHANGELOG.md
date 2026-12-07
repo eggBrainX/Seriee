@@ -106,6 +106,12 @@ dialog is generated from the `changelog_*` strings in
   either one made the widget's streak quietly drift away from the
   streak shown in the app. The widget now reads the same persisted
   streak the app shows.
+- **The add/edit form no longer loses your input on rotation**: every
+  field in the add/edit sheet used to live in plain in-memory state, so
+  rotating the phone (or a font-size, theme or language change) reopened
+  the sheet wiped clean. All fields — including the per-season episode
+  drafts — are now held in saveable state and come back exactly as you
+  left them.
 - **Episode notes can finally be edited**: the note editor in the detail
   sheet could never open — no control in the UI ever triggered it, so a
   note could only arrive inside an imported backup and never be changed.
