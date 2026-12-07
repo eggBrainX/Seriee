@@ -20,6 +20,8 @@
     <string name="discover_already_added">Added</string>
     <string name="discover_load_failed">Failed to load from AniList. Check your internet connection.</string>
     <string name="discover_retry">Try Again</string>
+    <string name="discover_empty_title">Nothing to discover yet</string>
+    <string name="discover_empty_hint">The feed returned no titles. Pull down to refresh and try again.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>

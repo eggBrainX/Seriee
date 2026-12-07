@@ -88,6 +88,24 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Corrupt season progress no longer crashes displays**: negative
+  `totalEp` / `currentEp` values in stored or restored seasons are clamped
+  to safe bounds instead of making `coerceIn` throw.
+- **Streaks survive clock and time-zone shifts**: a last-watch day in
+  the future keeps the current streak instead of resetting it to 1.
+- **Imports match non-Latin titles safely**: title normalization keeps
+  Unicode letters and numbers; ambiguous duplicate titles no longer
+  silently overwrite or receive progress for a different title.
+- **Discover no longer goes blank on an empty feed**: when AniList
+  answered successfully but returned no titles, the Discover tab used
+  to show only its header above an empty area, which read as a broken
+  screen. It now shows an explicit empty state with a Try Again action.
+- **The Weekly Stats widget streak matches the app again**: the widget
+  used to recount the streak from the watch history, but the history
+  only keeps the newest 500 events and can be cleared on its own —
+  either one made the widget's streak quietly drift away from the
+  streak shown in the app. The widget now reads the same persisted
+  streak the app shows.
 - **Widgets respect the app lock**: the home-screen widgets sit outside
   the biometric lock, so they used to keep showing your titles, posters
   and progress to anyone holding the phone. While the app lock is on,

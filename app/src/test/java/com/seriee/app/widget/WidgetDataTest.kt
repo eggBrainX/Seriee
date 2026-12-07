@@ -134,36 +134,44 @@ class WidgetDataTest {
             event("plain", LocalDate.of(2026, 12, 2), count = 1), // Wednesday (today)
             event("plain", LocalDate.of(2026, 11, 29), count = 5), // previous week: ignored
         )
-        val stats = WidgetData.weeklyStats(listOf(long, plain), history, now, zone)
+        val stats = WidgetData.weeklyStats(listOf(long, plain), history, now, streakDays = 4, zone = zone)
+        assertEquals(4, stats.streakDays)
         assertEquals(3, stats.totalEpisodes)
         assertEquals(2 * 45 + 24, stats.estimatedMinutes) // unknown duration falls back to 24
         assertEquals(listOf(2, 0, 1, 0, 0, 0, 0), stats.dailyCounts)
     }
 
     @Test
-    fun streak_countsConsecutiveDaysEndingToday() {
+    fun weeklyStats_streakIsThePersistedValueNotDerivedFromHistory() {
+        // Three consecutive days would derive a streak of 3 from history,
+        // but the persisted streak is what the app shows — the widget must
+        // show the same number (issue #107).
         val history = listOf(
             event("a", LocalDate.of(2026, 11, 30)),
             event("a", LocalDate.of(2026, 12, 1)),
             event("a", LocalDate.of(2026, 12, 2)),
         )
-        assertEquals(3, WidgetData.streakDays(history, now, zone))
+        val stats = WidgetData.weeklyStats(emptyList(), history, now, streakDays = 8, zone = zone)
+        assertEquals(8, stats.streakDays)
     }
 
     @Test
-    fun streak_endingYesterdayStillCounts() {
+    fun weeklyStats_streakSurvivesClearedHistory() {
+        // Clearing the history empties it without touching the persisted
+        // streak; the widget must keep showing the streak afterwards.
+        val stats = WidgetData.weeklyStats(emptyList(), emptyList(), now, streakDays = 6, zone = zone)
+        assertEquals(6, stats.streakDays)
+    }
+
+    @Test
+    fun weeklyStats_streakZeroWhenPersistedStreakIsZero() {
+        // History alone never invents a streak the app does not have.
         val history = listOf(
-            event("a", LocalDate.of(2026, 11, 30)),
             event("a", LocalDate.of(2026, 12, 1)),
+            event("a", LocalDate.of(2026, 12, 2)),
         )
-        assertEquals(2, WidgetData.streakDays(history, now, zone))
-    }
-
-    @Test
-    fun streak_brokenWhenLastWatchWasEarlier() {
-        val history = listOf(event("a", LocalDate.of(2026, 11, 29)))
-        assertEquals(0, WidgetData.streakDays(history, now, zone))
-        assertEquals(0, WidgetData.streakDays(emptyList(), now, zone))
+        val stats = WidgetData.weeklyStats(emptyList(), history, now, streakDays = 0, zone = zone)
+        assertEquals(0, stats.streakDays)
     }
 
     // ---------------------------------------------------------------
