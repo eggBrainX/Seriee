@@ -88,6 +88,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Travelling across time zones no longer resets your streak**: the
+  last watch day is a local-calendar date, so after crossing the date
+  line (or a clock correction) it can sit in the future — and the
+  streak rules read that as a long gap and reset the streak to 1. A
+  future last-watch day now keeps the current streak, like watching
+  again on the same day.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

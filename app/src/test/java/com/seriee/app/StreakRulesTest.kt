@@ -88,6 +88,38 @@ class StreakRulesTest {
     }
 
     @Test
+    fun futureLastWatchDay_keepsStreak() {
+        // Clock/time-zone moved backwards after watching: the stored day is
+        // "tomorrow" locally. That is a clock shift, not a missed day.
+        val state = empty().copy(
+            streakDays = 7,
+            bestStreak = 9,
+            lastWatchDay = today.plusDays(1).toString(),
+            watchDays = setOf(today.plusDays(1).toString()),
+        )
+
+        val next = StreakRules.advance(state, today)
+
+        assertEquals(7, next.streakDays)
+        assertEquals(9, next.bestStreak)
+    }
+
+    @Test
+    fun farFutureLastWatchDay_keepsStreak() {
+        val state = empty().copy(
+            streakDays = 3,
+            bestStreak = 3,
+            lastWatchDay = today.plusDays(5).toString(),
+            watchDays = setOf(today.plusDays(5).toString()),
+        )
+
+        val next = StreakRules.advance(state, today)
+
+        assertEquals(3, next.streakDays)
+        assertEquals(3, next.bestStreak)
+    }
+
+    @Test
     fun corruptLastWatchDay_isTreatedAsFirstWatch() {
         val state = empty().copy(streakDays = 12, bestStreak = 12, lastWatchDay = "not-a-date")
 
