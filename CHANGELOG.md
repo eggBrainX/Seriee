@@ -88,6 +88,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **A damaged season entry can no longer crash the app on every
+  launch**: episode counters on individual seasons were trusted as
+  stored, so a season whose total was negative (from a damaged file or
+  a hand-edited backup) made the progress calculation throw every
+  time it ran. Season totals and progress are now clamped to sane
+  ranges when the library is read, the same way the top-level
+  counters already were.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

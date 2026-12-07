@@ -688,10 +688,14 @@ class SerieeRepository(context: Context) {
                         )
                     }
                 } else emptyList()
+                // Mirror the item-level coercion below: a stored or imported
+                // season with a negative total would make watchedEpisodes
+                // throw (coerceIn on an empty range) - issue #103.
+                val seasonTotalEp = sj.optInt("totalEp", 1).coerceAtLeast(1)
                 Season(
                     number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
+                    currentEp = sj.optInt("currentEp", 0).coerceIn(0, seasonTotalEp),
+                    totalEp = seasonTotalEp,
                     episodes = eps
                 )
             }
