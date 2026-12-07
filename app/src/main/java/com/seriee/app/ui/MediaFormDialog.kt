@@ -628,7 +628,7 @@ fun MediaFormDialog(
                         Text(
                             stringResource(R.string.fetch_loading),
                             fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             color = p.muted
                         )
                     }
@@ -670,7 +670,7 @@ fun MediaFormDialog(
                                         Text(
                                             ("${r.source} ${r.year}".trim() + seasonLabel + airLabel),
                                             fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = NeoLabelFamily,
                                             color = p.muted
                                         )
                                     }
@@ -684,7 +684,7 @@ fun MediaFormDialog(
                                         Text(
                                             r.source,
                                             fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = NeoLabelFamily,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = NeoBrutalistColors.Black
                                         )
@@ -950,7 +950,7 @@ fun MediaFormDialog(
                                 Text(
                                     stringResource(R.string.schedule_release_date),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                     color = p.muted
                                 )
@@ -982,7 +982,7 @@ fun MediaFormDialog(
                                             Text(
                                                 stringResource(R.string.pick_release_date),
                                                 fontSize = 13.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = NeoLabelFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = NeoBrutalistColors.Black
                                             )
@@ -1054,7 +1054,7 @@ fun MediaFormDialog(
                                                     Text(
                                                         ReminderScheduler.formatReleaseDate(context, releaseDate),
                                                         fontSize = 12.sp,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = NeoLabelFamily,
                                                         fontWeight = FontWeight.Bold,
                                                         color = p.text
                                                     )
@@ -1070,7 +1070,7 @@ fun MediaFormDialog(
                                                     Text(
                                                         ReminderScheduler.timeUntilRelease(context, releaseDate),
                                                         fontSize = 10.sp,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = NeoLabelFamily,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = NeoBrutalistColors.Black
                                                     )
@@ -1145,7 +1145,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.pick_files),
                                         fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = NeoBrutalistColors.Black
                                     )
@@ -1173,7 +1173,7 @@ fun MediaFormDialog(
                             Text(
                                 stringResource(R.string.seasons),
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted,
                                 modifier = Modifier.weight(1f)
@@ -1201,7 +1201,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.add_season),
                                         fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = NeoBrutalistColors.Black
                                     )
@@ -1260,7 +1260,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.season_number_label, draft.number),
                                         fontSize = 13.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = p.text,
                                         modifier = Modifier.weight(1f)
@@ -1285,7 +1285,7 @@ fun MediaFormDialog(
                                                 Text(
                                                     stringResource(R.string.remove_season, draft.number),
                                                     fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
+                                                    fontFamily = NeoLabelFamily,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = NeoBrutalistColors.Black
                                                 )
@@ -1340,7 +1340,7 @@ fun MediaFormDialog(
                                             Text(
                                                 stringResource(R.string.pick_folder),
                                                 fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = NeoLabelFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = NeoBrutalistColors.Black
                                             )
@@ -1364,7 +1364,7 @@ fun MediaFormDialog(
                                             Text(
                                                 stringResource(R.string.pick_files),
                                                 fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = NeoLabelFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = NeoBrutalistColors.Black
                                             )
@@ -1417,7 +1417,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.episode_picked_summary, pickedCount, total),
                                         fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                         fontWeight = FontWeight.Bold,
                                         color = p.text
                                     )
@@ -1443,7 +1443,7 @@ fun MediaFormDialog(
                                                 Text(
                                                     stringResource(R.string.episode_missing_only),
                                                     fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
+                                                    fontFamily = NeoLabelFamily,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = if (chipSelected) NeoBrutalistColors.Black else p.text
                                                 )
@@ -1549,14 +1549,14 @@ fun MediaFormDialog(
                                                         pageEps.first(), pageEps.last(), visibleTotal
                                                     ),
                                                     fontSize = 11.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                                     fontWeight = FontWeight.Bold,
                                                     color = p.text
                                                 )
                                                 Text(
                                                     stringResource(R.string.episode_page_label, safePage + 1, pageCount),
                                                     fontSize = 9.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                                     color = p.muted
                                                 )
                                             }
@@ -1593,7 +1593,7 @@ fun MediaFormDialog(
                                                     Text(
                                                         stringResource(R.string.episode_go),
                                                         fontSize = 11.sp,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = NeoLabelFamily,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = NeoBrutalistColors.Black
                                                     )
@@ -1675,7 +1675,7 @@ fun MediaFormDialog(
                                         Text(
                                             stringResource(R.string.pick_file),
                                             fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = NeoLabelFamily,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = NeoBrutalistColors.Black
                                         )
@@ -1799,7 +1799,7 @@ fun MediaFormDialog(
                             Text(
                                 stringResource(R.string.cancel),
                                 color = NeoBrutalistColors.Black,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -1818,7 +1818,7 @@ fun MediaFormDialog(
                             Text(
                                 stringResource(R.string.save),
                                 color = NeoBrutalistColors.Black,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 14.sp
                             )
@@ -1876,7 +1876,7 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
             Text(
                 label,
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontWeight = FontWeight.Bold,
                 color = p.text
             )
@@ -1913,7 +1913,7 @@ private fun EpisodeListToggle(open: Boolean, label: String, onClick: () -> Unit)
                 Text(
                     label,
                     fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = NeoLabelFamily,
                     fontWeight = FontWeight.ExtraBold,
                     color = NeoBrutalistColors.Black,
                     modifier = Modifier.weight(1f)
@@ -1964,7 +1964,7 @@ private fun EpisodePagerButton(label: String, enabled: Boolean, onClick: () -> U
             Text(
                 label,
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontWeight = FontWeight.Bold,
                 color = if (enabled) NeoBrutalistColors.Black else p.muted
             )
@@ -2010,7 +2010,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             "E$ep",
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
             fontWeight = FontWeight.ExtraBold,
             color = p.text,
             modifier = Modifier.width(48.dp)
@@ -2018,7 +2018,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             file?.displayName ?: stringResource(R.string.episode_missing),
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
             color = if (file != null) p.success else p.muted,
             maxLines = 1,
             modifier = Modifier.weight(1f)
@@ -2027,7 +2027,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
             Text(
                 stringResource(R.string.episode_picked_ok),
                 fontSize = 9.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.success,
                 modifier = Modifier.padding(end = 6.dp)
@@ -2048,7 +2048,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                 Text(
                     if (file != null) "✓" else "+",
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = NeoLabelFamily,
                     fontWeight = FontWeight.ExtraBold,
                     color = NeoBrutalistColors.Black
                 )
@@ -2087,7 +2087,7 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
             Text(
                 label,
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (selected) NeoBrutalistColors.Black else p.text
             )

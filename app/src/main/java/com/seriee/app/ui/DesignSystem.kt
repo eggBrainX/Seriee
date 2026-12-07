@@ -596,6 +596,9 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
 
         ThemeBackdropImage()
 
+        // Pixel: static stars (night) or clouds (day) over the plain background.
+        if (p.isPixel) PixelSky(p)
+
         if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass) {
             // The glow drifts once when the palette appears, then settles:
             // an endless transition keeps the frame clock (and the GPU)
@@ -718,7 +721,7 @@ fun SectionHeader(
                 Text(
                     subtitle,
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
@@ -858,7 +861,7 @@ fun SettingRow(
             Text(
                 value,
                 fontSize = 11.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
                 maxLines = 1,
@@ -1029,7 +1032,7 @@ fun SegmentedTabs(
                     ) {
                         Text(
                             label,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = NeoLabelFamily,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (active) NeoBrutalistColors.Black else p.text,
@@ -1295,7 +1298,7 @@ fun PrimaryButton(
         ) {
             Text(
                 text,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (enabled) NeoBrutalistColors.Black else p.muted,
@@ -1394,7 +1397,7 @@ fun SecondaryButton(
         ) {
             Text(
                 text,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.text
@@ -1498,7 +1501,7 @@ fun EmptyState(
                 ) {
                     Text(
                         ctaLabel,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = NeoLabelFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = NeoBrutalistColors.Black
@@ -1654,7 +1657,7 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
                 }
                 Text(
                     stringResource(status.labelRes).uppercase(),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = NeoLabelFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = NeoBrutalistColors.Black

@@ -859,7 +859,7 @@ private fun GridItem(
                         }
                         Text(
                             badgeLine,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             fontSize = if (isAiring) 8.sp else 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 2,
@@ -896,7 +896,7 @@ private fun GridItem(
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 badgeText,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = NeoBrutalistColors.Black,
@@ -1185,7 +1185,7 @@ private fun ListItem(
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "${stringResource(item.type.labelRes)} • $detailedCountdown",
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
                             color = if (p.isNeoBrutalist) p.text else p.reminder,
@@ -1201,7 +1201,7 @@ private fun ListItem(
                     }
                     Text(
                         "${stringResource(item.type.labelRes)} • $progressLabel${airLabel?.let { " · $it" } ?: ""}",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -1239,7 +1239,7 @@ private fun ListItem(
                         Text(
                             (if (item.status == WatchStatus.ComingSoon) shortBadge
                             else stringResource(item.status.labelRes)).uppercase(),
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = NeoLabelFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = NeoBrutalistColors.Black

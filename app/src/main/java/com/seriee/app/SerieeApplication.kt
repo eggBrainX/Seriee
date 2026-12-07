@@ -12,6 +12,9 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.ui.MetroAccent
+import com.seriee.app.ui.PixelAccent
+import com.seriee.app.ui.PixelColors
+import com.seriee.app.ui.PixelState
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.MetroState
 import com.seriee.app.ui.NeoBrutalistColors
@@ -31,6 +34,9 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // Metro needs its accent and square-corner switch before the first frame is drawn.
             MetroColors.setAccent(MetroAccent.fromName(repo.loadMetroAccent()))
             MetroState.active = repo.loadThemeStyle() == AppThemeStyle.Metro
+            // Pixel recolours the shared Neo tokens, so its accent and switch are set up front too.
+            PixelColors.setAccent(PixelAccent.fromName(repo.loadPixelAccent()))
+            PixelState.active = repo.loadThemeStyle() == AppThemeStyle.Pixel
         }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")

@@ -158,7 +158,7 @@ fun InsightsScreen(
             item(key = "insights-footer") {
                 Text(
                     stringResource(R.string.insights_watch_time_note),
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted,
@@ -247,21 +247,21 @@ private fun HeroCard(insights: Insights) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         "${insights.watchedEpisodes}",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 38.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
                     Text(
                         stringResource(R.string.insights_stat_episodes).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
                     )
                     Text(
                         stringResource(R.string.insights_hours_value, seriesHoursLabel),
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = p.muted
@@ -270,21 +270,21 @@ private fun HeroCard(insights: Insights) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         "${insights.moviesWatched}",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 38.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
                     Text(
                         stringResource(R.string.insights_stat_movies_watched).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
                     )
                     Text(
                         stringResource(R.string.insights_hours_value, movieHoursLabel),
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = p.muted
@@ -299,14 +299,14 @@ private fun HeroCard(insights: Insights) {
             ) {
                 Text(
                     completedLabel,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
                 Text(
                     "${insights.completionRate}%",
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = p.text
@@ -341,7 +341,7 @@ private fun MiniStat(
         ) {
             Text(
                 label.uppercase(),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeoBrutalistColors.Black,
@@ -350,7 +350,7 @@ private fun MiniStat(
             )
             Text(
                 value,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = NeoBrutalistColors.Black
@@ -441,7 +441,7 @@ private fun Tile(
         ) {
             Text(
                 value,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = p.text,
@@ -449,7 +449,7 @@ private fun Tile(
             )
             Text(
                 label.let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 10.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -569,7 +569,7 @@ private fun StatusCard(insights: Insights) {
                     )
                     Text(
                         "$count",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
@@ -577,7 +577,7 @@ private fun StatusCard(insights: Insights) {
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "$percent%",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -615,7 +615,7 @@ private fun RatingsCard(insights: Insights) {
                     )
                     Text(
                         "$rating",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text,
@@ -630,7 +630,7 @@ private fun RatingsCard(insights: Insights) {
                     )
                     Text(
                         "$count",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -729,7 +729,7 @@ private fun AdvancedInsightsCard(insights: Insights) {
                         Text(
                             month,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = NeoLabelFamily,
                             color = p.muted,
                             modifier = Modifier.width(64.dp)
                         )
@@ -785,7 +785,7 @@ private fun TagsCard(insights: Insights) {
                         ) {
                             Text(
                                 stringResource(R.string.insights_tag_chip, tag, count),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = NeoBrutalistColors.Black
@@ -865,7 +865,7 @@ private fun ActivityCard(insights: Insights) {
                                 if (previous == null || previous.month != monday.month) {
                                     Text(
                                         monday.month.getDisplayName(TextStyle.SHORT, locale),
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                         fontSize = 7.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted,
@@ -889,7 +889,7 @@ private fun ActivityCard(insights: Insights) {
                                     Text(
                                         gridStart.plusDays(day.toLong()).dayOfWeek
                                             .getDisplayName(TextStyle.NARROW, locale),
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                         fontSize = 8.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted
@@ -923,7 +923,7 @@ private fun ActivityCard(insights: Insights) {
 
             Text(
                 activityTotal,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted
@@ -1022,7 +1022,7 @@ private fun RecentActivityCard(
                             ) {
                                 Text(
                                     stringResource(R.string.insights_clear_history),
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = NeoBrutalistColors.Black
@@ -1114,14 +1114,14 @@ private fun RecentActivityCard(
                                     )
                                     Text(
                                         meta,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = p.text
                                     )
                                     Text(
                                         relative,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontSize = 10.sp,
                                         color = p.muted
                                     )

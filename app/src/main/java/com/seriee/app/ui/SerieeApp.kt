@@ -89,9 +89,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
@@ -1325,7 +1328,53 @@ private fun SerieeNavBar(
                         val rectSize = Size(slotPx, heightPx)
                         val topLeft = Offset(leftPx, padPx)
                         val corner = CornerRadius(radius, radius)
-                        if (p.isNeoBrutalist) {
+                        if (p.isPixel) {
+                            // Pixel: the active tab is a stair-step block with an ink outline.
+                            // (Drawn via the outline's own path: DrawScope.drawOutline
+                            // does not resolve in this Compose version.)
+                            val outline = PixelCornerShape(CornerSize(radius))
+                                .createOutline(rectSize, layoutDirection, this)
+                            translate(topLeft.x, topLeft.y) {
+                                when (outline) {
+                                    is Outline.Generic -> {
+                                        drawPath(outline.path, NeoBrutalistColors.Yellow)
+                                        drawPath(
+                                            outline.path,
+                                            p.border,
+                                            style = Stroke(width = 3.dp.toPx())
+                                        )
+                                    }
+                                    is Outline.Rectangle -> {
+                                        drawRect(
+                                            NeoBrutalistColors.Yellow,
+                                            outline.rect.topLeft,
+                                            outline.rect.size
+                                        )
+                                        drawRect(
+                                            p.border,
+                                            outline.rect.topLeft,
+                                            outline.rect.size,
+                                            style = Stroke(width = 3.dp.toPx())
+                                        )
+                                    }
+                                    is Outline.Rounded -> {
+                                        drawRoundRect(
+                                            NeoBrutalistColors.Yellow,
+                                            outline.roundRect.topLeft,
+                                            outline.roundRect.size,
+                                            outline.roundRect.topLeftCornerRadius
+                                        )
+                                        drawRoundRect(
+                                            p.border,
+                                            outline.roundRect.topLeft,
+                                            outline.roundRect.size,
+                                            outline.roundRect.topLeftCornerRadius,
+                                            style = Stroke(width = 3.dp.toPx())
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (p.isNeoBrutalist) {
                             drawRoundRect(
                                 color = NeoBrutalistColors.Yellow,
                                 topLeft = topLeft,
@@ -1455,7 +1504,7 @@ private fun SerieeNavBar(
                                     if (p.isMetro) label.lowercase() else label,
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                     fontSize = if (p.isNeoBrutalist) 11.sp else 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint

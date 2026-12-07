@@ -890,6 +890,17 @@
     <string name="metro_accent_steel">Steel</string>
     <string name="metro_accent_mauve">Mauve</string>
     <string name="metro_accent_taupe">Taupe</string>
+    <string name="theme_style_pixel">Pixel</string>
+    <string name="theme_style_pixel_desc">Chunky pixel art, bold outlines, stair-step corners, full colour</string>
+    <string name="theme_pixel_accent">Accent</string>
+    <string name="pixel_accent_pink">Pink</string>
+    <string name="pixel_accent_cyan">Cyan</string>
+    <string name="pixel_accent_lime">Lime</string>
+    <string name="pixel_accent_orange">Orange</string>
+    <string name="pixel_accent_yellow">Yellow</string>
+    <string name="pixel_accent_purple">Purple</string>
+    <string name="pixel_accent_red">Red</string>
+    <string name="pixel_accent_blue">Blue</string>
 
     <!-- Localized UI text that used to be hardcoded. -->
     <string name="detail_episode_rating_title">Episode ratings • Season %1$d</string>

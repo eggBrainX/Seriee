@@ -148,7 +148,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         color = p.muted
                     )
                 }
@@ -245,7 +245,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 fontSize = if (p.isMetro) 34.sp else 26.sp,
                 lineHeight = if (p.isMetro) 40.sp else 32.sp,
                 fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 color = p.text,
                 textAlign = TextAlign.Center
             )

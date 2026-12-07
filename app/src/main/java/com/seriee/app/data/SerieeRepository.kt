@@ -234,6 +234,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_METRO_ACCENT, name).apply()
     }
 
+    /** Pixel accent colour, stored by enum name. Null means the default pink. */
+    fun loadPixelAccent(): String? = prefs.getString(KEY_PIXEL_ACCENT, null)
+
+    fun savePixelAccent(name: String) {
+        prefs.edit().putString(KEY_PIXEL_ACCENT, name).apply()
+    }
+
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
     fun loadCustomAccent(): Int = prefs.getInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
 
@@ -523,6 +530,7 @@ class SerieeRepository(context: Context) {
         saveTheme(AppThemeMode.System, AppThemeStyle.Classic)
         saveNeoTone("Yellow")
         saveMetroAccent("Cyan")
+        savePixelAccent("Pink")
         saveReduceTransparency(false)
     }
 
@@ -864,6 +872,7 @@ class SerieeRepository(context: Context) {
         const val KEY_THEME_STYLE = "seriee_theme_style"
         const val KEY_NEO_TONE = "seriee_neo_tone"
         const val KEY_METRO_ACCENT = "seriee_metro_accent"
+        const val KEY_PIXEL_ACCENT = "seriee_pixel_accent"
         const val KEY_CUSTOM_ACCENT = "custom_accent"
         const val KEY_CUSTOM_BG_START = "custom_background_start"
         const val KEY_CUSTOM_BG_END = "custom_background_end"

@@ -134,7 +134,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
         ) {
             Text(
                 text = label,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (selected) NeoBrutalistColors.Black else p.text
@@ -214,7 +214,7 @@ fun FieldLabel(text: String) {
     val p = LocalPalette.current
     Text(
         text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
         fontSize = 12.sp,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -579,7 +579,7 @@ fun StarRatingBar(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = labelText,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontSize = 12.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                     color = labelColor,
@@ -591,7 +591,7 @@ fun StarRatingBar(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = labelText,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 12.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = labelColor,
@@ -627,7 +627,7 @@ fun StarRatingBadge(
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = "$rating.0",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = NeoLabelFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = NeoBrutalistColors.Black
@@ -683,7 +683,7 @@ fun GenreTagBadge(
         ) {
             Text(
                 text = tag,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = NeoBrutalistColors.Black,
@@ -794,7 +794,7 @@ fun TagInputField(
                                 ) {
                                     Text(
                                         stringResource(R.string.add),
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = NeoBrutalistColors.Black
@@ -893,7 +893,7 @@ fun TagInputField(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     tag,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = NeoBrutalistColors.Black
@@ -940,7 +940,7 @@ fun TagInputField(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 stringResource(R.string.popular_genres),
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 10.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted
@@ -983,7 +983,7 @@ fun TagInputField(
                                 }
                                 Text(
                                     label,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontSize = 11.sp,
                                     color = if (isSelected) NeoBrutalistColors.Black else p.text,
                                     fontWeight = FontWeight.Bold

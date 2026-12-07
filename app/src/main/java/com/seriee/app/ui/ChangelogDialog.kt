@@ -91,7 +91,7 @@ fun ChangelogDialog(
                                 Text(
                                     stringResource(R.string.changelog_version, versionName),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
                                 )

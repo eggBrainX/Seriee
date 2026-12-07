@@ -334,7 +334,7 @@ private fun ApiKeySection(
                         if (revealed) R.string.api_key_visible else R.string.api_key_saved_hint
                     ),
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
@@ -360,7 +360,7 @@ private fun ApiKeySection(
                     Text(
                         saveLabel,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = NeoLabelFamily,
                         fontWeight = FontWeight.ExtraBold,
                         color = NeoBrutalistColors.Black
                     )
@@ -384,7 +384,7 @@ private fun ApiKeySection(
                         Text(
                             stringResource(R.string.delete),
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = NeoLabelFamily,
                             fontWeight = FontWeight.ExtraBold,
                             color = NeoBrutalistColors.Black
                         )

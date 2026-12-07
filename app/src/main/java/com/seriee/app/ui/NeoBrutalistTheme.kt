@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -67,10 +72,13 @@ import androidx.compose.ui.window.DialogProperties
  * accents, and absolute black (#000000) borders, hard shadows, and text.
  */
 object NeoBrutalistColors {
-    val Cream = Color(0xFFFFFDF5)
-    val OffWhite = Color(0xFFF4F4F0)
-    val PureWhite = Color(0xFFFFFFFF)
-    val Black = Color(0xFF000000)
+    // While the Pixel style is active ([PixelState]) every token below returns its pixel
+    // counterpart, so the whole Neo rendering path turns into pixel art without branching
+    // at each call site. The getters read snapshot state, so composables recompose on change.
+    val Cream: Color get() = if (PixelState.active) PixelColors.Cream else Color(0xFFFFFDF5)
+    val OffWhite: Color get() = if (PixelState.active) PixelColors.Sand else Color(0xFFF4F4F0)
+    val PureWhite: Color get() = if (PixelState.active) PixelColors.Paper else Color(0xFFFFFFFF)
+    val Black: Color get() = if (PixelState.active) PixelColors.Ink else Color(0xFF000000)
 
     // Pop accents
     private val toneState = mutableStateOf(NeoTone.Yellow.color)
@@ -80,29 +88,33 @@ object NeoBrutalistColors {
      * picked in the theme menu ([NeoTone]) and is snapshot state, so every
      * composable that reads it recomposes when the tone changes.
      */
-    val Yellow: Color get() = toneState.value
+    val Yellow: Color get() = if (PixelState.active) PixelColors.accent else toneState.value
 
     /** The classic Neo-Brutalism yellow, for things that must stay yellow (stars, warnings). */
-    val StarYellow = Color(0xFFFFDE59)
+    val StarYellow: Color get() = if (PixelState.active) PixelColors.Sun else Color(0xFFFFDE59)
 
     /** Secondary accent; steps aside when the primary tone is already pink. */
-    val Secondary: Color get() = if (toneState.value == Pink) StarYellow else Pink
+    val Secondary: Color get() = when {
+        PixelState.active -> if (PixelColors.accent == PixelColors.Pink) PixelColors.Sky else PixelColors.Pink
+        toneState.value == Pink -> StarYellow
+        else -> Pink
+    }
 
     fun setTone(tone: NeoTone) {
         toneState.value = tone.color
     }
 
-    val SkyBlue = Color(0xFF5CE1E6)
-    val Pink = Color(0xFFFF90E8)
-    val Mint = Color(0xFF7ED957)
-    val CoralRed = Color(0xFFFF6B6B)
+    val SkyBlue: Color get() = if (PixelState.active) PixelColors.Sky else Color(0xFF5CE1E6)
+    val Pink: Color get() = if (PixelState.active) PixelColors.Pink else Color(0xFFFF90E8)
+    val Mint: Color get() = if (PixelState.active) PixelColors.Mint else Color(0xFF7ED957)
+    val CoralRed: Color get() = if (PixelState.active) PixelColors.Coral else Color(0xFFFF6B6B)
 
     // Dark-mode Neo-Brutalism counterparts
-    val DarkBackground = Color(0xFF16161A)
-    val DarkSurface = Color(0xFF232329)
-    val DarkElevated = Color(0xFF2E2E36)
-    val DarkMuted = Color(0xFFD4D4D8)
-    val LightMuted = Color(0xFF2E2E32)
+    val DarkBackground: Color get() = if (PixelState.active) PixelColors.NightBg else Color(0xFF16161A)
+    val DarkSurface: Color get() = if (PixelState.active) PixelColors.NightCard else Color(0xFF232329)
+    val DarkElevated: Color get() = if (PixelState.active) PixelColors.NightElevated else Color(0xFF2E2E36)
+    val DarkMuted: Color get() = if (PixelState.active) PixelColors.NightMuted else Color(0xFFD4D4D8)
+    val LightMuted: Color get() = if (PixelState.active) PixelColors.LightMuted else Color(0xFF2E2E32)
 }
 
 /** Selectable primary tones for the Neo-Brutalism theme. All are bright pop colours that take black text. */
@@ -244,10 +256,48 @@ private val NeoShape6 = RoundedCornerShape(6.dp)
 private val NeoShape8 = RoundedCornerShape(8.dp)
 private val NeoPressEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
-private fun cachedNeoShape(cornerRadius: Dp): RoundedCornerShape = when (cornerRadius) {
-    6.dp -> NeoShape6
-    8.dp -> NeoShape8
+private fun cachedNeoShape(cornerRadius: Dp): CornerBasedShape = when {
+    PixelState.active -> PixelCornerShape(cornerRadius)
+    cornerRadius == 6.dp -> NeoShape6
+    cornerRadius == 8.dp -> NeoShape8
     else -> RoundedCornerShape(cornerRadius)
+}
+
+/**
+ * Hard offset shadow. Neo draws a rounded rectangle; Pixel draws the same stair-step
+ * outline as the surface so the shadow is a pixel-perfect copy shifted down-right.
+ */
+private fun DrawScope.drawNeoShadow(
+    color: Color,
+    dx: Float,
+    dy: Float,
+    radiusPx: Float,
+    shape: Shape
+) {
+    if (PixelState.active) {
+        // DrawScope.drawOutline does not resolve in this Compose version, so the
+        // stair-step outline is drawn through its own path instead.
+        val outline = shape.createOutline(size, layoutDirection, this)
+        translate(dx, dy) {
+            when (outline) {
+                is Outline.Generic -> drawPath(outline.path, color)
+                is Outline.Rectangle -> drawRect(color, outline.rect.topLeft, outline.rect.size)
+                is Outline.Rounded -> drawRoundRect(
+                    color = color,
+                    topLeft = outline.roundRect.topLeft,
+                    size = outline.roundRect.size,
+                    cornerRadius = outline.roundRect.topLeftCornerRadius
+                )
+            }
+        }
+    } else {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(dx, dy),
+            size = size,
+            cornerRadius = CornerRadius(radiusPx, radiusPx)
+        )
+    }
 }
 
 val NeoBrutalistShapes = Shapes(
@@ -339,12 +389,7 @@ fun Modifier.neoBrutalist(
             val offsetPx = shadowOffset.toPx()
             val radiusPx = cornerRadius.toPx()
             if (offsetPx > 0f) {
-                drawRoundRect(
-                    color = shadowColor,
-                    topLeft = Offset(offsetPx, offsetPx),
-                    size = size,
-                    cornerRadius = CornerRadius(radiusPx, radiusPx)
-                )
+                drawNeoShadow(shadowColor, offsetPx, offsetPx, radiusPx, shape)
             }
         }
         .clip(shape)
@@ -382,10 +427,13 @@ fun NeoBrutalistBox(
 
     val pressProgress by animateFloatAsState(
         targetValue = if (activelyPressed) 1f else 0f,
-        animationSpec = tween(durationMillis = 125, easing = NeoPressEasing),
+        animationSpec = tween(
+            durationMillis = 125,
+            easing = if (PixelState.active) PixelStepEasing else NeoPressEasing
+        ),
         label = "neoPressProgress"
     )
-    val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
+    val shape = remember(cornerRadius, PixelState.active) { cachedNeoShape(cornerRadius) }
 
     Box(
         modifier = modifier
@@ -399,12 +447,7 @@ fun NeoBrutalistBox(
                 val remainingPx = shadowOffset.toPx() * (1f - pressProgress)
                 val radiusPx = cornerRadius.toPx()
                 if (remainingPx > 0.25f) {
-                    drawRoundRect(
-                        color = shadowColor,
-                        topLeft = Offset(remainingPx, remainingPx),
-                        size = size,
-                        cornerRadius = CornerRadius(radiusPx, radiusPx)
-                    )
+                    drawNeoShadow(shadowColor, remainingPx, remainingPx, radiusPx, shape)
                 }
             }
             .clip(shape)
@@ -580,7 +623,7 @@ fun NeoBrutalistProgressBar(
         animationSpec = SerieeMotion.SmoothSpring,
         label = "neoProgressFill"
     )
-    val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
+    val shape = remember(cornerRadius, PixelState.active) { cachedNeoShape(cornerRadius) }
 
     Box(
         modifier = modifier
@@ -595,17 +638,16 @@ fun NeoBrutalistProgressBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
-                        drawRoundRect(
-                            color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
-                            size = size,
-                            cornerRadius = CornerRadius(radiusPx, radiusPx)
-                        )
+                        drawNeoShadow(resolvedShadow, shadowPx, shadowPx, radiusPx, shape)
                     }
                 }
                 .clip(shape)
                 .background(resolvedTrack)
                 .drawBehind {
+                    if (PixelState.active) {
+                        drawPixelSegments(animatedFraction, resolvedFill)
+                        return@drawBehind
+                    }
                     val fillWidth = (size.width * animatedFraction).coerceIn(0f, size.width)
                     if (fillWidth > 0f) {
                         drawRect(
@@ -663,7 +705,7 @@ fun NeoBrutalistIndeterminateProgressBar(
         ),
         label = "neoIndeterminateTravel"
     )
-    val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
+    val shape = remember(cornerRadius, PixelState.active) { cachedNeoShape(cornerRadius) }
 
     Box(
         modifier = modifier
@@ -678,12 +720,7 @@ fun NeoBrutalistIndeterminateProgressBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
-                        drawRoundRect(
-                            color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
-                            size = size,
-                            cornerRadius = CornerRadius(radiusPx, radiusPx)
-                        )
+                        drawNeoShadow(resolvedShadow, shadowPx, shadowPx, radiusPx, shape)
                     }
                 }
                 .clip(shape)

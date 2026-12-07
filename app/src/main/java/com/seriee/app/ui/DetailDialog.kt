@@ -319,7 +319,7 @@ fun DetailDialog(
                                 Text(
                                     stringResource(item.type.labelRes),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else headerAccent
                                 )
@@ -399,7 +399,7 @@ fun DetailDialog(
                                     stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
                                 },
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.text,
                                 maxLines = 1
@@ -410,7 +410,7 @@ fun DetailDialog(
                                     Text(
                                         stringResource(R.string.season_format, active.number),
                                         fontSize = 12.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted
                                     )
@@ -778,7 +778,7 @@ fun DetailDialog(
                                 Text(
                                     "$pageFirstEp\u2013$pageLastEp / $totalEp",
                                     fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = p.muted
                                 )
@@ -913,7 +913,7 @@ fun DetailDialog(
                                 Text(
                                     item.streamUrl,
                                     fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = NeoBrutalistColors.Black,
                                     maxLines = 1,
@@ -985,7 +985,7 @@ fun DetailDialog(
                                         Text(
                                             stringResource(R.string.season_format, s.number),
                                             fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = NeoLabelFamily,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = if (isSel) NeoBrutalistColors.Black else p.text
                                         )
@@ -1027,7 +1027,7 @@ fun DetailDialog(
                             Text(
                                 stringResource(R.string.select_episode_title),
                                 fontSize = 11.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted
                             )
@@ -1068,7 +1068,7 @@ fun DetailDialog(
                                             Text(
                                                 "E$ep",
                                                 fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = NeoLabelFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = when {
                                                     isCurrent || file != null -> NeoBrutalistColors.Black
@@ -1111,7 +1111,7 @@ fun DetailDialog(
                             Text(
                                 "S${season.number}E${season.currentEp} — ${currentFile?.displayName ?: stringResource(R.string.episode_missing)}",
                                 fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                 color = if (p.isNeoBrutalist) p.text else p.primary,
                                 maxLines = 1,
@@ -1123,7 +1123,7 @@ fun DetailDialog(
                         Text(
                             stringResource(R.string.file_label, item.videoPath.ifBlank { "video" }),
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = NeoLabelFamily,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                             color = if (p.isNeoBrutalist) p.text else p.primary,
                             maxLines = 1,
@@ -1193,7 +1193,7 @@ fun DetailDialog(
                                 Text(
                                     stringResource(R.string.delete),
                                     fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = NeoLabelFamily,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = NeoBrutalistColors.Black
                                 )
@@ -1213,7 +1213,7 @@ fun DetailDialog(
                             Text(
                                 stringResource(R.string.edit_details),
                                 fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = NeoBrutalistColors.Black
                             )
@@ -1526,7 +1526,7 @@ fun DetailDialog(
                                     Text(
                                         ReminderScheduler.formatReleaseDate(context, item.releaseDate),
                                         fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontWeight = FontWeight.Bold,
                                         color = p.text
                                     )
@@ -1609,7 +1609,7 @@ fun DetailDialog(
                                     Text(
                                         if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
                                         fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontWeight = FontWeight.Bold,
                                         color = NeoBrutalistColors.Black
                                     )
@@ -1654,7 +1654,7 @@ fun DetailDialog(
                                     Text(
                                         stringResource(R.string.test_alarm_now),
                                         fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = NeoLabelFamily,
                                         fontWeight = FontWeight.Bold,
                                         color = NeoBrutalistColors.Black
                                     )
@@ -1908,7 +1908,7 @@ private fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
         fontSize = 11.sp,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
         letterSpacing = 1.sp,
@@ -1936,7 +1936,7 @@ private fun PlayerButton(label: String, color: Color, modifier: Modifier, onClic
             Text(
                 label,
                 fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = NeoLabelFamily,
                 fontWeight = FontWeight.ExtraBold,
                 color = NeoBrutalistColors.Black
             )
@@ -2085,7 +2085,7 @@ private fun PosterRatingStars(
         Spacer(Modifier.height(4.dp))
         Text(
             text = labelText,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
             fontSize = 12.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = labelColor,

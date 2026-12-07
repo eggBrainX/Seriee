@@ -760,7 +760,7 @@ private fun ProgressCard(
                     ) {
                         Text(
                             badgeLabel,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
@@ -801,7 +801,7 @@ private fun ProgressCard(
                             Text(
                                 (if (item.type == MediaType.Series) stringResource(R.string.season_format, item.season)
                                 else stringResource(R.string.movie)).uppercase(),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = NeoLabelFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = NeoBrutalistColors.Black
@@ -818,7 +818,7 @@ private fun ProgressCard(
                     }
                     Text(
                         relTime,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 10.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
@@ -865,7 +865,7 @@ private fun ProgressCard(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 badgeLong,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) p.text else p.reminder
@@ -883,7 +883,7 @@ private fun ProgressCard(
                         ) {
                             Text(
                                 badgeText,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder
@@ -901,7 +901,7 @@ private fun ProgressCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         detailedText,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
@@ -918,14 +918,14 @@ private fun ProgressCard(
                             } else {
                                 stringResource(R.string.episode_progress, item.watchedEpisodes, item.totalEpisodes)
                             },
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                             color = p.muted
                         )
                         Text(
                             "${item.percent}%",
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
@@ -1378,7 +1378,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
         Column {
             Text(
                 stringResource(R.string.streak_label).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -1387,7 +1387,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             )
             Text(
                 if (streakDays > 0) stringResource(R.string.streak_days, streakDays) else "—",
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = p.text,
@@ -1395,7 +1395,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             )
             Text(
                 stringResource(R.string.best_streak, bestStreak),
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -1446,7 +1446,7 @@ private fun StreakDays(watchDays: Set<String>) {
             ) {
                 Text(
                     letter,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = when {

@@ -181,6 +181,19 @@ private val MetroAccent.labelRes: Int
         MetroAccent.Taupe -> R.string.metro_accent_taupe
     }
 
+/** Localised TalkBack name for each Pixel accent swatch. */
+private val PixelAccent.labelRes: Int
+    get() = when (this) {
+        PixelAccent.Pink -> R.string.pixel_accent_pink
+        PixelAccent.Cyan -> R.string.pixel_accent_cyan
+        PixelAccent.Lime -> R.string.pixel_accent_lime
+        PixelAccent.Orange -> R.string.pixel_accent_orange
+        PixelAccent.Yellow -> R.string.pixel_accent_yellow
+        PixelAccent.Purple -> R.string.pixel_accent_purple
+        PixelAccent.Red -> R.string.pixel_accent_red
+        PixelAccent.Blue -> R.string.pixel_accent_blue
+    }
+
 /** Localised TalkBack name for each Neo-Brutalism tone swatch. */
 private val NeoTone.labelRes: Int
     get() = when (this) {
@@ -500,7 +513,7 @@ fun SerieeOverflowMenu(
                         ) {
                             Text(
                                 stringResource(R.string.new_badge),
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
@@ -664,7 +677,7 @@ internal fun SectionLabel(text: String) {
     val p = LocalPalette.current
     Text(
         text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
         fontSize = 10.sp,
         fontWeight = FontWeight.ExtraBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -866,6 +879,58 @@ private fun ThemePage(
                                             contentDescription = null,
                                             tint = contrastOn(accent.color),
                                             modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (vm.themeStyle == AppThemeStyle.Pixel) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_pixel_accent),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.text
+                    )
+                    // Eight accents, four per row.
+                    PixelAccent.entries.chunked(4).forEach { rowAccents ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowAccents.forEach { accent ->
+                                val accentSelected = accent == vm.pixelAccent
+                                val accentLabel = stringResource(accent.labelRes)
+                                val swatchShape = PixelCornerShape(6.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(swatchShape)
+                                        .background(accent.color)
+                                        .border(
+                                            if (accentSelected) 3.dp else 2.dp,
+                                            if (accentSelected) p.text else p.border,
+                                            swatchShape
+                                        )
+                                        // Colour swatches have no text, so name them for TalkBack.
+                                        .semantics { contentDescription = accentLabel }
+                                        .selectable(
+                                            selected = accentSelected,
+                                            role = Role.RadioButton
+                                        ) { vm.setPixelAccent(accent) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (accentSelected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = contrastOn(accent.color),
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -1232,6 +1297,40 @@ private fun ThemeSwatch(
         }
         return
     }
+    if (style == AppThemeStyle.Pixel) {
+        // A tiny pixel window: parchment/night field, ink outline, three colour blocks.
+        val swatchShape = PixelCornerShape(8.dp)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(swatchShape)
+                .background(palette.bg)
+                .border(2.dp, PixelColors.Ink, swatchShape)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 6.dp, top = 6.dp)
+                    .size(8.dp)
+                    .background(palette.primary)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 6.dp, top = 9.dp)
+                    .size(6.dp)
+                    .background(PixelColors.Sky)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 9.dp, bottom = 6.dp)
+                    .size(10.dp)
+                    .background(PixelColors.Sun)
+            )
+        }
+        return
+    }
     if (style == AppThemeStyle.Metro) {
         // Flat accent tiles, outlined so white-on-white stays visible.
         Box(
@@ -1409,7 +1508,7 @@ internal fun HexColorField(
         Text(
             label,
             fontSize = 10.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
             fontWeight = FontWeight.Bold,
             color = p.muted
         )
@@ -1516,7 +1615,7 @@ internal fun ThemePreview(palette: SeriePalette) {
                     Text(
                         stringResource(R.string.theme_preview_chip),
                         fontSize = 8.sp,
-                        fontFamily = if (useNeo) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (useNeo) NeoLabelFamily else FontFamily.Default,
                         fontWeight = FontWeight.Bold,
                         color = if (useNeo) NeoBrutalistColors.Black else palette.accent
                     )

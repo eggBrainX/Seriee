@@ -98,7 +98,7 @@ fun AboutDialog(
                             Text(
                                 stringResource(R.string.about_version, versionName),
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                 color = p.muted
                             )
@@ -228,7 +228,7 @@ private fun SectionTitle(text: String) {
     Text(
         if (p.isNeoBrutalist) text.uppercase() else text,
         fontSize = 13.sp,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist) NeoLabelFamily else FontFamily.Default,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = p.text,
         modifier = Modifier.padding(top = 4.dp)
@@ -270,7 +270,7 @@ private fun LinkRow(label: String, url: String) {
                 Text(
                     label,
                     fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = NeoLabelFamily,
                     fontWeight = FontWeight.Bold,
                     color = NeoBrutalistColors.Black,
                     modifier = Modifier.weight(1f)
