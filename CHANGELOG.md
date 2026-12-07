@@ -88,6 +88,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **The Weekly Stats widget streak matches the app again**: the widget
+  used to recount the streak from the watch history, but the history
+  only keeps the newest 500 events and can be cleared on its own —
+  either one made the widget's streak quietly drift away from the
+  streak shown in the app. The widget now reads the same persisted
+  streak the app shows.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now
