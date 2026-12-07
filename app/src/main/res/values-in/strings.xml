@@ -16,6 +16,8 @@
     <string name="discover_already_added">Sudah Ada</string>
     <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
     <string name="discover_retry">Coba Lagi</string>
+    <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
+    <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>

@@ -180,7 +180,10 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val appContext = context.applicationContext
             executor.execute {
                 runCatching {
-                    val items = SerieeRepository(appContext).loadItems()
+                    // Issue #102: same app-lock redaction as the shared
+                    // snapshot — a locked app shows the widget's empty state.
+                    val repo = SerieeRepository(appContext)
+                    val items = WidgetData.visibleItems(repo.loadItems(), repo.loadAppLock())
                     val palette = loadWidgetPalette(appContext)
                     for (id in appWidgetIds) {
                         updateWidget(appContext, appWidgetManager, id, items, palette)
