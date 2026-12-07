@@ -135,6 +135,16 @@ dialog is generated from the `changelog_*` strings in
   from inside the picker itself, yanking the row away mid-browse. It now
   scrolls to the current episode only when the sheet opens or the season
   changes.
+- **Screen readers name the controls they land on**: the weekly-goal
+  steppers, the rating stars and the progress lock and search pills
+  carried their spoken labels on inner text or icons, so TalkBack
+  focus landed on an unlabeled button. The labels now sit on the
+  clickable elements themselves.
+- **Small controls are easier to tap**: the weekly-goal −/+ steppers,
+  the rating stars in the form and on the detail poster, and the
+  progress lock button kept their look but their touch targets now
+  meet the 48dp accessibility minimum, so they no longer need a
+  precise tap.
 - **API keys and the AniList token are now encrypted at rest**: they
   used to sit in a plaintext preferences file (already excluded from
   backups and device transfer). They now live in an
