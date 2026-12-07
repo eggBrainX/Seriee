@@ -30,7 +30,9 @@ class WeeklyStatsWidgetProvider : SerieeWidgetBase() {
         )
         views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
 
-        val stats = WidgetData.weeklyStats(snapshot.items, snapshot.history, System.currentTimeMillis())
+        val stats = WidgetData.weeklyStats(
+            snapshot.items, snapshot.history, System.currentTimeMillis(), snapshot.streakDays,
+        )
         val empty = stats.totalEpisodes == 0
         setEmpty(views, empty, R.id.widget_empty, R.id.stats_content)
         if (empty) {
