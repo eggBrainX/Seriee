@@ -32,7 +32,7 @@ fun ThemeBackdropImage(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val bitmap by produceState<ImageBitmap?>(initialValue = null, backdrop.path) {
         value = withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(backdrop.path)?.asImageBitmap() }.getOrNull()
+            runCatching { decodeBackdropBitmap(backdrop.path) }.getOrNull()
         }
     }
     val image = bitmap ?: return
@@ -55,4 +55,35 @@ fun ThemeBackdropImage(modifier: Modifier = Modifier) {
                 .background((if (p.isLight) Color.White else Color.Black).copy(alpha = backdrop.dim))
         )
     }
+}
+
+/**
+ * Longest edge the backdrop is decoded at. It fills the screen behind a
+ * scrim (and often a blur), so decoding past the largest phone screens only
+ * wastes memory — the same bounds-first idea as the poster downscale, with
+ * an edge sized for a full-screen image instead of a grid tile.
+ */
+internal const val MAX_BACKDROP_EDGE = 2048
+
+/** Power-of-two sample size that keeps the longest edge near [MAX_BACKDROP_EDGE]. */
+internal fun backdropSampleSize(width: Int, height: Int): Int {
+    val longest = maxOf(width, height)
+    var sample = 1
+    while (longest / (sample * 2) >= MAX_BACKDROP_EDGE) sample *= 2
+    return sample
+}
+
+/**
+ * Decodes [path] with bounds: a first pass reads only the dimensions, then
+ * the real decode is sampled down via [backdropSampleSize], so a very large
+ * image file can no longer be decoded at full size into memory.
+ */
+internal fun decodeBackdropBitmap(path: String): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = backdropSampleSize(bounds.outWidth, bounds.outHeight)
+    }
+    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
 }
