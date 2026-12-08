@@ -422,6 +422,7 @@
 
     <!-- Library recovery (damaged stored data) -->
     <string name="library_issue_title">Library data problem</string>
+    <string name="library_issue_desc_unrecoverable_no_copy">Your saved library couldn\'t be read, and no readable copy could be preserved.</string>
     <string name="library_issue_desc_unrecoverable">Your saved library couldn\'t be read. The original data is kept aside — restore or export it so it isn\'t lost.</string>
     <string name="library_issue_desc_partial">%1$d saved entries couldn\'t be read and were skipped. The original data is kept aside for recovery.</string>
     <string name="library_issue_desc_kept">A copy of damaged library data is kept aside. Restore it, export it, or discard it.</string>

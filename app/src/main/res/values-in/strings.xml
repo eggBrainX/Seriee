@@ -421,6 +421,7 @@
 
     <!-- Pemulihan pustaka (data tersimpan yang rusak) -->
     <string name="library_issue_title">Masalah data pustaka</string>
+    <string name="library_issue_desc_unrecoverable_no_copy">Pustaka tersimpan Anda tidak dapat dibaca, dan tidak ada salinan yang dapat disimpan.</string>
     <string name="library_issue_desc_unrecoverable">Pustaka tersimpan Anda tidak dapat dibaca. Data asli disimpan terpisah — pulihkan atau ekspor agar tidak hilang.</string>
     <string name="library_issue_desc_partial">%1$d entri tersimpan tidak dapat dibaca dan dilewati. Data asli disimpan terpisah untuk pemulihan.</string>
     <string name="library_issue_desc_kept">Salinan data pustaka yang rusak disimpan terpisah. Pulihkan, ekspor, atau buang salinan tersebut.</string>

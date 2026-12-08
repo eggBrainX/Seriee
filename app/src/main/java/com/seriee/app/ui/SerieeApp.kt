@@ -949,7 +949,10 @@ fun SerieeApp(
 /** Issue #88: description line shared by the recovery banner and dialog. */
 @Composable
 private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
-    issue?.unrecoverable == true -> stringResource(R.string.library_issue_desc_unrecoverable)
+    issue?.unrecoverable == true && issue.quarantinePresent ->
+        stringResource(R.string.library_issue_desc_unrecoverable)
+    issue?.unrecoverable == true ->
+        stringResource(R.string.library_issue_desc_unrecoverable_no_copy)
     (issue?.skippedEntries ?: 0) > 0 ->
         stringResource(R.string.library_issue_desc_partial, issue?.skippedEntries ?: 0)
     else -> stringResource(R.string.library_issue_desc_kept)
@@ -1061,9 +1064,11 @@ private fun LibraryRecoveryDialog(
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onExport) {
-                    Text(stringResource(R.string.library_recovery_export))
+                if (vm.libraryLoadIssue?.quarantinePresent == true) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onExport) {
+                        Text(stringResource(R.string.library_recovery_export))
+                    }
                 }
                 TextButton(onClick = { confirmDiscard = true }) {
                     Text(stringResource(R.string.library_recovery_discard))
@@ -1071,18 +1076,20 @@ private fun LibraryRecoveryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                vm.restoreFromQuarantine { restored ->
-                    val msg = if (restored > 0) {
-                        context.getString(R.string.library_recovery_restored, restored)
-                    } else {
-                        context.getString(R.string.library_recovery_restore_failed)
+            if (vm.libraryLoadIssue?.quarantinePresent == true) {
+                TextButton(onClick = {
+                    vm.restoreFromQuarantine { restored ->
+                        val msg = if (restored > 0) {
+                            context.getString(R.string.library_recovery_restored, restored)
+                        } else {
+                            context.getString(R.string.library_recovery_restore_failed)
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        if (restored > 0) onDismiss()
                     }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    if (restored > 0) onDismiss()
+                }) {
+                    Text(stringResource(R.string.library_recovery_restore))
                 }
-            }) {
-                Text(stringResource(R.string.library_recovery_restore))
             }
         },
         dismissButton = {
