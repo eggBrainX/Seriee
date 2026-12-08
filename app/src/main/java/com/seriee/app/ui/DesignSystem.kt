@@ -775,7 +775,8 @@ fun SectionHeader(
                         letterSpacing = 1.6.sp,
                         color = p.text,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 if (subtitle != null) {
