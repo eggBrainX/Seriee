@@ -158,7 +158,6 @@ internal val gradientPresets = listOf(
     GradientPreset(Color(0xFF64748B), Color(0xFF0F172A), R.string.theme_gradient_slate_black)
 )
 
-/** Localised TalkBack name for each Metro accent swatch. */
 /** Localised TalkBack name for each Cyber neon accent swatch. */
 private val CyberAccent.labelRes: Int
     get() = when (this) {

@@ -638,6 +638,7 @@ internal fun CyberProgressBar(
     Box(
         modifier = modifier
             .height(height ?: 8.dp)
+            .progressSemantics(fraction.coerceIn(0f, 1f))
             .clip(RectangleShape)
             .background(trackColor)
             .drawBehind {
