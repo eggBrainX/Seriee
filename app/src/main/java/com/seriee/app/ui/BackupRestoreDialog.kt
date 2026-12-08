@@ -194,8 +194,16 @@ fun BackupRestoreDialog(
         if (uri != null) {
             coroutineScope.launch {
                 vm.importBackup(context, uri, replace = replaceMode) { result ->
-                    result.onSuccess { count ->
-                        Toast.makeText(context, context.getString(R.string.restore_success, count), Toast.LENGTH_LONG).show()
+                    result.onSuccess { outcome ->
+                        if (outcome.skippedTotal > 0) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
+                        }
                         onDismiss()
                     }.onFailure { err ->
                         Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()

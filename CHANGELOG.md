@@ -196,6 +196,13 @@ dialog is generated from the `changelog_*` strings in
   timezone change — the day labels and grouping stayed stuck on the old
   day until the app was restarted. It now follows the same ticking clock
   as the Progress tab, so the current day rolls over on its own.
+- **One damaged entry can no longer fail a whole backup restore**:
+  backup items used to be parsed all-or-nothing, so a single malformed
+  entry in the items array rejected the entire file with a generic
+  error. Items are now skipped one by one — the same policy watch
+  history already used — so a restore keeps every entry that is intact,
+  and the restore result now reports how many damaged or duplicate
+  entries were skipped instead of dropping them silently.
 - **App lock now also protects the recents thumbnail and screenshots**:
   while the biometric app lock is turned on, the window is flagged
   secure, so the recents screen shows a blank card instead of your
