@@ -29,6 +29,19 @@ data class ParsedBackup(
     val skippedDuplicateItems: Int = 0
 )
 
+/**
+ * A problem found while reading the stored library (issue #88): either the
+ * payload could not be read at all ([unrecoverable]), or some entries were
+ * skipped by the strict load decoder ([skippedEntries]). Whenever the stored
+ * payload is damaged, the original text is preserved in a quarantine slot
+ * ([quarantinePresent]) until the user restores, exports or discards it.
+ */
+data class LibraryLoadIssue(
+    val unrecoverable: Boolean,
+    val skippedEntries: Int,
+    val quarantinePresent: Boolean
+)
+
 class SerieeRepository(context: Context) {
 
     private val prefs = context.applicationContext
@@ -54,6 +67,7 @@ class SerieeRepository(context: Context) {
     private class WriteState {
         var items: List<MediaItem>? = null
         var history: List<WatchEvent>? = null
+        var loadIssue: LibraryLoadIssue? = null
     }
 
     private val ws: WriteState = synchronized(writeStates) {
@@ -83,27 +97,176 @@ class SerieeRepository(context: Context) {
         prefs.edit().remove(KEY_TMDB).remove(KEY_OMDB).apply()
     }
 
+    /** The stored library payload as found on disk. */
+    private sealed interface RawData {
+        class Text(val value: String) : RawData
+        object Missing : RawData
+
+        /** A non-string value sits under the data key (never written by the app itself). */
+        object WrongType : RawData
+    }
+
+    private fun readDataRaw(): RawData = try {
+        prefs.getString(KEY_DATA, null)?.let { RawData.Text(it) } ?: RawData.Missing
+    } catch (e: ClassCastException) {
+        RawData.WrongType
+    }
+
     fun loadItems(): List<MediaItem> {
         // Read-your-writes: a snapshot queued by saveItemsAsync but not yet on
-        // disk is newer than the stored string, so it wins.
+        // disk is newer than the stored string, so it wins. The queued write
+        // itself preserves a damaged on-disk payload before overwriting it
+        // (see preserveUnrecoverableDataBeforeOverwrite), so returning early
+        // here cannot lose the stored data.
         synchronized(writeLock) { pendingItems }?.let { return it }
-        val raw = prefs.getString(KEY_DATA, null)
-        if (raw == null) {
+        return when (val raw = readDataRaw()) {
+            RawData.Missing -> {
+                noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+                emptyList()
+            }
+            RawData.WrongType -> {
+                // The value cannot be read as text, so there is nothing to
+                // copy into the (string) quarantine; it is simply replaced by
+                // the next save. Flag it as unrecoverable so the user is told.
+                noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
+                emptyList()
+            }
+            is RawData.Text -> {
+                val parsed = parseStoredLibrary(raw.value)
+                if (parsed.unrecoverable || parsed.skippedEntries > 0) {
+                    // Preserve the original payload before anything can
+                    // overwrite it, so skipped/unreadable entries stay
+                    // recoverable instead of being silently destroyed (#88).
+                    quarantineCorruptData(raw.value)
+                }
+                noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
+                parsed.items
+            }
+        }
+    }
+
+    /** Outcome of decoding the stored library payload with the strict decoder. */
+    private data class StoredLibrary(
+        val items: List<MediaItem>,
+        val skippedEntries: Int,
+        val unrecoverable: Boolean
+    )
+
+    private fun parseStoredLibrary(raw: String): StoredLibrary {
+        val arr = try {
+            JSONArray(raw)
+        } catch (e: Exception) {
+            // Syntactically invalid payload: nothing can be recovered entry by
+            // entry, so the whole payload counts as unrecoverable (and is
+            // quarantined by the caller).
+            return StoredLibrary(emptyList(), skippedEntries = 0, unrecoverable = true)
+        }
+        var skipped = 0
+        val items = ArrayList<MediaItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            val item = obj?.let { fromJsonOrNull(it) }
+            if (item == null) skipped++ else items.add(item)
+        }
+        // Malformed entries are filtered BEFORE distinctBy, so an invalid
+        // entry can never shadow a later valid entry carrying the same id.
+        val distinct = items.distinctBy { it.id }
+        return StoredLibrary(
+            items = distinct,
+            skippedEntries = skipped,
+            unrecoverable = arr.length() > 0 && distinct.isEmpty()
+        )
+    }
+
+    private fun issueFor(unrecoverable: Boolean, skippedEntries: Int): LibraryLoadIssue? {
+        val quarantinePresent = quarantinedData() != null
+        return if (unrecoverable || skippedEntries > 0 || quarantinePresent) {
+            LibraryLoadIssue(unrecoverable, skippedEntries, quarantinePresent)
+        } else {
+            null
+        }
+    }
+
+    private fun noteStoredIssue(issue: LibraryLoadIssue?) {
+        synchronized(writeLock) { ws.loadIssue = issue }
+    }
+
+    /** The problem found by the most recent [loadItems] disk read, if any. */
+    fun loadIssue(): LibraryLoadIssue? = synchronized(writeLock) { ws.loadIssue }
+
+    /**
+     * The overwrite boundary for the library payload: before any write
+     * replaces the stored string, a payload that no longer decodes cleanly is
+     * copied into the quarantine (first copy wins). Without this, a save
+     * issued before any successful load — production saves go through
+     * [saveItemsAsync] — could destroy a damaged-but-recoverable library
+     * without leaving a trace (#88, review finding 1).
+     */
+    private fun preserveUnrecoverableDataBeforeOverwrite() {
+        when (val raw = readDataRaw()) {
+            is RawData.Text -> {
+                val parsed = parseStoredLibrary(raw.value)
+                if (parsed.unrecoverable || parsed.skippedEntries > 0) {
+                    quarantineCorruptData(raw.value)
+                    noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
+                }
+            }
+            RawData.WrongType -> noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
+            RawData.Missing -> Unit
+        }
+    }
+
+    /**
+     * Keeps the first unreadable library payload aside for later recovery.
+     * Single slot, first copy wins — intentional: the first damaged payload
+     * is the most complete trace of the library, and a later write must never
+     * replace it with a newer, emptier corruption. The copy is cleared only
+     * by a successful restore or an explicit user discard. Like every write
+     * in this class it uses apply(); that durability trade-off is accepted.
+     */
+    private fun quarantineCorruptData(raw: String) {
+        if (quarantinedData() != null) return
+        prefs.edit().putString(KEY_DATA_CORRUPT, raw).apply()
+    }
+
+    /** The quarantined raw library payload, or null when there is none. */
+    fun quarantinedData(): String? = try {
+        prefs.getString(KEY_DATA_CORRUPT, null)
+    } catch (e: ClassCastException) {
+        // A non-string value under the quarantine key holds nothing
+        // recoverable; treat the slot as empty so a real payload can take it.
+        null
+    }
+
+    /**
+     * Parses the quarantined payload with the lenient decoder (the strict
+     * load decoder may have rejected entries that are still salvageable) and
+     * returns what could be recovered. The quarantine itself stays in place;
+     * call [discardQuarantinedData] once the recovered entries are safely
+     * merged into the library.
+     */
+    fun recoverQuarantinedItems(): List<MediaItem> {
+        val raw = quarantinedData() ?: return emptyList()
+        val arr = try {
+            JSONArray(raw)
+        } catch (e: Exception) {
             return emptyList()
         }
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length())
-                .map { fromJson(arr.getJSONObject(it)) }
-                .distinctBy { it.id }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        return (0 until arr.length())
+            .mapNotNull { i -> runCatching { fromJson(arr.getJSONObject(i)) }.getOrNull() }
+            .distinctBy { it.id }
+    }
+
+    /** Removes the quarantined payload (successful restore or confirmed discard). */
+    fun discardQuarantinedData() {
+        prefs.edit().remove(KEY_DATA_CORRUPT).apply()
+        noteStoredIssue(null)
     }
 
     /** Synchronous save. Supersedes any queued async snapshot. */
     fun saveItems(items: List<MediaItem>) {
         synchronized(writeLock) {
+            preserveUnrecoverableDataBeforeOverwrite()
             pendingItems = null
             prefs.edit().putString(KEY_DATA, serializeItems(items)).apply()
         }
@@ -128,6 +291,7 @@ class SerieeRepository(context: Context) {
             // A newer snapshot (or a sync save) arrived while serializing:
             // skip, the newer one has its own task.
             if (pendingItems !== snapshot) return
+            preserveUnrecoverableDataBeforeOverwrite()
             prefs.edit().putString(KEY_DATA, json).apply()
             pendingItems = null
         }
@@ -662,6 +826,39 @@ class SerieeRepository(context: Context) {
         put("seasonRatings", seasonRatings)
     }
 
+    /**
+     * Strict decoder for the stored-library load path (issue #88, review
+     * finding 3). Unlike [fromJson] — which stays lenient for backup/import
+     * data — an entry whose required fields are invalid is rejected outright
+     * instead of being coerced, defaulted or given a synthesized id:
+     * - the id must be a non-blank string,
+     * - type/status, when present, must name a real enum entry,
+     * - the core counters (season, currentEp, totalEp), when present, must
+     *   be JSON numbers in range.
+     * Genuinely optional fields (everything the writer may omit for legacy
+     * entries) keep the lenient defaults of [fromJson].
+     */
+    private fun fromJsonOrNull(o: JSONObject): MediaItem? {
+        val id = (o.opt("id") as? String)?.trim().orEmpty()
+        if (id.isEmpty()) return null
+        if (o.has("type")) {
+            val typeName = o.opt("type") as? String ?: return null
+            if (MediaType.entries.none { it.name == typeName }) return null
+        }
+        if (o.has("status")) {
+            val statusName = o.opt("status") as? String ?: return null
+            if (WatchStatus.entries.none { it.name == statusName }) return null
+        }
+        for (key in listOf("season", "currentEp", "totalEp")) {
+            if (o.has(key) && o.opt(key) !is Number) return null
+        }
+        val season = (o.opt("season") as? Number)?.toInt() ?: 1
+        val currentEp = (o.opt("currentEp") as? Number)?.toInt() ?: 0
+        val totalEp = (o.opt("totalEp") as? Number)?.toInt() ?: 1
+        if (season < 1 || currentEp < 0 || totalEp < 1) return null
+        return fromJson(o)
+    }
+
     private fun fromJson(o: JSONObject): MediaItem {
         val rel = o.optLong("releaseDate", -1L)
         val tagsArr = o.optJSONArray("tags")
@@ -917,6 +1114,7 @@ class SerieeRepository(context: Context) {
         val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
         const val KEY_DATA = "seriee_data_v2"
+        const val KEY_DATA_CORRUPT = "seriee_data_corrupt_backup"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"

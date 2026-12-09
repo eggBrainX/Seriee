@@ -1,0 +1,85 @@
+package com.seriee.app
+
+import android.app.Application
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Issue #88, review finding 2: a damaged stored library must surface in the
+ * ViewModel as a [com.seriee.app.data.LibraryLoadIssue] and offer a working
+ * recovery route (restore / discard) instead of failing silently.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SerieeViewModelLoadIssueTest {
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private val prefs = app.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+
+    private fun validEntry(id: String): JSONObject = JSONObject()
+        .put("id", id)
+        .put("title", "T$id")
+        .put("type", "Series")
+        .put("status", "Watching")
+        .put("poster", "")
+        .put("currentEp", 1)
+        .put("totalEp", 20)
+
+    private fun awaitCondition(description: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (System.currentTimeMillis() > deadline) {
+                throw AssertionError("Timed out waiting for: $description")
+            }
+            Thread.sleep(20)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `unrecoverable payload is exposed and discard clears it`() {
+        prefs.edit().putString("seriee_data_v2", "this is not json").commit()
+        val vm = SerieeViewModel(app)
+        awaitCondition("initial load") { vm.isLoaded }
+        val issue = vm.libraryLoadIssue
+        assertNotNull(issue)
+        assertTrue(issue!!.unrecoverable)
+        assertTrue(issue.quarantinePresent)
+
+        vm.discardQuarantinedData()
+        assertNull(vm.libraryLoadIssue)
+        assertNull(prefs.getString("seriee_data_corrupt_backup", null))
+    }
+
+    @Test
+    fun `restore merges the skipped entries back and clears the issue`() {
+        val salvaged = validEntry("1").put("type", "Banana")
+        val raw = JSONArray().put(salvaged).put(validEntry("2")).toString()
+        prefs.edit().putString("seriee_data_v2", raw).commit()
+        val vm = SerieeViewModel(app)
+        awaitCondition("initial load") { vm.isLoaded }
+        // Strict load kept only the valid entry; one was skipped.
+        assertEquals(listOf("2"), vm.items.map { it.id })
+        assertEquals(1, vm.libraryLoadIssue?.skippedEntries)
+
+        vm.restoreFromQuarantine { }
+        awaitCondition("quarantine cleared by restore") {
+            prefs.getString("seriee_data_corrupt_backup", null) == null
+        }
+        assertEquals(setOf("1", "2"), vm.items.map { it.id }.toSet())
+        assertNull(vm.libraryLoadIssue)
+    }
+}

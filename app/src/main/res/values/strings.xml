@@ -420,6 +420,24 @@
     <string name="backup_reminder_desc">You recently added or imported titles. Save a JSON backup to keep them safe.</string>
     <string name="backup_now">Back up now</string>
 
+    <!-- Library recovery (damaged stored data) -->
+    <string name="library_issue_title">Library data problem</string>
+    <string name="library_issue_desc_unrecoverable_no_copy">Your saved library couldn\'t be read, and no readable copy could be preserved.</string>
+    <string name="library_issue_desc_unrecoverable">Your saved library couldn\'t be read. The original data is kept aside — restore or export it so it isn\'t lost.</string>
+    <string name="library_issue_desc_partial">%1$d saved entries couldn\'t be read and were skipped. The original data is kept aside for recovery.</string>
+    <string name="library_issue_desc_kept">A copy of damaged library data is kept aside. Restore it, export it, or discard it.</string>
+    <string name="library_issue_action">Recover</string>
+    <string name="library_recovery_title">Recover library data</string>
+    <string name="library_recovery_restore">Restore saved data</string>
+    <string name="library_recovery_restored">%1$d entries restored</string>
+    <string name="library_recovery_restore_failed">Nothing could be recovered from the saved copy</string>
+    <string name="library_recovery_export">Export raw copy</string>
+    <string name="library_recovery_exported">Raw copy exported</string>
+    <string name="library_recovery_export_failed">Couldn\'t export the raw copy</string>
+    <string name="library_recovery_discard">Discard copy</string>
+    <string name="library_recovery_discard_confirm_title">Discard the saved copy?</string>
+    <string name="library_recovery_discard_confirm_desc">This permanently deletes the kept-aside copy of your damaged library data. This can\'t be undone.</string>
+
     <!-- Crash handling / debug overlay -->
     <string name="crash_dialog_title">Something went wrong</string>
     <string name="crash_dialog_subtitle">Seriee caught an unexpected error instead of force closing. Your saved library is intact.</string>
