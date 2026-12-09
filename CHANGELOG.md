@@ -212,6 +212,11 @@ dialog is generated from the `changelog_*` strings in
   history already used — so a restore keeps every entry that is intact,
   and the restore result now reports how many damaged or duplicate
   entries were skipped instead of dropping them silently.
+- **App lock now also protects the recents thumbnail and screenshots**:
+  while the biometric app lock is turned on, the window is flagged
+  secure, so the recents screen shows a blank card instead of your
+  library and screenshots / screen recording are blocked. Turning the
+  lock off restores both immediately.
 - **The display-size slider drags smoothly**: every 5% step used to
   write straight to the root density, so the whole app re-measured on
   each step and the drag stuttered. A preview sample in the menu now

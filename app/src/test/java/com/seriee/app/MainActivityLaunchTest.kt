@@ -1,5 +1,6 @@
 package com.seriee.app
 
+import android.view.WindowManager
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -292,5 +294,103 @@ class MainActivityLaunchTest {
         recreateFresh()
         composeRule.onNodeWithTag("progress_list").performScrollToNode(hasText("Show One"))
         composeRule.onAllNodesWithText("Show One").onFirst().assertExists()
+    }
+
+    // -- FLAG_SECURE regression coverage (issue #99) ------------------------
+    // MainActivity holds WindowManager.LayoutParams.FLAG_SECURE exactly
+    // while the biometric app lock switch is on, via a LaunchedEffect on
+    // vm.appLockEnabled. These tests drive the real activity and read the
+    // real window flags: deleting that effect must fail them.
+
+    private fun serieeViewModel(): SerieeViewModel =
+        ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java]
+
+    private fun hasWindowFlag(flag: Int): Boolean =
+        composeRule.activity.window.attributes.flags and flag != 0
+
+    @Test
+    fun flagSecure_appliedOnLaunchWhenAppLockPersistedOn() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_absentOnLaunchWhenAppLockPersistedOff() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(false)
+        recreateFresh()
+
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_followsAppLockToggleSymmetrically() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(false)
+        recreateFresh()
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(true) }
+        composeRule.waitForIdle()
+        assertTrue(repo.loadAppLock())
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(false) }
+        composeRule.waitForIdle()
+        assertFalse(repo.loadAppLock())
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_heldInLockedAndUnlockedStates() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        // A fresh ViewModel starts locked (_appUnlocked = false), so the flag
+        // must already be up while the lock gate is the visible state.
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(true) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(false) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_togglingAppLockPreservesKeepScreenOn() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveKeepScreenOn(true)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(false) }
+        composeRule.waitForIdle()
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(true) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
     }
 }
