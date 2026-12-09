@@ -897,6 +897,18 @@
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Flat tiles, square corners, light type, one accent</string>
+    <!-- Cyber theme -->
+    <string name="theme_style_cyber">Cyber</string>
+    <string name="theme_style_cyber_desc">Neon terminal: void black, glowing edges, mono type, CRT scanlines</string>
+    <string name="theme_cyber_accent">Neon</string>
+    <string name="cyber_accent_cyan">Cyan</string>
+    <string name="cyber_accent_matrix">Matrix</string>
+    <string name="cyber_accent_magenta">Magenta</string>
+    <string name="cyber_accent_violet">Violet</string>
+    <string name="cyber_accent_amber">Amber</string>
+    <string name="cyber_accent_crimson">Crimson</string>
+    <string name="cyber_accent_lime">Lime</string>
+    <string name="cyber_accent_azure">Azure</string>
     <string name="theme_metro_accent">Accent</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Green</string>

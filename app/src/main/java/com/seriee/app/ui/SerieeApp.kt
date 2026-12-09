@@ -92,6 +92,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -794,6 +795,9 @@ fun SerieeApp(
         ) {
             DebugOverlay(onDismiss = { showDebugOverlay = false })
         }
+        // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
+        // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
+        CyberOverlay(p)
         if (appLocked) {
             AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
         }
@@ -1178,6 +1182,10 @@ private fun SerieeTopBar(
                             Modifier
                                 .background(NeoBrutalistColors.Yellow)
                                 .border(2.dp, p.border, logoShape)
+                        } else if (p.isCyber) {
+                            Modifier
+                                .background(p.chip)
+                                .border(1.5.dp, p.accent, logoShape)
                         } else {
                             Modifier
                                 .background(Brush.linearGradient(listOf(p.primary, p.accent)))
@@ -1192,11 +1200,32 @@ private fun SerieeTopBar(
                 Icon(
                     painter = painterResource(R.drawable.ic_seriee_mark),
                     contentDescription = null,
-                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else Color.White,
+                    tint = when {
+                        p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        p.isCyber -> p.accent
+                        else -> Color.White
+                    },
                     modifier = Modifier.size(24.dp)
                 )
             }
             Spacer(Modifier.width(10.dp))
+            if (p.isCyber) {
+                // Terminal prompt wordmark: SERIEE with a block cursor that blinks a few times, then rests.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "SERIEE",
+                        style = TextStyle(
+                            color = p.text,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 3.sp
+                        )
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    CyberCursor(color = p.accent, width = 8.dp, height = 16.dp)
+                }
+            } else {
             Text(
                 "Seriee",
                 style = if (p.isMetro) {
@@ -1219,6 +1248,7 @@ private fun SerieeTopBar(
                     )
                 }
             )
+            }
         }
 
         Row(
@@ -1377,7 +1407,7 @@ private fun SerieeNavBar(
 
     Box(
         modifier = modifier
-            .glassChrome(p, CircleShape)
+            .glassChrome(p, if (p.isCyber) RoundedCornerShape(22.dp) else CircleShape)
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         Box(
@@ -1390,7 +1420,11 @@ private fun SerieeNavBar(
             // nothing can drift out of sync. The position is read in the
             // measure/draw phases below, so a swipe never recomposes this bar
             // or re-measures its label text.
-            val indicatorShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape
+            val indicatorShape = when {
+                p.isNeoBrutalist -> RoundedCornerShape(6.dp)
+                p.isCyber -> RoundedCornerShape(10.dp)
+                else -> CircleShape
+            }
             // The pill is drawn, never scaled: its capsule corners stay perfectly
             // round at any width, filled with the theme's primary colour.
             Box(
@@ -1423,7 +1457,29 @@ private fun SerieeNavBar(
                         val rectSize = Size(slotPx, heightPx)
                         val topLeft = Offset(leftPx, padPx)
                         val corner = CornerRadius(radius, radius)
-                        if (p.isNeoBrutalist) {
+                        if (p.isCyber) {
+                            // A chamfered neon slab: top-start and bottom-end corners cut.
+                            val cut = minOf(heightPx * 0.38f, slotPx / 3f)
+                            val right = leftPx + slotPx
+                            val bottom = padPx + heightPx
+                            val slab = Path().apply {
+                                moveTo(leftPx + cut, padPx)
+                                lineTo(right, padPx)
+                                lineTo(right, bottom - cut)
+                                lineTo(right - cut, bottom)
+                                lineTo(leftPx, bottom)
+                                lineTo(leftPx, padPx + cut)
+                                close()
+                            }
+                            if (p.cyberEffects && !p.isLight) {
+                                drawPath(
+                                    path = slab,
+                                    color = p.accent.copy(alpha = 0.28f),
+                                    style = Stroke(width = 6.dp.toPx())
+                                )
+                            }
+                            drawPath(path = slab, color = p.primary)
+                        } else if (p.isNeoBrutalist) {
                             drawRoundRect(
                                 color = NeoBrutalistColors.Yellow,
                                 topLeft = topLeft,
@@ -1553,8 +1609,8 @@ private fun SerieeNavBar(
                                     if (p.isMetro) label.lowercase() else label,
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist) 11.sp else 12.sp,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                    fontSize = if (p.isNeoBrutalist || p.isCyber) 11.sp else 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )

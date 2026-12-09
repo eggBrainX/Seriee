@@ -467,7 +467,7 @@ private fun StudioHeader(onClose: () -> Unit) {
             modifier = Modifier.weight(1f).padding(start = 4.dp),
             fontSize = 20.sp,
             fontWeight = FontWeight.ExtraBold,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             color = p.text
         )
         Box(
@@ -511,7 +511,7 @@ private fun StudioCard(
                 modifier = Modifier.weight(1f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 color = if (p.isNeoBrutalist) p.text else p.muted
             )
             action?.invoke()

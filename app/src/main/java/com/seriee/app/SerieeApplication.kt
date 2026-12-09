@@ -11,6 +11,9 @@ import coil.memory.MemoryCache
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.ui.CyberAccent
+import com.seriee.app.ui.CyberColors
+import com.seriee.app.ui.CyberState
 import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.MetroState
@@ -32,6 +35,9 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // Metro needs its accent and square-corner switch before the first frame is drawn.
             MetroColors.setAccent(MetroAccent.fromName(repo.loadMetroAccent()))
             MetroState.active = repo.loadThemeStyle() == AppThemeStyle.Metro
+            // Cyber likewise: neon accent and chamfer switch before the first frame.
+            CyberColors.setAccent(CyberAccent.fromName(repo.loadCyberAccent()))
+            CyberState.active = repo.loadThemeStyle() == AppThemeStyle.Cyber
         }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")

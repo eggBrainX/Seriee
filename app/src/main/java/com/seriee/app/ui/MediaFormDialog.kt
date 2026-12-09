@@ -675,7 +675,7 @@ fun MediaFormDialog(
                         Text(
                             stringResource(R.string.fetch_loading),
                             fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             color = p.muted
                         )
                     }
@@ -997,7 +997,7 @@ fun MediaFormDialog(
                                 Text(
                                     stringResource(R.string.schedule_release_date),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                     color = p.muted
                                 )
@@ -1220,7 +1220,7 @@ fun MediaFormDialog(
                             Text(
                                 stringResource(R.string.seasons),
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted,
                                 modifier = Modifier.weight(1f)
@@ -1307,7 +1307,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.season_number_label, draft.number),
                                         fontSize = 13.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = p.text,
                                         modifier = Modifier.weight(1f)
@@ -1464,7 +1464,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.episode_picked_summary, pickedCount, total),
                                         fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.Bold,
                                         color = p.text
                                     )
@@ -1596,14 +1596,14 @@ fun MediaFormDialog(
                                                         pageEps.first(), pageEps.last(), visibleTotal
                                                     ),
                                                     fontSize = 11.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                                     fontWeight = FontWeight.Bold,
                                                     color = p.text
                                                 )
                                                 Text(
                                                     stringResource(R.string.episode_page_label, safePage + 1, pageCount),
                                                     fontSize = 9.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                                     color = p.muted
                                                 )
                                             }
@@ -2057,7 +2057,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             "E$ep",
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.ExtraBold,
             color = p.text,
             modifier = Modifier.width(48.dp)
@@ -2065,7 +2065,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             file?.displayName ?: stringResource(R.string.episode_missing),
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             color = if (file != null) p.success else p.muted,
             maxLines = 1,
             modifier = Modifier.weight(1f)
@@ -2074,7 +2074,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
             Text(
                 stringResource(R.string.episode_picked_ok),
                 fontSize = 9.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.success,
                 modifier = Modifier.padding(end = 6.dp)

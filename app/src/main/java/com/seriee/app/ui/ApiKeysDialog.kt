@@ -334,7 +334,7 @@ private fun ApiKeySection(
                         if (revealed) R.string.api_key_visible else R.string.api_key_saved_hint
                     ),
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )

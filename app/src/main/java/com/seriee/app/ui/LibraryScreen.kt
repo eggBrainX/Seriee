@@ -886,7 +886,7 @@ private fun GridItem(
                         }
                         Text(
                             badgeLine,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = if (isAiring) 8.sp else 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 2,
@@ -1048,6 +1048,7 @@ private fun GridItem(
             Column {
                 posterOverlay()
                 Spacer(Modifier.size(8.dp))
+                val reduceMotion = LocalReduceMotion.current
                 Text(
                     item.title,
                     fontSize = 12.sp,
@@ -1055,7 +1056,7 @@ private fun GridItem(
                     color = p.text,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
                 )
                 if (item.tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -1102,6 +1103,7 @@ private fun GridItem(
     ) {
         posterOverlay()
         Spacer(Modifier.size(6.dp))
+        val reduceMotion = LocalReduceMotion.current
         Text(
             item.title,
             fontSize = 12.sp,
@@ -1109,7 +1111,7 @@ private fun GridItem(
             color = p.text,
             maxLines = 1,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
         )
         if (item.tags.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
@@ -1212,7 +1214,7 @@ private fun ListItem(
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "${stringResource(item.type.labelRes)} • $detailedCountdown",
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
                             color = if (p.isNeoBrutalist) p.text else p.reminder,
@@ -1228,7 +1230,7 @@ private fun ListItem(
                     }
                     Text(
                         "${stringResource(item.type.labelRes)} • $progressLabel${airLabel?.let { " · $it" } ?: ""}",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,

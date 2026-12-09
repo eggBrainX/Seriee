@@ -273,7 +273,7 @@ fun ImportSheet(
                                 Text(
                                     stringResource(R.string.import_anilist_username),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = FontWeight.Bold,
                                     color = p.muted
                                 )
@@ -302,7 +302,7 @@ fun ImportSheet(
                                     Text(
                                         stringResource(R.string.import_mal_selected, state.fileName),
                                         fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.Bold,
                                         color = p.success
                                     )
@@ -334,6 +334,12 @@ fun ImportSheet(
                                         fillColor = p.primary,
                                         trackColor = p.chip
                                     )
+                                } else if (p.isCyber) {
+                                    CyberIndeterminateProgressBar(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fillColor = p.primary,
+                                        trackColor = p.chip
+                                    )
                                 } else {
                                     LinearProgressIndicator(
                                         modifier = Modifier
@@ -347,7 +353,7 @@ fun ImportSheet(
                                 Text(
                                     stringResource(R.string.import_loading),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = p.muted
                                 )
@@ -426,7 +432,7 @@ fun ImportSheet(
                                         preview.movieCount
                                     ),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.muted
                                 )
@@ -438,7 +444,7 @@ fun ImportSheet(
                                         preview.unchangedCount
                                     ),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.success
                                 )
@@ -569,21 +575,21 @@ private fun ResultBlock(
         Text(
             stringResource(R.string.import_result_added, result.added),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.text
         )
         Text(
             stringResource(R.string.import_result_updated, result.updated),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.text
         )
         Text(
             stringResource(R.string.import_result_skipped, result.skipped),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.muted
         )

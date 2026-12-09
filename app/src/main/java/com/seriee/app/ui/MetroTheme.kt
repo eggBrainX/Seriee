@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.CircleShape as FoundationCircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape as FoundationRoundedCornerShape
@@ -123,46 +124,73 @@ private val MetroSquare = FoundationRoundedCornerShape(0.dp)
 /*
  * These shadow androidx.compose.foundation.shape.RoundedCornerShape and
  * CircleShape for everything in this package (files here no longer import the
- * originals). In Metro they return square corners; elsewhere they are exactly
- * the Compose shapes. Because MetroState is snapshot state, reading it while
- * composing subscribes the caller, so no call site needs to know about Metro.
+ * originals). In Metro they return square corners, in Cyber chamfered (cut)
+ * corners (see CyberTheme.kt); elsewhere they are exactly the Compose shapes.
+ * The return type is the common supertype, CornerBasedShape. Because
+ * MetroState and CyberState are snapshot state, reading them while composing
+ * subscribes the caller, so no call site needs to know about either style.
  */
 
-fun RoundedCornerShape(size: Dp): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Dp): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamfer(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(size: Float): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Float): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferPx(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(percent: Int): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(percent)
+fun RoundedCornerShape(percent: Int): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferPercent(percent)
+    else -> FoundationRoundedCornerShape(percent)
+}
 
-fun RoundedCornerShape(size: CornerSize): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: CornerSize): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCorner(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
 fun RoundedCornerShape(
     topStart: Dp = 0.dp,
     topEnd: Dp = 0.dp,
     bottomEnd: Dp = 0.dp,
     bottomStart: Dp = 0.dp
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCorners(topStart, topEnd, bottomEnd, bottomStart)
+    else -> FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
 
 fun RoundedCornerShape(
     topStartPercent: Int = 0,
     topEndPercent: Int = 0,
     bottomEndPercent: Int = 0,
     bottomStartPercent: Int = 0
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCornersPercent(
         topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
     )
+    else -> FoundationRoundedCornerShape(
+        topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
+    )
+}
 
-/** A circle everywhere except Metro, where circles become squares. */
+/**
+ * A circle everywhere except Metro, where circles become squares, and Cyber,
+ * where they become octagons.
+ */
 val CircleShape: Shape
-    get() = if (MetroState.active) RectangleShape else FoundationCircleShape
+    get() = when {
+        MetroState.active -> RectangleShape
+        CyberState.active -> CyberOctagon
+        else -> FoundationCircleShape
+    }
 
 /** A circle that stays round in every style, for the few Metro elements that are round by design. */
 val TrueCircleShape: Shape = FoundationCircleShape

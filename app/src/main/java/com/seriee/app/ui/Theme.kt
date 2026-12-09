@@ -98,7 +98,14 @@ data class SeriePalette(
     /** Neo-Brutalism style: crisp borders, hard offset shadows, tactile press physics. */
     val isNeoBrutalist: Boolean = false,
     /** Metro style: flat solid tiles, square corners, light type, no chrome effects. */
-    val isMetro: Boolean = false
+    val isMetro: Boolean = false,
+    /** Cyber style: neon terminal, chamfered panels, mono type, grid + CRT backdrop. */
+    val isCyber: Boolean = false,
+    /**
+     * Cyber glow, scanlines and the boot sweep. Switched off by "Reduce
+     * transparency" (see [opaque]); shapes, type and colours stay.
+     */
+    val cyberEffects: Boolean = true
 )
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -145,7 +152,8 @@ private fun basePalette(
     isLiquidGlass: Boolean = false,
     animatedGradient: Boolean = false,
     isNeoBrutalist: Boolean = false,
-    isMetro: Boolean = false
+    isMetro: Boolean = false,
+    isCyber: Boolean = false
 ) = SeriePalette(
     bg = bg,
     card = card,
@@ -156,7 +164,11 @@ private fun basePalette(
     primary = primary,
     accent = accent,
     accentSoft = accent.copy(alpha = if (isNeoBrutalist) 1f else 0.16f),
-    onAccent = if (isNeoBrutalist) neoContrastOn(accent) else contrastOn(accent),
+    onAccent = when {
+        isNeoBrutalist -> neoContrastOn(accent)
+        isCyber -> cyberContrastOn(accent)
+        else -> contrastOn(accent)
+    },
     text = text,
     muted = muted,
     success = success,
@@ -171,7 +183,8 @@ private fun basePalette(
     isLiquidGlass = isLiquidGlass,
     animatedGradient = animatedGradient,
     isNeoBrutalist = isNeoBrutalist,
-    isMetro = isMetro
+    isMetro = isMetro,
+    isCyber = isCyber
 )
 
 // ------------------------------------------------------------------ palettes
@@ -449,6 +462,55 @@ private val MetroLight: SeriePalette get() = basePalette(
     isMetro = true
 )
 
+/*
+ * Cyber: a neon terminal. The dark palette is a void-black canvas with deep navy
+ * panels; borders are the neon accent at low strength so every hairline in the
+ * app glows faintly in the chosen colour. Signal colours (success / warning /
+ * danger) are deliberately hot: they read as status lights on a console.
+ * The light palette is a printed blueprint: pale paper, ink-dark accent, no glow.
+ */
+private val CyberDark: SeriePalette get() = basePalette(
+    bg = CyberColors.Void,
+    card = CyberColors.Panel,
+    surface = CyberColors.Bar,
+    elevated = CyberColors.PanelHigh,
+    chip = CyberColors.Inset,
+    border = CyberColors.accent.copy(alpha = 0.50f).compositeOver(CyberColors.Void),
+    primary = CyberColors.accent,
+    accent = CyberColors.accent,
+    text = CyberColors.Ink,
+    muted = CyberColors.Dim,
+    success = CyberColors.Green,
+    warning = CyberColors.Yellow,
+    danger = CyberColors.Red,
+    isLight = false,
+    info = CyberColors.Cyan,
+    reminder = CyberColors.Orange,
+    star = CyberColors.Gold,
+    isCyber = true
+)
+
+private val CyberLight: SeriePalette get() = basePalette(
+    bg = CyberColors.PaperBg,
+    card = CyberColors.PaperCard,
+    surface = CyberColors.PaperSurface,
+    elevated = Color(0xFFFFFFFF),
+    chip = CyberColors.PaperChip,
+    border = cyberInk(CyberColors.accent).copy(alpha = 0.45f).compositeOver(CyberColors.PaperBg),
+    primary = cyberInk(CyberColors.accent),
+    accent = cyberInk(CyberColors.accent),
+    text = CyberColors.PaperInk,
+    muted = CyberColors.PaperDim,
+    success = Color(0xFF00774C),
+    warning = Color(0xFF8F5600),
+    danger = Color(0xFFC4123F),
+    isLight = true,
+    info = Color(0xFF00668A),
+    reminder = Color(0xFFB3470A),
+    star = Color(0xFF8F5600),
+    isCyber = true
+)
+
 // ------------------------------------------------------------------ resolving
 
 /** True when a palette would use translucent surfaces. */
@@ -457,6 +519,9 @@ private fun SeriePalette.isTranslucentStyle(): Boolean =
 
 /** Accessibility: flatten every translucent surface onto [bg]. */
 fun SeriePalette.opaque(): SeriePalette {
+    // Cyber surfaces are already opaque; "reduce transparency" there means
+    // no glow, no scanlines, no boot sweep.
+    if (isCyber) return copy(cyberEffects = false)
     if (!isTranslucentStyle()) return this
     return copy(
         card = card.compositeOver(bg),
@@ -623,6 +688,7 @@ fun resolvePalette(
         AppThemeStyle.Custom -> customPalette(custom)
         AppThemeStyle.NeoBrutalism -> if (dark) NeoBrutalistDark else NeoBrutalistLight
         AppThemeStyle.Metro -> if (dark) MetroDark else MetroLight
+        AppThemeStyle.Cyber -> if (dark) CyberDark else CyberLight
     }
     return if (reduceTransparency) resolved.opaque() else resolved
 }
@@ -685,6 +751,7 @@ private fun Color.onto(base: Color, alpha: Float): Color =
 /** Complete Material 3 scheme so stock components never fall back to purple. */
 private fun schemeFor(p: SeriePalette): ColorScheme {
     if (p.isMetro) return metroColorScheme(p)
+    if (p.isCyber) return cyberColorScheme(p)
     if (p.isNeoBrutalist) {
         return (if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme)
             .toMaterialColorScheme()
@@ -817,7 +884,11 @@ private fun SeriePalette.animatedColors(): SeriePalette {
         primary = aPrimary,
         accent = aAccent,
         accentSoft = if (isNeoBrutalist) aAccent else aAccent.copy(alpha = 0.16f),
-        onAccent = if (isNeoBrutalist) neoContrastOn(aAccent) else contrastOn(aAccent),
+        onAccent = when {
+            isNeoBrutalist -> neoContrastOn(aAccent)
+            isCyber -> cyberContrastOn(aAccent)
+            else -> contrastOn(aAccent)
+        },
         text = aText,
         muted = aMuted,
         success = aSuccess,
@@ -921,7 +992,17 @@ fun SerieeTheme(
     }
 
     // Square corners are driven by snapshot state so call sites never branch on the style.
-    SideEffect { MetroState.active = target.isMetro }
+    SideEffect {
+        MetroState.active = target.isMetro
+        CyberState.active = target.isCyber
+    }
+
+    // Keyed on the un-animated target so the glow colour is not rebuilt every frame of a cross-fade.
+    val cyberType = if (target.isCyber) {
+        remember(target.accent, target.cyberEffects, target.isLight) {
+            cyberTypography(target.accent, glow = target.cyberEffects && !target.isLight)
+        }
+    } else null
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
@@ -940,11 +1021,13 @@ fun SerieeTheme(
             typography = when {
                 p.isNeoBrutalist -> NeoBrutalistTypography
                 p.isMetro -> MetroTypography
+                cyberType != null -> cyberType
                 else -> Typography()
             },
             shapes = when {
                 p.isNeoBrutalist -> NeoBrutalistShapes
                 p.isMetro -> MetroShapes
+                p.isCyber -> CyberShapes
                 else -> Shapes()
             },
             content = content

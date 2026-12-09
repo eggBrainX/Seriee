@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.data.WatchStatus
@@ -319,6 +321,20 @@ fun Modifier.liquidGlass(
         )
     }
 
+    // Cyber: every card, chip, button and field becomes a chamfered neon panel.
+    // A caller tint (e.g. the primary CTA) is the panel fill, so a solid-accent
+    // button turns into a glowing neon slab with no extra code at the call site.
+    if (p.isCyber) {
+        val fill = (tint ?: p.card).let { if (it.alpha < 0.999f) it.compositeOver(p.bg) else it }
+        return@composed this.cyberPanel(
+            p = p,
+            shape = shape,
+            fill = fill,
+            elevated = elevated,
+            withBorder = withBorder
+        )
+    }
+
     val resolvedTint = tint ?: if (p.isGlass) {
         if (p.isLight) Color.White.copy(alpha = 0.56f)
         else Color(0xFF0E1729).copy(alpha = 0.62f)
@@ -407,6 +423,8 @@ fun Modifier.glassChrome(
 ): Modifier = composed {
     // Metro chrome is a flat solid bar: no border, no shadow, no glass.
     if (p.isMetro) return@composed this.background(p.surface)
+    // Cyber chrome is a solid console bar with a bright edge and a stronger halo.
+    if (p.isCyber) return@composed this.cyberPanel(p, shape, p.surface, elevated = true)
     if (p.isNeoBrutalist) {
         return@composed this.neoBrutalist(
             backgroundColor = p.surface,
@@ -452,6 +470,32 @@ fun LiquidSheetHost(
             modifier = modifier
                 .fillMaxWidth()
                 .background(p.surface)
+        ) {
+            content()
+        }
+        return
+    }
+    if (p.isCyber) {
+        // Sheets and dialogs live in their own window, so they carry their own
+        // little backdrop: a solid console panel with a neon rail along the top.
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(p.surface)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(p.accent.copy(alpha = 0.12f), Color.Transparent),
+                            endY = size.height.coerceAtMost(180.dp.toPx())
+                        )
+                    )
+                    drawLine(
+                        color = p.accent,
+                        start = Offset.Zero,
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
         ) {
             content()
         }
@@ -504,6 +548,10 @@ fun LiquidSheetHost(
  */
 @Composable
 fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
+    if (p.isCyber) {
+        CyberBackdrop(p, modifier)
+        return
+    }
     val gradient = p.gradient
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -674,6 +722,12 @@ fun SerieeSurface(
                 shadowOffset = 4.dp,
                 cornerRadius = 8.dp
             )
+            level > 0 && p.isCyber -> modifier.cyberPanel(
+                p = p,
+                shape = shape,
+                fill = bg,
+                elevated = level >= 2
+            )
             level > 0 && p.isGlass -> modifier.liquidGlass(
                 shape = shape,
                 tint = bg,
@@ -699,6 +753,44 @@ fun SectionHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    if (p.isCyber) {
+        // Terminal comment header: `// TITLE` with a `> subtitle` prompt line.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "//",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.accent
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        title.uppercase(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (subtitle != null) {
+                    Text(
+                        "> $subtitle",
+                        fontSize = 11.sp,
+                        color = p.muted
+                    )
+                }
+            }
+            trailing?.invoke()
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -718,7 +810,7 @@ fun SectionHeader(
                 Text(
                     subtitle,
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
@@ -858,7 +950,7 @@ fun SettingRow(
             Text(
                 value,
                 fontSize = 11.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
                 maxLines = 1,
@@ -1060,7 +1152,7 @@ fun SegmentedTabs(
                 .drawBehind {
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(size.height / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
                         topLeft = Offset(left, 0f),
@@ -1216,7 +1308,7 @@ fun SegmentedIconTabs(
                 .drawBehind {
                     val tabWidth = size.width / icons.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(size.height / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
                         topLeft = Offset(left, 0f),
@@ -1359,9 +1451,10 @@ fun PrimaryButton(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text,
+            if (p.isCyber) text.uppercase() else text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
+            letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
             color = if (enabled) p.onAccent else p.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1437,7 +1530,13 @@ fun SecondaryButton(
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+        Text(
+            if (p.isCyber) text.uppercase() else text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
+            color = p.text
+        )
     }
 }
 
@@ -1565,10 +1664,22 @@ fun SheetDragHandle() {
     Box(
         Modifier
             .padding(top = 12.dp, bottom = 6.dp)
-            .size(width = if (p.isNeoBrutalist) 48.dp else 40.dp, height = if (p.isNeoBrutalist) 6.dp else 5.dp)
-            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 2.dp else 50.dp))
+            .size(
+                width = when {
+                    p.isNeoBrutalist -> 48.dp
+                    p.isCyber -> 36.dp
+                    else -> 40.dp
+                },
+                height = when {
+                    p.isNeoBrutalist -> 6.dp
+                    p.isCyber -> 3.dp
+                    else -> 5.dp
+                }
+            )
+            .clip(if (p.isCyber) RectangleShape else RoundedCornerShape(if (p.isNeoBrutalist) 2.dp else 50.dp))
             .background(
                 when {
+                    p.isCyber -> p.accent
                     p.isNeoBrutalist -> p.border
                     p.isGlass -> Color.White.copy(alpha = if (p.isLight) 0.7f else 0.35f)
                     else -> p.border
@@ -1606,6 +1717,16 @@ fun GradientProgressBar(
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
             height = height ?: 13.dp
+        )
+        return
+    }
+    if (p.isCyber) {
+        CyberProgressBar(
+            fraction = fraction,
+            modifier = modifier,
+            colors = colors,
+            track = track,
+            height = height
         )
         return
     }
@@ -1685,6 +1806,33 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
                     style = MetroLabelStyle,
                     fontSize = 10.sp,
                     color = Color.White
+                )
+            }
+        }
+        return
+    }
+    if (p.isCyber) {
+        // A status LED tag: dim fill, neon outline, tracked caps. Sharp 3dp notch.
+        val tagShape = RoundedCornerShape(5.dp)
+        Box(
+            modifier = modifier
+                .clip(tagShape)
+                .background(color.copy(alpha = 0.14f))
+                .border(1.dp, color.copy(alpha = 0.75f), tagShape)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (status == WatchStatus.Completed) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = color, modifier = Modifier.size(10.dp))
+                    Spacer(Modifier.width(3.dp))
+                }
+                Text(
+                    stringResource(status.labelRes).uppercase(),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = color,
+                    maxLines = 1
                 )
             }
         }
