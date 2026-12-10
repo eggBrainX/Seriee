@@ -68,6 +68,11 @@ class SerieeRepository(context: Context) {
         var items: List<MediaItem>? = null
         var history: List<WatchEvent>? = null
         var loadIssue: LibraryLoadIssue? = null
+        /** Last list known to be in Room (or queued); the diff base for writes. */
+        var itemsCache: List<MediaItem>? = null
+        var historyCache: List<WatchEvent>? = null
+        /** The one-time SharedPreferences -> Room import runs at most once per process. */
+        var legacyImported: Boolean = false
     }
 
     private val ws: WriteState = synchronized(writeStates) {
@@ -80,6 +85,9 @@ class SerieeRepository(context: Context) {
     private var pendingHistory: List<WatchEvent>?
         get() = ws.history
         set(value) { ws.history = value }
+
+    private val db = SerieeDatabase.get(context)
+    private val dao = db.dao()
 
     init {
         migrateLegacyKeys()
@@ -113,36 +121,104 @@ class SerieeRepository(context: Context) {
     }
 
     fun loadItems(): List<MediaItem> {
-        // Read-your-writes: a snapshot queued by saveItemsAsync but not yet on
-        // disk is newer than the stored string, so it wins. The queued write
-        // itself preserves a damaged on-disk payload before overwriting it
-        // (see preserveUnrecoverableDataBeforeOverwrite), so returning early
-        // here cannot lose the stored data.
+        ensureLegacyImported()
+        // Read-your-writes: a snapshot queued by saveItemsAsync but not yet in
+        // Room is newer than the stored rows, so it wins.
         synchronized(writeLock) { pendingItems }?.let { return it }
-        return when (val raw = readDataRaw()) {
-            RawData.Missing -> {
-                noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
-                emptyList()
-            }
-            RawData.WrongType -> {
-                // The value cannot be read as text, so there is nothing to
-                // copy into the (string) quarantine; it is simply replaced by
-                // the next save. Flag it as unrecoverable so the user is told.
-                noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
-                emptyList()
-            }
-            is RawData.Text -> {
-                val parsed = parseStoredLibrary(raw.value)
-                if (parsed.unrecoverable || parsed.skippedEntries > 0) {
-                    // Preserve the original payload before anything can
-                    // overwrite it, so skipped/unreadable entries stay
-                    // recoverable instead of being silently destroyed (#88).
-                    quarantineCorruptData(raw.value)
-                }
-                noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
-                parsed.items
-            }
+        return synchronized(writeLock) {
+            ws.itemsCache?.let { return@synchronized it }
+            val items = dao.items().mapNotNull { row ->
+                runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            }.distinctBy { it.id }
+            ws.itemsCache = items
+            refreshIssueFromQuarantine()
+            items
         }
+    }
+
+    /**
+     * One-time migration from the pre-Room store (issue #92): the library and
+     * history used to live as JSON array strings under [KEY_DATA] and
+     * [KEY_HISTORY]. Import them into Room on the first repository instance of
+     * the process, then remove the keys so the database is authoritative.
+     *
+     * A payload that does not decode cleanly keeps the #88 behaviour: the
+     * original text is quarantined before anything else happens, the entries
+     * that did parse are imported, and [loadIssue] tells the user.
+     */
+    /** Runs the one-time import on the first storage access, not in the constructor. */
+    private fun ensureLegacyImported() {
+        if (synchronized(writeLock) { ws.legacyImported }) return
+        importLegacyStorage()
+    }
+
+    private fun importLegacyStorage() {
+        synchronized(writeLock) {
+            if (ws.legacyImported) return
+            ws.legacyImported = true
+            val hasItems = prefs.contains(KEY_DATA)
+            val hasHistory = prefs.contains(KEY_HISTORY)
+            if (!hasItems && !hasHistory) return
+            // Never let a stray legacy key replace data that already lives in
+            // Room (for example a backup file written by an old version). Each
+            // store is checked on its own so an interrupted import of one does
+            // not block the other.
+            if ((!hasItems || dao.items().isNotEmpty()) &&
+                (!hasHistory || dao.history().isNotEmpty())
+            ) {
+                prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
+                return
+            }
+            db.runInTransaction {
+                if (hasItems && dao.items().isEmpty()) {
+                    when (val raw = readDataRaw()) {
+                        RawData.Missing -> Unit
+                        RawData.WrongType -> {
+                            // Not readable as text, so there is nothing to put
+                            // in the string quarantine; flag it so the user is
+                            // told the old payload could not be imported.
+                            noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
+                        }
+                        is RawData.Text -> {
+                            val parsed = parseStoredLibrary(raw.value)
+                            if (parsed.unrecoverable || parsed.skippedEntries > 0) {
+                                quarantineCorruptData(raw.value)
+                            }
+                            noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
+                            dao.replaceAllItems(parsed.items.mapIndexed { i, item -> toRow(item, i) })
+                            ws.itemsCache = parsed.items
+                        }
+                    }
+                }
+                if (hasHistory && dao.history().isEmpty()) {
+                    val events = readLegacyHistory()
+                    dao.replaceAllHistory(events.map(::toRow))
+                    ws.historyCache = events
+                }
+            }
+            prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
+        }
+    }
+
+    /** Lenient decoder for the pre-Room history payload. */
+    private fun readLegacyHistory(): List<WatchEvent> {
+        val raw = try {
+            prefs.getString(KEY_HISTORY, null)
+        } catch (e: ClassCastException) {
+            null
+        } ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
+            }.sortedByDescending { it.watchedAt }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun refreshIssueFromQuarantine() {
+        if (ws.loadIssue == null) noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
     }
 
     /** Outcome of decoding the stored library payload with the strict decoder. */
@@ -191,30 +267,8 @@ class SerieeRepository(context: Context) {
         synchronized(writeLock) { ws.loadIssue = issue }
     }
 
-    /** The problem found by the most recent [loadItems] disk read, if any. */
+    /** The problem found by the most recent legacy import / storage read, if any. */
     fun loadIssue(): LibraryLoadIssue? = synchronized(writeLock) { ws.loadIssue }
-
-    /**
-     * The overwrite boundary for the library payload: before any write
-     * replaces the stored string, a payload that no longer decodes cleanly is
-     * copied into the quarantine (first copy wins). Without this, a save
-     * issued before any successful load — production saves go through
-     * [saveItemsAsync] — could destroy a damaged-but-recoverable library
-     * without leaving a trace (#88, review finding 1).
-     */
-    private fun preserveUnrecoverableDataBeforeOverwrite() {
-        when (val raw = readDataRaw()) {
-            is RawData.Text -> {
-                val parsed = parseStoredLibrary(raw.value)
-                if (parsed.unrecoverable || parsed.skippedEntries > 0) {
-                    quarantineCorruptData(raw.value)
-                    noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
-                }
-            }
-            RawData.WrongType -> noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
-            RawData.Missing -> Unit
-        }
-    }
 
     /**
      * Keeps the first unreadable library payload aside for later recovery.
@@ -265,100 +319,169 @@ class SerieeRepository(context: Context) {
 
     /** Synchronous save. Supersedes any queued async snapshot. */
     fun saveItems(items: List<MediaItem>) {
+        ensureLegacyImported()
         synchronized(writeLock) {
-            preserveUnrecoverableDataBeforeOverwrite()
             pendingItems = null
-            prefs.edit().putString(KEY_DATA, serializeItems(items)).apply()
+            writeItems(items)
         }
     }
 
     /**
-     * Saves without blocking the caller: JSON serialization of the whole
-     * library (the expensive part) runs on a single writer thread. Bursts
-     * coalesce, because each task writes the newest snapshot and later tasks
-     * find nothing left to do. [loadItems] returns the queued snapshot until it
-     * is written, so every reader in this process stays consistent.
+     * Saves without blocking the caller: the diff against the last known list
+     * and the Room writes run on a single writer thread. Bursts coalesce,
+     * because each task writes the newest snapshot and later tasks find
+     * nothing left to do. [loadItems] returns the queued snapshot until it is
+     * written, so every reader in this process stays consistent.
      */
     fun saveItemsAsync(items: List<MediaItem>) {
+        ensureLegacyImported()
         synchronized(writeLock) { pendingItems = items }
         writer.execute { flushItems() }
     }
 
     private fun flushItems() {
         val snapshot = synchronized(writeLock) { pendingItems } ?: return
-        val json = serializeItems(snapshot)
         synchronized(writeLock) {
-            // A newer snapshot (or a sync save) arrived while serializing:
+            // A newer snapshot (or a sync save) arrived while waiting:
             // skip, the newer one has its own task.
             if (pendingItems !== snapshot) return
-            preserveUnrecoverableDataBeforeOverwrite()
-            prefs.edit().putString(KEY_DATA, json).apply()
+            writeItems(snapshot)
             pendingItems = null
         }
     }
 
-    private fun serializeItems(items: List<MediaItem>): String {
-        val arr = JSONArray()
-        items.forEach { arr.put(toJson(it)) }
-        return arr.toString()
+    /**
+     * Writes one row per changed title (issue #92). The first write of a
+     * process has no diff base, so it upserts the list and removes rows that
+     * are no longer present; later writes touch only the items whose data
+     * actually changed.
+     */
+    private fun writeItems(items: List<MediaItem>) {
+        val unique = items.distinctBy { it.id }
+        val previous = ws.itemsCache
+        db.runInTransaction {
+            if (previous == null) {
+                val keep = unique.map { it.id }.toSet()
+                if (keep.isEmpty()) {
+                    dao.clearItems()
+                } else {
+                    val stale = dao.itemIds().filterNot { it in keep }
+                    if (stale.isNotEmpty()) dao.deleteItems(stale)
+                    dao.upsertItems(unique.mapIndexed { i, item -> toRow(item, i) })
+                }
+            } else {
+                val previousById = previous.distinctBy { it.id }.associateBy { it.id }
+                val previousOrder = previous.distinctBy { it.id }.mapIndexed { i, item -> item.id to i }.toMap()
+                val changed = unique.withIndex().filter { (i, item) ->
+                    previousById[item.id] != item || previousOrder[item.id] != i
+                }
+                if (changed.isNotEmpty()) {
+                    dao.upsertItems(changed.map { (i, item) -> toRow(item, i) })
+                }
+                val removed = previousById.keys - unique.map { it.id }.toSet()
+                if (removed.isNotEmpty()) dao.deleteItems(removed.toList())
+            }
+        }
+        ws.itemsCache = unique
+        // The library is healthy now; only a quarantined copy awaiting the
+        // user's decision still counts as an issue.
+        noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
     }
 
+    private fun toRow(item: MediaItem, position: Int): MediaItemRow = MediaItemRow(
+        id = item.id,
+        title = item.title,
+        type = item.type.name,
+        status = item.status.name,
+        pinned = item.pinned,
+        updatedAt = item.updatedAt,
+        position = position,
+        payload = toJson(item).toString(),
+    )
+
     /**
-     * Blocks until queued writes are handed to SharedPreferences. Call when the
-     * UI goes to the background so a process kill cannot lose the last edit.
+     * Blocks until queued writes reach Room. Call when the UI goes to the
+     * background so a process kill cannot lose the last edit.
      */
     fun flushPendingWrites() {
         flushItems()
         flushHistory()
     }
 
-    /** Watch events, newest first. Malformed entries are skipped. */
+    /** Watch events, newest first. */
     fun loadHistory(): List<WatchEvent> {
+        ensureLegacyImported()
         synchronized(writeLock) { pendingHistory }?.let { return it }
-        val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
-                runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
-            }
-        } catch (e: Exception) {
-            emptyList()
+        return synchronized(writeLock) {
+            ws.historyCache?.let { return@synchronized it }
+            val events = dao.history().map(::fromRow)
+            ws.historyCache = events
+            events
         }
     }
 
     fun saveHistory(events: List<WatchEvent>) {
+        ensureLegacyImported()
         synchronized(writeLock) {
             pendingHistory = null
-            prefs.edit().putString(KEY_HISTORY, serializeHistory(events)).apply()
+            writeHistory(events)
         }
     }
 
     /** Non-blocking twin of [saveHistory]; same coalescing rules as [saveItemsAsync]. */
     fun saveHistoryAsync(events: List<WatchEvent>) {
+        ensureLegacyImported()
         synchronized(writeLock) { pendingHistory = events }
         writer.execute { flushHistory() }
     }
 
     private fun flushHistory() {
         val snapshot = synchronized(writeLock) { pendingHistory } ?: return
-        val json = serializeHistory(snapshot)
         synchronized(writeLock) {
             if (pendingHistory !== snapshot) return
-            prefs.edit().putString(KEY_HISTORY, json).apply()
+            writeHistory(snapshot)
             pendingHistory = null
         }
     }
 
-    private fun serializeHistory(events: List<WatchEvent>): String {
-        val arr = JSONArray()
-        events.forEach { arr.put(historyToJson(it)) }
-        return arr.toString()
+    /**
+     * History is capped at [WatchHistoryRules.MAX_EVENTS], so replacing the
+     * (small) table in one transaction is cheaper than diffing it.
+     */
+    private fun writeHistory(events: List<WatchEvent>) {
+        val unique = events.distinctBy {
+            it.itemId to (it.season to (it.episode to it.watchedAt))
+        }.sortedByDescending { it.watchedAt }
+        dao.replaceAllHistory(unique.map(::toRow))
+        ws.historyCache = unique
     }
 
+    private fun toRow(event: WatchEvent): WatchEventRow = WatchEventRow(
+        itemId = event.itemId,
+        title = event.title,
+        type = event.type.name,
+        season = event.season,
+        episode = event.episode,
+        count = event.count,
+        watchedAt = event.watchedAt,
+    )
+
+    private fun fromRow(row: WatchEventRow): WatchEvent = WatchEvent(
+        itemId = row.itemId,
+        title = row.title,
+        type = runCatching { MediaType.valueOf(row.type) }.getOrDefault(MediaType.Series),
+        season = row.season,
+        episode = row.episode,
+        count = row.count,
+        watchedAt = row.watchedAt,
+    )
+
     fun clearHistory() {
+        ensureLegacyImported()
         synchronized(writeLock) {
             pendingHistory = null
-            prefs.edit().remove(KEY_HISTORY).apply()
+            dao.clearHistory()
+            ws.historyCache = emptyList()
         }
     }
 

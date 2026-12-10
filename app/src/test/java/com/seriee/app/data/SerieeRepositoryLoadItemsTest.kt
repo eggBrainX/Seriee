@@ -45,8 +45,6 @@ class SerieeRepositoryLoadItemsTest {
         .put("currentEp", 1)
         .put("totalEp", 20)
 
-    private fun storedRaw(): String? = prefs.getString("seriee_data_v2", null)
-
     private fun quarantined(): String? = prefs.getString("seriee_data_corrupt_backup", null)
 
     private fun writeRaw(raw: String) {
@@ -57,10 +55,10 @@ class SerieeRepositoryLoadItemsTest {
 
     @Test
     fun `one malformed entry does not wipe the library`() {
-        val repo = SerieeRepository(context)
-        repo.saveItems(listOf(item("1"), item("2")))
-        // Append an entry that is not a JSON object at all.
-        val damaged = storedRaw()!!.dropLast(1) + ",42]"
+        // The legacy payload moves into Room on the first repository instance;
+        // seed the damage before that so the import path sees it.
+        val healthy = JSONArray().put(validEntry("1")).put(validEntry("2")).toString()
+        val damaged = healthy.dropLast(1) + ",42]"
         writeRaw(damaged)
         val fresh = SerieeRepository(context)
         assertEquals(listOf("1", "2"), fresh.loadItems().map { it.id })
@@ -187,7 +185,7 @@ class SerieeRepositoryLoadItemsTest {
         val repo = SerieeRepository(context)
         repo.saveItemsAsync(emptyList())
         repo.flushPendingWrites()
-        assertEquals("[]", storedRaw())
+        assertEquals(emptyList<MediaItem>(), SerieeRepository(context).loadItems())
         assertEquals("this is not json", quarantined())
     }
 

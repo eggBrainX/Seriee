@@ -49,13 +49,13 @@ Seriee is free software under the [Apache License 2.0](LICENSE). It is local-fir
 | UI | Jetpack Compose + Material 3 (BOM `2024.09.00`) |
 | Architecture | Single-Activity, `AndroidViewModel` + unidirectional state (`lifecycle-viewmodel-compose` `2.8.6`) |
 | Images | [Coil](https://coil-kt.github.io/coil/) `2.7.0` |
-| Storage | `SharedPreferences` (JSON values) |
+| Storage | Room (library + watch history); `SharedPreferences` (settings) |
 | Networking | `HttpURLConnection` + `org.json` |
 | AGP / Gradle / Java | `8.13.2` / wrapper `9.5.1` / `17` |
 | SDK | min `26` (Android 8.0), target & compile `36` (Android 16) |
 | Minification | R8 + resource shrinking (release) |
 
-No DI framework, database, or navigation library: state lives in one `SerieeViewModel` and screens are plain Composables.
+No DI framework or navigation library: state lives in one `SerieeViewModel` and screens are plain Composables. Room backs the library and watch-history store; settings stay in `SharedPreferences`.
 
 ---
 
@@ -128,7 +128,8 @@ Search tolerates partial failures; if every source fails, the app falls back to 
 
 | Data | Location |
 |---|---|
-| Library, theme settings (mode/style, accent, gradient, per-token colours, Neo tone), background tuning, view mode, language, onboarding flag, streak, watch history | `SharedPreferences` file `seriee` (JSON values) |
+| Library and watch history | Room database `seriee.db` (one row per title / watch event) |
+| Theme settings (mode/style, accent, gradient, per-token colours, Neo tone), background tuning, view mode, language, onboarding flag, streak | `SharedPreferences` file `seriee` (JSON values) |
 | Theme background image | `filesDir/theme/background-<timestamp>.jpg` (downscaled copy) |
 | TMDB / OMDb API keys | `SharedPreferences` file `seriee_secrets` (excluded from system backup) |
 | Uploaded posters | `filesDir/posters/` (`posters/<id>_<timestamp>.<ext>`) |
@@ -153,7 +154,7 @@ MainActivity
               │ state + actions
               ▼
         SerieeViewModel (AndroidViewModel)
-              ├── SerieeRepository    → SharedPreferences + JSON
+              ├── SerieeRepository    → Room + SharedPreferences
               ├── WatchHistoryRules   → capped, pruned event log
               ├── InsightsCalculator  → pure aggregates for the Insights tab
               ├── MetadataRepository  → AniList / TVmaze / TMDB / OMDb

@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("androidx.baselineprofile")
+    id("com.google.devtools.ksp")
 }
 
 // Release signing credentials live in <root>/keystore.properties (git-ignored).
@@ -131,6 +132,9 @@ kotlin {
 
 dependencies {
     baselineProfile(project(":macrobenchmark"))
+
+    implementation("androidx.room:room-runtime:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.documentfile:documentfile:1.1.0")
