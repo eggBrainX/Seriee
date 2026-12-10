@@ -344,6 +344,14 @@ dialog is generated from the `changelog_*` strings in
   with their own alpha, the gradient and photo hide, and the overflow
   menu opens with an opaque card and no blur. Cyber is unchanged (glow
   and scanlines off, character kept).
+- **Glass popups and lens backdrop**: Look & Feel and dropdown popups
+  now keep a near-opaque container (alpha floor composited over the
+  background) instead of floating translucent text over the screen or
+  photo underneath — most visible with a Custom glass theme plus
+  background image at low surface opacity. The liquid-glass lens also
+  samples the Custom background image now, instead of refracting only
+  the gradient under it.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

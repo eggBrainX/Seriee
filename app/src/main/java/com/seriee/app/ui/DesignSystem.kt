@@ -541,10 +541,13 @@ fun LiquidSheetHost(
 /**
  * Full-screen backdrop.
  *
- * The cached base gradient + luminous orbs live on [modifier] (the captured
- * [LayerBackdrop]) so glass cards never re-blur every idle frame. When
+ * The cached base gradient + luminous orbs + the Custom background image
+ * live on [modifier] (the captured [LayerBackdrop]) so glass cards never
+ * re-blur every idle frame — and so the AGSL lens refracts the user's
+ * photo, not just the gradient under it. When
  * [SeriePalette.animatedGradient] is active, a lightweight GPU-translated glow
- * layer drifts smoothly above it without invalidating the backdrop cache.
+ * layer drifts smoothly above the recorded layer without invalidating
+ * the backdrop cache (the glow is deliberately not sampled by the lens).
  */
 @Composable
 fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
@@ -554,95 +557,100 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
     }
     val gradient = p.gradient
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(p.bg)
-                .then(
-                    if (gradient != null && !p.isNeoBrutalist) {
-                        Modifier.drawWithCache {
-                            val linear = Brush.linearGradient(colors = gradient)
-                            val orbA = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        // Liquid light gets stronger glows: the
-                                        // lens needs colour behind it or every
-                                        // surface reads as flat grey.
-                                        p.primary.copy(
-                                            alpha = when {
-                                                p.isLiquidGlass && p.isLight -> 0.40f
-                                                p.isLight -> 0.28f
-                                                else -> 0.32f
-                                            }
+        // Recorded lens source: gradient/orbs plus the Custom background
+        // image, so lens surfaces refract the photo the user actually
+        // sees instead of looking like opaque gradient patches over it.
+        Box(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(p.bg)
+                    .then(
+                        if (gradient != null && !p.isNeoBrutalist) {
+                            Modifier.drawWithCache {
+                                val linear = Brush.linearGradient(colors = gradient)
+                                val orbA = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            // Liquid light gets stronger glows: the
+                                            // lens needs colour behind it or every
+                                            // surface reads as flat grey.
+                                            p.primary.copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.40f
+                                                    p.isLight -> 0.28f
+                                                    else -> 0.32f
+                                                }
+                                            ),
+                                            Color.Transparent
                                         ),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.22f, size.height * 0.16f),
-                                    radius = size.width * 0.65f
-                                )
-                            } else null
-                            val orbB = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        p.accent.copy(
-                                            alpha = when {
-                                                p.isLiquidGlass && p.isLight -> 0.32f
-                                                p.isLight -> 0.22f
-                                                else -> 0.24f
-                                            }
-                                        ),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.82f, size.height * 0.50f),
-                                    radius = size.width * 0.60f
-                                )
-                            } else null
-                            val orbC = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        (gradient.lastOrNull() ?: p.accent).copy(
-                                            alpha = when {
-                                                p.isLiquidGlass && p.isLight -> 0.36f
-                                                p.isLight -> 0.26f
-                                                else -> 0.30f
-                                            }
-                                        ),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.38f, size.height * 0.86f),
-                                    radius = size.width * 0.70f
-                                )
-                            } else null
-                            onDrawBehind {
-                                drawRect(linear)
-                                orbA?.let {
-                                    drawCircle(
-                                        brush = it,
                                         center = Offset(size.width * 0.22f, size.height * 0.16f),
                                         radius = size.width * 0.65f
                                     )
-                                }
-                                orbB?.let {
-                                    drawCircle(
-                                        brush = it,
+                                } else null
+                                val orbB = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            p.accent.copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.32f
+                                                    p.isLight -> 0.22f
+                                                    else -> 0.24f
+                                                }
+                                            ),
+                                            Color.Transparent
+                                        ),
                                         center = Offset(size.width * 0.82f, size.height * 0.50f),
                                         radius = size.width * 0.60f
                                     )
-                                }
-                                orbC?.let {
-                                    drawCircle(
-                                        brush = it,
+                                } else null
+                                val orbC = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            (gradient.lastOrNull() ?: p.accent).copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.36f
+                                                    p.isLight -> 0.26f
+                                                    else -> 0.30f
+                                                }
+                                            ),
+                                            Color.Transparent
+                                        ),
                                         center = Offset(size.width * 0.38f, size.height * 0.86f),
                                         radius = size.width * 0.70f
                                     )
+                                } else null
+                                onDrawBehind {
+                                    drawRect(linear)
+                                    orbA?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.22f, size.height * 0.16f),
+                                            radius = size.width * 0.65f
+                                        )
+                                    }
+                                    orbB?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.82f, size.height * 0.50f),
+                                            radius = size.width * 0.60f
+                                        )
+                                    }
+                                    orbC?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.38f, size.height * 0.86f),
+                                            radius = size.width * 0.70f
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    } else Modifier
-                )
-        )
+                        } else Modifier
+                    )
+            )
 
-        ThemeBackdropImage()
+            ThemeBackdropImage()
+        }
 
         if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass) {
             // The glow drifts once when the palette appears, then settles:
