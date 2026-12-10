@@ -105,7 +105,14 @@ data class SeriePalette(
      * Cyber glow, scanlines and the boot sweep. Switched off by "Reduce
      * transparency" (see [opaque]); shapes, type and colours stay.
      */
-    val cyberEffects: Boolean = true
+    val cyberEffects: Boolean = true,
+    /**
+     * True when this palette was flattened by "Reduce transparency" (see
+     * [opaque]). Backdrop decisions that live outside the palette — the
+     * custom background photo and the overflow popup's window blur — read
+     * this so they switch off together with the translucent surfaces.
+     */
+    val reduceTransparency: Boolean = false
 )
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -513,24 +520,33 @@ private val CyberLight: SeriePalette get() = basePalette(
 
 // ------------------------------------------------------------------ resolving
 
-/** True when a palette would use translucent surfaces. */
-private fun SeriePalette.isTranslucentStyle(): Boolean =
-    isGlass || card.alpha < 0.999f || surface.alpha < 0.999f || chip.alpha < 0.999f
-
-/** Accessibility: flatten every translucent surface onto [bg]. */
+/**
+ * Accessibility: flatten every translucent surface onto [bg].
+ *
+ * The border and [accentSoft] are composited with their own alpha intact —
+ * forcing alpha to 1 first would turn Frost/Liquid's translucent white
+ * borders solid white (and Custom's dark glass border solid near-black).
+ * The background gradient goes too: flattened cards over a vivid aurora
+ * still leave text sitting on a busy, shifting backdrop. The
+ * [SeriePalette.reduceTransparency] flag lets the custom photo backdrop
+ * and the overflow popup's window blur switch off with the surfaces.
+ */
 fun SeriePalette.opaque(): SeriePalette {
     // Cyber surfaces are already opaque; "reduce transparency" there means
     // no glow, no scanlines, no boot sweep.
-    if (isCyber) return copy(cyberEffects = false)
-    if (!isTranslucentStyle()) return this
+    if (isCyber) return copy(cyberEffects = false, reduceTransparency = true)
     return copy(
         card = card.compositeOver(bg),
         surface = surface.compositeOver(bg),
         elevated = elevated.compositeOver(bg),
         chip = chip.compositeOver(bg),
-        border = border.copy(alpha = 1f).compositeOver(bg),
+        border = border.compositeOver(bg),
+        accentSoft = accentSoft.compositeOver(bg),
+        gradient = null,
         isGlass = false,
-        isLiquidGlass = false
+        isLiquidGlass = false,
+        animatedGradient = false,
+        reduceTransparency = true
     )
 }
 
@@ -861,6 +877,7 @@ private fun SeriePalette.animatedColors(): SeriePalette {
     val aBorder = anim(border)
     val aPrimary = anim(primary)
     val aAccent = anim(accent)
+    val aAccentSoft = anim(accentSoft)
     val aText = anim(text)
     val aMuted = anim(muted)
     val aSuccess = anim(success)
@@ -883,7 +900,7 @@ private fun SeriePalette.animatedColors(): SeriePalette {
         border = aBorder,
         primary = aPrimary,
         accent = aAccent,
-        accentSoft = if (isNeoBrutalist) aAccent else aAccent.copy(alpha = 0.16f),
+        accentSoft = aAccentSoft,
         onAccent = when {
             isNeoBrutalist -> neoContrastOn(aAccent)
             isCyber -> cyberContrastOn(aAccent)
@@ -1006,8 +1023,10 @@ fun SerieeTheme(
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
-    val backdrop = remember(effectiveStyle, customExtras) {
-        if (effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
+    // Reduce transparency hides the photo entirely: flattened surfaces over
+    // a busy picture (worst at 0% dim) defeat the setting's purpose.
+    val backdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
+        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
             ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
         } else null
     }

@@ -271,7 +271,19 @@ private data class OverflowBackdropSpec(
     val shape: Shape
 )
 
-private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
+private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec {
+    val spec = overflowBackdropSpecForStyle(p)
+    // Reduce transparency: no window blur and a fully opaque card, whatever
+    // the style would otherwise do. The dim stays — it is a scrim, not a
+    // translucent material, and it keeps the menu readable.
+    return if (p.reduceTransparency) {
+        spec.copy(blurRadius = 0.dp, cardAlpha = 1f)
+    } else {
+        spec
+    }
+}
+
+private fun overflowBackdropSpecForStyle(p: SeriePalette): OverflowBackdropSpec = when {
     // Frost: the strongest blur, and the card itself turns translucent so the
     // frosted backdrop shows through it.
     p.isGlass -> OverflowBackdropSpec(
@@ -335,7 +347,7 @@ private fun OverflowPopupBackdrop(spec: OverflowBackdropSpec) {
             originalDimAmount = window.attributes.dimAmount
             originalBackground = window.decorView.getBackground()
             window.setBackgroundDrawable(ColorDrawable(Color.Transparent.toArgb()))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.setBackgroundBlurRadius(blurRadiusPx)
                 window.attributes = window.attributes.apply { blurBehindRadius = blurRadiusPx }
