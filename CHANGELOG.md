@@ -239,6 +239,12 @@ dialog is generated from the `changelog_*` strings in
   synchronous commit, and the screen only swaps to the restored data once
   that commit has landed; a failure before it leaves data, files and UI
   exactly as they were.
+- **Restoring an old backup no longer wipes watch history**: backups
+  made before the history field existed silently cleared the current
+  watch history on a replace-restore, even though an absent streak was
+  already preserved. A backup without a history field now keeps the
+  current history; only a backup that explicitly carries a history
+  (including an empty one) replaces or merges it.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
