@@ -553,6 +553,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // F2: automatic backup state. Declared before `init` on purpose: the
+    // load coroutine below can complete and reach onDataLoaded ->
+    // maybeAutoBackup before the constructor has run initializers that
+    // sit after the init block, and reading a not-yet-initialized
+    // delegate there crashes the process (#154 follow-up).
+    var autoBackupEnabled by mutableStateOf(repo.loadAutoBackupEnabled())
+        private set
+    var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
+        private set
+    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
+        private set
+
+    /** Consecutive failed runs; the backup sheet warns once this repeats. */
+    var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
+        private set
+
+    private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
         viewModelScope.launch {
@@ -1500,23 +1518,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _importState.value = ImportUiState(source = _importState.value.source, mode = _importState.value.mode)
     }
 
-    // F2: automatic backup settings + runner. The runner is triggered from
-    // onDataLoaded (never before the library is in memory, #154) and again
-    // when the user switches it on, so re-picking a folder after a
-    // permission loss retries immediately instead of next start.
-    var autoBackupEnabled by mutableStateOf(repo.loadAutoBackupEnabled())
-        private set
-    var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
-        private set
-    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
-        private set
-
-    /** Consecutive failed runs; the backup sheet warns once this repeats. */
-    var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
-        private set
-
-    private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
-
+    // F2: automatic backup settings + runner (state declared above `init`).
+    // The runner is triggered from onDataLoaded (never before the library
+    // is in memory, #154) and again when the user switches it on, so
+    // re-picking a folder after a permission loss retries immediately
+    // instead of next start.
     fun updateAutoBackupEnabled(value: Boolean) {
         autoBackupEnabled = value
         repo.saveAutoBackupEnabled(value)
