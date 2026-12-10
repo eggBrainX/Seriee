@@ -416,6 +416,14 @@ dialog is generated from the `changelog_*` strings in
   selected state; dropdowns announce expanded/collapsed and mark the
   current option; long-pressing a Library card is labelled "Change
   status" for accessibility services.
+- **Backups Seriee writes are backups Seriee can restore**: full (.zip)
+  export now validates against the restore limits before writing — entry
+  count, 50 MB per bundled file, the 200 MB total budget and restorable
+  file names — and refuses with an explanation instead of producing an
+  archive restore would reject wholesale. Plain JSON and automatic backups
+  likewise refuse payloads over the restore read limit. Backup, CSV, PDF
+  and stats-card exports also serialize and write off the main thread, so
+  large libraries and slow storage providers no longer freeze the UI.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
