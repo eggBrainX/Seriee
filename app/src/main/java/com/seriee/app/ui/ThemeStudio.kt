@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -181,6 +182,7 @@ fun ThemeStudioDialog(
                 Column(
                     Modifier
                         .weight(1f)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -407,7 +409,7 @@ fun ThemeStudioDialog(
                                 id = token.key,
                                 label = stringResource(token.labelRes),
                                 color = override?.let { Color(it.toInt()) }
-                                    ?: token.current(live).copy(alpha = 1f),
+                                    ?: token.current(live),
                                 overridden = override != null,
                                 expandedKey = expandedKey,
                                 onExpand = { expandedKey = it },
@@ -769,8 +771,11 @@ internal fun ColorPickerPanel(
 
     fun emit() {
         val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
-        lastEmitted = argb
-        currentOnChange(Color(argb))
+        // Preserve the token's alpha: picking a hue for a translucent
+        // card/border token must not silently make it opaque.
+        val withAlpha = Color(argb).copy(alpha = color.alpha)
+        lastEmitted = withAlpha.toArgb()
+        currentOnChange(withAlpha)
     }
 
     val p = LocalPalette.current
@@ -792,7 +797,9 @@ internal fun ColorPickerPanel(
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown()
+                        // Consume the down so the parent scroll column does
+                        // not steal the drag halfway through picking.
+                        val down = awaitFirstDown().also { it.consume() }
                         fun update(pos: Offset) {
                             sat = (pos.x / size.width).coerceIn(0f, 1f)
                             value = 1f - (pos.y / size.height).coerceIn(0f, 1f)
@@ -824,7 +831,7 @@ internal fun ColorPickerPanel(
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown()
+                        val down = awaitFirstDown().also { it.consume() }
                         fun update(pos: Offset) {
                             hue = (pos.x / size.width).coerceIn(0f, 1f) * 360f
                             emit()
