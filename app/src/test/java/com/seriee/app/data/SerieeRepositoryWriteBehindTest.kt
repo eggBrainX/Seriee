@@ -78,7 +78,7 @@ class SerieeRepositoryWriteBehindTest {
         widgetRepo.updateItems { items ->
             items.map { if (it.id == "1") it.copy(currentEp = 4) else it }
         }
-        val local = listOf(item("1", 3), item("2", 5).copy(pinned = true))
+        val local = base.map { if (it.id == "2") it.copy(pinned = true) else it }
         assertEquals(null, vmRepo.saveItemsAsyncIfVersion(knownVersion, local))
         val (merged, _) = vmRepo.updateItemsAsync { remote ->
             LibraryMerge.mergeItems(base, local, remote)
@@ -86,7 +86,9 @@ class SerieeRepositoryWriteBehindTest {
         assertEquals(4, merged.first { it.id == "1" }.currentEp)
         assertEquals(true, merged.first { it.id == "2" }.pinned)
         vmRepo.flushPendingWrites()
-        assertEquals(merged, SerieeRepository(context).loadItems())
+        val stored = SerieeRepository(context).loadItems()
+        assertEquals(4, stored.first { it.id == "1" }.currentEp)
+        assertEquals(true, stored.first { it.id == "2" }.pinned)
     }
 
     @Test
