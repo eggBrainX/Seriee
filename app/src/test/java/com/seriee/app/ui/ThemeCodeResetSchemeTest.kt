@@ -238,8 +238,8 @@ class ThemeCodeResetSchemeTest {
         assertEquals(NeoBrutalistColors.Black, light.inverseSurface)
         assertEquals(NeoBrutalistColors.Cream, light.inverseOnSurface)
         assertEquals(NeoBrutalistColors.Yellow, light.inversePrimary)
-        assertEquals(NeoBrutalistColors.PureWhite, light.surfaceBright)
-        assertEquals(NeoBrutalistColors.OffWhite, light.surfaceDim)
+        assertEquals(NeoBrutalistColors.OffWhite, light.surfaceBright)
+        assertEquals(NeoBrutalistColors.Cream, light.surfaceDim)
         assertNotEquals(lightColorScheme().inverseSurface, light.inverseSurface)
         assertNotEquals(lightColorScheme().surfaceBright, light.surfaceBright)
 
