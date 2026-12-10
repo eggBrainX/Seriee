@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.R
+import com.seriee.app.data.safeGetString
 import kotlin.random.Random
 
 /**
@@ -148,7 +149,7 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
     private fun pickKey(appWidgetId: Int) = "pick_$appWidgetId"
 
     private fun readPick(context: Context, appWidgetId: Int): String? =
-        prefs(context).getString(pickKey(appWidgetId), null)
+        prefs(context).safeGetString(pickKey(appWidgetId), null)
 
     private fun writePick(context: Context, appWidgetId: Int, id: String?) {
         prefs(context).edit().apply {
