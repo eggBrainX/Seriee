@@ -1,6 +1,7 @@
 package com.seriee.app
 
 import android.view.WindowManager
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -380,12 +381,12 @@ class MainActivityLaunchTest {
     private fun stubBiometricAvailable() {
         val context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
-        val shadow = org.robolectric.Shadows.shadowOf(manager)
+        val shadow: Any = org.robolectric.shadow.api.Shadow.extract(manager)
         // ShadowBiometricManager's setter name has varied; try the known ones.
         val setter = listOf("setCanAuthenticateResult", "setCanAuthenticate")
             .firstNotNullOfOrNull { name ->
                 runCatching {
-                    shadow.javaClass.getMethod(name, Int::class.javaPrimitiveType)
+                    (shadow as Any).javaClass.getMethod(name, Int::class.javaPrimitiveType)
                 }.getOrNull()
             }
         setter?.invoke(shadow, android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
