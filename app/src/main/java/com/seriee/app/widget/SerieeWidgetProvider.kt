@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.MainActivity
 import com.seriee.app.R
+import com.seriee.app.data.EpisodeIncrement
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
@@ -108,18 +109,27 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 // +1 tap. Never mutate progress or toast a title while
                 // locked; the refresh below re-renders the redacted state.
                 if (repo.loadAppLock()) return@runCatching null
-                val items = repo.loadItems()
-                val target = items.firstOrNull { it.id == itemId } ?: return@runCatching null
-                // Only active, released titles can advance from the widget.
-                if (target.status != WatchStatus.Watching) return@runCatching null
-                val increment = EpisodeProgressRules.increment(target) ?: return@runCatching null
-                val updated = increment.item
+                // Atomic load-modify-save (#169): the transform runs against
+                // the newest snapshot under the repository write lock, so a
+                // ViewModel commit landing mid-increment is applied first
+                // and preserved instead of being overwritten by a stale list.
+                var applied: Pair<MediaItem, EpisodeIncrement>? = null
+                repo.updateItems { items ->
+                    val target = items.firstOrNull { it.id == itemId }
+                        ?: return@updateItems null
+                    // Only active, released titles can advance from the widget.
+                    if (target.status != WatchStatus.Watching) return@updateItems null
+                    val increment = EpisodeProgressRules.increment(target)
+                        ?: return@updateItems null
+                    applied = increment.item to increment
+                    items.map { if (it.id == itemId) increment.item else it }
+                }
+                val (updated, increment) = applied ?: return@runCatching null
                 val now = updated.updatedAt
-                repo.saveItems(items.map { if (it.id == itemId) updated else it })
                 repo.recordWatchToday()
-                repo.saveHistory(
+                repo.updateHistory { events ->
                     WatchHistoryRules.append(
-                        repo.loadHistory(),
+                        events,
                         WatchEvent(
                             updated.id,
                             updated.title,
@@ -131,7 +141,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                         ),
                         now,
                     )
-                )
+                }
                 IncrementResult(
                     title = updated.title,
                     season = increment.season,

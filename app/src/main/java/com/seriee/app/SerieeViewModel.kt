@@ -49,8 +49,7 @@ import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.PosterStore
 import com.seriee.app.data.SerieeRepository
-import com.seriee.app.data.StreakRules
-import com.seriee.app.data.StreakState
+import com.seriee.app.data.LibraryMerge
 import com.seriee.app.data.ThemePresetCodec
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.stageBackupArchive
@@ -94,6 +93,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     @Volatile
     private var stateVersion = 0
+
+    /**
+     * Repository versions this ViewModel's [items]/[history] snapshots belong
+     * to (#169). A mismatch at save time means another writer (the widget)
+     * changed storage underneath the in-memory snapshot, so the save merges
+     * three-way instead of overwriting the external change. -1 = not loaded
+     * yet, which never matches and therefore always merges.
+     */
+    @Volatile
+    private var knownItemsVersion = -1L
+    @Volatile
+    private var knownHistoryVersion = -1L
 
     private val itemsState = mutableStateOf<List<MediaItem>>(emptyList())
     var items: List<MediaItem>
@@ -382,9 +393,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private var widgetThemeJob: Job? = null
 
     private fun commit(newItems: List<MediaItem>) {
-        val uniqueItems = newItems.distinctBy { it.id }
+        val base = items
+        val local = newItems.distinctBy { it.id }
+        // Fast path: nobody else saved since our snapshot, queue as before.
+        // The version check and the queueing are atomic in the repository,
+        // so a widget save cannot slip between them. On mismatch the widget
+        // changed storage underneath us: merge our edit onto the newest
+        // stored list so its increment survives (#169).
+        val fastVersion = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
+        val uniqueItems: List<MediaItem>
+        if (fastVersion != null) {
+            uniqueItems = local
+            knownItemsVersion = fastVersion
+        } else {
+            val (merged, version) = repo.updateItemsAsync { remote ->
+                LibraryMerge.mergeItems(base, local, remote)
+            }
+            uniqueItems = merged
+            knownItemsVersion = version
+        }
         items = uniqueItems
-        repo.saveItemsAsync(uniqueItems)
         latestActivePosters = uniqueItems
             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
             .toSet()
@@ -451,8 +479,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(0)
                 return@launch
             }
-            val merged = (items + missing).distinctBy { it.id }
-            withContext(Dispatchers.IO) {
+            val base = items
+            val localMerged = (items + missing).distinctBy { it.id }
+            val merged = withContext(Dispatchers.IO) {
                 // Save synchronously BEFORE clearing the quarantine: the
                 // save's overwrite boundary re-reads the still-damaged stored
                 // payload, and it must find the quarantine slot occupied
@@ -461,8 +490,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 // the writer thread's overwrite boundary runs after the slot
                 // is empty and resurrects the quarantine — the banner and the
                 // backup come back even though the library is clean now.
-                repo.saveItems(merged)
+                // Merge onto the newest stored list so a widget increment
+                // landed in the meantime is not overwritten (#169); the save
+                // itself is still synchronous, before the discard below.
+                val (saved, savedVersion) = repo.updateItems { remote ->
+                    LibraryMerge.mergeItems(base, localMerged, remote)
+                }
+                knownItemsVersion = savedVersion
                 repo.discardQuarantinedData()
+                saved
             }
             // The state updates commit() performs, minus the async save that
             // has already landed above.
@@ -504,9 +540,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val startedAt = stateVersion
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
+                val (storedItems, itemsVersion) = repo.loadItemsWithVersion()
+                val (storedHistory, historyVersion) = repo.loadHistoryWithVersion()
                 StorageSnapshot(
-                    items = repo.loadItems(),
-                    history = repo.loadHistory(),
+                    items = storedItems,
+                    history = storedHistory,
+                    itemsVersion = itemsVersion,
+                    historyVersion = historyVersion,
                     streakDays = repo.loadStreakDays(),
                     bestStreak = repo.loadBestStreak(),
                     watchDays = repo.loadWatchDays(),
@@ -514,6 +554,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             if (startedAt != stateVersion) return@launch
+            // Adopting the snapshot also adopts its versions; when the
+            // refresh is dropped above, the known versions stay stale so the
+            // next save merges instead of overwriting the widget's change.
+            knownItemsVersion = snapshot.itemsVersion
+            knownHistoryVersion = snapshot.historyVersion
             if (snapshot.items != items) items = snapshot.items
             if (snapshot.loadIssue != _libraryLoadIssue.value) {
                 _libraryLoadIssue.value = snapshot.loadIssue
@@ -528,6 +573,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private class StorageSnapshot(
         val items: List<MediaItem>,
         val history: List<WatchEvent>,
+        val itemsVersion: Long,
+        val historyVersion: Long,
         val streakDays: Int,
         val bestStreak: Int,
         val watchDays: Set<String>,
@@ -575,9 +622,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
         viewModelScope.launch {
-            val (storedItems, storedHistory) = withContext(Dispatchers.IO) {
-                repo.loadItems() to repo.loadHistory()
+            val loaded = withContext(Dispatchers.IO) {
+                repo.loadItemsWithVersion() to repo.loadHistoryWithVersion()
             }
+            val (storedItems, itemsVersion) = loaded.first
+            val (storedHistory, historyVersion) = loaded.second
+            knownItemsVersion = itemsVersion
+            knownHistoryVersion = historyVersion
             itemsState.value = storedItems
             historyState.value = storedHistory
             _libraryLoadIssue.value = repo.loadIssue()
@@ -761,14 +812,34 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             count = count,
             watchedAt = System.currentTimeMillis()
         )
-        history = WatchHistoryRules.trim(history + event)
-        repo.saveHistoryAsync(history)
+        saveHistoryMerged(WatchHistoryRules.trim(history + event))
+    }
+
+    /**
+     * Saves a locally edited history, merging in events the widget appended
+     * since our snapshot instead of overwriting them (#169). Same
+     * version-checked fast path as [commit].
+     */
+    private fun saveHistoryMerged(local: List<WatchEvent>) {
+        val base = history
+        val fastVersion = repo.saveHistoryAsyncIfVersion(knownHistoryVersion, local)
+        if (fastVersion != null) {
+            knownHistoryVersion = fastVersion
+            history = local
+        } else {
+            val (merged, version) = repo.updateHistoryAsync { remote ->
+                LibraryMerge.mergeHistory(base, local, remote)
+            }
+            knownHistoryVersion = version
+            history = merged
+        }
     }
 
     /** Mirror of [logWatch]: removes one logged watch of the given episode. */
     private fun unlogWatch(itemId: String, season: Int, episode: Int) {
-        history = WatchHistoryRules.removeForDecrement(history, itemId, season, episode)
-        repo.saveHistoryAsync(history)
+        saveHistoryMerged(
+            WatchHistoryRules.removeForDecrement(history, itemId, season, episode)
+        )
     }
 
     /** Mirror of a forward jump in [setCurrentEpisode]: un-logs [count] watches. */
@@ -914,14 +985,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * same day = no change, yesterday = +1, gap = reset to 1.
      */
     private fun recordWatch() {
-        val next = StreakRules.advance(
-            StreakState(
-                streakDays = _streakDays.value,
-                bestStreak = _bestStreak.value,
-                lastWatchDay = repo.loadLastWatchDay(),
-                watchDays = _watchDays.value,
-            )
-        )
+        // Advance from the stored state under the repository write lock and
+        // adopt the result (#169): advancing our in-memory copy could
+        // resurrect a stale streak over a widget-recorded watch.
+        val next = repo.recordWatchToday()
         _streakDays.value = next.streakDays
         _bestStreak.value = next.bestStreak
         _watchDays.value = next.watchDays
@@ -943,7 +1010,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Clearing history is separate from the streak and never touches progress. */
     fun clearHistory() {
         history = emptyList()
-        repo.clearHistory()
+        knownHistoryVersion = repo.clearHistory()
     }
 
     fun toggleReminder(id: String) {
@@ -1845,6 +1912,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         // The restore is durable; swap in-memory state to match.
                         items = finalItems
                         history = restoredHistory
+                        // saveRestoredData replaced both stores, so adopt the
+                        // versions it bumped (#169): the in-memory snapshot is
+                        // now the stored one, not stale.
+                        knownItemsVersion = repo.itemsVersion()
+                        knownHistoryVersion = repo.historyVersion()
                         latestActivePosters = finalItems
                             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
                             .toSet()

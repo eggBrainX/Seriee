@@ -594,7 +594,6 @@ class SerieeRepository(context: Context) {
             val next = transform(loadHistory())
             pendingHistory = next
             next to ++ws.historyVersion
->>>>>>> 7ad6714 (fix(data): versioned atomic repository updates and three-way library merge)
         }
         writer.execute { flushHistory() }
         return result
