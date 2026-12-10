@@ -60,7 +60,9 @@ class SerieeWidgetProvider : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        cancelRefresh(context)
+        // The daily alarm is shared with every feature widget: only cancel
+        // it when no Seriee widget of any kind remains placed (#168).
+        cancelRefreshIfNoWidgetsPlaced(context)
     }
 
     /** Result of a +1 tap, used to give the user immediate feedback. */
@@ -166,6 +168,41 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun cancelRefresh(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
+        }
+
+        /**
+         * The shared daily alarm may only be cancelled once every Seriee
+         * widget provider reports zero placed widgets.
+         */
+        internal fun shouldCancelRefresh(placedWidgetCounts: Collection<Int>): Boolean =
+            placedWidgetCounts.all { it <= 0 }
+
+        /**
+         * Cancels the shared daily refresh alarm only when neither the main
+         * widget nor any feature widget remains placed. Called from every
+         * provider's `onDisabled`, so removing the last widget of any kind
+         * disarms the alarm while removing one kind leaves the others'
+         * midnight refresh intact (#168). If the placed-widget query fails,
+         * the alarm is kept: a redundant daily wakeup is harmless, a
+         * silently frozen widget is not.
+         */
+        fun cancelRefreshIfNoWidgetsPlaced(context: Context) {
+            val placedCounts = runCatching {
+                val manager = AppWidgetManager.getInstance(context)
+                buildList {
+                    add(
+                        manager.getAppWidgetIds(
+                            ComponentName(context, SerieeWidgetProvider::class.java)
+                        ).size
+                    )
+                    addAll(WidgetFanout.placedWidgetCounts(context))
+                }
+            }.onFailure { err ->
+                AppLogger.w("Widget", "Could not check placed widgets; keeping refresh alarm", err)
+            }.getOrNull() ?: return
+            if (shouldCancelRefresh(placedCounts)) {
+                cancelRefresh(context)
+            }
         }
 
         private fun refreshPendingIntent(context: Context): PendingIntent =

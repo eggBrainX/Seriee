@@ -87,8 +87,12 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         SerieeWidgetProvider.scheduleRefresh(context)
     }
 
-    // onDisabled deliberately does not cancel the shared daily alarm: other
-    // widgets (including the main one) may still be placed.
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        // The daily alarm is shared by every widget kind: this only cancels
+        // it when no Seriee widget (main or feature) remains placed (#168).
+        SerieeWidgetProvider.cancelRefreshIfNoWidgetsPlaced(context)
+    }
 
     protected fun enqueueUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
@@ -403,6 +407,14 @@ internal object WidgetFanout {
         OnThisDayWidgetProvider::class.java,
         PosterWallWidgetProvider::class.java,
     )
+
+    /** Placed-widget count per feature provider, for the shared-alarm check. */
+    fun placedWidgetCounts(context: Context): List<Int> {
+        val manager = AppWidgetManager.getInstance(context)
+        return providerClasses.map { cls ->
+            manager.getAppWidgetIds(ComponentName(context, cls)).size
+        }
+    }
 
     fun notifyChanged(context: Context) {
         val appContext = context.applicationContext
