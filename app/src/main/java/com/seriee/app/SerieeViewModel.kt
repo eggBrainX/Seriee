@@ -1595,12 +1595,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         backupImportInProgress = true
         backupImportJob = viewModelScope.launch {
             val app = getApplication<Application>()
-            val stagingDir = java.io.File(app.filesDir, ".restore-staging")
+            // Staging lives in cacheDir: it is transient extraction scratch,
+            // so Auto Backup / device transfer must never copy it and the
+            // system may purge leftovers if the process dies mid-restore.
+            val stagingDir = java.io.File(app.cacheDir, ".restore-staging")
             try {
                 val payloadResult = withContext(Dispatchers.IO) {
                     val parsed = runCatching {
                         try {
                             stagingDir.deleteRecursively()
+                            // Leftover staging from versions that staged under
+                            // filesDir; excluded from backup, but reclaim disk.
+                            java.io.File(app.filesDir, ".restore-staging").deleteRecursively()
                             val input = context.contentResolver.openInputStream(uri)
                                 ?: error(app.getString(R.string.error_read_backup))
                             val staged = input.buffered().use { buffered ->
