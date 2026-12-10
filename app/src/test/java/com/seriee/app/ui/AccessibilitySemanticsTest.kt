@@ -12,12 +12,11 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.seriee.app.MainActivity
 import com.seriee.app.data.FabStyle
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -36,10 +35,7 @@ import org.robolectric.annotation.Config
 class AccessibilitySemanticsTest {
 
     @get:Rule
-    // The app has no ui-test-manifest dependency, so host the composables
-    // under test in MainActivity (same harness as MainActivityLaunchTest);
-    // setContent replaces the activity content for each test.
-    val composeRule = createAndroidComposeRule<MainActivity>()
+val composeRule = createComposeRule()
 
     @Test
     fun filterChip_exposesSelectedStateAndTabRole() {

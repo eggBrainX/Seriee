@@ -167,4 +167,6 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Hosts createComposeRule's ComponentActivity for semantics tests.
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
