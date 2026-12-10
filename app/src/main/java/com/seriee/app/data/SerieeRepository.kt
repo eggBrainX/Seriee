@@ -518,6 +518,85 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * Persists a whole backup restore — items, history, and (when the backup
+     * carries them) streak and theme extras — as ONE synchronous
+     * SharedPreferences commit, so the keys land together or not at all
+     * instead of trickling in through separate apply() calls and the async
+     * write-behind queue (#170). A null [streak]/[extras] leaves the stored
+     * values untouched, matching the previous per-key behaviour.
+     *
+     * Returns false when the commit reports a disk failure. In that case the
+     * previous values are written back (best effort): `commit()` updates the
+     * in-memory preferences even when the disk write fails, and without the
+     * write-back this process would keep reading the restored data while the
+     * caller reports the restore as failed. Queued async snapshots are only
+     * superseded on success, so a failed restore leaves the pre-restore
+     * write-behind state intact.
+     */
+    fun saveRestoredData(
+        items: List<MediaItem>,
+        history: List<WatchEvent>,
+        streak: BackupStreak?,
+        extras: CustomThemeExtras?
+    ): Boolean {
+        // Serialize before touching storage: a failure here changes nothing.
+        val itemsJson = serializeItems(items)
+        val extrasJson = extras?.toJson()
+        synchronized(writeLock) {
+            preserveUnrecoverableDataBeforeOverwrite()
+            // Snapshot the raw values being replaced, for the write-back
+            // above. Wrong-typed values read as null; restoring then removes
+            // the key, which the typed getters treat as their default.
+            val oldData = runCatching { prefs.getString(KEY_DATA, null) }.getOrNull()
+            val oldStreakDays = runCatching { prefs.getInt(KEY_STREAK_DAYS, 0) }.getOrNull()
+            val oldBestStreak = runCatching { prefs.getInt(KEY_BEST_STREAK, 0) }.getOrNull()
+            val oldLastWatchDay = runCatching { prefs.getString(KEY_LAST_WATCH_DAY, null) }.getOrNull()
+            val oldWatchDays = runCatching { prefs.getString(KEY_WATCH_DAYS, null) }.getOrNull()
+            val oldExtras = runCatching { prefs.getString(KEY_CUSTOM_EXTRAS, null) }.getOrNull()
+
+            val editor = prefs.edit()
+                .putString(KEY_DATA, itemsJson)
+            if (streak != null) {
+                editor.putInt(KEY_STREAK_DAYS, streak.days)
+                    .putInt(KEY_BEST_STREAK, streak.best)
+                    .putString(KEY_LAST_WATCH_DAY, streak.lastWatchDay)
+                    .putString(KEY_WATCH_DAYS, streak.watchDays.sorted().joinToString(","))
+            }
+            if (extrasJson != null) editor.putString(KEY_CUSTOM_EXTRAS, extrasJson)
+
+            if (!editor.commit()) {
+                val restore = prefs.edit()
+                if (oldData == null) restore.remove(KEY_DATA) else restore.putString(KEY_DATA, oldData)
+                if (streak != null) {
+                    if (oldStreakDays == null) restore.remove(KEY_STREAK_DAYS)
+                    else restore.putInt(KEY_STREAK_DAYS, oldStreakDays)
+                    if (oldBestStreak == null) restore.remove(KEY_BEST_STREAK)
+                    else restore.putInt(KEY_BEST_STREAK, oldBestStreak)
+                    if (oldLastWatchDay == null) restore.remove(KEY_LAST_WATCH_DAY)
+                    else restore.putString(KEY_LAST_WATCH_DAY, oldLastWatchDay)
+                    if (oldWatchDays == null) restore.remove(KEY_WATCH_DAYS)
+                    else restore.putString(KEY_WATCH_DAYS, oldWatchDays)
+                }
+                if (extrasJson != null) {
+                    if (oldExtras == null) restore.remove(KEY_CUSTOM_EXTRAS)
+                    else restore.putString(KEY_CUSTOM_EXTRAS, oldExtras)
+                }
+                restore.commit()
+                return false
+            }
+            pendingItems = null
+            pendingHistory = null
+            // Watch history now lives in Room (see the Room migration), not
+            // in the backed-up prefs file, so the restored events are written
+            // through the same path as any other history save. This runs only
+            // after the prefs commit landed, so a failed restore never
+            // touches history.
+            writeHistory(history)
+            return true
+        }
+    }
+
+    /**
      * Appearance (light/dark/system). Falls back to the legacy flat theme list so
      * users upgrading from 0.4.1 keep the look they picked.
      */
