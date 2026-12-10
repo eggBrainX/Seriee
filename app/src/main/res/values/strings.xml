@@ -172,6 +172,8 @@
     <string name="notification_channel_name">Series &amp; Movie Reminders</string>
     <string name="notification_channel_desc">Notifications when a series or movie starts airing</string>
     <string name="reminder_title_prefix">🔔 Reminder: %1$s</string>
+    <string name="reminder_locked_title">🔔 Seriee reminder</string>
+    <string name="reminder_locked_body">Open Seriee to see what\'s airing.</string>
     <string name="airing_today_title">🔔 %1$s Airing Today!</string>
     <string name="airing_today_body">%1$s "%2$s" is now airing. Open Seriee to start watching!</string>
     <string name="airing_episode_today_title">🔔 Ep %1$d airs today!</string>

@@ -163,6 +163,10 @@ dialog is generated from the `changelog_*` strings in
   host the user explicitly entered a poster URL for in the add/edit
   form; anything else renders as the placeholder tile. Approvals are
   stored on-device only and never travel in backups.
+- **Reminder notifications respect the app lock**: with the lock enabled,
+  airing reminders now post generic text with secret lockscreen visibility
+  instead of the series title, so titles no longer show on the lockscreen
+  (the same redaction widgets already had).
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
