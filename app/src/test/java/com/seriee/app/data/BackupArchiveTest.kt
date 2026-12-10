@@ -149,6 +149,47 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `default total cap is poster-library shaped`() {
+        assertEquals(200L * 1024 * 1024, BackupArchiveLimits().maxTotalBytes)
+    }
+
+    @Test
+    fun `staging refuses to eat into the free-space headroom`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                availableBytes = { 0L }
+            )
+            fail("Expected staging to refuse when no free space remains")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+    }
+
+    @Test
+    fun `declared entry size counts against the free-space headroom`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                // Headroom plus less than the 6-byte declared entry size.
+                availableBytes = { MIN_FREE_BYTES_AFTER_STAGING + 3L }
+            )
+            fail("Expected the declared size to be checked against free space")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
     fun `oversized unknown entry is rejected even when the global budget allows it`() {
         val f = fixture()
         val archive = validBackup("bad.bin" to "x".repeat(200).toByteArray())

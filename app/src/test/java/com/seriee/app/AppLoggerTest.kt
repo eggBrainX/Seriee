@@ -50,6 +50,9 @@ class AppLoggerTest {
         assertNotNull(shareFile)
         assertTrue(shareFile!!.exists())
         assertTrue(shareFile.readText().contains("Boom 2"))
+        // Share artifacts live in cache so Auto Backup / device transfer can
+        // never copy debug logs off the device.
+        assertTrue(shareFile.absolutePath.startsWith(app.cacheDir.absolutePath))
 
         AppLogger.dismissPendingCrash()
         assertNull(AppLogger.pendingCrash.value)
@@ -84,6 +87,18 @@ class AppLoggerTest {
         assertTrue(logText.contains("info message"))
         assertTrue(logText.contains("warn message"))
         assertTrue(logText.contains("error message"))
+    }
+
+    @Test
+    fun shareArtifacts_useCacheAndRemoveLegacyFilesDirLogs() {
+        val legacy = File(app.filesDir, "logs").apply { mkdirs() }
+        File(legacy, "seriee-debug-logs.txt").writeText("old")
+
+        val zip = AppLogger.writeBugReportZip(app)
+
+        assertNotNull(zip)
+        assertTrue(zip!!.absolutePath.startsWith(app.cacheDir.absolutePath))
+        assertFalse(legacy.exists())
     }
 
     @Test
