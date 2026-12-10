@@ -250,6 +250,7 @@ object ImportMapper {
 
         val merged = local.seasons.toMutableList()
         var addedSeason = false
+        var settledPlaceholder = false
         contributions.forEach { (number, importedCurrent, importedTotal) ->
             val seasonNumber = number.coerceAtLeast(1)
             val total = importedTotal.coerceAtLeast(1)
@@ -263,6 +264,7 @@ object ImportMapper {
                     // Retire the unknown-total placeholder; see
                     // knownOrOpenTotal. Only the flat per-season entry this
                     // contribution came from can settle it.
+                    settledPlaceholder = true
                     maxOf(current, season.currentEp).coerceAtLeast(1)
                 } else {
                     maxOf(season.totalEp, total).coerceAtLeast(1)
@@ -286,10 +288,13 @@ object ImportMapper {
         val watched = seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
         val total = seasons.sumOf { it.totalEp.coerceAtLeast(1) }
         val active = seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
+        val flatTotal = maxOf(maxOf(local.totalEp, imported.totalEp), total)
         return SeasonMerge(
             seasons = seasons,
             currentEp = maxOf(maxOf(local.currentEp, imported.currentEp), watched),
-            totalEp = maxOf(maxOf(local.totalEp, imported.totalEp), total),
+            // Settling the placeholder also retires it from the flat total
+            // when the flat total was just the season sum plus that episode.
+            totalEp = if (settledPlaceholder && flatTotal == total + 1) total else flatTotal,
             activeSeason = active.number
         )
     }
