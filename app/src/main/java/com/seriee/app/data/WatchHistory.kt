@@ -1,5 +1,9 @@
 package com.seriee.app.data
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
 /**
  * A compact log of explicit watch actions.
  *
@@ -16,6 +20,12 @@ data class WatchEvent(
     /** Episodes covered by this action: 1 for a normal +, the delta for a jump. */
     val count: Int = 1,
     val watchedAt: Long
+)
+
+/** One local day of watch history: the date plus its events, newest first. */
+data class WatchDayGroup(
+    val date: LocalDate,
+    val events: List<WatchEvent>
 )
 
 /** Caps and retention for [WatchEvent] storage. Pure so it is JVM-testable. */
@@ -38,6 +48,21 @@ object WatchHistoryRules {
         event: WatchEvent,
         now: Long = System.currentTimeMillis(),
     ): List<WatchEvent> = trim(events + event, now)
+
+    /**
+     * Groups [events] by local day in [zone] for the full history view:
+     * newest day first, newest event first inside each day. The input does
+     * not need to be pre-sorted.
+     */
+    fun groupByDay(
+        events: List<WatchEvent>,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): List<WatchDayGroup> = events
+        .sortedByDescending { it.watchedAt }
+        .groupBy { Instant.ofEpochMilli(it.watchedAt).atZone(zone).toLocalDate() }
+        .entries
+        .sortedByDescending { it.key }
+        .map { (date, dayEvents) -> WatchDayGroup(date, dayEvents) }
 
     /**
      * Undoes one logged watch of [season]/[episode] for [itemId]: the most
