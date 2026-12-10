@@ -518,18 +518,18 @@ class SerieeRepository(context: Context) {
     }
 
     /**
-     * Persists a whole backup restore — items, history, and (when the backup
-     * carries them) streak and theme extras — as ONE synchronous
-     * SharedPreferences commit, so the keys land together or not at all
-     * instead of trickling in through separate apply() calls and the async
-     * write-behind queue (#170). A null [streak]/[extras] leaves the stored
-     * values untouched, matching the previous per-key behaviour.
+     * Persists a whole backup restore: items and history in ONE Room
+     * transaction (the library and watch history live there since the Room
+     * migration), then streak/theme extras in one synchronous
+     * SharedPreferences commit (#170). A null [streak]/[extras] leaves the
+     * stored values untouched, matching the previous per-key behaviour.
      *
-     * Returns false when the commit reports a disk failure. In that case the
-     * previous values are written back (best effort): `commit()` updates the
-     * in-memory preferences even when the disk write fails, and without the
-     * write-back this process would keep reading the restored data while the
-     * caller reports the restore as failed. Queued async snapshots are only
+     * Returns false when the preferences commit reports a disk failure. In
+     * that case the previous library, history and preference values are
+     * written back (best effort): `commit()` updates the in-memory
+     * preferences even when the disk write fails, and without the write-back
+     * this process would keep reading the restored data while the caller
+     * reports the restore as failed. Queued async snapshots are only
      * superseded on success, so a failed restore leaves the pre-restore
      * write-behind state intact.
      */
@@ -540,22 +540,37 @@ class SerieeRepository(context: Context) {
         extras: CustomThemeExtras?
     ): Boolean {
         // Serialize before touching storage: a failure here changes nothing.
-        val itemsJson = serializeItems(items)
         val extrasJson = extras?.toJson()
+        val restoredItems = items.distinctBy { it.id }
+        // Same normalisation writeHistory applies, so the cache matches the rows.
+        val restoredHistory = history
+            .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+            .sortedByDescending { it.watchedAt }
         synchronized(writeLock) {
-            preserveUnrecoverableDataBeforeOverwrite()
-            // Snapshot the raw values being replaced, for the write-back
-            // above. Wrong-typed values read as null; restoring then removes
+            // Snapshot what is being replaced, for the write-back below.
+            // Library and history live in Room now; streak/extras in prefs.
+            // Wrong-typed prefs values read as null; restoring then removes
             // the key, which the typed getters treat as their default.
-            val oldData = runCatching { prefs.getString(KEY_DATA, null) }.getOrNull()
+            val oldItems = ws.itemsCache ?: dao.items()
+                .mapNotNull { row ->
+                    runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+                }
+                .distinctBy { it.id }
+            val oldHistory = ws.historyCache ?: dao.history().map(::fromRow)
             val oldStreakDays = runCatching { prefs.getInt(KEY_STREAK_DAYS, 0) }.getOrNull()
             val oldBestStreak = runCatching { prefs.getInt(KEY_BEST_STREAK, 0) }.getOrNull()
             val oldLastWatchDay = runCatching { prefs.getString(KEY_LAST_WATCH_DAY, null) }.getOrNull()
             val oldWatchDays = runCatching { prefs.getString(KEY_WATCH_DAYS, null) }.getOrNull()
             val oldExtras = runCatching { prefs.getString(KEY_CUSTOM_EXTRAS, null) }.getOrNull()
 
+            // Library and history land in ONE Room transaction: together or
+            // not at all.
+            db.runInTransaction {
+                dao.replaceAllItems(restoredItems.mapIndexed { i, item -> toRow(item, i) })
+                dao.replaceAllHistory(restoredHistory.map(::toRow))
+            }
+
             val editor = prefs.edit()
-                .putString(KEY_DATA, itemsJson)
             if (streak != null) {
                 editor.putInt(KEY_STREAK_DAYS, streak.days)
                     .putInt(KEY_BEST_STREAK, streak.best)
@@ -565,8 +580,15 @@ class SerieeRepository(context: Context) {
             if (extrasJson != null) editor.putString(KEY_CUSTOM_EXTRAS, extrasJson)
 
             if (!editor.commit()) {
+                // Put the previous library/history back so this process keeps
+                // reading what the caller reports as unrestored.
+                db.runInTransaction {
+                    dao.replaceAllItems(oldItems.mapIndexed { i, item -> toRow(item, i) })
+                    dao.replaceAllHistory(oldHistory.map(::toRow))
+                }
+                ws.itemsCache = oldItems
+                ws.historyCache = oldHistory
                 val restore = prefs.edit()
-                if (oldData == null) restore.remove(KEY_DATA) else restore.putString(KEY_DATA, oldData)
                 if (streak != null) {
                     if (oldStreakDays == null) restore.remove(KEY_STREAK_DAYS)
                     else restore.putInt(KEY_STREAK_DAYS, oldStreakDays)
@@ -584,14 +606,11 @@ class SerieeRepository(context: Context) {
                 restore.commit()
                 return false
             }
+            ws.itemsCache = restoredItems
+            ws.historyCache = restoredHistory
             pendingItems = null
             pendingHistory = null
-            // Watch history now lives in Room (see the Room migration), not
-            // in the backed-up prefs file, so the restored events are written
-            // through the same path as any other history save. This runs only
-            // after the prefs commit landed, so a failed restore never
-            // touches history.
-            writeHistory(history)
+            noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
             return true
         }
     }
