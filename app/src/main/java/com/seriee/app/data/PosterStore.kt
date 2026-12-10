@@ -41,7 +41,32 @@ object PosterStore {
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"
     )
 
+    /** Hard cap on a picked poster file; anything larger is refused. */
+    internal const val MAX_COPY_BYTES = 25L * 1024 * 1024
+
+    /**
+     * Copies [input] to [output] refusing to write more than [maxBytes].
+     * Returns false (having written a partial file the caller deletes)
+     * when the source exceeds the cap.
+     */
+    internal fun copyBounded(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        maxBytes: Long,
+    ): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return true
+            total += read
+            if (total > maxBytes) return false
+            output.write(buffer, 0, read)
+        }
+    }
+
     fun copyPosterToInternal(context: Context, uri: Uri, mediaId: String): String? {
+        var tmp: File? = null
         return try {
             val resolver = context.contentResolver
             val ext = sanitizeExtension(
@@ -54,17 +79,28 @@ object PosterStore {
                 .take(64)
                 .ifEmpty { "poster" }
             val dest = File(dir, "${safeId}_${System.currentTimeMillis()}.$ext")
-            resolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output ->
-                    input.copyTo(output)
+            // Copy into a temp file first, bounded: a huge picked file must
+            // not fill internal storage, and a mid-copy failure must not
+            // leave a partial orphan behind.
+            val part = File(dir, dest.name + ".part")
+            tmp = part
+            val copied = resolver.openInputStream(uri)?.use { input ->
+                part.outputStream().use { output ->
+                    copyBounded(input, output, MAX_COPY_BYTES)
                 }
             } ?: return null
+            if (!copied || !part.renameTo(dest)) {
+                part.delete()
+                return null
+            }
+            tmp = dest
             // Strip embedded metadata (EXIF GPS, timestamps, XMP, comments)
             // before the poster is stored: full backups zip posters/
             // verbatim, so whatever survives import is shared with the
-            // backup. Oversized gallery photos are also shrunk here. If the
-            // metadata cannot be removed, refuse the poster rather than
-            // store it as-is.
+            // backup. Oversized gallery photos are also shrunk here, and
+            // formats that cannot be rewritten in place are converted. If
+            // the metadata cannot be removed, refuse the poster rather
+            // than store it as-is.
             val stored = normalizePoster(dest)
             if (stored == null) {
                 dest.delete()
@@ -72,10 +108,60 @@ object PosterStore {
             }
             val relativePath = "posters/${stored.name}"
             registerPendingPoster(relativePath)
+            tmp = null
             relativePath
         } catch (_: Exception) {
+            tmp?.delete()
             null
         }
+    }
+
+    /**
+     * Decodes a non-jpg/png/webp poster (heic, gif, bmp, avif where the
+     * platform supports it), shrinks it to [MAX_POSTER_EDGE], bakes EXIF
+     * orientation, and re-encodes as jpg (png when it has alpha). Returns
+     * the new file, or null when the source cannot be decoded — the caller
+     * then keeps the bounded original.
+     */
+    private fun convertToStandardFormat(file: File): File? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (longest / (sample * 2) >= MAX_POSTER_EDGE) sample *= 2
+        val decoded = BitmapFactory.decodeFile(
+            file.path,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        val oriented = applyExifOrientation(file, decoded)
+        val scale = MAX_POSTER_EDGE.toFloat() / maxOf(oriented.width, oriented.height)
+        val result = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                oriented,
+                (oriented.width * scale).toInt().coerceAtLeast(1),
+                (oriented.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else oriented
+        val format = if (result.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val ext = if (format == Bitmap.CompressFormat.PNG) "png" else "jpg"
+        val converted = File(file.parentFile, file.nameWithoutExtension + "." + ext)
+        var ok = false
+        try {
+            converted.outputStream().use { out -> ok = result.compress(format, 85, out) }
+            ok = ok && converted.length() > 0
+        } finally {
+            if (result !== oriented) result.recycle()
+            if (oriented !== decoded) oriented.recycle()
+            decoded.recycle()
+        }
+        if (!ok) {
+            converted.delete()
+            return null
+        }
+        file.delete()
+        return converted
     }
 
     /** Longest edge kept for a stored poster. A 2:3 grid card never needs more. */
@@ -481,7 +567,7 @@ object PosterStore {
      * transformed result is a new bitmap the caller must recycle; the
      * longest edge is rotation-invariant, so callers may measure either.
      */
-    private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
+    internal fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
         val orientation = runCatching {
             ExifInterface(file.path).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
