@@ -204,6 +204,11 @@ dialog is generated from the `changelog_*` strings in
   one day, and jumping progress backwards now un-logs as many history
   counts as the forward jump logged — jumping back and forward again no
   longer double-counts episodes in weekly-goal and Insights totals.
+- **Removing the main widget no longer freezes feature widgets**: the
+  shared daily refresh alarm was cancelled when the main widget was
+  removed, even while Countdown/Airing Today/Mini Calendar widgets were
+  still placed, so they stopped refreshing at midnight. The alarm is now
+  cancelled only when no Seriee widget of any kind remains.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
