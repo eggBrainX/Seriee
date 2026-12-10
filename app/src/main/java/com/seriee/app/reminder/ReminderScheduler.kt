@@ -22,12 +22,15 @@ import java.util.Locale
 
 /** The single future timestamp an item's alarm should use, if any. */
 internal fun reminderTarget(item: MediaItem, now: Long): Long? {
-    val target = if (item.status == WatchStatus.ComingSoon) {
-        item.releaseDate
+    val candidates = if (item.status == WatchStatus.ComingSoon) {
+        listOfNotNull(item.releaseDate)
     } else {
-        listOfNotNull(item.releaseDate, item.nextAirAt).minOrNull()
+        listOfNotNull(item.releaseDate, item.nextAirAt)
     }
-    return target?.takeIf { it > now }
+    // Filter to the future before taking the earliest: a premiere date that
+    // is already past must not win the min and discard a future nextAirAt
+    // (the common Discover/metadata shape — past releaseDate, future air).
+    return candidates.filter { it > now }.minOrNull()
 }
 
 object ReminderScheduler {
@@ -70,12 +73,18 @@ object ReminderScheduler {
     }
 
     fun scheduleReminder(context: Context, item: MediaItem) {
-        // Vetro P2a: a muted title never gets an alarm, even if reminders are on.
-        if (item.notificationsMuted) {
+        // Vetro P2a: a muted title never gets an alarm, even if reminders
+        // are on. The same goes for reminder-disabled, completed and
+        // dropped titles: cancel any stale alarm instead of silently
+        // returning, so every call site (restore, status change, import)
+        // stays consistent
+        // even when the item's flags flipped since the alarm was armed.
+        if (item.notificationsMuted || !item.reminderEnabled ||
+            item.status == WatchStatus.Completed || item.status == WatchStatus.Dropped
+        ) {
             cancelReminder(context, item.id)
             return
         }
-        if (!item.reminderEnabled) return
         // Re-arming drops the old time first, so a refreshed air date or a
         // source that reports "finished" cannot leave a stale alarm behind.
         cancelReminder(context, item.id)
