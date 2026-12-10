@@ -734,8 +734,11 @@ fun previewPalette(
     style: AppThemeStyle,
     systemDark: Boolean,
     custom: CustomThemeColors = CustomThemeColors(),
-    dynamicScheme: ColorScheme? = null
-): SeriePalette = resolvePalette(mode, style, systemDark, custom, dynamicScheme)
+    dynamicScheme: ColorScheme? = null,
+    reduceTransparency: Boolean = false
+): SeriePalette = resolvePalette(
+    mode, style, systemDark, custom, dynamicScheme, reduceTransparency
+)
 
 // ------------------------------------------------------------- Material You
 
