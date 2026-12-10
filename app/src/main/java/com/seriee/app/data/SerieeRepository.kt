@@ -33,6 +33,42 @@ data class ParsedBackup(
 )
 
 /**
+ * Sanity caps for backup/stored data (issue #195). The 64 MB backup size
+ * cap bounds the file, but inside it a crafted or corrupt payload could
+ * still carry unbounded entry counts that restore into one giant prefs
+ * string re-serialized on every save. Every cap sits far above a real
+ * library (the MAL importer accepts 20,000 entries; the app itself keeps
+ * at most [WatchHistoryRules.MAX_EVENTS] history events), so legitimate
+ * backups never meet them. Top-level item/history counts refuse the whole
+ * restore ([BackupDataTooLargeException]) rather than silently dropping
+ * titles; per-item collections truncate, since one degenerate field should
+ * not nuke an otherwise good restore.
+ */
+internal object BackupDataCaps {
+    const val MAX_ITEMS = 20_000
+    const val MAX_HISTORY_EVENTS = 5_000
+    const val MAX_TAGS = 200
+    const val MAX_ALT_TITLES = 200
+    const val MAX_LISTS = 200
+    const val MAX_SEASONS = 200
+    const val MAX_EPISODE_FILES_PER_SEASON = 5_000
+    const val MAX_EPISODE_RATINGS = 10_000
+    const val MAX_EPISODE_NOTES = 10_000
+    const val MAX_SEASON_RATINGS = 1_000
+    const val MAX_SEASON_NUMBER = 10_000
+    const val MAX_EPISODE_NUMBER = 100_000
+    const val MAX_EVENT_COUNT = 10_000
+    const val MAX_REWATCH_COUNT = 10_000
+    const val MAX_EPISODE_DURATION_MIN = 10_000
+
+    /** Release/airing dates may legitimately sit years ahead; 20 is generous. */
+    const val MAX_FUTURE_DATE_MS = 20L * 366 * 86_400_000L
+}
+
+/** A backup whose entry counts exceed [BackupDataCaps]; restore is refused. */
+class BackupDataTooLargeException(message: String) : Exception(message)
+
+/**
  * A problem found while reading the stored library (issue #88): either the
  * payload could not be read at all ([unrecoverable]), or some entries were
  * skipped by the strict load decoder ([skippedEntries]). Whenever the stored
@@ -245,7 +281,7 @@ class SerieeRepository(context: Context) {
         } ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
+            (0 until minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)).mapNotNull { i ->
                 runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
             }.sortedByDescending { it.watchedAt }
         } catch (e: Exception) {
@@ -280,8 +316,13 @@ class SerieeRepository(context: Context) {
         }
         var skipped = 0
         val seenIds = HashSet<String>()
-        val items = ArrayList<MediaItem>(arr.length())
-        for (i in 0 until arr.length()) {
+        // Stored data is never refused (that would crash-loop the load);
+        // excess entries count as skipped so the payload is quarantined
+        // and the user is told, exactly like malformed entries (#195).
+        val limit = minOf(arr.length(), BackupDataCaps.MAX_ITEMS)
+        if (arr.length() > limit) skipped += arr.length() - limit
+        val items = ArrayList<MediaItem>(limit)
+        for (i in 0 until limit) {
             val obj = arr.optJSONObject(i)
             val item = obj?.let { fromJsonOrNull(it) }
             when {
@@ -355,7 +396,7 @@ class SerieeRepository(context: Context) {
         } catch (e: Exception) {
             return emptyList()
         }
-        return (0 until arr.length())
+        return (0 until minOf(arr.length(), BackupDataCaps.MAX_ITEMS))
             .mapNotNull { i -> runCatching { fromJson(arr.getJSONObject(i)) }.getOrNull() }
             .distinctBy { it.id }
     }
@@ -1206,11 +1247,11 @@ class SerieeRepository(context: Context) {
     fun saveBackupPromptedAtCount(v: Int) =
         prefs.edit().putInt(KEY_BACKUP_PROMPTED_AT_COUNT, v).apply()
 
-    private fun parseIntMap(o: JSONObject?): Map<String, Int> {
+    private fun parseIntMap(o: JSONObject?, cap: Int): Map<String, Int> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, Int>()
         val keys = o.keys()
-        while (keys.hasNext()) {
+        while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
             val v = o.optInt(k, 0)
             if (v in 1..5) out[k] = v
@@ -1218,11 +1259,11 @@ class SerieeRepository(context: Context) {
         return out
     }
 
-    private fun parseStringMap(o: JSONObject?): Map<String, String> {
+    private fun parseStringMap(o: JSONObject?, cap: Int): Map<String, String> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, String>()
         val keys = o.keys()
-        while (keys.hasNext()) {
+        while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
             val v = o.optString(k).trim()
             if (v.isNotEmpty()) out[k] = v
@@ -1230,9 +1271,9 @@ class SerieeRepository(context: Context) {
         return out
     }
 
-    private fun parseStringList(a: JSONArray?): List<String> {
+    private fun parseStringList(a: JSONArray?, cap: Int): List<String> {
         if (a == null) return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
+        return (0 until minOf(a.length(), cap)).mapNotNull { i ->
             a.optString(i).trim().takeIf { it.isNotEmpty() }
         }.distinct()
     }
@@ -1328,8 +1369,10 @@ class SerieeRepository(context: Context) {
         if (!o.has("seasons") || o.isNull("seasons")) return ParsedSeasons(emptyList(), 0)
         val arr = o.optJSONArray("seasons") ?: return ParsedSeasons(emptyList(), 1)
         var malformed = 0
-        val seasons = ArrayList<Season>(arr.length())
-        for (i in 0 until arr.length()) {
+        // Crafted/corrupt payloads can carry unbounded season and episode
+        // lists; cap them like the backup parser does (issue #195).
+        val seasons = ArrayList<Season>(minOf(arr.length(), BackupDataCaps.MAX_SEASONS))
+        for (i in 0 until minOf(arr.length(), BackupDataCaps.MAX_SEASONS)) {
             val sj = arr.optJSONObject(i)
             if (sj == null) {
                 malformed++
@@ -1345,14 +1388,15 @@ class SerieeRepository(context: Context) {
                 if (epsArr == null) {
                     malformed++
                 } else {
-                    for (j in 0 until epsArr.length()) {
+                    for (j in 0 until minOf(epsArr.length(), BackupDataCaps.MAX_EPISODE_FILES_PER_SEASON)) {
                         val ej = epsArr.optJSONObject(j)
                         if (ej == null || (ej.has("number") && ej.opt("number") !is Number)) {
                             malformed++
                         } else {
                             episodes.add(
                                 EpisodeFile(
-                                    number = ej.optInt("number", j + 1),
+                                    number = ej.optInt("number", j + 1)
+                                        .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
                                     // Imported data must not smuggle
                                     // non-content or own-FileProvider URIs
                                     // into the player intent.
@@ -1366,12 +1410,14 @@ class SerieeRepository(context: Context) {
             }
             seasons.add(
                 Season(
-                    number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
+                    number = sj.optInt("number", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
+                    currentEp = sj.optInt("currentEp", 0)
+                        .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
                     // Decoder repair (pre-existing): stored/restored totals
                     // keep at least one episode, unlike in-memory zero-total
                     // seasons that normalizeSeasons deliberately preserves.
-                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
+                    totalEp = sj.optInt("totalEp", 1)
+                        .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER),
                     episodes = episodes
                 )
             )
@@ -1418,30 +1464,45 @@ class SerieeRepository(context: Context) {
         return fromJson(o)
     }
 
+    /**
+     * A stored/backup timestamp is only trusted inside a sane window
+     * (issue #195): positive and no further ahead than [maxFutureMs].
+     * Absurd values (e.g. [Long.MAX_VALUE]) become null instead of reaching
+     * `Instant.ofEpochMilli`, which throws on them.
+     */
+    private fun saneTimestamp(value: Long, now: Long, maxFutureMs: Long): Long? =
+        value.takeIf { it > 0L && it <= now + maxFutureMs }
+
     private fun fromJson(o: JSONObject): MediaItem {
+        val now = System.currentTimeMillis()
         val rel = o.optLong("releaseDate", -1L)
         val tagsArr = o.optJSONArray("tags")
         val parsedTags = if (tagsArr != null) {
-            (0 until tagsArr.length()).mapNotNull { i ->
+            (0 until minOf(tagsArr.length(), BackupDataCaps.MAX_TAGS)).mapNotNull { i ->
                 tagsArr.optString(i).trim().takeIf { it.isNotEmpty() }
             }
         } else {
             val tagsStr = o.optString("tags")
-            if (tagsStr.isNotBlank()) tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            else emptyList()
+            if (tagsStr.isNotBlank()) {
+                tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    .take(BackupDataCaps.MAX_TAGS)
+            } else emptyList()
         }
         val parsedRating = o.optInt("rating", 0).coerceIn(0, 5)
         val altTitlesArr = o.optJSONArray("altTitles")
         val parsedAltTitles = if (altTitlesArr != null) {
-            (0 until altTitlesArr.length()).mapNotNull { i ->
+            (0 until minOf(altTitlesArr.length(), BackupDataCaps.MAX_ALT_TITLES)).mapNotNull { i ->
                 altTitlesArr.optString(i).trim().takeIf { it.isNotEmpty() }
             }.distinctBy { it.lowercase() }
         } else emptyList()
         val parsedSeasons = parseSeasons(o).seasons
+
         val rawId = o.optString("id").trim()
         val safeId = rawId.ifEmpty { UUID.randomUUID().toString() }
-        val safeTotalEp = o.optInt("totalEp", 1).coerceAtLeast(1)
-        val safeCurrentEp = o.optInt("currentEp", 0).coerceAtLeast(0)
+        val safeTotalEp = o.optInt("totalEp", 1)
+            .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER)
+        val safeCurrentEp = o.optInt("currentEp", 0)
+            .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER)
 
         return MediaItem(
             id = safeId,
@@ -1449,18 +1510,18 @@ class SerieeRepository(context: Context) {
             type = runCatching { MediaType.valueOf(o.optString("type")) }.getOrDefault(MediaType.Series),
             status = runCatching { WatchStatus.valueOf(o.optString("status")) }.getOrDefault(WatchStatus.Watching),
             poster = o.optString("poster"),
-            season = o.optInt("season", 1).coerceAtLeast(1),
+            season = o.optInt("season", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
             currentEp = safeCurrentEp,
             totalEp = safeTotalEp,
             pinned = o.optBoolean("pinned", false),
             streamUrl = o.optString("streamUrl"),
             videoPath = o.optString("videoPath"),
             videoUri = sanitizeVideoUriString(o.optString("videoUri")).orEmpty(),
-            releaseDate = if (rel > 0) rel else null,
+            releaseDate = saneTimestamp(rel, now, BackupDataCaps.MAX_FUTURE_DATE_MS),
             reminderEnabled = o.optBoolean("reminderEnabled", false),
             tags = parsedTags,
             rating = parsedRating,
-            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            updatedAt = saneTimestamp(o.optLong("updatedAt", now), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS) ?: now,
             seasons = parsedSeasons,
             description = o.optString("description"),
             source = o.optString("source"),
@@ -1469,21 +1530,37 @@ class SerieeRepository(context: Context) {
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
-            nextEpisode = o.optInt("nextEpisode", -1).takeIf { it > 0 },
-            nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1).takeIf { it > 0 },
-            nextAirAt = o.optLong("nextAirAt", -1L).takeIf { it > 0L },
-            lastAiredEpisode = o.optInt("lastAiredEpisode", -1).takeIf { it > 0 },
-            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1).takeIf { it > 0 },
-            lastAiredAt = o.optLong("lastAiredAt", -1L).takeIf { it > 0L },
-            airingCheckedAt = o.optLong("airingCheckedAt", 0L),
-            episodeRatings = parseIntMap(o.optJSONObject("episodeRatings")),
-            episodeNotes = parseStringMap(o.optJSONObject("episodeNotes")),
-            rewatchCount = o.optInt("rewatchCount", 0).coerceAtLeast(0),
-            lists = parseStringList(o.optJSONArray("lists")),
-            episodeDurationMin = o.optInt("episodeDurationMin", 0).coerceAtLeast(0),
+            nextEpisode = o.optInt("nextEpisode", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_EPISODE_NUMBER },
+            nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            nextAirAt = saneTimestamp(
+                o.optLong("nextAirAt", -1L), now, BackupDataCaps.MAX_FUTURE_DATE_MS
+            ),
+            lastAiredEpisode = o.optInt("lastAiredEpisode", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_EPISODE_NUMBER },
+            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            lastAiredAt = saneTimestamp(
+                o.optLong("lastAiredAt", -1L), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS
+            ),
+            airingCheckedAt = saneTimestamp(
+                o.optLong("airingCheckedAt", 0L), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS
+            ) ?: 0L,
+            episodeRatings = parseIntMap(
+                o.optJSONObject("episodeRatings"), BackupDataCaps.MAX_EPISODE_RATINGS
+            ),
+            episodeNotes = parseStringMap(
+                o.optJSONObject("episodeNotes"), BackupDataCaps.MAX_EPISODE_NOTES
+            ),
+            rewatchCount = o.optInt("rewatchCount", 0)
+                .coerceIn(0, BackupDataCaps.MAX_REWATCH_COUNT),
+            lists = parseStringList(o.optJSONArray("lists"), BackupDataCaps.MAX_LISTS),
+            episodeDurationMin = o.optInt("episodeDurationMin", 0)
+                .coerceIn(0, BackupDataCaps.MAX_EPISODE_DURATION_MIN),
             shareComment = o.optString("shareComment").take(52),
             notificationsMuted = o.optBoolean("notificationsMuted", false),
-            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"))
+            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS)
         )
     }
 
@@ -1500,15 +1577,20 @@ class SerieeRepository(context: Context) {
     private fun historyFromJson(o: JSONObject): WatchEvent? {
         val itemId = o.optString("itemId").trim()
         val watchedAt = o.optLong("watchedAt", 0L)
-        if (itemId.isEmpty() || watchedAt <= 0L) return null
+        // Future bound (issue #195): a giant watchedAt throws in
+        // Instant.ofEpochMilli downstream, and merely-future events would
+        // occupy the history cap ahead of real ones. Clock skew up to
+        // WatchHistoryRules.MAX_FUTURE_SKEW_MS stays welcome.
+        val latest = System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS
+        if (itemId.isEmpty() || watchedAt <= 0L || watchedAt > latest) return null
         return WatchEvent(
             itemId = itemId,
             title = o.optString("title"),
             type = runCatching { MediaType.valueOf(o.optString("type")) }
                 .getOrDefault(MediaType.Series),
-            season = o.optInt("season", 1).coerceAtLeast(0),
-            episode = o.optInt("episode", 1).coerceAtLeast(0),
-            count = o.optInt("count", 1).coerceAtLeast(1),
+            season = o.optInt("season", 1).coerceIn(0, BackupDataCaps.MAX_SEASON_NUMBER),
+            episode = o.optInt("episode", 1).coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
+            count = o.optInt("count", 1).coerceIn(1, BackupDataCaps.MAX_EVENT_COUNT),
             watchedAt = watchedAt
         )
     }
@@ -1560,6 +1642,13 @@ class SerieeRepository(context: Context) {
      * [ItemEntries.malformedSeasonEntries] instead of either item bucket.
      */
     private fun parseItemEntries(arr: JSONArray): ItemEntries {
+        // Refuse rather than truncate (issue #195): silently dropping
+        // titles past a cap would lose library data without a trace.
+        if (arr.length() > BackupDataCaps.MAX_ITEMS) {
+            throw BackupDataTooLargeException(
+                "Backup has ${arr.length()} items, over the ${BackupDataCaps.MAX_ITEMS} limit"
+            )
+        }
         val seenIds = HashSet<String>()
         val items = ArrayList<MediaItem>()
         var malformed = 0
@@ -1645,6 +1734,12 @@ class SerieeRepository(context: Context) {
             if (historyArr == null) {
                 emptyList()
             } else {
+                if (historyArr.length() > BackupDataCaps.MAX_HISTORY_EVENTS) {
+                    throw BackupDataTooLargeException(
+                        "Backup has ${historyArr.length()} history events, " +
+                            "over the ${BackupDataCaps.MAX_HISTORY_EVENTS} limit"
+                    )
+                }
                 (0 until historyArr.length()).mapNotNull { i ->
                     runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
                 }

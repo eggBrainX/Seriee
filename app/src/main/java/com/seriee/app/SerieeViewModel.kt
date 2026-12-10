@@ -38,6 +38,7 @@ import com.seriee.app.data.ImportPhase
 import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.BackupArchiveException
+import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.readPlainBackup
@@ -1817,6 +1818,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             throw error
                         } catch (error: BackupArchiveException) {
                             throw IllegalStateException(app.getString(R.string.error_read_backup), error)
+                        } catch (error: BackupDataTooLargeException) {
+                            throw IllegalStateException(
+                                app.getString(R.string.error_backup_too_large), error
+                            )
                         }
                     }
                     if (parsed.isFailure) stagingDir.deleteRecursively()

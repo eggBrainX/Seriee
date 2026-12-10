@@ -3,6 +3,7 @@ package com.seriee.app.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
@@ -62,7 +63,12 @@ fun escapeCsvField(raw: String): String {
 }
 
 private fun releaseYear(item: MediaItem): String =
-    item.releaseDate?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).year.toString() } ?: ""
+    // A crafted/corrupt releaseDate outside the Instant range degrades to
+    // a blank year instead of crashing the export (issue #195).
+    item.releaseDate?.let {
+        runCatching { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).year.toString() }
+            .getOrDefault("")
+    } ?: ""
 
 private fun csvRow(item: MediaItem): List<String> = listOf(
     item.title,
@@ -100,20 +106,32 @@ fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Resu
         items.size
     }
 
-/** Renders the collection CSV into the cache and opens the share sheet. */
+/**
+ * Renders the collection CSV into the cache and opens the share sheet.
+ * Guarded like the export path (issue #195): a write failure or a missing
+ * share target shows the failure toast instead of crashing.
+ */
 fun shareCollectionCsv(context: Context, items: List<MediaItem>) {
-    val file = ShareFiles.uniqueFile(
-        File(context.cacheDir, "shared"), "seriee-collection", "csv"
-    )
-    FileOutputStream(file).use { out ->
-        out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
+    runCatching {
+        val file = ShareFiles.uniqueFile(
+            File(context.cacheDir, "shared"), "seriee-collection", "csv"
+        )
+        FileOutputStream(file).use { out ->
+            out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.csv_share_text))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))
+    }.onFailure { error ->
+        Toast.makeText(
+            context,
+            context.getString(R.string.csv_export_failed, error.localizedMessage ?: ""),
+            Toast.LENGTH_LONG
+        ).show()
     }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/csv"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.csv_share_text))
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))
 }
