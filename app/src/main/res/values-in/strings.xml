@@ -528,6 +528,7 @@
     <string name="changelog_52">Cadangan otomatis harian ke folder pilihan Anda, perpustakaan aman tanpa perlu diingat-ingat</string>
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
+    <string name="changelog_55">Ekspor koleksi Anda sebagai spreadsheet CSV — satu baris per judul dengan tipe, status, progres, rating, tag, dan tahun rilis</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
@@ -866,6 +867,11 @@
     <string name="share_pdf_button">Bagikan PDF</string>
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
     <string name="pdf_export_failed">Ekspor PDF gagal: %1$s</string>
+    <string name="export_csv_desc">Simpan seluruh koleksi sebagai spreadsheet CSV (judul, tipe, status, progres, rating, tag, tahun) — praktis untuk pelacak lain.</string>
+    <string name="export_csv_button">Ekspor CSV</string>
+    <string name="share_csv_button">Bagikan CSV</string>
+    <string name="csv_export_success">CSV tersimpan: %1$d judul</string>
+    <string name="csv_export_failed">Ekspor CSV gagal: %1$s</string>
 
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
@@ -970,6 +976,7 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">Koleksi Seriee saya</string>
+    <string name="csv_share_text">Koleksi Seriee saya (CSV)</string>
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>
     <string name="app_lock_unavailable">Belum ada sidik jari, face unlock, atau PIN perangkat di HP ini</string>
