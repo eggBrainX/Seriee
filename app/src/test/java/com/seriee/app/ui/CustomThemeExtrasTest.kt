@@ -53,14 +53,32 @@ class CustomThemeExtrasTest {
 
     @Test
     fun `background image makes cards translucent`() {
+        // hasImage verifies the file exists, so the fixture must be real.
+        val image = java.io.File.createTempFile("seriee-bg", ".jpg")
+        try {
+            val flat = palette(CustomThemeExtras())
+            val withImage = palette(
+                CustomThemeExtras(
+                    imagePath = image.absolutePath, imageEnabled = true, surfaceOpacity = 0.5f
+                )
+            )
+
+            assertTrue(withImage.card.alpha < flat.card.alpha)
+            // Compose stores alpha in 10 bits, so 0.5 reads back as ~0.5005.
+            assertEquals(0.5f, withImage.card.alpha, 0.01f)
+        } finally {
+            image.delete()
+        }
+    }
+
+    @Test
+    fun `missing background image file does not change surfaces`() {
         val flat = palette(CustomThemeExtras())
-        val withImage = palette(
+        val missing = palette(
             CustomThemeExtras(imagePath = "/x/bg.jpg", imageEnabled = true, surfaceOpacity = 0.5f)
         )
 
-        assertTrue(withImage.card.alpha < flat.card.alpha)
-        // Compose stores alpha in 10 bits, so 0.5 reads back as ~0.5005.
-        assertEquals(0.5f, withImage.card.alpha, 0.01f)
+        assertEquals(flat.card, missing.card)
     }
 
     @Test
