@@ -184,6 +184,18 @@ dialog is generated from the `changelog_*` strings in
   device with no biometric hardware or no credential set still fails
   open, so nobody is trapped), and the home-screen widget's +1 button
   now refuses to change progress while the lock is on.
+- **Untrusted input is bounded everywhere it is parsed**: network
+  responses (metadata search, AniList list/sync, update check) are now
+  read through a 16 MiB cap enforced while reading — including the
+  gzip expansion `HttpURLConnection` performs transparently — and every
+  JSON payload from the network or from stored preferences (which Auto
+  Backup / device transfer can deliver) is depth-capped before the
+  recursive parser sees it, so a hostile or broken endpoint can no
+  longer exhaust memory or the stack. MAL import scanning is now a
+  linear index-based pass instead of DOTALL regexes (a file full of
+  unclosed `<anime>` tags no longer rescans quadratically), and exports
+  are capped at 20,000 entries.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
