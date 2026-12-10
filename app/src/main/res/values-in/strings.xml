@@ -529,6 +529,7 @@
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
     <string name="changelog_55">Ekspor koleksi Anda sebagai spreadsheet CSV — satu baris per judul dengan tipe, status, progres, rating, tag, dan tahun rilis</string>
+    <string name="changelog_56">Tombol pengatur target mingguan kini bergaya kaca pada tema Liquid</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
