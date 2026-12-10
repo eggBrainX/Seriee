@@ -311,6 +311,16 @@ dialog is generated from the `changelog_*` strings in
   completing one season of an unfinished show, returns the item to
   Watching — and a season whose total the source doesn't know yet is no
   longer born looking finished.
+- **Automatic backup can no longer write an empty backup**: the runner
+  used to fire at first composition, racing the asynchronous library
+  load — on a cold start it could export an empty (or salvaged-subset)
+  library and stamp the interval, locking out the real backup for a
+  full day or week. It now runs only after the library has loaded (and
+  is skipped, without stamping, while a load issue is present), keeps
+  only the newest 7 auto-backup files in the folder, deletes partial
+  files from failed writes, and surfaces a warning in the backup sheet
+  after repeated failures (e.g. a revoked folder permission) instead of
+  failing silently forever.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

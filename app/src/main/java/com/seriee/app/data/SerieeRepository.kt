@@ -925,6 +925,14 @@ class SerieeRepository(context: Context) {
         prefs.edit().putLong(KEY_LAST_AUTO_BACKUP_AT, value).apply()
     }
 
+    /** Consecutive auto-backup failures; reset on success or a new folder. */
+    fun loadAutoBackupFailureCount(): Int =
+        prefs.getInt(KEY_AUTO_BACKUP_FAILURES, 0).coerceAtLeast(0)
+
+    fun saveAutoBackupFailureCount(value: Int) {
+        prefs.edit().putInt(KEY_AUTO_BACKUP_FAILURES, value.coerceAtLeast(0)).apply()
+    }
+
     // F3: AniList OAuth access token (stored with the other API secrets).
     fun loadAniListToken(): String = secretPrefs.safeGetString(KEY_ANILIST_TOKEN, "") ?: ""
     fun saveAniListToken(token: String) {
@@ -1460,6 +1468,7 @@ class SerieeRepository(context: Context) {
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
+        const val KEY_AUTO_BACKUP_FAILURES = "auto_backup_failure_count"
         const val KEY_THEME = "seriee_theme"
         const val KEY_THEME_MODE = "seriee_theme_mode"
         const val KEY_THEME_STYLE = "seriee_theme_style"
