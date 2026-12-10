@@ -297,6 +297,12 @@ dialog is generated from the `changelog_*` strings in
   so the add button could stay hidden on Progress (or appear where it
   shouldn't) until the next swipe. When scrolling stops, the tab now
   resyncs to the page the pager actually settled on.
+- **Damaged-library recovery now sticks**: restoring a backup clears the
+  preserved damaged copy and its warning banner instead of leaving the
+  old payload restorable over the restored library, and discarding the
+  preserved copy also repairs the stored library — previously the next
+  save re-preserved the still-damaged stored data and the banner came
+  back despite the confirmed discard.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

@@ -341,10 +341,31 @@ class SerieeRepository(context: Context) {
             .distinctBy { it.id }
     }
 
-    /** Removes the quarantined payload (successful restore or confirmed discard). */
+    /**
+     * Removes the quarantined payload (successful restore or confirmed
+     * discard) and clears the load issue, so the recovery banner cannot
+     * come back from the slot or let the old payload be merged over a
+     * restored library (#155).
+     *
+     * Room is authoritative once the one-time legacy import ran, so
+     * removing the slot is enough: later writes only touch Room rows and
+     * never re-quarantine the stored library. A wrong-typed legacy value
+     * that has not been imported yet is removed too, because there is
+     * nothing readable to keep and a later import would re-flag it as an
+     * unrecoverable issue. Only call this once the user has resolved the
+     * issue (restore succeeded, or discard was confirmed).
+     */
     fun discardQuarantinedData() {
-        prefs.edit().remove(KEY_DATA_CORRUPT).apply()
-        noteStoredIssue(null)
+        synchronized(writeLock) {
+            val editor = prefs.edit().remove(KEY_DATA_CORRUPT)
+            when (readDataRaw()) {
+                is RawData.Text -> Unit
+                RawData.WrongType -> editor.remove(KEY_DATA)
+                RawData.Missing -> Unit
+            }
+            editor.apply()
+            ws.loadIssue = null
+        }
     }
 
     /** Synchronous save. Supersedes any queued async snapshot. */
