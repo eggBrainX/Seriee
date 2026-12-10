@@ -378,4 +378,252 @@ class ImportMergeTest {
         assertEquals(1, row.currentEp)
         assertEquals(listOf(Season(1, 0, 1)), row.seasons)
     }
+
+    // ------------------------------------------- per-season title matching
+
+    @Test
+    fun `per-season entry matches the base-title item that tracks that season`() {
+        // Issue #159: AniList lists "X Season 2" while the local
+        // multi-season item is titled "X". The entry must merge into the
+        // local item's season 2 instead of becoming a duplicate.
+        val local = item(
+            "local-x", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 15, totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-2", title = "X Season 2", sourceId = "2",
+            season = 2, currentEp = 10, totalEp = 24,
+            status = WatchStatus.Watching
+        )
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(0, result.added)
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 10, 24)), row.seasons)
+        assertEquals(22, row.currentEp)
+    }
+
+    @Test
+    fun `season entries for the same local item accumulate instead of skipping`() {
+        val local = item(
+            "local-x", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 13, totalEp = 36,
+            seasons = listOf(Season(1, 10, 12), Season(2, 3, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = listOf(
+            item("anilist-1", title = "X", sourceId = "1", season = 1,
+                currentEp = 12, totalEp = 12, status = WatchStatus.Completed),
+            item("anilist-2", title = "X Season 2", sourceId = "2", season = 2,
+                currentEp = 10, totalEp = 24, status = WatchStatus.Watching)
+        )
+        val (merged, result) = ImportMapper.merge(imported, listOf(local))
+        val row = merged.single()
+
+        assertEquals(0, result.added)
+        assertEquals(2, result.updated)
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 10, 24)), row.seasons)
+        assertEquals(22, row.currentEp)
+        // Season 2 is unfinished, so the Completed season-1 entry must not
+        // complete the whole item (issue #160).
+        assertEquals(WatchStatus.Watching, row.status)
+    }
+
+    @Test
+    fun `per-season title variants all match the base title`() {
+        val titles = listOf("X 2nd Season", "X Season II", "X Part 2", "X S2", "X: Season 2")
+        titles.forEach { title ->
+            val local = item(
+                "local-x", title = "X", source = "", sourceId = "",
+                season = 2, currentEp = 15, totalEp = 36,
+                seasons = listOf(Season(1, 12, 12), Season(2, 3, 24)),
+                status = WatchStatus.Watching
+            )
+            val imported = item(
+                "anilist-2", title = title, sourceId = "2",
+                season = 2, currentEp = 10, totalEp = 24,
+                status = WatchStatus.Watching
+            )
+            val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+            assertEquals("title: $title", 0, result.added)
+            assertEquals("title: $title", 10, merged.single().seasons[1].currentEp)
+        }
+    }
+
+    @Test
+    fun `ambiguous base title does not match`() {
+        // The #141 guard still applies to the base-title fallback.
+        val seasons = listOf(Season(1, 12, 12), Season(2, 3, 24))
+        val first = item("local-a", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 15, totalEp = 36, seasons = seasons)
+        val second = item("local-b", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 15, totalEp = 36, seasons = seasons)
+        val imported = item("anilist-2", title = "X Season 2", sourceId = "",
+            season = 2, currentEp = 10, totalEp = 24)
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(first, second))
+
+        assertEquals(1, result.added)
+        assertEquals(3, merged.size)
+        assertEquals(3, merged.first { it.id == "local-a" }.seasons[1].currentEp)
+        assertEquals(3, merged.first { it.id == "local-b" }.seasons[1].currentEp)
+    }
+
+    @Test
+    fun `base title does not match when the local item does not track that season`() {
+        val local = item(
+            "local-x", title = "X", source = "", sourceId = "",
+            season = 1, currentEp = 12, totalEp = 12,
+            seasons = listOf(Season(1, 12, 12))
+        )
+        val imported = item(
+            "anilist-2", title = "X Season 2", sourceId = "2",
+            season = 2, currentEp = 10, totalEp = 24
+        )
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+
+        assertEquals(1, result.added)
+        assertEquals(2, merged.size)
+    }
+
+    // ------------------------------------------------- status reconciliation
+
+    @Test
+    fun `completed item demotes to watching when the merge grows the total`() {
+        val local = item(
+            "anilist-1", season = 1, currentEp = 12, totalEp = 12,
+            seasons = listOf(Season(1, 12, 12)),
+            status = WatchStatus.Completed
+        )
+        val imported = item(
+            "anilist-1", season = 1, currentEp = 12, totalEp = 24,
+            status = WatchStatus.Watching
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 24)), row.seasons)
+        assertEquals(WatchStatus.Watching, row.status)
+    }
+
+    @Test
+    fun `completed season entry does not complete an item with unfinished seasons`() {
+        val local = item(
+            "anilist-1", season = 2, currentEp = 15, totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", season = 1, currentEp = 12, totalEp = 12,
+            status = WatchStatus.Completed
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+
+        assertEquals(WatchStatus.Watching, merged.single().status)
+    }
+
+    @Test
+    fun `completed entry completes the item when every season is finished`() {
+        val local = item(
+            "anilist-1", season = 2, currentEp = 35, totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 23, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", season = 2, currentEp = 24, totalEp = 24,
+            status = WatchStatus.Completed
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(36, row.currentEp)
+        assertEquals(WatchStatus.Completed, row.status)
+    }
+
+    @Test
+    fun `season added from an in-progress entry with unknown total is not born finished`() {
+        // Issue #160: AniList reports no total, so the mapped entry arrives
+        // as 5/5. The new season must stay open-ended.
+        val local = item(
+            "anilist-1", season = 1, currentEp = 12, totalEp = 12,
+            seasons = listOf(Season(1, 12, 12)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", season = 2, currentEp = 5, totalEp = 5,
+            status = WatchStatus.Watching
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 5, 6)), row.seasons)
+        assertTrue(EpisodeProgressRules.canIncrement(row))
+        assertEquals(WatchStatus.Watching, row.status)
+    }
+
+    @Test
+    fun `completed re-import settles the unknown-total placeholder`() {
+        val local = item(
+            "anilist-1", season = 2, currentEp = 17, totalEp = 18,
+            seasons = listOf(Season(1, 12, 12), Season(2, 5, 6)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", season = 2, currentEp = 5, totalEp = 5,
+            status = WatchStatus.Completed
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 5, 5)), row.seasons)
+        assertEquals(17, row.totalEp)
+        assertEquals(WatchStatus.Completed, row.status)
+    }
+
+    @Test
+    fun `completed re-import settles the flat unknown-total placeholder`() {
+        val local = item(
+            "anilist-1", season = 1, currentEp = 5, totalEp = 6,
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", season = 1, currentEp = 5, totalEp = 5,
+            status = WatchStatus.Completed
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(5, row.totalEp)
+        assertEquals(WatchStatus.Completed, row.status)
+    }
+
+    @Test
+    fun `unknown total maps open-ended unless completed`() {
+        val watching = ImportMapper.fromAniList(
+            listOf(
+                AniListEntry(
+                    id = 7L, title = "Airing Show", format = "TV",
+                    totalEpisodes = 0, progress = 5, score10 = 0.0,
+                    status = "CURRENT", poster = "", genres = emptyList(),
+                    description = "", notes = ""
+                )
+            )
+        ).single()
+        assertEquals(5, watching.currentEp)
+        assertEquals(6, watching.totalEp)
+
+        val completed = ImportMapper.fromMal(
+            listOf(
+                MalEntry(
+                    id = "7", title = "Finished Show", type = "TV",
+                    totalEpisodes = 0, watchedEpisodes = 5, score = 0,
+                    status = "Completed", image = "", tags = emptyList(),
+                    comments = ""
+                )
+            )
+        ).single()
+        assertEquals(5, completed.currentEp)
+        assertEquals(5, completed.totalEp)
+    }
 }
