@@ -1218,7 +1218,10 @@ class SerieeRepository(context: Context) {
                 Season(
                     number = sj.optInt("number", 1),
                     currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
+                    // Decoder repair (pre-existing): stored/restored totals
+                    // keep at least one episode, unlike in-memory zero-total
+                    // seasons that normalizeSeasons deliberately preserves.
+                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
                     episodes = episodes
                 )
             )

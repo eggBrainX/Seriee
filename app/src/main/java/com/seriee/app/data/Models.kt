@@ -184,7 +184,9 @@ data class Season(
  * left for progress code to interpret by list position. Merging keeps the
  * furthest progress and largest total, and unions episode files. Season and
  * episode numbers are coerced to the positive range the rest of the app
- * assumes; negative progress is clamped and totals keep at least one episode.
+ * assumes; negative progress/totals are clamped to zero. A zero total is
+ * preserved: in-memory it marks a season with nothing to advance into, and
+ * the JSON decoder applies its own at-least-one repair before this runs.
  */
 internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
     seasons
@@ -195,7 +197,7 @@ internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
             Season(
                 number = number,
                 currentEp = duplicates.maxOf { it.currentEp }.coerceAtLeast(0),
-                totalEp = duplicates.maxOf { it.totalEp }.coerceAtLeast(1),
+                totalEp = duplicates.maxOf { it.totalEp }.coerceAtLeast(0),
                 episodes = duplicates
                     .flatMap { it.episodes }
                     .map { it.copy(number = it.number.coerceAtLeast(1)) }
