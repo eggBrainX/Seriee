@@ -1,6 +1,5 @@
 package com.seriee.app.data
 
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -33,8 +32,8 @@ object UpdateChecker {
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.setRequestProperty("User-Agent", "Seriee-Android")
         if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-        val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val root = JSONObject(text)
+        val text = conn.inputStream.use { it.readBoundedText() }
+        val root = parseUntrustedJsonObject(text)
         val tag = root.optString("tag_name").trim()
         if (tag.isBlank()) return null
         var apk: String? = null
