@@ -215,6 +215,16 @@ dialog is generated from the `changelog_*` strings in
   Feel page already did. In landscape, split-screen or at large font
   sizes the bottom rows (app lock, haptics) used to be cut off below
   the dialog with no way to reach them.
+- **Narrow screens no longer squeeze rating stars, detail pills, or the
+  top bar**: the season-rating row stacks its label above the stars with
+  the rating word underneath, the episode editor does the same, and the
+  star bar itself drops its word label below (then closes its gaps, then
+  wraps) instead of shrinking the fifth star's 48dp touch target. The
+  detail header's Alarm/Share pills now cap at 180dp but shrink to the
+  title column with ellipsized labels, and the top bar tightens its
+  padding/gaps and ellipsizes the wordmark at narrow widths (e.g. 125%
+  display size) so the action buttons never clip.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
