@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -162,9 +161,13 @@ object CyberState {
     var active by mutableStateOf(false)
 }
 
-/** Text/icon colour on a neon fill: near-black unless the neon is genuinely dark. */
+/**
+ * Text/icon colour on a neon fill: void-black or white, whichever actually
+ * wins by computed contrast (near-black keeps the terminal look on bright
+ * neon; white takes over only for genuinely dark fills).
+ */
 fun cyberContrastOn(background: Color): Color =
-    if (background.luminance() > 0.2f) Color(0xFF03060C) else Color.White
+    contrastOnAll(listOf(background), listOf(CyberColors.Void, Color.White))
 
 /** Neon darkened into printing ink so it keeps 3:1 against the pale blueprint canvas. */
 fun cyberInk(neon: Color): Color = lerp(neon, Color.Black, 0.52f)
@@ -283,90 +286,57 @@ fun cyberTypography(accent: Color, glow: Boolean): Typography {
 
 // ------------------------------------------------------------ material scheme
 
-/** Material 3 scheme so stock components (switches, sliders, fields, dialogs) turn neon, never purple. */
+/**
+ * Material 3 scheme so stock components (switches, sliders, fields, dialogs)
+ * turn neon, never purple. Dual-use tokens take AA foreground variants of the
+ * neon (the raw neon stays the fill in containers and custom UI);
+ * `inversePrimary` is adjusted against the inverse surface — raw neon over
+ * the pale Ink inverse surface managed only 1.06-3.13:1.
+ */
 internal fun cyberColorScheme(p: SeriePalette): ColorScheme {
-    val onDanger = cyberContrastOn(p.danger)
     val container = p.accent.copy(alpha = 0.18f).compositeOver(p.bg)
     val outline = p.accent.copy(alpha = if (p.isLight) 0.75f else 0.50f).compositeOver(p.bg)
-    return if (p.isLight) {
-        lightColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = container,
-            onPrimaryContainer = p.text,
-            secondary = cyberPair(p),
-            onSecondary = cyberContrastOn(cyberPair(p)),
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = cyberContrastOn(p.info),
-            tertiaryContainer = p.info.copy(alpha = 0.16f).compositeOver(p.bg),
-            onTertiaryContainer = p.text,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.surface,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = outline,
-            outlineVariant = p.border,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger.copy(alpha = 0.16f).compositeOver(p.bg),
-            onErrorContainer = p.danger,
-            inverseSurface = CyberColors.Void,
-            inverseOnSurface = CyberColors.Ink,
-            inversePrimary = CyberColors.accent,
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.chip,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    } else {
-        darkColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = container,
-            onPrimaryContainer = p.text,
-            secondary = cyberPair(p),
-            onSecondary = cyberContrastOn(cyberPair(p)),
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = cyberContrastOn(p.info),
-            tertiaryContainer = p.info.copy(alpha = 0.20f).compositeOver(p.bg),
-            onTertiaryContainer = p.text,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.surface,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = outline,
-            outlineVariant = p.border,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger.copy(alpha = 0.20f).compositeOver(p.bg),
-            onErrorContainer = p.danger,
-            inverseSurface = CyberColors.Ink,
-            inverseOnSurface = CyberColors.Void,
-            inversePrimary = CyberColors.accent,
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    }
+    val inverseSurface = if (p.isLight) CyberColors.Void else CyberColors.Ink
+    val pairForeground = accessibleForeground(cyberPair(p), p.foregroundBackgrounds())
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.accentForeground,
+        onPrimary = cyberContrastOn(p.accentForeground),
+        primaryContainer = container,
+        onPrimaryContainer = p.text,
+        secondary = pairForeground,
+        onSecondary = cyberContrastOn(pairForeground),
+        secondaryContainer = p.chip,
+        onSecondaryContainer = p.text,
+        tertiary = p.infoForeground,
+        onTertiary = cyberContrastOn(p.infoForeground),
+        tertiaryContainer = p.info.copy(alpha = 0.18f).compositeOver(p.bg),
+        onTertiaryContainer = p.text,
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.surface,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = Color.Transparent,
+        outline = outline,
+        outlineVariant = p.border,
+        error = p.dangerForeground,
+        onError = cyberContrastOn(p.dangerForeground),
+        errorContainer = p.danger.copy(alpha = if (p.isLight) 0.16f else 0.20f).compositeOver(p.bg),
+        onErrorContainer = p.dangerForeground,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = if (p.isLight) CyberColors.Ink else CyberColors.Void,
+        inversePrimary = accessibleForeground(CyberColors.accent, listOf(inverseSurface)),
+        scrim = Color.Black,
+        surfaceBright = p.elevated,
+        surfaceDim = if (p.isLight) p.chip else p.bg,
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 // -------------------------------------------------------------------- panel

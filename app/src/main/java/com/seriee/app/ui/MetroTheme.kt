@@ -261,88 +261,56 @@ val MetroLabelStyle = TextStyle(
 
 // ---------------------------------------------------------- material scheme
 
-/** Material 3 scheme for stock components inside the Metro style. */
+/**
+ * Material 3 scheme for stock components inside the Metro style.
+ *
+ * The twenty Metro accents stay bright as fills (palette + containers), but
+ * Material's dual-use tokens take the AA foreground variant: Lime/Yellow/
+ * Amber as text on white managed only ~1.7-2.1:1, Crimson on black 2.56:1.
+ * `inversePrimary` is likewise adjusted against the inverse surface it sits
+ * on, instead of reusing the raw accent.
+ */
 internal fun metroColorScheme(p: SeriePalette): ColorScheme {
-    val onDanger = Color.White
-    return if (p.isLight) {
-        lightColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = p.accent,
-            onPrimaryContainer = p.onAccent,
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = Color.White,
-            tertiaryContainer = p.info,
-            onTertiaryContainer = Color.White,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.bg,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = p.muted,
-            outlineVariant = p.chip,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger,
-            onErrorContainer = onDanger,
-            inverseSurface = Color.Black,
-            inverseOnSurface = Color.White,
-            inversePrimary = p.accent,
-            scrim = Color.Black,
-            surfaceBright = p.bg,
-            surfaceDim = p.surface,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    } else {
-        darkColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = p.accent,
-            onPrimaryContainer = p.onAccent,
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = Color.White,
-            tertiaryContainer = p.info,
-            onTertiaryContainer = Color.White,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.bg,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = p.muted,
-            outlineVariant = p.chip,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger,
-            onErrorContainer = onDanger,
-            inverseSurface = Color.White,
-            inverseOnSurface = Color.Black,
-            inversePrimary = p.accent,
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    }
+    val inverseSurface = if (p.isLight) Color.Black else Color.White
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.accentForeground,
+        onPrimary = contrastOn(p.accentForeground),
+        primaryContainer = p.accent,
+        onPrimaryContainer = p.onAccent,
+        secondary = p.accentForeground,
+        onSecondary = contrastOn(p.accentForeground),
+        secondaryContainer = p.chip,
+        onSecondaryContainer = p.text,
+        tertiary = p.infoForeground,
+        onTertiary = contrastOn(p.infoForeground),
+        tertiaryContainer = p.info,
+        onTertiaryContainer = contrastOn(p.info),
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.bg,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = Color.Transparent,
+        outline = p.muted,
+        outlineVariant = p.chip,
+        error = p.dangerForeground,
+        onError = contrastOn(p.dangerForeground),
+        errorContainer = p.danger,
+        onErrorContainer = contrastOn(p.danger),
+        inverseSurface = inverseSurface,
+        inverseOnSurface = contrastOn(inverseSurface),
+        inversePrimary = accessibleForeground(p.accent, listOf(inverseSurface)),
+        scrim = Color.Black,
+        surfaceBright = p.bg,
+        surfaceDim = p.surface,
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 // -------------------------------------------------------------------- motion

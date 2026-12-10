@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -60,9 +61,15 @@ object SerieColors {
 /**
  * Resolved design tokens for the active theme.
  *
- * [accent] mirrors [primary] for every built-in style so the wordmark, badges,
- * selection tints and gradients stay in sync. It only diverges for
- * [AppThemeStyle.Custom], where the user picks their own accent.
+ * [accent] mirrors [primary] for most built-in styles so the wordmark, badges,
+ * selection tints and gradients stay in sync. They diverge where a style needs
+ * two fills (Liquid, Neo-Brutalism, Custom).
+ *
+ * Fill and foreground are separate tokens on purpose: [primary] / [accent] and
+ * the signal colours stay as bright as the style wants them for fills, while
+ * the derived `*Foreground` tokens are the same hues adjusted until they clear
+ * WCAG AA (4.5:1) as text/icons on this palette's backgrounds and surfaces.
+ * [onPrimary] / [onAccent] are the text colours for the two fills.
  */
 @Immutable
 data class SeriePalette(
@@ -75,8 +82,6 @@ data class SeriePalette(
     val primary: Color,
     val accent: Color,
     val accentSoft: Color,
-    /** Text/icon colour that stays readable on [accent] and [primary]. */
-    val onAccent: Color,
     val text: Color,
     val muted: Color,
     val success: Color,
@@ -113,7 +118,68 @@ data class SeriePalette(
      * this so they switch off together with the translucent surfaces.
      */
     val reduceTransparency: Boolean = false
-)
+) {
+    /** Text/icon colour readable on the [primary] fill (WCAG AA). */
+    val onPrimary: Color get() = fillTextOn(primary)
+
+    /** Text/icon colour readable on the [accent] fill (WCAG AA). */
+    val onAccent: Color get() = fillTextOn(accent)
+
+    /** Single text colour for a primary-to-accent gradient fill. */
+    val onPrimaryAccent: Color
+        get() = contrastOnAll(listOf(primary, accent), fillTextCandidates())
+
+    /**
+     * Gradient stops adjusted just enough that [onPrimaryAccent] clears AA on
+     * both ends. Solid fills keep using [primary] / [accent] unchanged.
+     */
+    val primaryGradientFill: Color get() = accessibleForeground(primary, listOf(onPrimaryAccent))
+    val accentGradientFill: Color get() = accessibleForeground(accent, listOf(onPrimaryAccent))
+
+    // Foreground (text/icon) variants of the fill hues, AA on palette surfaces.
+    val primaryForeground: Color get() = accessibleForeground(primary, foregroundBackgrounds())
+    val accentForeground: Color get() = accessibleForeground(accent, foregroundBackgrounds())
+    val successForeground: Color get() = accessibleForeground(success, foregroundBackgrounds())
+    val warningForeground: Color get() = accessibleForeground(warning, foregroundBackgrounds())
+    val dangerForeground: Color get() = accessibleForeground(danger, foregroundBackgrounds())
+    val infoForeground: Color get() = accessibleForeground(info, foregroundBackgrounds())
+    val reminderForeground: Color get() = accessibleForeground(reminder, foregroundBackgrounds())
+    val starForeground: Color get() = accessibleForeground(star, foregroundBackgrounds())
+
+    private fun fillTextCandidates(): List<Color> = when {
+        isCyber -> listOf(CyberColors.Void, Color.White)
+        else -> listOf(Color.Black, Color.White)
+    }
+
+    private fun fillTextOn(fill: Color): Color = contrastOnAll(listOf(fill), fillTextCandidates())
+
+    /**
+     * Every opaque background text can sit on in this palette: the gradient
+     * stops (or [bg]) plus each surface composited over those stops, so
+     * translucent glass surfaces are judged by what actually shows through.
+     */
+    internal fun foregroundBackgrounds(): List<Color> {
+        val stops = gradient?.takeIf { it.isNotEmpty() } ?: listOf(bg)
+        // A translucent chip over a bright gradient stop cannot share one AA
+        // foreground colour with the dark stop; including it would wash every
+        // foreground token out to a maximin compromise. Opaque chips (and
+        // chips without a gradient behind them) are included as usual.
+        val surfaces = listOf(card, surface, elevated) +
+            if (gradient == null || chip.alpha >= 0.999f) listOf(chip) else emptyList()
+        return (stops + surfaces.flatMap { surfaceColor ->
+            stops.map { stop -> surfaceColor.compositeOver(stop) }
+        }).map { it.copy(alpha = 1f) }.distinct()
+    }
+
+    /** AA foreground variant of [color] for text/icons on a tint of itself. */
+    internal fun foregroundOnTint(color: Color, alpha: Float): Color =
+        accessibleForeground(
+            color,
+            foregroundBackgrounds().map { background ->
+                color.copy(alpha = alpha).compositeOver(background)
+            }
+        )
+}
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
 @Immutable
@@ -171,11 +237,6 @@ private fun basePalette(
     primary = primary,
     accent = accent,
     accentSoft = accent.copy(alpha = if (isNeoBrutalist) 1f else 0.16f),
-    onAccent = when {
-        isNeoBrutalist -> neoContrastOn(accent)
-        isCyber -> cyberContrastOn(accent)
-        else -> contrastOn(accent)
-    },
     text = text,
     muted = muted,
     success = success,
@@ -226,7 +287,7 @@ private val ClassicLight = basePalette(
     primary = Color(0xFF2563EB),
     accent = Color(0xFF2563EB),
     text = Color(0xFF0F172A),
-    muted = Color(0xFF64748B),
+    muted = Color(0xFF52627A),
     success = Color(0xFF059669),
     warning = Color(0xFFD97706),
     danger = Color(0xFFDC2626),
@@ -367,12 +428,12 @@ private val LiquidLight = basePalette(
     accent = Color(0xFF0284C7),
     text = Color(0xFF0A1220),
     muted = Color(0xFF3A4763),
-    success = Color(0xFF10B981),
-    warning = Color(0xFFF59E0B),
-    danger = Color(0xFFFF3B30),
-    info = Color(0xFF0284C7),
-    reminder = Color(0xFFFF6B00),
-    star = Color(0xFFF59E0B),
+    success = Color(0xFF047857),
+    warning = Color(0xFF92400E),
+    danger = Color(0xFFB91C1C),
+    info = Color(0xFF0369A1),
+    reminder = Color(0xFFC2410C),
+    star = Color(0xFF92400E),
     isLight = true,
     gradient = listOf(Color(0xFFD9E9FC), Color(0xFFE6E1FB), Color(0xFFFCE7F1)),
     isGlass = true,
@@ -407,7 +468,8 @@ private val NeoBrutalistDark: SeriePalette get() = basePalette(
     surface = NeoBrutalistColors.DarkSurface,
     elevated = NeoBrutalistColors.DarkElevated,
     chip = NeoBrutalistColors.DarkElevated,
-    border = NeoBrutalistColors.Black,
+    // Cream, not black: the hard outline must stay visible on dark surfaces.
+    border = NeoBrutalistColors.Cream,
     primary = NeoBrutalistColors.Yellow,
     accent = NeoBrutalistColors.Secondary,
     text = NeoBrutalistColors.Cream,
@@ -569,14 +631,6 @@ fun SeriePalette.popupContainerColor(): Color = when {
     else -> surface
 }
 
-/** WCAG relative-contrast text colour for a filled surface. */
-fun contrastOn(background: Color): Color =
-    if (background.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
-
-/** Neo-Brutalist contrast: pure black on all bright & pastel pop surfaces. */
-fun neoContrastOn(background: Color): Color =
-    if (background.luminance() > 0.25f) NeoBrutalistColors.Black else Color.White
-
 /** WCAG contrast ratio between two opaque colours (1..21). */
 fun contrastRatio(a: Color, b: Color): Float {
     val la = a.luminance()
@@ -584,6 +638,90 @@ fun contrastRatio(a: Color, b: Color): Float {
     val lighter = maxOf(la, lb)
     val darker = minOf(la, lb)
     return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+/**
+ * The candidate with the best worst-case contrast across [backgrounds].
+ * Picking by computed ratio (not a luminance threshold) is what keeps
+ * mid-luminance fills readable: the black/white crossover sits near
+ * luminance 0.18, far below the old 0.55 threshold that put white text on
+ * bright cyan/lime/amber fills at ~2:1. Pure black vs white also guarantees
+ * at least ~4.58:1 on any single fill.
+ */
+internal fun contrastOnAll(backgrounds: List<Color>, candidates: List<Color>): Color =
+    candidates.maxByOrNull { candidate ->
+        backgrounds.minOfOrNull { background -> contrastRatio(candidate, background) } ?: 0f
+    } ?: Color.White
+
+/** WCAG AA text colour for a filled surface: black or white, whichever wins. */
+fun contrastOn(background: Color): Color =
+    contrastOnAll(listOf(background), listOf(Color.Black, Color.White))
+
+/** Neo-Brutalist contrast: black on the bright pop fills, white only if it wins. */
+fun neoContrastOn(background: Color): Color = contrastOn(background)
+
+/**
+ * [color] adjusted toward black or white by the smallest amount that clears
+ * [minRatio] against every background in [backgrounds] — the foreground
+ * variant of a fill hue. Returns [color] unchanged when it already passes.
+ * When no adjustment can pass everywhere (backgrounds spanning near-black to
+ * near-white, e.g. an extreme custom gradient), returns the adjustment with
+ * the best worst-case ratio instead of pretending otherwise.
+ */
+internal fun accessibleForeground(
+    color: Color,
+    backgrounds: List<Color>,
+    minRatio: Float = 4.5f
+): Color {
+    val opaqueColor = color.copy(alpha = 1f)
+    val opaqueBackgrounds = backgrounds.map { it.copy(alpha = 1f) }
+    if (opaqueBackgrounds.isEmpty()) return opaqueColor
+
+    fun worstRatio(candidate: Color): Float =
+        opaqueBackgrounds.minOf { background -> contrastRatio(candidate, background) }
+
+    if (worstRatio(opaqueColor) >= minRatio) return opaqueColor
+
+    // Binary-search the smallest blend toward each endpoint that passes.
+    fun search(endpoint: Color): Pair<Float, Color>? {
+        if (worstRatio(endpoint) < minRatio) return null
+        var low = 0f
+        var high = 1f
+        repeat(24) {
+            val mid = (low + high) / 2f
+            if (worstRatio(lerp(opaqueColor, endpoint, mid)) >= minRatio) {
+                high = mid
+            } else {
+                low = mid
+            }
+        }
+        return high to lerp(opaqueColor, endpoint, high)
+    }
+
+    val darkened = search(Color.Black)
+    val lightened = search(Color.White)
+    return when {
+        darkened != null && lightened != null ->
+            if (darkened.first <= lightened.first) darkened.second else lightened.second
+        darkened != null -> darkened.second
+        lightened != null -> lightened.second
+        else -> {
+            // Impossible span: keep the best worst-case adjustment.
+            var best = opaqueColor
+            var bestRatio = worstRatio(opaqueColor)
+            for (endpoint in listOf(Color.Black, Color.White)) {
+                for (step in 1..100) {
+                    val candidate = lerp(opaqueColor, endpoint, step / 100f)
+                    val ratio = worstRatio(candidate)
+                    if (ratio > bestRatio) {
+                        best = candidate
+                        bestRatio = ratio
+                    }
+                }
+            }
+            best
+        }
+    }
 }
 
 /** Minimum 3:1 keeps accents readable as UI colours. */
@@ -631,31 +769,58 @@ internal fun applyCustomExtras(base: SeriePalette, x: CustomThemeExtras): SerieP
 private fun baseCustomPalette(custom: CustomThemeColors): SeriePalette {
     val bg = custom.backgroundStart
     val accent = custom.accent
-    val light = bg.luminance() > 0.5f
     val gradient = if (custom.gradient) listOf(bg, custom.backgroundEnd) else null
+    val stops = gradient ?: listOf(bg)
+
+    // Classify by which text treatment actually reads better across BOTH
+    // gradient stops, not by a luminance threshold on the first stop: a
+    // saturated mid-luminance background (#22C55E, #F59E0B) has low luminance
+    // yet needs dark text (white manages only ~2:1 there, black ~9:1).
+    val darkText = Color(0xFF0F172A)
+    val lightText = Color(0xFFF2F6FC)
+    fun worstRatio(candidate: Color, backgrounds: List<Color>): Float =
+        backgrounds.minOf { background -> contrastRatio(candidate, background) }
+    val light = worstRatio(darkText, stops) >= worstRatio(lightText, stops)
+
+    // Every background text can sit on: both stops, plus each surface
+    // composited over both stops (glass surfaces let the gradient through).
+    fun effectiveBackgrounds(surfaces: List<Color>): List<Color> =
+        (stops + surfaces.flatMap { surfaceColor ->
+            stops.map { stop -> surfaceColor.compositeOver(stop) }
+        }).map { it.copy(alpha = 1f) }.distinct()
 
     // High contrast borrows the Neo-Brutalist tokens, keeping the user's
     // accent and background so it still feels like their own theme.
     if (custom.highContrast) {
         val neo = if (light) NeoBrutalistLight else NeoBrutalistDark
+        val card = if (light) NeoBrutalistColors.PureWhite else NeoBrutalistColors.DarkSurface
+        val elevated = if (light) NeoBrutalistColors.OffWhite else NeoBrutalistColors.DarkElevated
+        val backgrounds = effectiveBackgrounds(listOf(card, elevated))
+        val text = accessibleForeground(
+            contrastOnAll(backgrounds, listOf(NeoBrutalistColors.Black, NeoBrutalistColors.Cream)),
+            backgrounds
+        )
+        val muted = accessibleForeground(
+            if (light) NeoBrutalistColors.LightMuted else NeoBrutalistColors.DarkMuted,
+            backgrounds
+        )
         return neo.copy(
             bg = bg,
-            card = if (light) NeoBrutalistColors.PureWhite else NeoBrutalistColors.DarkSurface,
-            surface = if (light) NeoBrutalistColors.PureWhite else NeoBrutalistColors.DarkSurface,
-            elevated = if (light) NeoBrutalistColors.OffWhite else NeoBrutalistColors.DarkElevated,
-            chip = if (light) NeoBrutalistColors.OffWhite else NeoBrutalistColors.DarkElevated,
+            card = card,
+            surface = card,
+            elevated = elevated,
+            chip = elevated,
+            // Cream outline on the dark treatment, black on the light one.
+            border = if (light) NeoBrutalistColors.Black else NeoBrutalistColors.Cream,
             primary = accent,
             accent = accent,
             accentSoft = accent,
-            onAccent = neoContrastOn(accent),
-            text = if (light) NeoBrutalistColors.Black else NeoBrutalistColors.Cream,
-            muted = if (light) NeoBrutalistColors.LightMuted else NeoBrutalistColors.DarkMuted,
+            text = text,
+            muted = muted,
             gradient = gradient
         )
     }
 
-    val text = if (light) Color(0xFF0F172A) else Color(0xFFF2F6FC)
-    val muted = if (light) Color(0xFF52627A) else Color(0xFF94A3B8)
     // Composite white over the base colour for opaque solid surfaces.
     fun solid(alpha: Float): Color = Color.White.copy(alpha = alpha).compositeOver(bg)
     val glassTint = if (light) Color.White else Color(0xFF070B12)
@@ -674,6 +839,16 @@ private fun baseCustomPalette(custom: CustomThemeColors): SeriePalette {
         if (light) Color(0xFF0F172A).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
     }
 
+    // Derive text/muted from the actual stops and surfaces instead of fixed
+    // slate tokens: the shipped defaults had muted at ~2.61:1 on the default
+    // blue background, and saturated backgrounds flipped the wrong way.
+    val backgrounds = effectiveBackgrounds(listOf(card, surface, elevated, chip))
+    val text = accessibleForeground(contrastOnAll(backgrounds, listOf(darkText, lightText)), backgrounds)
+    val muted = accessibleForeground(
+        if (light) Color(0xFF52627A) else Color(0xFF94A3B8),
+        backgrounds
+    )
+
     return basePalette(
         bg = bg,
         card = card,
@@ -685,12 +860,12 @@ private fun baseCustomPalette(custom: CustomThemeColors): SeriePalette {
         accent = accent,
         text = text,
         muted = muted,
-        success = if (light) Color(0xFF059669) else Color(0xFF34D399),
-        warning = if (light) Color(0xFFD97706) else Color(0xFFFBBF24),
-        danger = if (light) Color(0xFFDC2626) else Color(0xFFF87171),
+        success = if (light) Color(0xFF047857) else Color(0xFF34D399),
+        warning = if (light) Color(0xFF92400E) else Color(0xFFFBBF24),
+        danger = if (light) Color(0xFFB91C1C) else Color(0xFFF87171),
         info = accent,
-        reminder = if (light) Color(0xFFEA580C) else Color(0xFFFB923C),
-        star = if (light) Color(0xFFD97706) else Color(0xFFFBBF24),
+        reminder = if (light) Color(0xFFC2410C) else Color(0xFFFB923C),
+        star = if (light) Color(0xFF92400E) else Color(0xFFFBBF24),
         isLight = light,
         gradient = gradient,
         isGlass = custom.glass,
@@ -755,7 +930,6 @@ fun paletteFromScheme(scheme: ColorScheme): SeriePalette {
         primary = scheme.primary,
         accent = scheme.primary,
         accentSoft = scheme.primary.copy(alpha = 0.16f),
-        onAccent = contrastOn(scheme.primary),
         text = scheme.onBackground,
         muted = scheme.onSurfaceVariant,
         success = if (dark) Color(0xFF34D399) else Color(0xFF059669),
@@ -786,7 +960,16 @@ fun rememberMaterialYouScheme(enabled: Boolean, dark: Boolean): ColorScheme? {
 private fun Color.onto(base: Color, alpha: Float): Color =
     copy(alpha = alpha).compositeOver(base)
 
-/** Complete Material 3 scheme so stock components never fall back to purple. */
+/**
+ * Complete Material 3 scheme so stock components never fall back to purple.
+ *
+ * Material's primary/secondary/tertiary/error tokens are dual-use: filled
+ * buttons paint them as backgrounds while text buttons, sliders and icons
+ * paint them as foregrounds. They therefore take the palette's AA
+ * `*Foreground` variants; the bright fill hues live in the container tokens
+ * (and in the palette itself for custom UI), so theme identity is preserved
+ * where a colour is only ever a fill.
+ */
 internal fun schemeFor(p: SeriePalette): ColorScheme {
     if (p.isMetro) return metroColorScheme(p)
     if (p.isCyber) return cyberColorScheme(p)
@@ -823,89 +1006,48 @@ internal fun schemeFor(p: SeriePalette): ColorScheme {
             surfaceContainerHighest = p.chip
         )
     }
-    val onPrimary = contrastOn(p.primary)
-    val onDanger = contrastOn(p.danger)
     val inverseSurface = if (p.isLight) Color(0xFF0F172A) else Color(0xFFF2F6FC)
-    val inverseOnSurface = contrastOn(inverseSurface)
-    return if (p.isLight) {
-        lightColorScheme(
-            primary = p.primary,
-            onPrimary = onPrimary,
-            primaryContainer = p.primary.onto(p.surface, 0.14f),
-            onPrimaryContainer = p.text,
-            inversePrimary = p.primary.onto(p.bg, 0.7f),
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.accent.onto(p.surface, 0.14f),
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = contrastOn(p.info),
-            tertiaryContainer = p.info.onto(p.surface, 0.14f),
-            onTertiaryContainer = p.text,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.surface,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = p.primary,
-            inverseSurface = inverseSurface,
-            inverseOnSurface = inverseOnSurface,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger.onto(p.surface, 0.14f),
-            onErrorContainer = p.danger,
-            outline = p.border,
-            outlineVariant = p.border.copy(alpha = 0.6f).compositeOver(p.bg),
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    } else {
-        darkColorScheme(
-            primary = p.primary,
-            onPrimary = onPrimary,
-            primaryContainer = p.primary.onto(p.bg, 0.22f),
-            onPrimaryContainer = p.text,
-            inversePrimary = p.primary.onto(p.bg, 0.6f),
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.accent.onto(p.bg, 0.22f),
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = contrastOn(p.info),
-            tertiaryContainer = p.info.onto(p.bg, 0.22f),
-            onTertiaryContainer = p.text,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.surface,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = p.primary,
-            inverseSurface = inverseSurface,
-            inverseOnSurface = inverseOnSurface,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger.onto(p.bg, 0.22f),
-            onErrorContainer = p.danger,
-            outline = p.border,
-            outlineVariant = p.border.copy(alpha = 0.6f).compositeOver(p.bg),
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    }
+    val containerBase = if (p.isLight) p.surface else p.bg
+    val containerAlpha = if (p.isLight) 0.14f else 0.22f
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.primaryForeground,
+        onPrimary = contrastOn(p.primaryForeground),
+        primaryContainer = p.primary.onto(containerBase, containerAlpha),
+        onPrimaryContainer = p.text,
+        inversePrimary = accessibleForeground(p.primary, listOf(inverseSurface)),
+        secondary = p.accentForeground,
+        onSecondary = contrastOn(p.accentForeground),
+        secondaryContainer = p.accent.onto(containerBase, containerAlpha),
+        onSecondaryContainer = p.text,
+        tertiary = p.infoForeground,
+        onTertiary = contrastOn(p.infoForeground),
+        tertiaryContainer = p.info.onto(containerBase, containerAlpha),
+        onTertiaryContainer = p.text,
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.surface,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = p.primary,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = contrastOn(inverseSurface),
+        error = p.dangerForeground,
+        onError = contrastOn(p.dangerForeground),
+        errorContainer = p.danger.onto(containerBase, containerAlpha),
+        onErrorContainer = p.dangerForeground,
+        outline = p.border,
+        outlineVariant = p.border.copy(alpha = 0.6f).compositeOver(p.bg),
+        scrim = Color.Black,
+        surfaceBright = p.elevated,
+        surfaceDim = p.bg,
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 /** Cross-fades every colour token so switching themes never hard-cuts. */
@@ -956,11 +1098,6 @@ private fun SeriePalette.animatedColors(reduceMotion: Boolean): SeriePalette {
         primary = aPrimary,
         accent = aAccent,
         accentSoft = aAccentSoft,
-        onAccent = when {
-            isNeoBrutalist -> neoContrastOn(aAccent)
-            isCyber -> cyberContrastOn(aAccent)
-            else -> contrastOn(aAccent)
-        },
         text = aText,
         muted = aMuted,
         success = aSuccess,

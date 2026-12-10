@@ -93,7 +93,7 @@ fun ChangelogDialog(
                                     fontSize = 11.sp,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
                                 )
                             }
                         }
@@ -182,7 +182,7 @@ fun ChangelogDialog(
                                 Icon(
                                     Icons.Filled.Star,
                                     null,
-                                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star,
+                                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.starForeground,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }

@@ -272,10 +272,10 @@ class ThemeCodeResetSchemeTest {
 
         val metroLight = resolvePalette(AppThemeMode.Light, AppThemeStyle.Metro)
         assertEquals(metroLight.info, schemeFor(metroLight).tertiaryContainer)
-        assertEquals(Color.White, schemeFor(metroLight).onTertiaryContainer)
+        assertEquals(contrastOn(metroLight.info), schemeFor(metroLight).onTertiaryContainer)
 
         val metroDark = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Metro)
         assertEquals(metroDark.info, schemeFor(metroDark).tertiaryContainer)
-        assertEquals(Color.White, schemeFor(metroDark).onTertiaryContainer)
+        assertEquals(contrastOn(metroDark.info), schemeFor(metroDark).onTertiaryContainer)
     }
 }

@@ -423,7 +423,7 @@ fun DetailDialog(
                                         stringResource(R.string.filter_ongoing),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = p.info
+                                        color = p.infoForeground
                                     )
                                 }
                             }
@@ -503,7 +503,7 @@ fun DetailDialog(
                                     Icon(
                                         Icons.Filled.Alarm,
                                         contentDescription = stringResource(R.string.alarm_reminder_button),
-                                        tint = if (item.reminderEnabled) Color.White else p.reminder,
+                                        tint = if (item.reminderEnabled) contrastOn(p.reminder) else p.reminderForeground,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
@@ -523,7 +523,7 @@ fun DetailDialog(
                                             labelText,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (item.reminderEnabled) Color.White else p.reminder,
+                                            color = if (item.reminderEnabled) contrastOn(p.reminder) else p.reminderForeground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -553,7 +553,7 @@ fun DetailDialog(
                                 Icon(
                                     Icons.Filled.Share,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = p.onPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
@@ -561,7 +561,7 @@ fun DetailDialog(
                                     stringResource(R.string.share_card_share),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = p.onPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -600,7 +600,7 @@ fun DetailDialog(
                                 if (item.notificationsMuted) R.string.detail_notifications_muted
                                 else R.string.detail_notifications_on
                             ),
-                            tint = if (item.notificationsMuted) p.muted else p.reminder,
+                            tint = if (item.notificationsMuted) p.muted else p.reminderForeground,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -622,7 +622,7 @@ fun DetailDialog(
                         Icon(
                             Icons.Filled.HourglassTop,
                             contentDescription = null,
-                            tint = p.reminder,
+                            tint = p.reminderForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -690,7 +690,7 @@ fun DetailDialog(
                             ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.primary,
+                            color = p.primaryForeground,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clickable(role = Role.Button) {
@@ -858,7 +858,7 @@ fun DetailDialog(
                                         .size((40f * fontScale).dp)
                                         .then(
                                             if (isCurrent) {
-                                                Modifier.border(2.dp, p.primary, CircleShape)
+                                                Modifier.border(2.dp, p.primaryForeground, CircleShape)
                                             } else {
                                                 Modifier
                                             }
@@ -910,7 +910,7 @@ fun DetailDialog(
                                                 "$ep",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (watched) Color.White else p.muted,
+                                                color = if (watched) p.onPrimary else p.muted,
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
@@ -924,9 +924,9 @@ fun DetailDialog(
                                                             Icons.Filled.Star,
                                                             contentDescription = null,
                                                             tint = if (watched) {
-                                                                Color.White
+                                                                p.onPrimary
                                                             } else {
-                                                                p.star
+                                                                p.starForeground
                                                             },
                                                             modifier = Modifier.size(8.dp)
                                                         )
@@ -938,7 +938,7 @@ fun DetailDialog(
                                                                 .clip(CircleShape)
                                                                 .background(
                                                                     if (watched) {
-                                                                        Color.White
+                                                                        p.onPrimary
                                                                     } else {
                                                                         p.muted
                                                                     }
@@ -1070,7 +1070,7 @@ fun DetailDialog(
                         Icon(
                             Icons.Filled.CheckCircle,
                             contentDescription = null,
-                            tint = p.accent,
+                            tint = p.accentForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -1169,18 +1169,18 @@ fun DetailDialog(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Public, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Public, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 item.streamUrl,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.primary,
+                                color = p.primaryForeground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1231,7 +1231,7 @@ fun DetailDialog(
                                         Text(
                                             stringResource(R.string.season_format, s.number),
                                             fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                            color = if (isSel) p.onAccent else p.muted
+                                            color = if (isSel) p.onPrimary else p.muted
                                         )
                                     }
                                 }
@@ -1334,7 +1334,7 @@ fun DetailDialog(
                                             Text(
                                                 "E$ep",
                                                 fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                                color = if (isCurrent) p.onAccent else if (file != null) p.text else p.muted
+                                                color = if (isCurrent) p.onPrimary else if (file != null) p.text else p.muted
                                             )
                                         }
                                     }
@@ -1347,7 +1347,7 @@ fun DetailDialog(
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                color = if (p.isNeoBrutalist) p.text else p.primary,
+                                color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1359,7 +1359,7 @@ fun DetailDialog(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                            color = if (p.isNeoBrutalist) p.text else p.primary,
+                            color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1465,9 +1465,9 @@ fun DetailDialog(
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Delete, null, tint = p.danger, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Delete, null, tint = p.dangerForeground, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.delete), fontSize = 12.sp, color = p.danger)
+                            Text(stringResource(R.string.delete), fontSize = 12.sp, color = p.dangerForeground)
                         }
                         Box(
                             Modifier
@@ -1483,7 +1483,7 @@ fun DetailDialog(
                                 .clickable(role = Role.Button, onClick = onEdit)
                                 .padding(horizontal = 20.dp, vertical = 11.dp)
                         ) {
-                            Text(stringResource(R.string.edit_details), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onAccent)
+                            Text(stringResource(R.string.edit_details), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onPrimary)
                         }
                     }
                 }
@@ -1628,7 +1628,7 @@ fun DetailDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.primary,
+                            focusedBorderColor = p.primaryForeground,
                             unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
                             focusedTextColor = p.text,
                             unfocusedTextColor = p.text
@@ -1692,7 +1692,7 @@ fun DetailDialog(
                     enabled = !sharePreparing,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = p.primary,
-                        contentColor = p.onAccent
+                        contentColor = p.onPrimary
                     )
                 ) {
                     Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
@@ -1733,7 +1733,7 @@ fun DetailDialog(
                             contentDescription = null,
                             tint = when {
                                 p.isNeoBrutalist -> p.text
-                                item.reminderEnabled -> p.reminder
+                                item.reminderEnabled -> p.reminderForeground
                                 else -> p.muted
                             },
                             modifier = Modifier.size(18.dp)
@@ -1745,7 +1745,7 @@ fun DetailDialog(
                             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
                             color = when {
                                 p.isNeoBrutalist -> p.text
-                                item.reminderEnabled -> p.reminder
+                                item.reminderEnabled -> p.reminderForeground
                                 else -> p.muted
                             }
                         )
@@ -1763,7 +1763,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.CalendarMonth,
                                 contentDescription = stringResource(R.string.calendar),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1853,7 +1853,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.CalendarMonth,
                                 contentDescription = stringResource(R.string.calendar),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1873,7 +1873,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.EditCalendar,
                                 contentDescription = stringResource(R.string.change_date),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1920,7 +1920,7 @@ fun DetailDialog(
                                         if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (item.reminderEnabled) p.muted else p.reminder
+                                        color = if (item.reminderEnabled) p.muted else p.reminderForeground
                                     )
                                 }
                             }
@@ -1968,7 +1968,7 @@ fun DetailDialog(
                                         stringResource(R.string.test_alarm_now),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = p.primary
+                                        color = p.primaryForeground
                                     )
                                 }
                             }
@@ -1991,7 +1991,7 @@ fun DetailDialog(
                                 Icon(
                                     Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    tint = p.warning,
+                                    tint = p.warningForeground,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -2097,7 +2097,7 @@ fun DetailDialog(
                                 Icon(
                                     Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = p.primary,
+                                    tint = p.primaryForeground,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -2119,7 +2119,7 @@ fun DetailDialog(
                             stringResource(R.string.detail_new_list_short),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.primary
+                            color = p.primaryForeground
                         )
                     }
                 }
@@ -2200,7 +2200,7 @@ fun DetailDialog(
                     TextButton(onClick = {
                         confirmDelete = false
                         onDelete()
-                    }) { Text(stringResource(R.string.delete), color = p.danger) }
+                    }) { Text(stringResource(R.string.delete), color = p.dangerForeground) }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel), color = p.muted) }

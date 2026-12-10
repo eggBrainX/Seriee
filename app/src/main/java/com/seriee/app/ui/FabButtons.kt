@@ -431,8 +431,8 @@ private fun LiquidAddOrb(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
+                        p.primaryGradientFill.copy(alpha = if (p.isGlass) 0.6f else 1f),
+                        p.accentGradientFill.copy(alpha = if (p.isGlass) 0.6f else 1f)
                     )
                 ),
                 CircleShape
@@ -449,8 +449,8 @@ private fun LiquidAddOrb(
     ) {
         Icon(
             Icons.Filled.Add,
-            contentDescription = null,
-            tint = p.onAccent,
+            contentDescription = stringResource(R.string.add),
+            tint = p.onPrimaryAccent,
             modifier = Modifier.size(26.dp)
         )
     }

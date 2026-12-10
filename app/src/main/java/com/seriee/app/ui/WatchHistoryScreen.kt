@@ -175,7 +175,7 @@ internal fun WatchEventRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(meta, fontSize = 11.sp, color = p.primary)
+                    Text(meta, fontSize = 11.sp, color = p.primaryForeground)
                     Text(relative, fontSize = 10.sp, color = p.muted)
                 }
             }
@@ -266,7 +266,7 @@ fun WatchHistoryView(
                     Text(
                         stringResource(R.string.insights_clear_history),
                         fontSize = 13.sp,
-                        color = p.danger
+                        color = p.dangerForeground
                     )
                 }
             }

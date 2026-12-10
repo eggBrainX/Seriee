@@ -116,7 +116,7 @@ fun ApiKeysDialog(
                         Icon(
                             Icons.Filled.Key,
                             contentDescription = null,
-                            tint = p.primary,
+                            tint = p.primaryForeground,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -362,7 +362,7 @@ private fun ApiKeySection(
                 Icon(
                     imageVector = Icons.Filled.Storage,
                     contentDescription = null,
-                    tint = p.success,
+                    tint = p.successForeground,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
@@ -437,7 +437,7 @@ private fun ApiKeySection(
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onAccent)
+                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onPrimary)
                 }
                 if (saved) {
                     Box(

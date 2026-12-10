@@ -113,7 +113,7 @@ private fun BackupActionButton(
                 text,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = p.primary
+                color = p.primaryForeground
             )
         }
     }
@@ -314,7 +314,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.Storage,
                             contentDescription = null,
-                            tint = p.primary,
+                            tint = p.primaryForeground,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -424,7 +424,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.reset_streak),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.danger,
+                                color = p.dangerForeground,
                                 modifier = Modifier.clickable {
                                     vm.resetStreak()
                                     Toast.makeText(context, context.getString(R.string.streak_reset_done), Toast.LENGTH_SHORT).show()
@@ -443,7 +443,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.FileDownload,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.primary,
+                            tint = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -513,7 +513,7 @@ fun BackupRestoreDialog(
                             Icon(
                                 Icons.Filled.FileDownload,
                                 contentDescription = null,
-                                tint = p.onAccent,
+                                tint = p.onPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -521,7 +521,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.save_backup_file),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.onAccent
+                                color = p.onPrimary
                             )
                         }
                     }
@@ -666,7 +666,7 @@ fun BackupRestoreDialog(
                                                 if (p.isNeoBrutalist) 2.dp else 1.dp,
                                                 when {
                                                     p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                                    isSelected -> p.accent
+                                                    isSelected -> p.accentForeground
                                                     else -> p.border
                                                 }
                                             ),
@@ -685,7 +685,7 @@ fun BackupRestoreDialog(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = when {
                                             isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                            isSelected -> p.accent
+                                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                                             else -> p.text
                                         }
                                     )
@@ -704,7 +704,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.FileUpload,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.success,
+                            tint = if (p.isNeoBrutalist) p.text else p.successForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -769,7 +769,7 @@ fun BackupRestoreDialog(
                                 contentDescription = null,
                                 tint = when {
                                     p.isNeoBrutalist && !replaceMode -> NeoBrutalistColors.Black
-                                    !replaceMode -> p.primary
+                                    !replaceMode -> p.primaryForeground
                                     else -> p.muted
                                 },
                                 modifier = Modifier.size(18.dp)
@@ -812,7 +812,7 @@ fun BackupRestoreDialog(
                                 contentDescription = null,
                                 tint = when {
                                     p.isNeoBrutalist && replaceMode -> NeoBrutalistColors.Black
-                                    replaceMode -> p.warning
+                                    replaceMode -> p.warningForeground
                                     else -> p.muted
                                 },
                                 modifier = Modifier.size(18.dp)
@@ -891,7 +891,7 @@ fun BackupRestoreDialog(
                             Icon(
                                 Icons.Filled.FileUpload,
                                 contentDescription = null,
-                                tint = p.onAccent,
+                                tint = contrastOn(p.success),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -899,7 +899,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.pick_backup_file),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.onAccent
+                                color = contrastOn(p.success)
                             )
                         }
                     }
