@@ -101,6 +101,11 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun incrementFromWidget(context: Context, itemId: String): IncrementResult? =
             runCatching {
                 val repo = SerieeRepository(context)
+                // Issue #172: rendering redacts while the app lock is on
+                // (#102), but a stale RemoteViews could still deliver this
+                // +1 tap. Never mutate progress or toast a title while
+                // locked; the refresh below re-renders the redacted state.
+                if (repo.loadAppLock()) return@runCatching null
                 val items = repo.loadItems()
                 val target = items.firstOrNull { it.id == itemId } ?: return@runCatching null
                 // Only active, released titles can advance from the widget.

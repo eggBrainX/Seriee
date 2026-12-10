@@ -177,7 +177,10 @@ fun SerieeApp(
     val scrollPulse = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
     // A widget row tap deep-links straight to that title's detail sheet.
-    LaunchedEffect(openItemId) {
+    // While locked the request stays pending (not consumed) so it lands
+    // after unlock instead of opening state behind the gate (issue #172).
+    LaunchedEffect(openItemId, vm.appLockEnabled, vm.appUnlocked) {
+        if (vm.appLockEnabled && !vm.appUnlocked) return@LaunchedEffect
         val id = openItemId ?: return@LaunchedEffect
         if (vm.items.any { it.id == id }) detailId = id
         onOpenItemHandled()
@@ -359,7 +362,10 @@ fun SerieeApp(
 
     // Quick Actions widget destinations: search lands on the Library tab
     // (which hosts the library search field), stats is the Insights tab.
-    LaunchedEffect(widgetDest) {
+    LaunchedEffect(widgetDest, appLocked) {
+        // Defer Quick Actions destinations until after unlock (issue #172):
+        // consuming "add" while locked would arm the form behind the gate.
+        if (appLocked) return@LaunchedEffect
         val dest = widgetDest ?: return@LaunchedEffect
         when (dest) {
             "search" -> goToTab(1)
@@ -449,6 +455,18 @@ fun SerieeApp(
         top = statusBarTop + topChromeHeight,
         bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
     )
+
+    // Issue #172: while locked, compose ONLY the gate. Composing the main
+    // UI underneath an overlay left screen-internal Dialog/Popup windows
+    // (Look & Feel menu, rating/clear-history dialogs, sort and dropdown
+    // menus) alive above the gate and the whole content semantics tree
+    // traversable by TalkBack. Returning here disposes every screen (and
+    // its popups/semantics) on re-lock; hoisted state above survives, and
+    // rememberSaveable screen state is restored on unlock.
+    if (appLocked) {
+        AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
+        return
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -798,9 +816,6 @@ fun SerieeApp(
         // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
-        if (appLocked) {
-            AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
-        }
     }
 
     if (showForm && !appLocked) {
@@ -1634,9 +1649,24 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     val negativeButtonText = stringResource(R.string.cancel)
     var promptShown by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val temporarilyUnavailableText = stringResource(R.string.app_lock_temporarily_unavailable)
 
     fun authenticate() {
         val activity = context.findActivity() as? FragmentActivity ?: return
+        // Fail open only when no credential can ever be presented (no
+        // hardware / nothing enrolled) so the user is never trapped.
+        // Transient failures stay locked; the Unlock button retries.
+        when (AppLock.availability(context)) {
+            AppLock.Availability.PermanentlyUnavailable -> {
+                onUnlocked()
+                return
+            }
+            AppLock.Availability.TemporarilyUnavailable -> {
+                errorText = temporarilyUnavailableText
+                return
+            }
+            AppLock.Availability.Available -> Unit
+        }
         errorText = null
         AppLock.authenticate(
             activity = activity,
@@ -1649,10 +1679,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        // Fail open if the device no longer has any biometric/PIN: never trap the user.
-        if (!AppLock.isAvailable(context)) {
-            onUnlocked()
-        } else if (!promptShown) {
+        if (!promptShown) {
             promptShown = true
             authenticate()
         }
