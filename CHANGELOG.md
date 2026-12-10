@@ -154,6 +154,15 @@ dialog is generated from the `changelog_*` strings in
   re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
   reports) use unique file names pruned after a day, so a previous
   recipient can never re-read a newer export through an old grant.
+- **Remote posters only auto-load from known hosts**: poster URLs that
+  arrive via a restored backup or an import used to be fetched from
+  any HTTPS host as soon as the library rendered, so a crafted backup
+  could plant a tracking URL (or a LAN address) and learn when the
+  app was opened. Coil now only auto-fetches posters from the poster
+  CDNs of AniList, TMDB, TVMaze, MyAnimeList and OMDb/IMDb, plus any
+  host the user explicitly entered a poster URL for in the add/edit
+  form; anything else renders as the placeholder tile. Approvals are
+  stored on-device only and never travel in backups.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

@@ -927,6 +927,20 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             val active = item.seasons.firstOrNull { it.currentEp < it.totalEp } ?: item.seasons.lastOrNull()
             item.copy(season = active?.number ?: item.season, currentEp = watched, totalEp = total.coerceAtLeast(1))
         } else item
+        // A poster URL changed through the add/edit form is explicit
+        // intent to fetch from that host, so approve it for the Coil
+        // host allowlist (PosterHostPolicy). Rating/reminder upserts
+        // keep the poster unchanged, and imports/restores never come
+        // through here, so planted poster URLs cannot approve their
+        // own host.
+        val previousPoster = items.find { it.id == synced.id }?.poster
+        if (synced.poster != previousPoster) {
+            PosterHostPolicy.approvableHostOf(synced.poster)?.let { host ->
+                if (PosterHostPolicy.approveUserHost(host)) {
+                    repo.saveApprovedPosterHosts(PosterHostPolicy.userApprovedHosts)
+                }
+            }
+        }
         val exists = items.any { it.id == synced.id }
         commit(if (exists) items.map { if (it.id == synced.id) synced else it } else listOf(synced) + items)
 

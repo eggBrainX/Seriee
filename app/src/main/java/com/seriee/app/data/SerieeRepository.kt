@@ -538,6 +538,28 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_CYBER_ACCENT, name).apply()
     }
 
+    /**
+     * Poster hosts the user approved by entering a poster URL in the
+     * add/edit form (see PosterHostPolicy). Device-local on purpose:
+     * never written into backups, so a crafted backup cannot
+     * pre-approve its own poster host. Stored comma-joined; hostnames
+     * contain no commas.
+     */
+    fun loadApprovedPosterHosts(): Set<String> = runCatching {
+        prefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?: emptySet()
+    }.getOrDefault(emptySet())
+
+    fun saveApprovedPosterHosts(hosts: Set<String>) {
+        prefs.edit()
+            .putString(KEY_APPROVED_POSTER_HOSTS, hosts.sorted().joinToString(","))
+            .apply()
+    }
+
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
     fun loadCustomAccent(): Int = prefs.getInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
 
@@ -1307,5 +1329,6 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_WATCH_DAY = "last_watch_day"
         const val KEY_WATCH_DAYS = "watch_days"
         const val KEY_HISTORY = "watch_history_v1"
+        const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
     }
 }

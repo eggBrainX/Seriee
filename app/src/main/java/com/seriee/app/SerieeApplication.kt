@@ -38,6 +38,10 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // Cyber likewise: neon accent and chamfer switch before the first frame.
             CyberColors.setAccent(CyberAccent.fromName(repo.loadCyberAccent()))
             CyberState.active = repo.loadThemeStyle() == AppThemeStyle.Cyber
+            // Poster hosts the user approved by entering a URL in the
+            // form, so the Coil host allowlist honours them from the
+            // first poster load.
+            PosterHostPolicy.seedUserApprovedHosts(repo.loadApprovedPosterHosts())
         }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")
@@ -62,7 +66,8 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             }
             // Coil's fetcher does not enforce the network security
             // config, so the loader's client refuses cleartext poster
-            // URLs itself (see HttpsOnlyInterceptor). The client is one
+            // URLs and non-allowlisted poster hosts itself (see
+            // HttpsOnlyInterceptor and PosterHostPolicy). The client is one
             // shared instance (see imageHttpClient): Coil's lazy
             // callFactory lambda overload may run per request, which
             // would build a fresh client — and a fresh connection
