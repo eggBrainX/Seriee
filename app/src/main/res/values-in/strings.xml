@@ -221,6 +221,10 @@
     <string name="backup_full_desc">Atau cadangkan semuanya — data yang sama plus gambar (poster kustom dan latar tema Anda) — dalam satu file ZIP.</string>
     <string name="backup_all_button">Cadangkan Semua (.zip)</string>
     <string name="backup_success_zip">✅ Berhasil mencadangkan %1$d item ke file ZIP!</string>
+    <string name="backup_export_file_too_large">%1$s terlalu besar untuk cadangan yang bisa dipulihkan Seriee. Hapus atau kecilkan file itu, lalu coba lagi.</string>
+    <string name="backup_export_total_too_large">Cadangan ini akan melebihi batas pemulihan 200 MB. Hapus sebagian poster kustom atau gambar tema, lalu coba lagi.</string>
+    <string name="backup_export_too_many_files">Terlalu banyak file poster/tema untuk satu cadangan (batas %1$d). Hapus sebagian, lalu coba lagi.</string>
+    <string name="backup_export_unsafe_name">Nama file %1$s tidak bisa disimpan dalam cadangan yang bisa dipulihkan Seriee. Ganti nama atau hapus file itu, lalu coba lagi.</string>
     <string name="check_for_updates">Periksa Pembaruan</string>
     <string name="update_available_title">Pembaruan tersedia — v%1$s</string>
     <string name="update_notes_empty">Tidak ada catatan rilis.</string>

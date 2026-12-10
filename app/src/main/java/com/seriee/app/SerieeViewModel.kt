@@ -39,6 +39,11 @@ import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.BackupArchiveException
 import com.seriee.app.data.BackupDataTooLargeException
+import com.seriee.app.data.BackupExportException
+import com.seriee.app.data.BackupExportRefusal
+import com.seriee.app.data.planFullBackupExport
+import com.seriee.app.data.validatePlainBackupExportSize
+import com.seriee.app.data.writeFullBackupArchive
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.readPlainBackup
@@ -63,8 +68,6 @@ import com.seriee.app.ui.NeoTone
 import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateInfo
 import com.seriee.app.data.WatchEvent
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.widget.SerieeWidgetProvider
@@ -520,16 +523,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Writes the raw quarantined payload to [uri] so the user keeps a copy. */
-    fun exportQuarantinedData(context: Context, uri: Uri): Result<Unit> {
-        return runCatching {
-            val raw = repo.quarantinedData()
-                ?: error(getApplication<Application>().getString(R.string.error_open_output))
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(raw.toByteArray(Charsets.UTF_8))
-                out.flush()
-            } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+    suspend fun exportQuarantinedData(context: Context, uri: Uri): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val raw = repo.quarantinedData()
+                    ?: error(getApplication<Application>().getString(R.string.error_open_output))
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(raw.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+            }.onFailure { if (it is CancellationException) throw it }
         }
-    }
 
     /**
      * Re-reads storage after the widget changed it. Runs on a background
@@ -1669,14 +1673,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         ?: error("folder")
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
                         .format(java.util.Date(nowMs))
+                    val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                        .toByteArray(Charsets.UTF_8)
+                    // Never leave behind an auto-backup restore would reject.
+                    validatePlainBackupExportSize(jsonBytes.size.toLong())
                     val file = parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
                         ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                            out.write(
-                                repo.exportBackupJson(snapshotItems, snapshotHistory)
-                                    .toByteArray(Charsets.UTF_8)
-                            )
+                            out.write(jsonBytes)
                         } ?: error("stream")
                     } catch (e: Exception) {
                         // Don't leave a corrupt partial file behind to
@@ -1715,17 +1720,53 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun exportBackup(context: Context, uri: Uri): Result<Int> {
-        return runCatching {
-            val jsonString = repo.exportBackupJson(items, history)
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(jsonString.toByteArray(Charsets.UTF_8))
-                out.flush()
-            } ?: error(getApplication<Application>().getString(R.string.error_open_output))
-            items.size
-        }.onSuccess {
-            markBackupExported()
+    /** Localized refusal for an export restore would reject (issue #194). */
+    private fun backupExportRefusalMessage(error: BackupExportException): String {
+        val app = getApplication<Application>()
+        return when (error.refusal) {
+            BackupExportRefusal.BACKUP_JSON_TOO_LARGE,
+            BackupExportRefusal.EXTRAS_TOO_LARGE,
+            BackupExportRefusal.FILE_TOO_LARGE ->
+                app.getString(R.string.backup_export_file_too_large, error.detail)
+            BackupExportRefusal.TOTAL_TOO_LARGE ->
+                app.getString(R.string.backup_export_total_too_large)
+            BackupExportRefusal.TOO_MANY_FILES ->
+                app.getString(
+                    R.string.backup_export_too_many_files,
+                    error.detail.toIntOrNull() ?: 0
+                )
+            BackupExportRefusal.UNSAFE_FILE_NAME ->
+                app.getString(R.string.backup_export_unsafe_name, error.detail)
         }
+    }
+
+    /**
+     * Plain JSON backup, serialized and written on IO. Refused up front when
+     * the payload exceeds what restore reads back, so the file left behind is
+     * never an unrestorable backup.
+     */
+    suspend fun exportBackup(context: Context, uri: Uri): Result<Int> {
+        val snapshotItems = items
+        val snapshotHistory = history
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                    .toByteArray(Charsets.UTF_8)
+                try {
+                    validatePlainBackupExportSize(jsonBytes.size.toLong())
+                } catch (error: BackupExportException) {
+                    throw IllegalStateException(backupExportRefusalMessage(error), error)
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(jsonBytes)
+                    out.flush()
+                } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+                snapshotItems.size
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+            .onSuccess {
+                markBackupExported()
+            }
     }
 
     private fun markBackupExported() {
@@ -1737,44 +1778,52 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Full backup: the same backup.json as [exportBackup], plus the custom theme
-     * extras, the full theme snapshot (mode, style, Custom settings and accent
-     * choices as a theme code, so the restored extras/image are actually
-     * activated on a fresh install), and every app-owned image file (custom
-     * posters, theme background), packed into one .zip so a restore on a fresh
-     * install brings images back too.
+     * extras and every app-owned image file (custom posters, theme background),
+     * packed into one .zip so a restore on a fresh install brings images back too.
+     *
+     * The theme code (mode, style, Custom settings and accent choices) is written
+     * as theme_preset.txt: it never carries the background image file, so
+     * theme_extras.json (with the bundled files/theme/ image) stays authoritative
+     * for that. Older app versions skip this unknown entry on restore.
+     *
+     * The archive is planned against the restore limits before the destination
+     * is opened (issue #194): an oversized file, too many files, an unsafe file
+     * name or an over-budget total refuses the export with a localized message
+     * instead of producing a backup restore would reject wholesale. All
+     * serialization and SAF writing runs on IO.
      */
-    fun exportFullBackup(context: Context, uri: Uri): Result<Int> {
-        return runCatching {
-            val app = getApplication<Application>()
-            val out = context.contentResolver.openOutputStream(uri)
-                ?: error(getApplication<Application>().getString(R.string.error_open_output))
-            ZipOutputStream(out.buffered()).use { zip ->
-                zip.putNextEntry(ZipEntry("backup.json"))
-                zip.write(repo.exportBackupJson(items, history).toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-                zip.putNextEntry(ZipEntry("theme_extras.json"))
-                zip.write(_customExtras.value.toJson().toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-                // The theme code carries mode/style/Custom settings/accents but
-                // never the background image file; theme_extras.json above (with
-                // the bundled files/theme/ image) stays authoritative for that.
-                // Older app versions skip this unknown entry on restore.
-                zip.putNextEntry(ZipEntry("theme_preset.txt"))
-                zip.write(themeCode().toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-                for (dirName in listOf("posters", "theme")) {
-                    val dir = java.io.File(app.filesDir, dirName)
-                    dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
-                        zip.putNextEntry(ZipEntry("files/$dirName/${f.name}"))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
+    suspend fun exportFullBackup(context: Context, uri: Uri): Result<Int> {
+        val snapshotItems = items
+        val snapshotHistory = history
+        val snapshotExtras = _customExtras.value
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                    .toByteArray(Charsets.UTF_8)
+                val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                val themePreset = themeCode().toByteArray(Charsets.UTF_8)
+                try {
+                    val planned = planFullBackupExport(
+                        app.filesDir,
+                        backupJson.size.toLong(),
+                        extrasJson.size.toLong()
+                    )
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error(app.getString(R.string.error_open_output))
+                    out.use {
+                        writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
                     }
+                    }
+                } catch (error: BackupExportException) {
+                    throw IllegalStateException(backupExportRefusalMessage(error), error)
                 }
+                snapshotItems.size
             }
-            items.size
-        }.onSuccess {
-            markBackupExported()
-        }
+        }.onFailure { if (it is CancellationException) throw it }
+            .onSuccess {
+                markBackupExported()
+            }
     }
 
     /**

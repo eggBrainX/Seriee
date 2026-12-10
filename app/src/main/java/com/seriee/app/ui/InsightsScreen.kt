@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import com.seriee.app.data.WatchEvent
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,7 +124,8 @@ fun InsightsScreen(
                 )
                 // F8: share the stats as an image card.
                 val shareContext = LocalContext.current
-                TextButton(onClick = { shareStatsCard(shareContext, insights) }) {
+                val shareScope = rememberCoroutineScope()
+                TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
                     Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
                 }
             }

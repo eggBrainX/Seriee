@@ -268,15 +268,18 @@ fun SerieeApp(
         }
     }
     // Issue #88 recovery: export of the raw quarantined library payload.
+    val corruptExportScope = rememberCoroutineScope()
     val corruptExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            val msg = vm.exportQuarantinedData(context, uri).fold(
-                onSuccess = { context.getString(R.string.library_recovery_exported) },
-                onFailure = { context.getString(R.string.library_recovery_export_failed) }
-            )
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            corruptExportScope.launch {
+                val msg = vm.exportQuarantinedData(context, uri).fold(
+                    onSuccess = { context.getString(R.string.library_recovery_exported) },
+                    onFailure = { context.getString(R.string.library_recovery_export_failed) }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
