@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -103,6 +104,19 @@ class SecretStoreMigrationTest {
         assertEquals("tmdb-roundtrip", repo.loadTmdbKey())
         assertEquals("omdb-roundtrip", repo.loadOmdbKey())
         assertEquals("anilist-roundtrip", repo.loadAniListToken())
+    }
+
+    @Test
+    fun `plaintext fallback is recorded per prefs file`() {
+        // The API-key settings warn from this flag, so it must be set
+        // exactly for the store that fell back and no other.
+        val fallenBack = context.getSharedPreferences("secret_test_plain_d", Context.MODE_PRIVATE)
+        val healthy = context.getSharedPreferences("secret_test_plain_e", Context.MODE_PRIVATE)
+
+        assertFalse(SecretStore.isPlaintextFallback(fallenBack))
+        SecretStore.markPlaintextFallback(fallenBack)
+        assertTrue(SecretStore.isPlaintextFallback(fallenBack))
+        assertFalse(SecretStore.isPlaintextFallback(healthy))
     }
 }
 

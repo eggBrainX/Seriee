@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.seriee.app.BuildConfig
+import java.util.Collections
 import java.util.WeakHashMap
 
 /**
@@ -29,7 +30,9 @@ import java.util.WeakHashMap
  *
  * If the encrypted store cannot be created on a device (Keystore
  * unavailable or corrupted), the plaintext file is used as-is so nobody
- * loses access to keys they already entered.
+ * loses access to keys they already entered. That fallback is recorded
+ * ([isPlaintextFallback]) and surfaced as a warning in the API-key
+ * settings rather than happening silently.
  */
 internal object SecretStore {
 
@@ -42,6 +45,34 @@ internal object SecretStore {
      * a fresh application never see each other's store.
      */
     private val resolved = WeakHashMap<SharedPreferences, SharedPreferences>()
+
+    /**
+     * Plaintext prefs objects whose encrypted store could not be created,
+     * so secrets are being kept unencrypted. Tracked so the API-key
+     * settings can warn the user instead of falling back silently.
+     */
+    private val plaintextFallback: MutableSet<SharedPreferences> =
+        Collections.newSetFromMap(WeakHashMap())
+
+    /** True when [plain] resolved to the unencrypted fallback store. */
+    internal fun isPlaintextFallback(plain: SharedPreferences): Boolean =
+        synchronized(resolved) { plain in plaintextFallback }
+
+    internal fun markPlaintextFallback(plain: SharedPreferences) {
+        synchronized(resolved) { plaintextFallback.add(plain) }
+    }
+
+    /**
+     * True when this device's secret store is the plaintext fallback.
+     * The store is resolved by the repository at construction, long
+     * before the API-key settings can be opened, so this only reads the
+     * recorded outcome.
+     */
+    fun isPlaintextFallback(context: Context): Boolean {
+        val plain = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return isPlaintextFallback(plain)
+    }
 
     fun prefs(context: Context, keys: List<String>): SharedPreferences {
         val appContext = context.applicationContext
@@ -76,6 +107,7 @@ internal object SecretStore {
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "Encrypted store unavailable (${e.javaClass.simpleName}); using plaintext store")
             }
+            markPlaintextFallback(plain)
             return plain
         }
         migratePlaintextSecrets(plain, encrypted, keys)

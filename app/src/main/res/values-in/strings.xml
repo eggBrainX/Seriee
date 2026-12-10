@@ -251,6 +251,7 @@
     <string name="omdb_api_key_cleared">Kunci OMDb dihapus</string>
     <string name="api_keys">Kunci API</string>
     <string name="api_keys_desc">Kunci opsional membuka tautan streaming resmi dan metadata berbasis IMDb.</string>
+    <string name="api_keys_plaintext_warning">Penyimpanan terenkripsi tidak tersedia di perangkat ini, jadi kunci disimpan tanpa enkripsi di penyimpanan privat aplikasi. Kunci tetap dikecualikan dari backup.</string>
     <string name="api_key_placeholder">Kunci API</string>
     <string name="api_key_show">Tampilkan kunci</string>
     <string name="api_key_hide">Sembunyikan kunci</string>

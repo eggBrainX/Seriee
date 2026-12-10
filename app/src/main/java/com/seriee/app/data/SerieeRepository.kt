@@ -44,6 +44,8 @@ data class LibraryLoadIssue(
 
 class SerieeRepository(context: Context) {
 
+    private val appContext = context.applicationContext
+
     private val prefs = context.applicationContext
         .getSharedPreferences("seriee", Context.MODE_PRIVATE)
 
@@ -644,6 +646,10 @@ class SerieeRepository(context: Context) {
     fun saveOmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
     }
+
+    /** True when secrets are stored unencrypted (encrypted store unavailable). */
+    fun secretStorePlaintextFallback(): Boolean =
+        SecretStore.isPlaintextFallback(appContext)
 
     /** True once the first-run welcome slides were finished or skipped. */
     fun loadOnboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
