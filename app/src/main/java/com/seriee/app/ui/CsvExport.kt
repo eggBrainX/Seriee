@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
@@ -101,8 +102,9 @@ fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Resu
 
 /** Renders the collection CSV into the cache and opens the share sheet. */
 fun shareCollectionCsv(context: Context, items: List<MediaItem>) {
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-collection.csv")
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"), "seriee-collection", "csv"
+    )
     FileOutputStream(file).use { out ->
         out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
     }

@@ -7,6 +7,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -202,7 +203,9 @@ object AppLogger {
 
     fun writeShareableLogFile(context: Context): File? = runCatching {
         val dir = File(context.filesDir, "logs").apply { mkdirs() }
-        val file = File(dir, "seriee-debug-logs.txt")
+        // Remove the pre-unique-names fixed file so old logs don't linger.
+        File(dir, "seriee-debug-logs.txt").delete()
+        val file = ShareFiles.uniqueFile(dir, "seriee-debug-logs", "txt")
         val content = formatAllLogs().ifBlank { "No log entries recorded." }
         file.writeText(content, Charsets.UTF_8)
         file
@@ -246,10 +249,10 @@ object AppLogger {
     /** Bundles the logs and device info into a single zip inside the share folder. */
     fun writeBugReportZip(context: Context): File? = runCatching {
         val dir = File(context.filesDir, "logs").apply { mkdirs() }
-        dir.listFiles { f -> f.name.startsWith("seriee-bug-report") && f.extension == "zip" }
-            ?.forEach { it.delete() }
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val file = File(dir, "seriee-bug-report-$stamp.zip")
+        // Unique name (timestamp + random suffix) instead of deleting the
+        // previous report: a recipient may still be reading it through
+        // the earlier grant. ShareFiles prunes reports older than a day.
+        val file = ShareFiles.uniqueFile(dir, "seriee-bug-report", "zip")
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("device-info.txt"))
             zip.write(deviceInfo(context).toByteArray(Charsets.UTF_8))

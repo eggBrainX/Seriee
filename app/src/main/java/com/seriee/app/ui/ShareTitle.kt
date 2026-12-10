@@ -20,6 +20,7 @@ import androidx.core.content.FileProvider
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
@@ -84,8 +85,13 @@ private fun writeShareCardFile(
     mode: ShareCardMode,
     bitmap: Bitmap
 ): File {
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}.png")
+    // Unique name per prepared card: a fixed per-title name would let a
+    // previous recipient re-read a newer card through the old grant.
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"),
+        "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}",
+        "png"
+    )
     FileOutputStream(file).use { out ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
             "Could not encode the share card"

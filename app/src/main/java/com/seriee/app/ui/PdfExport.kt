@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
 import java.io.File
 import java.io.FileOutputStream
@@ -101,8 +102,9 @@ fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem>): Resu
 /** Renders the collection PDF into the cache and opens the share sheet. */
 fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
     val document = buildCollectionPdf(context, items)
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-collection.pdf")
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"), "seriee-collection", "pdf"
+    )
     FileOutputStream(file).use { out -> document.writeTo(out) }
     document.close()
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

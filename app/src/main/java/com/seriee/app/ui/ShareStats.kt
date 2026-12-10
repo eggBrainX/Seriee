@@ -11,6 +11,7 @@ import android.graphics.Shader
 import androidx.core.content.FileProvider
 import com.seriee.app.data.Insights
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import java.io.File
 import java.io.FileOutputStream
 
@@ -76,8 +77,9 @@ fun shareStatsCard(context: Context, insights: Insights) {
         y += 168f
     }
 
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-stats.png")
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"), "seriee-stats", "png"
+    )
     FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
