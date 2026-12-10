@@ -175,6 +175,15 @@ dialog is generated from the `changelog_*` strings in
   AniList account until an in-app AniList list import re-confirms it,
   and TVMaze show IDs are validated as plain numbers before use in
   request URLs.
+- **The app lock gate no longer leaves the app alive underneath it**:
+  while locked, only the lock screen is composed — menus or dialogs that
+  were open when the lock re-engaged are closed instead of staying
+  tappable above the gate, and the library is no longer reachable by
+  TalkBack traversal behind the lock screen. A temporarily unavailable
+  biometric sensor also no longer unlocks the app by itself (only a
+  device with no biometric hardware or no credential set still fails
+  open, so nobody is trapped), and the home-screen widget's +1 button
+  now refuses to change progress while the lock is on.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

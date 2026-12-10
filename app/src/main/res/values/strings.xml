@@ -1031,6 +1031,7 @@
     <string name="app_lock_disable_subtitle">Confirm it\'s you before disabling app lock</string>
     <string name="app_lock_verification_failed">Could not verify identity</string>
     <string name="locked_message">Your watchlist is private. Unlock to continue.</string>
+    <string name="app_lock_temporarily_unavailable">Biometric unlock is temporarily unavailable. Try again in a moment.</string>
     <string name="unlock">Unlock</string>
     <string name="biometric_prompt_title">Unlock Seriee</string>
     <string name="biometric_prompt_subtitle">Verify it\'s you to continue</string>

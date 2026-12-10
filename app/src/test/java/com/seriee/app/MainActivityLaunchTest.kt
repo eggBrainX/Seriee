@@ -371,6 +371,68 @@ class MainActivityLaunchTest {
         assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
     }
 
+    // -- App-lock gate composition (issue #172) ---------------------------
+    // While locked, SerieeApp must compose ONLY the gate: the main UI
+    // (and its screen-internal dialogs/popups and semantics tree) must
+    // not exist underneath, or TalkBack/popups can reach it.
+
+    /** Makes canAuthenticate report success so the gate stays locked. */
+    private fun stubBiometricAvailable() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+        val shadow = org.robolectric.Shadows.shadowOf(manager)
+        // ShadowBiometricManager's setter name has varied; try the known ones.
+        val setter = listOf("setCanAuthenticateResult", "setCanAuthenticate")
+            .firstNotNullOfOrNull { name ->
+                runCatching {
+                    shadow.javaClass.getMethod(name, Int::class.javaPrimitiveType)
+                }.getOrNull()
+            }
+        setter?.invoke(shadow, android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
+    }
+
+    @Test
+    fun lockedGate_mainContentIsNotComposedUnderneath() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveItems(
+            listOf(
+                MediaItem(
+                    id = "locked-1",
+                    title = "Locked Secret Show",
+                    type = MediaType.Series,
+                    status = WatchStatus.Watching,
+                    poster = "",
+                    season = 1,
+                    currentEp = 1,
+                    totalEp = 9
+                )
+            )
+        )
+        repo.saveAppLock(true)
+        stubBiometricAvailable()
+        recreateFresh()
+
+        // Gate is up; no library title or navigation exists in semantics.
+        composeRule.onNodeWithText(context.getString(R.string.locked_message)).assertExists()
+        composeRule.onAllNodesWithText("Locked Secret Show").assertCountEquals(0)
+        composeRule.onNodeWithTag("nav_tab_library").assertDoesNotExist()
+        composeRule.onNodeWithTag("fab_add_button").assertDoesNotExist()
+
+        // Unlocking composes the main UI again.
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(true) }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Locked Secret Show").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Re-locking disposes it again.
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(false) }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Locked Secret Show").assertCountEquals(0)
+        composeRule.onNodeWithTag("nav_tab_library").assertDoesNotExist()
+    }
+
     @Test
     fun flagSecure_togglingAppLockPreservesKeepScreenOn() {
         val context = RuntimeEnvironment.getApplication()
