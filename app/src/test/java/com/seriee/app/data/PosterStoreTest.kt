@@ -37,7 +37,6 @@ class PosterStoreTest {
         dir.deleteRecursively()
     }
 
-<<<<<<< HEAD
     // Prune safety (issue #158): the active set is the reference count, so
     // a path shared by several items survives while any of them remains;
     // pending (unsaved-form) and freshly copied files are exempt.
