@@ -120,4 +120,51 @@ class WatchHistoryRulesTest {
         assertEquals(1, result.size)
         assertEquals(now - day, result.single().watchedAt)
     }
+
+    @Test
+    fun groupByDay_emptyInputStaysEmpty() {
+        assertTrue(WatchHistoryRules.groupByDay(emptyList(), java.time.ZoneId.of("UTC")).isEmpty())
+    }
+
+    @Test
+    fun groupByDay_groupsAndOrdersNewestFirst() {
+        val zone = java.time.ZoneId.of("UTC")
+        // 1_800_000_000_000 ms is 2027-01-15T08:00:00Z; the day offsets below
+        // stay inside distinct UTC days.
+        val events = listOf(
+            event(episode = 1, watchedAt = now - 2 * day),
+            event(episode = 3, watchedAt = now),
+            event(episode = 2, watchedAt = now - 3_600_000L),
+            event(episode = 4, watchedAt = now - day)
+        )
+
+        val groups = WatchHistoryRules.groupByDay(events, zone)
+
+        assertEquals(3, groups.size)
+        assertEquals(
+            listOf(
+                java.time.LocalDate.of(2027, 1, 15),
+                java.time.LocalDate.of(2027, 1, 14),
+                java.time.LocalDate.of(2027, 1, 13)
+            ),
+            groups.map { it.date }
+        )
+        // Same-day events keep newest-first order (episode 3 before 2).
+        assertEquals(listOf(3, 2), groups.first().events.map { it.episode })
+        assertEquals(listOf(4), groups[1].events.map { it.episode })
+        assertEquals(listOf(1), groups[2].events.map { it.episode })
+    }
+
+    @Test
+    fun groupByDay_usesTheGivenZoneForDayBoundaries() {
+        // 2027-01-15T23:30:00Z is already 2027-01-16 in Asia/Jakarta (UTC+7).
+        val lateUtc = now + 15 * 3_600_000L + 1_800_000L
+        val events = listOf(event(episode = 1, watchedAt = lateUtc))
+
+        val utc = WatchHistoryRules.groupByDay(events, java.time.ZoneId.of("UTC"))
+        val jakarta = WatchHistoryRules.groupByDay(events, java.time.ZoneId.of("Asia/Jakarta"))
+
+        assertEquals(java.time.LocalDate.of(2027, 1, 15), utc.single().date)
+        assertEquals(java.time.LocalDate.of(2027, 1, 16), jakarta.single().date)
+    }
 }
