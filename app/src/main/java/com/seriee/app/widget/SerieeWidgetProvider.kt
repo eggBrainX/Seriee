@@ -153,21 +153,21 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 AppLogger.w("Widget", "Failed to increment episode from widget", err)
             }.getOrNull()
 
-        /** Keeps relative dates and status changes fresh even if the app is closed. */
+        /**
+         * Keeps relative dates and status changes fresh even if the app is
+         * closed. One-shot to the next local midnight, re-armed by
+         * [WidgetRefreshReceiver] when it fires: a fixed 24 h repeating
+         * interval drifts an hour after DST transitions and never
+         * re-anchors on timezone changes. RTC_WAKEUP +
+         * setAndAllowWhileIdle keeps the inexact alarm from being deferred
+         * for hours in doze without needing exact-alarm permission.
+         */
         fun scheduleRefresh(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val nextMidnight = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
             runCatching {
-                alarmManager.setInexactRepeating(
-                    AlarmManager.RTC,
-                    nextMidnight.timeInMillis,
-                    AlarmManager.INTERVAL_DAY,
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    WidgetRefreshSchedule.nextMidnightMillis(System.currentTimeMillis()),
                     refreshPendingIntent(context),
                 )
             }.onFailure { err ->
@@ -271,13 +271,17 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             applyTheme(views, palette, appWidgetManager, appWidgetId, density)
 
-            val active = items
+            val watching = items
                 .filter { it.status == WatchStatus.Watching }
                 .sortedWith(
                     compareByDescending<MediaItem> { it.pinned }
                         .thenByDescending { it.updatedAt }
                 )
-                .take(3)
+            // The subtitle reports every Watching title; only the rows are
+            // capped at three. Counting the truncated list pinned the
+            // subtitle at "3" no matter how large the library grew.
+            val watchingCount = watching.size
+            val active = watching.take(3)
 
             val rowIds = intArrayOf(R.id.widget_row_0, R.id.widget_row_1, R.id.widget_row_2)
             val titleIds = intArrayOf(R.id.widget_item_title_0, R.id.widget_item_title_1, R.id.widget_item_title_2)
@@ -294,7 +298,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
                 views.setTextViewText(
                     R.id.widget_subtitle,
-                    context.getString(R.string.widget_watching_count, active.size),
+                    context.getString(R.string.widget_watching_count, watchingCount),
                 )
                 for (i in rowIds.indices) {
                     if (i < active.size) {
@@ -510,10 +514,34 @@ class WidgetIncrementReceiver : BroadcastReceiver() {
     }
 }
 
-/** Daily refresh so relative progress never goes stale while the app is closed. */
+/**
+ * Daily refresh so relative progress never goes stale while the app is
+ * closed. The alarm is one-shot, so firing re-arms the next midnight;
+ * clock/timezone changes re-anchor it immediately instead of leaving a
+ * stale trigger behind.
+ */
 class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != SerieeWidgetProvider.ACTION_REFRESH) return
-        SerieeWidgetProvider.notifyChanged(context)
+        when (intent.action) {
+            SerieeWidgetProvider.ACTION_REFRESH,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED -> {
+                SerieeWidgetProvider.scheduleRefresh(context)
+                SerieeWidgetProvider.notifyChanged(context)
+            }
+        }
+    }
+}
+
+/** Next local midnight after [nowMillis]; pure so DST behaviour is testable. */
+internal object WidgetRefreshSchedule {
+    fun nextMidnightMillis(nowMillis: Long, calendar: Calendar = Calendar.getInstance()): Long {
+        calendar.timeInMillis = nowMillis
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        calendar.add(Calendar.DAY_OF_YEAR, 1)
+        return calendar.timeInMillis
     }
 }
