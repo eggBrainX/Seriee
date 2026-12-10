@@ -6,6 +6,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("androidx.baselineprofile")
 }
 
 // Release signing credentials live in <root>/keystore.properties (git-ignored).
@@ -84,6 +85,23 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // Used by the baseline-profile generator (issue #93): the profile has to
+        // be collected from the release-like code path, not a debuggable build.
+        create("benchmark") {
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    // Writes the generated rules back into src/main so the profile ships with
+    // the app and is reviewed like any other source file.
+    baselineProfile {
+        saveInSrc = true
     }
 
     compileOptions {
@@ -112,6 +130,8 @@ kotlin {
 }
 
 dependencies {
+    baselineProfile(project(":macrobenchmark"))
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
