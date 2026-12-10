@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.seriee.app.data.SerieeDatabase
 import com.seriee.app.data.episodeKey
 import com.seriee.app.data.seasonKey
 import org.json.JSONArray
@@ -120,12 +121,13 @@ class EpisodeRatingsNotesTest {
         vm.setSeasonRating("1", 2, 5)
 
         awaitCondition("write-behind save lands") {
-            val raw = prefs.getString("seriee_data_v2", null) ?: return@awaitCondition false
-            raw.contains("\"episodeRatings\"") &&
-                raw.contains("\"S2E3\":4") &&
-                raw.contains("worth rewatching") &&
-                raw.contains("\"seasonRatings\"") &&
-                raw.contains("\"S2\":5")
+            val payload = SerieeDatabase.get(app).dao().items()
+                .firstOrNull { it.id == "1" }?.payload ?: return@awaitCondition false
+            payload.contains("\"episodeRatings\"") &&
+                payload.contains("\"S2E3\":4") &&
+                payload.contains("worth rewatching") &&
+                payload.contains("\"seasonRatings\"") &&
+                payload.contains("\"S2\":5")
         }
     }
 }

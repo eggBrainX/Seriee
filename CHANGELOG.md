@@ -78,6 +78,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Library storage moved to Room**: the collection and watch history now
+  live in a small database instead of one JSON string in the app's
+  preferences file. Each edit writes only the titles that changed, so
+  progress ticks stay fast on large libraries, and existing data is
+  imported once on first launch. Backup files and their format are
+  unchanged.
 - **Imports now merge per season**: re-importing from AniList or
   MyAnimeList used to move only a title's flat episode counters, so for
   a title tracked season by season the imported progress never reached
