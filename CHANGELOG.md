@@ -57,6 +57,14 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Imports now merge per season**: re-importing from AniList or
+  MyAnimeList used to move only a title's flat episode counters, so for
+  a title tracked season by season the imported progress never reached
+  the season it belonged to — the season list the app actually shows
+  stayed behind while the counters moved. The merge now attributes the
+  imported progress to its season and raises that season inside the
+  title's season list (adding the season when it isn't tracked yet),
+  with the flat counters kept as the derived totals.
 - **The Theme popup is now Look & Feel**: it holds more than themes, so
   it takes the broader name. Appearance is picked with symbols (system,
   sun, moon) instead of text, the styles form a two-column grid instead
