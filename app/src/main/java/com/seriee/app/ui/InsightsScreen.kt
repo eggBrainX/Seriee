@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +61,6 @@ import com.seriee.app.R
 import com.seriee.app.data.Insights
 import com.seriee.app.data.InsightsCalculator
 import com.seriee.app.data.MediaItem
-import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchEvent
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -83,7 +83,20 @@ fun InsightsScreen(
         InsightsCalculator.calculate(list, history, watchDays)
     }
     var confirmClear by remember { mutableStateOf(false) }
+    var showAllHistory by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = showAllHistory) { showAllHistory = false }
+
+    if (showAllHistory) {
+        WatchHistoryView(
+            history = history,
+            items = list,
+            padding = padding,
+            onBack = { showAllHistory = false },
+            onOpen = onOpen,
+            onClearRequest = { confirmClear = true }
+        )
+    } else {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -132,8 +145,10 @@ fun InsightsScreen(
                     RecentActivityCard(
                         insights = insights,
                         items = list,
+                        totalEvents = history.size,
                         onOpen = onOpen,
-                        onClear = { confirmClear = true }
+                        onClear = { confirmClear = true },
+                        onSeeAll = { showAllHistory = true }
                     )
                 }
             }
@@ -151,8 +166,10 @@ fun InsightsScreen(
                 RecentActivityCard(
                     insights = insights,
                     items = list,
+                    totalEvents = history.size,
                     onOpen = onOpen,
-                    onClear = { confirmClear = true }
+                    onClear = { confirmClear = true },
+                    onSeeAll = { showAllHistory = true }
                 )
             }
             item(key = "insights-footer") {
@@ -169,6 +186,7 @@ fun InsightsScreen(
                 )
             }
         }
+    }
     }
 
     if (confirmClear) {
@@ -989,11 +1007,12 @@ private fun HeatCell(
 private fun RecentActivityCard(
     insights: Insights,
     items: List<MediaItem>,
+    totalEvents: Int,
     onOpen: (MediaItem) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onSeeAll: () -> Unit
 ) {
     val p = LocalPalette.current
-    val context = LocalContext.current
     val byId = remember(items) { items.associateBy { it.id } }
     val recentCount = insights.recent.size
 
@@ -1062,107 +1081,23 @@ private fun RecentActivityCard(
                 )
             } else {
                 insights.recent.forEach { event ->
-                    val item = byId[event.itemId]
-                    val relative = remember(event.watchedAt) { relativeTime(context, event.watchedAt) }
-                    val meta = when {
-                        event.count > 1 -> pluralStringResource(
-                            R.plurals.insights_episode_count,
-                            event.count,
-                            event.count
+                    WatchEventRow(
+                        event = event,
+                        item = byId[event.itemId],
+                        onOpen = onOpen
+                    )
+                }
+                if (totalEvents > recentCount) {
+                    TextButton(
+                        onClick = onSeeAll,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            stringResource(R.string.insights_history_see_all),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.primary
                         )
-                        event.type == MediaType.Movie -> stringResource(R.string.movie_watched)
-                        else -> stringResource(
-                            R.string.insights_event_season_episode,
-                            event.season,
-                            event.episode
-                        )
-                    }
-                    if (p.isNeoBrutalist) {
-                        NeoBrutalistBox(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .semantics(mergeDescendants = true) {},
-                            onClick = if (item != null) ({ onOpen(item) }) else null,
-                            role = if (item != null) Role.Button else null,
-                            backgroundColor = p.chip,
-                            borderColor = p.border,
-                            shadowColor = NeoBrutalistColors.Black,
-                            borderWidth = 2.dp,
-                            shadowOffset = 3.dp,
-                            cornerRadius = 6.dp,
-                            contentPadding = PaddingValues(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Poster(
-                                    url = item?.poster ?: "",
-                                    modifier = Modifier.size(width = 40.dp, height = 54.dp),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        item?.title ?: event.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = p.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        meta,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.text
-                                    )
-                                    Text(
-                                        relative,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        color = p.muted
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (p.isGlass) p.chip.copy(alpha = 0.45f) else Color.Transparent)
-                                .then(
-                                    if (item != null) {
-                                        Modifier.clickable(role = Role.Button) { onOpen(item) }
-                                    } else Modifier
-                                )
-                                .padding(8.dp)
-                                .semantics(mergeDescendants = true) {},
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Poster(
-                                url = item?.poster ?: "",
-                                modifier = Modifier.size(width = 40.dp, height = 54.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    item?.title ?: event.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(meta, fontSize = 11.sp, color = p.primary)
-                                Text(relative, fontSize = 10.sp, color = p.muted)
-                            }
-                        }
                     }
                 }
             }
