@@ -101,6 +101,12 @@ dialog is generated from the `changelog_*` strings in
 - **Splash hand-over follows the logo**: the extra fixed pause after the
   logo animation is gone; the splash hands over as soon as the animation
   finishes, with a short minimum so a fast install still shows it.
+- **Weekly-goal steppers turn to glass under Liquid**: the − and +
+  buttons in the streak card kept their solid accent fill in every
+  style; under Liquid they now take the same liquid-glass treatment as
+  the floating chrome around them — an accent-tinted lens on
+  Android 13+, sheened translucent glass below that. Every other style
+  keeps the solid fill, and the 48dp touch target is unchanged.
 
 ### Fixed
 
