@@ -160,10 +160,13 @@ object ImportMapper {
         return items to ImportResult(added = items.size, updated = 0, skipped = 0)
     }
 
-    private fun mergeOne(local: MediaItem, imported: MediaItem, now: Long): MediaItem =
-        local.copy(
-            currentEp = maxOf(local.currentEp, imported.currentEp),
-            totalEp = maxOf(local.totalEp, imported.totalEp),
+    private fun mergeOne(local: MediaItem, imported: MediaItem, now: Long): MediaItem {
+        val seasonMerge = mergeSeasons(local, imported)
+        return local.copy(
+            season = seasonMerge?.activeSeason ?: local.season,
+            currentEp = seasonMerge?.currentEp ?: maxOf(local.currentEp, imported.currentEp),
+            totalEp = seasonMerge?.totalEp ?: maxOf(local.totalEp, imported.totalEp),
+            seasons = seasonMerge?.seasons ?: local.seasons,
             status = upgradeStatus(local.status, imported.status),
             rating = if (local.rating > 0) local.rating else imported.rating,
             description = local.description.ifBlank { imported.description },
@@ -174,6 +177,71 @@ object ImportMapper {
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             updatedAt = now
         )
+    }
+
+    /** Outcome of the season-aware part of a merge; see [mergeSeasons]. */
+    private data class SeasonMerge(
+        val seasons: List<Season>,
+        val currentEp: Int,
+        val totalEp: Int,
+        val activeSeason: Int
+    )
+
+    /**
+     * Season-aware part of [mergeOne]. Returns null when the local item does
+     * not track a season list (or either side is a movie): the flat max-merge
+     * then applies unchanged.
+     *
+     * AniList/MyAnimeList model one season per entry, so an imported item's
+     * flat progress is attributed to its parsed season number; an imported
+     * item that itself carries a season list contributes every season. Each
+     * contribution raises the matching local season (matched by number) and
+     * adds seasons the local item does not track yet, so a re-import can move
+     * the season list the UI actually reads instead of only the flat
+     * counters. The flat counters are re-derived as the season sums — the
+     * invariant [EpisodeProgressRules] maintains — without ever dropping
+     * below the plain flat max-merge, so progress still only grows.
+     */
+    private fun mergeSeasons(local: MediaItem, imported: MediaItem): SeasonMerge? {
+        if (local.type != MediaType.Series || local.seasons.isEmpty()) return null
+        if (imported.type != MediaType.Series) return null
+
+        val contributions = if (imported.seasons.isNotEmpty()) {
+            imported.seasons.map { Triple(it.number, it.currentEp, it.totalEp) }
+        } else {
+            listOf(Triple(imported.season, imported.currentEp, imported.totalEp))
+        }
+
+        val merged = local.seasons.toMutableList()
+        var addedSeason = false
+        contributions.forEach { (number, importedCurrent, importedTotal) ->
+            val seasonNumber = number.coerceAtLeast(1)
+            val total = importedTotal.coerceAtLeast(1)
+            val current = importedCurrent.coerceIn(0, total)
+            val index = merged.indexOfFirst { it.number == seasonNumber }
+            if (index >= 0) {
+                val season = merged[index]
+                val newTotal = maxOf(season.totalEp, total).coerceAtLeast(1)
+                merged[index] = season.copy(
+                    currentEp = maxOf(season.currentEp, current).coerceIn(0, newTotal),
+                    totalEp = newTotal
+                )
+            } else {
+                merged.add(Season(number = seasonNumber, currentEp = current, totalEp = total))
+                addedSeason = true
+            }
+        }
+        val seasons = if (addedSeason) merged.sortedBy { it.number } else merged.toList()
+        val watched = seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
+        val total = seasons.sumOf { it.totalEp.coerceAtLeast(1) }
+        val active = seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
+        return SeasonMerge(
+            seasons = seasons,
+            currentEp = maxOf(maxOf(local.currentEp, imported.currentEp), watched),
+            totalEp = maxOf(maxOf(local.totalEp, imported.totalEp), total),
+            activeSeason = active.number
+        )
+    }
 
     private fun upgradeStatus(local: WatchStatus, imported: WatchStatus): WatchStatus =
         if (statusRank(imported) > statusRank(local)) imported else local

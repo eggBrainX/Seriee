@@ -170,6 +170,19 @@ fun BackupRestoreDialog(
         }
     }
 
+    // Issue #118: export the collection as a CSV spreadsheet.
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            writeCollectionCsv(context, uri, vm.items).onSuccess { count ->
+                Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     // F2: folder picker for automatic backups
     val autoBackupFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -532,6 +545,28 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             shareCollectionPdf(context, vm.items)
+                        }
+                    }
+                    // Issue #118: CSV export of the collection, beside the PDF export.
+                    Text(
+                        stringResource(R.string.export_csv_desc),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 17.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackupActionButton(
+                            text = stringResource(R.string.export_csv_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                            csvExportLauncher.launch("seriee_collection_$timeStamp.csv")
+                        }
+                        BackupActionButton(
+                            text = stringResource(R.string.share_csv_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            shareCollectionCsv(context, vm.items)
                         }
                     }
                 }

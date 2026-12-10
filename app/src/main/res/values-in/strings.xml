@@ -528,7 +528,10 @@
     <string name="changelog_52">Cadangan otomatis harian ke folder pilihan Anda, perpustakaan aman tanpa perlu diingat-ingat</string>
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
-    <string name="changelog_55">Jelajahi riwayat tontonan lengkapmu dari Insights, dikelompokkan per hari</string>
+    <string name="changelog_55">Ekspor koleksi Anda sebagai spreadsheet CSV — satu baris per judul dengan tipe, status, progres, rating, tag, dan tahun rilis</string>
+    <string name="changelog_56">Tombol pengatur target mingguan kini bergaya kaca pada tema Liquid</string>
+    <string name="changelog_57">Beri rating untuk tiap episode dan satu season penuh, serta baca atau tulis catatan episode, langsung dari tampilan detail</string>
+    <string name="changelog_58">Jelajahi riwayat tontonan lengkapmu dari Insights, dikelompokkan per hari</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
@@ -873,6 +876,11 @@
     <string name="share_pdf_button">Bagikan PDF</string>
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
     <string name="pdf_export_failed">Ekspor PDF gagal: %1$s</string>
+    <string name="export_csv_desc">Simpan seluruh koleksi sebagai spreadsheet CSV (judul, tipe, status, progres, rating, tag, tahun) — praktis untuk pelacak lain.</string>
+    <string name="export_csv_button">Ekspor CSV</string>
+    <string name="share_csv_button">Bagikan CSV</string>
+    <string name="csv_export_success">CSV tersimpan: %1$d judul</string>
+    <string name="csv_export_failed">Ekspor CSV gagal: %1$s</string>
 
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
@@ -924,6 +932,9 @@
     <string name="detail_create_list">+ Buat Daftar</string>
     <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>
     <string name="detail_note_label">Catatan episode</string>
+    <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
+    <string name="detail_episode_your_rating">Rating kamu</string>
+    <string name="detail_episode_edit_action">Beri rating atau tambah catatan</string>
     <string name="detail_new_list_title">Daftar Baru</string>
     <string name="detail_list_name_label">Nama daftar</string>
     <string name="detail_create">Buat</string>
@@ -977,6 +988,7 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">Koleksi Seriee saya</string>
+    <string name="csv_share_text">Koleksi Seriee saya (CSV)</string>
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>
     <string name="app_lock_unavailable">Belum ada sidik jari, face unlock, atau PIN perangkat di HP ini</string>

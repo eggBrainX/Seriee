@@ -5,10 +5,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -107,13 +109,14 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
+import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DetailDialog(
     item: MediaItem,
@@ -141,7 +144,7 @@ fun DetailDialog(
     var selectedSeasonIdx by remember { mutableIntStateOf(0) }
 
     var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var noteEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var episodeEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var newListOpen by remember { mutableStateOf(false) }
     // Vetro P1a: share-card draft state (comment + card mode).
     var shareCommentDraft by remember(item.id) { mutableStateOf(item.shareComment) }
@@ -652,9 +655,13 @@ fun DetailDialog(
                 // season switcher) above a paged grid of round buttons for
                 // the active season; tapping one jumps progress to that
                 // episode via onSelectEpisode. The switcher drives the same
-                // selectedSeasonIdx state the rest of the sheet uses. The
-                // grid itself carries no ratings or notes; a chip under it
-                // opens the note editor for the current episode.
+                // selectedSeasonIdx state the rest of the sheet uses. Under
+                // the header sits the active season's own star rating, and
+                // the grid surfaces stored per-episode data: a star marker
+                // for a rated episode, a dot for one with a note.
+                // Long-pressing a grid button (or the chip under the grid,
+                // for the current episode) opens the per-episode editor
+                // with that episode's star row and note field.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
@@ -699,6 +706,33 @@ fun DetailDialog(
                                 }
                             }
                         }
+                        // #115: the active season's own star rating, kept
+                        // with the season switcher above. Stored per season
+                        // (seasonRatings), independent of the title rating.
+                        if (onSeasonRating != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    stringResource(R.string.season_rating_label),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.muted
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                StarRatingBar(
+                                    rating = item.seasonRatings[
+                                        seasonKey(activeSeason.number)
+                                    ] ?: 0,
+                                    onRatingChange = { rating ->
+                                        onSeasonRating(activeSeason.number, rating)
+                                    },
+                                    starSize = 20.dp
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         // Paged grid: at most 20 episode buttons at a time,
                         // with a < range / total > pager underneath when the
@@ -729,6 +763,12 @@ fun DetailDialog(
                             for (ep in pageFirstEp..pageLastEp) {
                                 val watched = ep <= activeSeason.currentEp
                                 val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
+                                // #115: stored per-episode data surfaced on
+                                // the button itself — a star for a rated
+                                // episode, a dot for one carrying a note.
+                                val epKey = episodeKey(activeSeason.number, ep)
+                                val epRating = item.episodeRatings[epKey] ?: 0
+                                val epHasNote = !item.episodeNotes[epKey].isNullOrBlank()
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -754,14 +794,68 @@ fun DetailDialog(
                                                     Modifier
                                                 }
                                             )
-                                            .clickable { onSelectEpisode?.invoke(activeSeason.number, ep) }
+                                            .combinedClickable(
+                                                onLongClickLabel = stringResource(
+                                                    R.string.detail_episode_edit_action
+                                                ),
+                                                onLongClick = if (
+                                                    onEpisodeRating != null || onEpisodeNote != null
+                                                ) {
+                                                    {
+                                                        episodeEditTarget =
+                                                            activeSeason.number to ep
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onClick = {
+                                                    onSelectEpisode?.invoke(activeSeason.number, ep)
+                                                }
+                                            )
                                     ) {
-                                        Text(
-                                            "$ep",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (watched) Color.White else p.muted
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                "$ep",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (watched) Color.White else p.muted
+                                            )
+                                            if (epRating > 0 || epHasNote) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    if (epRating > 0) {
+                                                        Icon(
+                                                            Icons.Filled.Star,
+                                                            contentDescription = null,
+                                                            tint = if (watched) {
+                                                                Color.White
+                                                            } else {
+                                                                p.star
+                                                            },
+                                                            modifier = Modifier.size(8.dp)
+                                                        )
+                                                    }
+                                                    if (epHasNote) {
+                                                        Box(
+                                                            Modifier
+                                                                .size(4.dp)
+                                                                .clip(CircleShape)
+                                                                .background(
+                                                                    if (watched) {
+                                                                        Color.White
+                                                                    } else {
+                                                                        p.muted
+                                                                    }
+                                                                )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -794,19 +888,21 @@ fun DetailDialog(
                                 )
                             }
                         }
-                        // F1: episode-note entry point. The note editor
-                        // further down could never open — nothing ever set
-                        // noteEditTarget. This chip opens it for the season's
-                        // current episode (tap a grid button first to make
-                        // another episode current); its label gains a check
-                        // once that episode has a note.
+                        // F1 + #115: episode editor entry point for the
+                        // season's current episode (tap a grid button first
+                        // to make another episode current, or long-press a
+                        // grid button to edit that one directly). The chip
+                        // label gains a check once that episode has a note,
+                        // and the note text itself is shown under the chip
+                        // so it can be read without opening the editor.
                         if (onEpisodeNote != null &&
                             activeSeason.currentEp in 1..totalEp.coerceAtLeast(1)
                         ) {
                             val noteEp = activeSeason.currentEp
-                            val hasNote = !item.episodeNotes[
+                            val noteText = item.episodeNotes[
                                 episodeKey(activeSeason.number, noteEp)
-                            ].isNullOrBlank()
+                            ]
+                            val hasNote = !noteText.isNullOrBlank()
                             Spacer(Modifier.height(10.dp))
                             DetailHeaderChip(
                                 text = stringResource(
@@ -818,9 +914,19 @@ fun DetailDialog(
                                 ) + " • S${activeSeason.number}E$noteEp",
                                 icon = Icons.Filled.StickyNote2,
                                 onClick = {
-                                    noteEditTarget = activeSeason.number to noteEp
+                                    episodeEditTarget = activeSeason.number to noteEp
                                 }
                             )
+                            if (hasNote) {
+                                Text(
+                                    noteText!!,
+                                    fontSize = 12.sp,
+                                    color = p.muted,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1287,29 +1393,68 @@ fun DetailDialog(
         }
     }
 
-    // F1: episode note editor.
-    noteEditTarget?.let { (seasonNo, epNo) ->
+    // F1 + #115: per-episode editor — the episode's star rating and note
+    // in one dialog. Opened from the chip under the grid (current episode)
+    // or by long-pressing any episode grid button. Both fields are drafts
+    // until Save, so Cancel leaves the stored values untouched; tapping
+    // the selected star again clears the rating (StarRatingBar semantics,
+    // and the ViewModel treats 0 / blank as "remove").
+    episodeEditTarget?.let { (seasonNo, epNo) ->
         val key = episodeKey(seasonNo, epNo)
-        var noteText by remember(noteEditTarget) { mutableStateOf(item.episodeNotes[key] ?: "") }
+        var noteText by remember(episodeEditTarget) {
+            mutableStateOf(item.episodeNotes[key] ?: "")
+        }
+        var ratingDraft by remember(episodeEditTarget) {
+            mutableIntStateOf(item.episodeRatings[key] ?: 0)
+        }
         AlertDialog(
-            onDismissRequest = { noteEditTarget = null },
-            title = { Text(stringResource(R.string.detail_note_dialog_title, seasonNo, epNo)) },
+            onDismissRequest = { episodeEditTarget = null },
+            title = {
+                Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
+            },
             text = {
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text(stringResource(R.string.detail_note_label)) },
-                    minLines = 2
-                )
+                Column {
+                    if (onEpisodeRating != null) {
+                        Text(
+                            stringResource(R.string.detail_episode_your_rating),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted
+                        )
+                        StarRatingBar(
+                            rating = ratingDraft,
+                            onRatingChange = { ratingDraft = it },
+                            starSize = 28.dp
+                        )
+                    }
+                    if (onEpisodeNote != null) {
+                        if (onEpisodeRating != null) {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            label = { Text(stringResource(R.string.detail_note_label)) },
+                            minLines = 2
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (onEpisodeRating != null &&
+                        ratingDraft != (item.episodeRatings[key] ?: 0)
+                    ) {
+                        onEpisodeRating(seasonNo, epNo, ratingDraft)
+                    }
                     onEpisodeNote?.invoke(seasonNo, epNo, noteText)
-                    noteEditTarget = null
+                    episodeEditTarget = null
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { noteEditTarget = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { episodeEditTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         )
     }
