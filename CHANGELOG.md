@@ -209,6 +209,12 @@ dialog is generated from the `changelog_*` strings in
   removed, even while Countdown/Airing Today/Mini Calendar widgets were
   still placed, so they stopped refreshing at midnight. The alarm is now
   cancelled only when no Seriee widget of any kind remains.
+- **Overflow menu no longer clips on short screens**: the overflow /
+  settings menu (root, Language, Start tab and Experiments pages) now
+  caps its height at 90% of the screen and scrolls, like the Look &
+  Feel page already did. In landscape, split-screen or at large font
+  sizes the bottom rows (app lock, haptics) used to be cut off below
+  the dialog with no way to reach them.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

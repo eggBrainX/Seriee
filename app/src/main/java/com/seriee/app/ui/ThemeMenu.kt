@@ -377,6 +377,16 @@ fun SerieeOverflowMenu(
     val p = LocalPalette.current
     val context = LocalContext.current
     var page by remember { mutableStateOf(MenuPage.Root) }
+    // Same height cap as the Look & Feel page: on short screens
+    // (landscape, split-screen, large font scale) the root page's rows
+    // would otherwise clip below the dialog window with no way to reach
+    // them, so every page caps at 90% of the screen height and scrolls.
+    // Popup content renders at window density, so screenHeightDp is the
+    // right basis for the cap.
+    val maxHeight = minOf(
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
+    ).coerceAtLeast(120.dp)
 
     LaunchedEffect(expanded) {
         if (expanded) page = MenuPage.Root
@@ -442,7 +452,12 @@ fun SerieeOverflowMenu(
             }
         ) { current ->
             when (current) {
-                MenuPage.Root -> Column {
+                MenuPage.Root -> Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     SettingRow(
                         icon = Icons.Filled.Translate,
                         title = stringResource(R.string.language),
@@ -601,17 +616,20 @@ fun SerieeOverflowMenu(
                 }
 
                 MenuPage.StartTab -> StartTabPage(
+                    maxHeight = maxHeight,
                     selected = vm.startTab,
                     onBack = { page = MenuPage.Root },
                     onSelect = vm::setStartTab
                 )
                 MenuPage.Language -> LanguagePage(
+                    maxHeight = maxHeight,
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
                 )
 
                 MenuPage.Experiments -> ExperimentsPage(
+                    maxHeight = maxHeight,
                     vm = vm,
                     onBack = { page = MenuPage.Root }
                 )
@@ -1838,12 +1856,18 @@ private fun AppLockTimeoutRow(
 
 @Composable
 private fun StartTabPage(
+    maxHeight: Dp,
     selected: StartTab,
     onBack: () -> Unit,
     onSelect: (StartTab) -> Unit
 ) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
         MenuHeader(stringResource(R.string.start_tab_title), onBack)
         StartTab.entries.forEach { option ->
             val isSelected = option == selected
@@ -1894,12 +1918,18 @@ private fun StartTabPage(
 
 @Composable
 private fun LanguagePage(
+    maxHeight: Dp,
     selected: AppLanguage,
     onBack: () -> Unit,
     onLanguage: (AppLanguage) -> Unit
 ) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
         MenuHeader(stringResource(R.string.language), onBack)
         AppLanguage.entries.forEach { option ->
             val isSelected = option == selected
@@ -1950,10 +1980,16 @@ private fun LanguagePage(
 
 @Composable
 private fun ExperimentsPage(
+    maxHeight: Dp,
     vm: SerieeViewModel,
     onBack: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
         MenuHeader(stringResource(R.string.experimental_features), onBack)
         SwitchRow(
             title = stringResource(R.string.experimental_120hz_title),
