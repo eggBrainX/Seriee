@@ -68,6 +68,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -138,6 +139,17 @@ internal fun clampedYearRange(
     return start..end
 }
 
+/** Effective tag/list filter selection, or null when it went stale.
+ *
+ * The selected tag/list lives in `rememberSaveable`, so it can outlive the
+ * value itself: delete (or edit away) the last title carrying the selected
+ * tag/list and the filter keeps hiding everything, with no chip left in the
+ * filter block to deselect (#162). Keep the selection only while some title
+ * still carries it (case-insensitive, matching the filter predicate).
+ */
+internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
+    selected?.takeIf { sel -> available.any { it.equals(sel, ignoreCase = true) } }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -203,6 +215,16 @@ fun LibraryScreen(
             .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase() }
             .sortedBy { it.lowercase() }
+    }
+
+    // Drop a tag/list selection whose value vanished from the library
+    // (#162). Skipped while the library is empty: that is also the
+    // not-yet-loaded state, and a restored selection must survive it.
+    LaunchedEffect(availableTags, availableLists) {
+        if (list.isNotEmpty()) {
+            tagFilter = prunedNameFilter(tagFilter, availableTags)
+            listFilter = prunedNameFilter(listFilter, availableLists)
+        }
     }
 
     val filtered by remember(list, query, typeFilter, statusFilter, tagFilter, listFilter, sortBy, ratingMin, ratingMax, yearMin, yearMax) {
@@ -573,7 +595,7 @@ fun LibraryScreen(
                                 stringResource(R.string.empty_library_hint)
                             } else {
                                 // Titles exist; they are only hidden by the
-                                // active search/type/status/tag filters.
+                                // active search/type/status/tag/list filters.
                                 stringResource(R.string.empty_library_filters_hint)
                             },
                             ctaLabel = stringResource(R.string.clear_filters),
@@ -582,6 +604,7 @@ fun LibraryScreen(
                                 typeFilter = 0
                                 statusFilter = LibraryFilter.All
                                 tagFilter = null
+                                listFilter = null
                                 ratingMin = 0f
                                 ratingMax = 5f
                                 yearMin = 0f
