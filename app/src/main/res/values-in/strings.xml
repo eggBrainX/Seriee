@@ -636,6 +636,9 @@
     <string name="fab_style_spin">Plus Putar</string>
     <string name="fab_style_neon">Neon</string>
     <string name="fab_style_coin">Koin</string>
+    <string name="fab_style_content_desc">Tombol tambah %1$s</string>
+    <string name="dropdown_expanded">Terbuka</string>
+    <string name="dropdown_collapsed">Tertutup</string>
     <string name="start_tab_title">Tab awal</string>
     <string name="start_tab_last_used">Terakhir dipakai</string>
     <string name="settings_haptics">Getaran sentuh</string>

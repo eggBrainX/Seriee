@@ -894,12 +894,14 @@ fun MediaFormDialog(
                         valueLabel = stringResource(type.labelRes),
                         options = MediaType.entries.map { it to stringResource(it.labelRes) },
                         onSelect = { type = it },
+                        selectedValue = type,
                         modifier = Modifier.weight(1f)
                     )
                     DropdownField(
                         label = stringResource(R.string.status_label),
                         valueLabel = stringResource(status.labelRes),
                         options = WatchStatus.entries.map { it to stringResource(it.labelRes) },
+                        selectedValue = status,
                         onSelect = {
                             status = it
                             if (it == WatchStatus.ComingSoon) {

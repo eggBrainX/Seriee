@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -366,6 +367,7 @@ fun NeoBrutalistBox(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     role: Role? = null,
+    selected: Boolean? = null,
     backgroundColor: Color = Color.White,
     borderColor: Color = Color.Black,
     shadowColor: Color = Color.Black,
@@ -411,7 +413,16 @@ fun NeoBrutalistBox(
             .background(backgroundColor)
             .border(borderWidth, borderColor, shape)
             .then(
-                if (onClick != null) {
+                if (onClick != null && selected != null) {
+                    Modifier.selectable(
+                        selected = selected,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        role = role,
+                        onClick = onClick
+                    )
+                } else if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = null,

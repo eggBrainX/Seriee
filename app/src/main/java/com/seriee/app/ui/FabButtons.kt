@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.FabStyle
@@ -106,6 +108,7 @@ private fun DrawScope.drawPlus(center: Offset, arm: Float, width: Float, color: 
 /** Dark badge with an amber ring; the plus spins a quarter turn per tap. */
 @Composable
 private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
+    val addLabel = stringResource(R.string.add)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
@@ -128,9 +131,11 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 if (!reduceMotion) scope.launch { spinOnce() }
                 onClick()
@@ -151,6 +156,7 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
 /** Black badge with a neon plus whose glow breathes while idle. */
 @Composable
 private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
+    val addLabel = stringResource(R.string.add)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
@@ -171,9 +177,11 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 if (!reduceMotion) scope.launch {
                     flash.snapTo(1f)
@@ -205,6 +213,7 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
 /** Gold coin with an embossed plus; flips once per tap. */
 @Composable
 private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
+    val addLabel = stringResource(R.string.add)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flip = remember { Animatable(0f) }
@@ -229,9 +238,11 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
                 rotationY = flip.value
                 cameraDistance = 14f * density
             }
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 if (!reduceMotion) scope.launch { flipOnce() }
                 onClick()
@@ -257,6 +268,7 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
 /** The app's clapperboard mark on a cream badge; the clapper snaps shut per tap. */
 @Composable
 private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
+    val addLabel = stringResource(R.string.add)
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val clap = remember { Animatable(-26f) }
@@ -280,9 +292,11 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 if (!reduceMotion) scope.launch { snapOnce() }
                 onClick()
@@ -332,9 +346,12 @@ private fun LiquidAddOrb(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
+    val addLabel = stringResource(R.string.add)
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
-            modifier = modifier,
+            modifier = modifier.semantics(mergeDescendants = true) {
+                contentDescription = addLabel
+            },
             onClick = onClick,
             role = Role.Button,
             backgroundColor = NeoBrutalistColors.Yellow,
@@ -347,7 +364,7 @@ private fun LiquidAddOrb(
         ) {
             Icon(
                 Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
+                contentDescription = null,
                 tint = NeoBrutalistColors.Black,
                 modifier = Modifier.size(28.dp)
             )
@@ -363,16 +380,18 @@ private fun LiquidAddOrb(
                 .metroTilt(metroInteraction)
                 .background(p.accent)
                 .border(3.dp, p.bg, RectangleShape)
+                .semantics(mergeDescendants = true) { contentDescription = addLabel }
                 .clickable(
                     interactionSource = metroInteraction,
                     indication = null,
+                    role = Role.Button,
                     onClick = onClick
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
+                contentDescription = null,
                 tint = p.onAccent,
                 modifier = Modifier.size(28.dp)
             )
@@ -419,16 +438,18 @@ private fun LiquidAddOrb(
                 CircleShape
             )
             .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
+            contentDescription = null,
             tint = p.onAccent,
             modifier = Modifier.size(26.dp)
         )

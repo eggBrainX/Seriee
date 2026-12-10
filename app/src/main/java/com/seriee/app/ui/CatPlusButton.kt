@@ -34,6 +34,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.seriee.app.R
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -85,13 +90,16 @@ fun CatPlusButton(
     onClick: () -> Unit = {}
 ) {
     val shapes = remember { Shapes() }
+    val addLabel = stringResource(R.string.add)
     if (LocalReduceMotion.current) {
         Canvas(
             modifier = modifier
                 .aspectRatio(1f)
+                .semantics(mergeDescendants = true) { contentDescription = addLabel }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    role = Role.Button,
                     onClick = onClick
                 )
         ) {
@@ -165,9 +173,11 @@ fun CatPlusButton(
     Canvas(
         modifier = modifier
             .aspectRatio(1f)
+            .semantics(mergeDescendants = true) { contentDescription = addLabel }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 scope.launch {
                     press.snapTo(0f)

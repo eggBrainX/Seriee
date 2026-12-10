@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1648,7 +1649,11 @@ private fun SerieeNavBar(
                             .testTag(tag)
                             .fillMaxHeight()
                             .clip(indicatorShape)
-                            .clickable(
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = label
+                            }
+                            .selectable(
+                                selected = selected,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Tab
@@ -1661,7 +1666,7 @@ private fun SerieeNavBar(
                     ) {
                         Icon(
                             icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = itemTint,
                             modifier = Modifier
                                 .size(18.dp)

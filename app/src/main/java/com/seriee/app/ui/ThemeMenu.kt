@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +101,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -1189,9 +1191,21 @@ private fun FabPreviewCell(
     onSelect: () -> Unit
 ) {
     val p = LocalPalette.current
+    val styleLabel = stringResource(
+        R.string.fab_style_content_desc,
+        stringResource(style.labelRes)
+    )
     Box(
         Modifier
             .size(52.dp)
+            .semantics(mergeDescendants = true) { contentDescription = styleLabel }
+            .selectable(
+                selected = selected,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onSelect
+            )
             .background(
                 if (selected) p.accentSoft else Color.Transparent,
                 RoundedCornerShape(14.dp)
@@ -1202,11 +1216,17 @@ private fun FabPreviewCell(
             ),
         contentAlignment = Alignment.Center
     ) {
-        SerieeAddButton(
-            style = style,
-            modifier = Modifier.size(44.dp),
-            onClick = onSelect
-        )
+        // The cell itself is the accessible radio button (style name +
+        // selected state above); the live preview keeps its tap animation
+        // but contributes no semantics of its own, so TalkBack never hears
+        // a generic "Add" for a style choice.
+        Box(Modifier.clearAndSetSemantics {}) {
+            SerieeAddButton(
+                style = style,
+                modifier = Modifier.size(44.dp),
+                onClick = onSelect
+            )
+        }
         if (selected) {
             Icon(
                 Icons.Filled.Check,
