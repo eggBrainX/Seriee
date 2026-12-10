@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -452,7 +453,8 @@ fun DetailDialog(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .align(Alignment.End)
-                                        .width(180.dp)
+                                        .widthIn(max = 180.dp)
+                                        .fillMaxWidth()
                                         .clip(RoundedCornerShape(50))
                                         .background(
                                             if (item.reminderEnabled) p.reminder
@@ -482,7 +484,8 @@ fun DetailDialog(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (item.reminderEnabled) Color.White else p.reminder,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -499,7 +502,8 @@ fun DetailDialog(
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .align(Alignment.End)
-                                    .width(180.dp)
+                                    .widthIn(max = 180.dp)
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(50))
                                     .background(p.primary)
                                     .clickable { sharePopupOpen = true }
@@ -516,7 +520,9 @@ fun DetailDialog(
                                     stringResource(R.string.share_card_share),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -711,17 +717,18 @@ fun DetailDialog(
                         // (seasonRatings), independent of the title rating.
                         if (onSeasonRating != null) {
                             Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            // Stacked (#165): label + stars + word label in
+                            // one Row needs ~415dp and squeezed the fifth
+                            // star under 48dp on a 360dp phone. The season
+                            // label gets its own line and the rating word
+                            // sits under the stars.
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     stringResource(R.string.season_rating_label),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = p.muted
                                 )
-                                Spacer(Modifier.width(8.dp))
                                 StarRatingBar(
                                     rating = item.seasonRatings[
                                         seasonKey(activeSeason.number)
@@ -729,7 +736,8 @@ fun DetailDialog(
                                     onRatingChange = { rating ->
                                         onSeasonRating(activeSeason.number, rating)
                                     },
-                                    starSize = 20.dp
+                                    starSize = 20.dp,
+                                    labelBelow = true
                                 )
                             }
                         }
@@ -1424,7 +1432,8 @@ fun DetailDialog(
                         StarRatingBar(
                             rating = ratingDraft,
                             onRatingChange = { ratingDraft = it },
-                            starSize = 28.dp
+                            starSize = 28.dp,
+                            labelBelow = true
                         )
                     }
                     if (onEpisodeNote != null) {

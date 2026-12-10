@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -110,6 +111,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1174,19 +1176,28 @@ private fun SerieeTopBar(
     var optionsMenu by remember { mutableStateOf(false) }
     var themeMenu by remember { mutableStateOf(false) }
 
+    // Narrow widths (#166, e.g. 125% display size on a 360dp phone =
+    // ~288dp logical): tighten padding/gaps and let the wordmark
+    // ellipsize so the four action buttons never clip. Button hit
+    // areas themselves are unchanged.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 340.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = 6.dp)
             // Metro has no chrome: the header sits straight on the canvas.
             .then(if (p.isMetro) Modifier else Modifier.glassChrome(p, RoundedCornerShape(28.dp)))
             .height(if (p.isMetro) 60.dp else 58.dp)
-            .padding(horizontal = if (p.isMetro) 4.dp else 12.dp),
+            .padding(horizontal = if (p.isMetro) 4.dp else if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             val logoShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else RoundedCornerShape(13.dp)
             Box(
                 modifier = Modifier
@@ -1223,12 +1234,18 @@ private fun SerieeTopBar(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
             if (p.isCyber) {
                 // Terminal prompt wordmark: SERIEE with a block cursor that blinks a few times, then rests.
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         "SERIEE",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = TextStyle(
                             color = p.text,
                             fontFamily = FontFamily.Monospace,
@@ -1243,6 +1260,9 @@ private fun SerieeTopBar(
             } else {
             Text(
                 "Seriee",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
                 style = if (p.isMetro) {
                     TextStyle(
                         color = p.text,
@@ -1268,7 +1288,7 @@ private fun SerieeTopBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
         ) {
             IconPillButton(
                 icon = Icons.Filled.Notifications,
@@ -1312,6 +1332,7 @@ private fun SerieeTopBar(
                 )
             }
         }
+    }
     }
 }
 

@@ -12,7 +12,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -530,6 +533,7 @@ fun <T> DropdownField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StarRatingBar(
     rating: Int,
@@ -552,10 +556,20 @@ fun StarRatingBar(
     }
     val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) starColor else p.muted
 
-    Column(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    // Width-aware (#165): the five 48dp touch boxes need 256dp with the
+    // usual 4dp gaps (240dp with none), and the word label needs ~90dp
+    // more. In a narrow sheet/dialog the label drops below the stars
+    // instead of squeezing the fifth star under 48dp, the gaps close up,
+    // and as a last resort the stars wrap — a touch box never shrinks.
+    BoxWithConstraints(modifier = modifier) {
+        val starsWidth = (maxStars * 48 + (maxStars - 1) * 4).dp
+        val labelInline = showLabel && !labelBelow &&
+            maxWidth >= starsWidth + 90.dp
+        val starSpacing = if (maxWidth >= starsWidth) 4.dp else 0.dp
+    Column {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(starSpacing),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             for (i in 1..maxStars) {
                 val isFilled = i <= rating
@@ -601,9 +615,10 @@ fun StarRatingBar(
                     }
                 }
             }
-            if (showLabel && !labelBelow) {
+            if (labelInline) {
                 Spacer(Modifier.width(6.dp))
                 Text(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     text = labelText,
                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 12.sp,
@@ -613,7 +628,7 @@ fun StarRatingBar(
                 )
             }
         }
-        if (showLabel && labelBelow) {
+        if (showLabel && !labelInline) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = labelText,
@@ -624,6 +639,7 @@ fun StarRatingBar(
                 maxLines = 1
             )
         }
+    }
     }
 }
 
