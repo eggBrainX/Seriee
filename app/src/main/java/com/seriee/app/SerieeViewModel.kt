@@ -691,6 +691,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
             logWatch(target, seasonNo, loggedEpisode, delta)
             recordWatch()
+        } else if (delta < 0) {
+            // Mirror of the forward jump: take back as many logged counts
+            // as were given up, so jumping back and forward again does not
+            // double-count the same episodes in history totals.
+            unlogWatchJump(id, seasonNo, -delta)
         }
     }
 
@@ -726,6 +731,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Mirror of [logWatch]: removes one logged watch of the given episode. */
     private fun unlogWatch(itemId: String, season: Int, episode: Int) {
         history = WatchHistoryRules.removeForDecrement(history, itemId, season, episode)
+        repo.saveHistoryAsync(history)
+    }
+
+    /** Mirror of a forward jump in [setCurrentEpisode]: un-logs [count] watches. */
+    private fun unlogWatchJump(itemId: String, season: Int, count: Int) {
+        history = WatchHistoryRules.removeForJump(history, itemId, season, count)
         repo.saveHistoryAsync(history)
     }
 

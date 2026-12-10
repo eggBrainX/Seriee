@@ -89,4 +89,36 @@ object WatchHistoryRules {
             events.filterIndexed { i, _ -> i != index }
         }
     }
+
+    /**
+     * Undoes [count] logged watches for [itemId] in [season], newest first:
+     * the mirror of a backward progress jump, which un-logs as many counts
+     * as the forward jump logged. Counts are taken across as many of the
+     * item's recent events in that season as needed (a jump logged as one
+     * multi-count event, or many single +1 events); other items and seasons
+     * are untouched, and asking for more than was logged simply removes
+     * everything that matches. Without this, jumping 0→10, back to 0 and
+     * forward again would count the same episodes twice in weekly-goal and
+     * Insights totals.
+     */
+    fun removeForJump(
+        events: List<WatchEvent>,
+        itemId: String,
+        season: Int,
+        count: Int,
+    ): List<WatchEvent> {
+        if (count <= 0) return events
+        var remaining = count
+        val kept = ArrayList<WatchEvent>(events.size)
+        for (event in events) {
+            if (remaining == 0 || event.itemId != itemId || event.season != season) {
+                kept.add(event)
+                continue
+            }
+            val taken = minOf(remaining, event.count)
+            remaining -= taken
+            if (event.count > taken) kept.add(event.copy(count = event.count - taken))
+        }
+        return kept
+    }
 }

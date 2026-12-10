@@ -122,6 +122,60 @@ class WatchHistoryRulesTest {
     }
 
     @Test
+    fun removeForJump_undoesAMultiCountJumpEvent() {
+        // Jump 0->10 logged one count=10 event; jumping back to 0 removes it,
+        // so jumping forward again cannot double-count.
+        val events = listOf(event(episode = 10, count = 10, watchedAt = now))
+
+        val result = WatchHistoryRules.removeForJump(events, itemId = "a", season = 1, count = 10)
+
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun removeForJump_partialJumpOnlyLowersTheCount() {
+        val events = listOf(event(episode = 10, count = 10, watchedAt = now))
+
+        val result = WatchHistoryRules.removeForJump(events, itemId = "a", season = 1, count = 3)
+
+        assertEquals(7, result.single().count)
+    }
+
+    @Test
+    fun removeForJump_spansSingleEventsNewestFirst() {
+        // Watched via +1 ten times (newest first), then jumped back 4.
+        val events = (10 downTo 1).map { ep -> event(episode = ep, watchedAt = now - (10 - ep) * day) }
+
+        val result = WatchHistoryRules.removeForJump(events, itemId = "a", season = 1, count = 4)
+
+        assertEquals(listOf(6, 5, 4, 3, 2, 1), result.map { it.episode })
+        assertEquals(6, result.sumOf { it.count })
+    }
+
+    @Test
+    fun removeForJump_leavesOtherItemsAndSeasonsAlone() {
+        val events = listOf(
+            event(itemId = "b", episode = 5, count = 5, watchedAt = now),
+            event(season = 2, episode = 5, count = 5, watchedAt = now - day),
+            event(episode = 5, count = 2, watchedAt = now - 2 * day),
+        )
+
+        // Asking for more than this item/season logged removes only its own.
+        val result = WatchHistoryRules.removeForJump(events, itemId = "a", season = 1, count = 10)
+
+        assertEquals(listOf("b", "a"), result.map { it.itemId })
+        assertEquals(listOf(5, 5), result.map { it.count })
+    }
+
+    @Test
+    fun removeForJump_nonPositiveCountIsANoOp() {
+        val events = listOf(event(episode = 5, watchedAt = now))
+
+        assertEquals(events, WatchHistoryRules.removeForJump(events, "a", 1, 0))
+        assertEquals(events, WatchHistoryRules.removeForJump(events, "a", 1, -3))
+    }
+
+    @Test
     fun groupByDay_emptyInputStaysEmpty() {
         assertTrue(WatchHistoryRules.groupByDay(emptyList(), java.time.ZoneId.of("UTC")).isEmpty())
     }
