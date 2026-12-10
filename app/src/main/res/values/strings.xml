@@ -529,7 +529,9 @@
     <string name="changelog_52">Automatic daily backups to a folder you choose, so your library stays safe without thinking about it</string>
     <string name="changelog_53">Shareable stats cards and per-title share cards that borrow their colours from the poster</string>
     <string name="changelog_54">Smoother navigation and motion throughout, and the add/edit form now asks before discarding your changes</string>
-    <string name="changelog_55">Rate individual episodes and whole seasons, and read or write episode notes, right from the detail view</string>
+    <string name="changelog_55">Export your collection as a CSV spreadsheet — one row per title with type, status, progress, rating, tags and release year</string>
+    <string name="changelog_56">Weekly-goal steppers turn to glass under the Liquid style</string>
+    <string name="changelog_57">Rate individual episodes and whole seasons, and read or write episode notes, right from the detail view</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -550,6 +552,8 @@
         <item>@string/changelog_53</item>
         <item>@string/changelog_54</item>
         <item>@string/changelog_55</item>
+        <item>@string/changelog_56</item>
+        <item>@string/changelog_57</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -895,6 +899,11 @@
     <string name="share_pdf_button">Share PDF</string>
     <string name="pdf_export_success">PDF saved: %1$d titles</string>
     <string name="pdf_export_failed">PDF export failed: %1$s</string>
+    <string name="export_csv_desc">Save the whole collection as a CSV spreadsheet (title, type, status, progress, rating, tags, year) — handy for other trackers.</string>
+    <string name="export_csv_button">Export CSV</string>
+    <string name="share_csv_button">Share CSV</string>
+    <string name="csv_export_success">CSV saved: %1$d titles</string>
+    <string name="csv_export_failed">CSV export failed: %1$s</string>
 
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
@@ -1002,6 +1011,7 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">My Seriee collection</string>
+    <string name="csv_share_text">My Seriee collection (CSV)</string>
     <string name="app_lock_title">Biometric lock</string>
     <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>
     <string name="app_lock_unavailable">No fingerprint, face unlock, or device PIN is set up on this device</string>

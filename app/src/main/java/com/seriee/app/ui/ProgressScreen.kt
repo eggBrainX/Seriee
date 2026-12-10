@@ -1355,11 +1355,30 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
+        // Under Liquid the steppers join the floating glass chrome around
+        // them: the same liquidGlass() treatment as the Progress pill and
+        // the StreakCard itself, tinted with the accent so they still read
+        // as the primary action (a real AGSL lens on API 33+, sheened
+        // translucent glass below that). Every other style keeps the solid
+        // fill — and so does Liquid with Reduce transparency, which clears
+        // isLiquidGlass when the palette is flattened. The 48dp hit area
+        // above is untouched either way.
+        val face = if (p.isLiquidGlass) {
+            Modifier.liquidGlass(
+                shape = shape,
+                tint = p.primary,
+                blurRadius = 10.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 12.dp,
+                chromaticAberration = false
+            )
+        } else {
+            Modifier.clip(shape).background(p.primary)
+        }
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(shape)
-                .background(p.primary),
+                .then(face),
             contentAlignment = Alignment.Center
         ) {
             Text(
