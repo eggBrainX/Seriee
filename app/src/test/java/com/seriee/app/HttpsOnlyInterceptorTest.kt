@@ -32,9 +32,9 @@ class HttpsOnlyInterceptorTest {
     }
 
     @Test
-    fun `interceptor lets https requests proceed`() {
+    fun `interceptor lets https requests to allowlisted hosts proceed`() {
         val chain = RecordingChain(
-            Request.Builder().url("https://cdn.example.com/p.jpg").build()
+            Request.Builder().url("https://s4.anilist.co/p.jpg").build()
         )
         val response = HttpsOnlyInterceptor.intercept(chain)
         assertEquals(200, response.code)
@@ -45,6 +45,15 @@ class HttpsOnlyInterceptorTest {
     fun `interceptor refuses http requests before they proceed`() {
         val chain = RecordingChain(
             Request.Builder().url("http://cdn.example.com/p.jpg").build()
+        )
+        assertThrows(IOException::class.java) { HttpsOnlyInterceptor.intercept(chain) }
+        assertEquals(0, chain.proceedCount)
+    }
+
+    @Test
+    fun `interceptor refuses https requests to non-allowlisted hosts`() {
+        val chain = RecordingChain(
+            Request.Builder().url("https://tracker.example.com/unique-token.jpg").build()
         )
         assertThrows(IOException::class.java) { HttpsOnlyInterceptor.intercept(chain) }
         assertEquals(0, chain.proceedCount)
