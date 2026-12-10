@@ -1,6 +1,9 @@
 package com.seriee.app.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,5 +88,41 @@ internal fun decodeBackdropBitmap(path: String): ImageBitmap? {
     val options = BitmapFactory.Options().apply {
         inSampleSize = backdropSampleSize(bounds.outWidth, bounds.outHeight)
     }
-    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+    val decoded = BitmapFactory.decodeFile(path, options) ?: return null
+    return applyBackdropExifOrientation(path, decoded).asImageBitmap()
+}
+
+/**
+ * Bakes the EXIF orientation into the pixels, like PosterStore does for
+ * posters: BitmapFactory ignores the tag, so a portrait camera photo
+ * would otherwise appear sideways as the backdrop. Returns [bitmap]
+ * itself when the tag is absent or normal.
+ */
+internal fun applyBackdropExifOrientation(path: String, bitmap: Bitmap): Bitmap {
+    val orientation = runCatching {
+        ExifInterface(path).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(270f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+        else -> return bitmap
+    }
+    return runCatching {
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }.getOrDefault(bitmap)
 }
