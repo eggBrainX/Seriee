@@ -501,6 +501,19 @@ dialog is generated from the `changelog_*` strings in
   hides, and its measured height is reserved in the page inset so it no
   longer covers the first content rows. Its action/close targets grew
   to 40dp.
+- **Theme codes, appearance reset and Material colours are strict and
+  complete**: a pasted theme code with malformed fields (e.g.
+  `glass=false`, short or signed colours, unknown mode/style/accent
+  names, or plain garbage after the prefix) is now rejected instead of
+  silently applying factory defaults, and a code carrying both glass
+  and high contrast is normalized to high contrast only. Resetting the
+  appearance — manually or via crash safe-mode — now also clears the
+  whole Custom theme (colours, gradient, glass, high contrast, extras
+  and the background image file), Reduce Motion and battery-saver
+  AMOLED. Custom high contrast stock Material components follow the
+  user's accent and background, and the Cyber/Metro/Neo schemes
+  populate their tertiary-container, inverse and surface bright/dim
+  tokens instead of leaving baseline Material values.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
