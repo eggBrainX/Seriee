@@ -294,4 +294,83 @@ class SerieeRepositoryLoadItemsTest {
         assertEquals(0, issue.skippedEntries)
         assertTrue(issue.quarantinePresent)
     }
+
+    // --- Quarantine lifecycle (issue #155) -------------------------------------
+
+    @Test
+    fun `discard repairs the stored payload so the next save cannot resurrect the quarantine`() {
+        val raw = JSONArray()
+            .put(validEntry("1")).put(42).put(validEntry("2"))
+            .toString()
+        writeRaw(raw)
+        val repo = SerieeRepository(context)
+        assertEquals(listOf("1", "2"), repo.loadItems().map { it.id })
+        assertEquals(raw, quarantined())
+
+        repo.discardQuarantinedData()
+        assertNull(quarantined())
+        assertNull(repo.loadIssue())
+        // The stored payload is now the salvaged subset, cleanly decodable.
+        val fresh = SerieeRepository(context)
+        assertEquals(listOf("1", "2"), fresh.loadItems().map { it.id })
+        assertNull(fresh.loadIssue())
+
+        // The next save's overwrite boundary must not re-quarantine anything.
+        fresh.saveItems(listOf(item("1"), item("2"), item("3")))
+        assertNull(quarantined())
+        assertNull(SerieeRepository(context).loadIssue())
+    }
+
+    @Test
+    fun `discard of an unrecoverable payload leaves a clean empty library`() {
+        writeRaw("this is not json")
+        val repo = SerieeRepository(context)
+        repo.loadItems()
+        repo.discardQuarantinedData()
+        assertNull(quarantined())
+        val fresh = SerieeRepository(context)
+        assertEquals(emptyList<MediaItem>(), fresh.loadItems())
+        assertNull(fresh.loadIssue())
+        fresh.saveItems(listOf(item("1")))
+        assertNull(quarantined())
+    }
+
+    @Test
+    fun `discard lands a queued snapshot synchronously and clears the quarantine`() {
+        // The successful-backup-restore path (#155): commit() queues the
+        // restored library via saveItemsAsync, then the quarantine is
+        // discarded. The queued snapshot must land before/with the discard,
+        // or the async flush's overwrite boundary re-quarantines the damaged
+        // stored payload into the just-cleared slot.
+        writeRaw("this is not json")
+        val repo = SerieeRepository(context)
+        repo.loadItems()
+        assertEquals("this is not json", quarantined())
+
+        repo.saveItemsAsync(listOf(item("9")))
+        repo.discardQuarantinedData()
+        assertNull(quarantined())
+        assertNull(repo.loadIssue())
+        assertEquals(listOf("9"), SerieeRepository(context).loadItems().map { it.id })
+
+        // Let the writer thread run its (now no-op) flush, then save again:
+        // nothing may come back.
+        repo.flushPendingWrites()
+        repo.saveItems(listOf(item("9"), item("10")))
+        assertNull(quarantined())
+        assertNull(SerieeRepository(context).loadIssue())
+    }
+
+    @Test
+    fun `discard removes a wrong-typed stored value so it is not re-flagged`() {
+        prefs.edit().putInt("seriee_data_v2", 42).commit()
+        val repo = SerieeRepository(context)
+        repo.loadItems()
+        assertTrue(repo.loadIssue()?.unrecoverable == true)
+        repo.discardQuarantinedData()
+        assertNull(repo.loadIssue())
+        val fresh = SerieeRepository(context)
+        assertEquals(emptyList<MediaItem>(), fresh.loadItems())
+        assertNull(fresh.loadIssue())
+    }
 }
