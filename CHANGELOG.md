@@ -167,6 +167,14 @@ dialog is generated from the `changelog_*` strings in
   airing reminders now post generic text with secret lockscreen visibility
   instead of the series title, so titles no longer show on the lockscreen
   (the same redaction widgets already had).
+- **Imported linkage is no longer trusted blindly**: episode video URIs
+  from a backup must now be plain `content://` URIs outside Seriee's own
+  file provider before they can reach an external player, and the read
+  grant is only forwarded for files picked inside the app. AniList
+  linkage restored from a backup no longer pushes progress to your
+  AniList account until an in-app AniList list import re-confirms it,
+  and TVMaze show IDs are validated as plain numbers before use in
+  request URLs.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
