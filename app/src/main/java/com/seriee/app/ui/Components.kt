@@ -60,6 +60,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,6 +240,18 @@ fun SField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     filled: Boolean = false
 ) {
+    // Secret fields must not feed the IME's learned dictionary or
+    // suggestion strip: password keyboards get no autocorrect and no
+    // auto-capitalization, whatever the visual masking state is.
+    val keyboardOptions = KeyboardOptions(
+        keyboardType = keyboardType,
+        capitalization = if (keyboardType == KeyboardType.Password) {
+            KeyboardCapitalization.None
+        } else {
+            KeyboardCapitalization.Unspecified
+        },
+        autoCorrect = keyboardType != KeyboardType.Password
+    )
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         val neoShape = RoundedCornerShape(8.dp)
@@ -276,7 +289,7 @@ fun SField(
                     color = p.text
                 ),
                 shape = neoShape,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = keyboardOptions,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = p.text,
                     unfocusedTextColor = p.text,
@@ -325,7 +338,7 @@ fun SField(
                 visualTransformation = visualTransformation,
                 textStyle = TextStyle(fontSize = 14.sp),
                 shape = pillShape,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = keyboardOptions,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = p.text,
                     unfocusedTextColor = p.text,
@@ -370,7 +383,7 @@ fun SField(
         visualTransformation = visualTransformation,
         textStyle = TextStyle(fontSize = 14.sp),
         shape = fieldShape,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = keyboardOptions,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = p.text,
             unfocusedTextColor = p.text,

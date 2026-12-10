@@ -253,6 +253,7 @@
     <string name="omdb_api_key_cleared">OMDb key cleared</string>
     <string name="api_keys">API Keys</string>
     <string name="api_keys_desc">Optional keys unlock official streaming links and IMDb-powered metadata.</string>
+    <string name="api_keys_plaintext_warning">Encrypted storage is unavailable on this device, so keys are stored unencrypted in private app storage. They are still excluded from backups.</string>
     <string name="api_key_placeholder">API key</string>
     <string name="api_key_show">Show key</string>
     <string name="api_key_hide">Hide key</string>

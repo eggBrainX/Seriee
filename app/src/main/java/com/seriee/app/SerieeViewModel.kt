@@ -263,6 +263,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
     val omdbKey: String get() = _omdbKey.value
 
+    /** True when the encrypted secret store was unavailable and keys are
+     *  kept unencrypted; the API-key settings warn about this. */
+    val secretStorePlaintextFallback: Boolean
+        get() = repo.secretStorePlaintextFallback()
+
     private val _streakDays = mutableStateOf(repo.loadStreakDays())
     val streakDays: Int get() = _streakDays.value
     private val _bestStreak = mutableStateOf(repo.loadBestStreak())

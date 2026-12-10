@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -161,6 +163,34 @@ fun ApiKeysDialog(
                     lineHeight = 17.sp
                 )
 
+                // The encrypted store could not be created on this device
+                // and SecretStore fell back to plaintext (anti-lockout).
+                // Say so instead of silently storing keys unencrypted.
+                if (vm.secretStorePlaintextFallback) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.chip)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = p.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            stringResource(R.string.api_keys_plaintext_warning),
+                            fontSize = 12.sp,
+                            color = p.text,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
                 ApiKeySection(
                     title = stringResource(R.string.tmdb_api_key_title),
                     hint = stringResource(R.string.tmdb_api_key_hint),
@@ -273,6 +303,9 @@ private fun ApiKeySection(
                 if (!revealed && saved && it != savedKey) revealed = true
             },
             placeholder = if (saved && !revealed) "••••••••••••••••••••" else placeholder,
+            // Password keyboard even while revealed: keeps the secret out
+            // of IME learning/suggestions (SField also drops autocorrect).
+            keyboardType = KeyboardType.Password,
             visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
             trailing = {
                 if (p.isNeoBrutalist) {
