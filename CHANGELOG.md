@@ -351,6 +351,13 @@ dialog is generated from the `changelog_*` strings in
   background image at low surface opacity. The liquid-glass lens also
   samples the Custom background image now, instead of refracting only
   the gradient under it.
+- **Reduce Motion is now honored across the app**: press scales, staggered
+  list entrances, the Liquid backdrop drift, segmented-pill springs, theme
+  cross-fades, overflow-menu page slides, Neo-Brutalist and stock
+  indeterminate progress, Metro tile tilt/turnstile, the welcome float and
+  the splash logo all land instantly or rest still while the setting is on
+  (previously only Cyber, the pager, the cat scenes and title marquees
+  respected it).
 
 - **Picked poster photos no longer keep their EXIF metadata**: a gallery
   photo used as a poster used to be stored as-is unless it was large
