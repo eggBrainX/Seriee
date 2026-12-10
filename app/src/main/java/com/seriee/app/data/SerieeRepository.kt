@@ -99,6 +99,16 @@ class SerieeRepository(context: Context) {
         var historyCache: List<WatchEvent>? = null
         /** The one-time SharedPreferences -> Room import runs at most once per process. */
         var legacyImported: Boolean = false
+
+        /**
+         * Bumped on every items/history save, queued or synchronous (#169).
+         * A writer holding a snapshot (the ViewModel) compares the version
+         * it last saw against these to detect that another writer — the
+         * widget — changed storage underneath it, and merges instead of
+         * overwriting the external change with its stale list.
+         */
+        var itemsVersion: Long = 0
+        var historyVersion: Long = 0
     }
 
     private val ws: WriteState = synchronized(writeStates) {
@@ -377,13 +387,65 @@ class SerieeRepository(context: Context) {
         }
     }
 
-    /** Synchronous save. Supersedes any queued async snapshot. */
-    fun saveItems(items: List<MediaItem>) {
+    /** Current items version; see [WriteState.itemsVersion]. */
+    fun itemsVersion(): Long = synchronized(writeLock) { ws.itemsVersion }
+
+    /** Current history version; see [WriteState.historyVersion]. */
+    fun historyVersion(): Long = synchronized(writeLock) { ws.historyVersion }
+
+    /** [loadItems] paired atomically with the version that snapshot belongs to. */
+    fun loadItemsWithVersion(): Pair<List<MediaItem>, Long> =
+        synchronized(writeLock) { loadItems() to ws.itemsVersion }
+
+    /** [loadHistory] paired atomically with the version that snapshot belongs to. */
+    fun loadHistoryWithVersion(): Pair<List<WatchEvent>, Long> =
+        synchronized(writeLock) { loadHistory() to ws.historyVersion }
+
+    /**
+     * Synchronous save. Supersedes any queued async snapshot.
+     * Returns the new items version.
+     */
+    fun saveItems(items: List<MediaItem>): Long {
         ensureLegacyImported()
         synchronized(writeLock) {
             pendingItems = null
             writeItems(items)
+            ++ws.itemsVersion
         }
+    }
+
+    /**
+     * Atomic load-modify-save for writers outside the ViewModel (the widget):
+     * [transform] runs against the newest snapshot — a queued async save
+     * included — under the write lock, so a ViewModel commit landing between
+     * the widget's load and save can no longer be overwritten by the widget's
+     * stale-based list (#169). Returning null leaves storage untouched.
+     * Returns the resulting list and its version.
+     */
+    fun updateItems(
+        transform: (List<MediaItem>) -> List<MediaItem>?,
+    ): Pair<List<MediaItem>, Long> = synchronized(writeLock) {
+        val current = loadItems()
+        val next = transform(current)
+            ?: return@synchronized current to ws.itemsVersion
+        next to saveItems(next)
+    }
+
+    /**
+     * Async twin of [updateItems]: the transform runs atomically against the
+     * newest snapshot, then the result is queued for the writer thread.
+     * Returns the resulting list and its version.
+     */
+    fun updateItemsAsync(
+        transform: (List<MediaItem>) -> List<MediaItem>,
+    ): Pair<List<MediaItem>, Long> {
+        val result = synchronized(writeLock) {
+            val next = transform(loadItems())
+            pendingItems = next
+            next to ++ws.itemsVersion
+        }
+        writer.execute { flushItems() }
+        return result
     }
 
     /**
@@ -393,10 +455,32 @@ class SerieeRepository(context: Context) {
      * nothing left to do. [loadItems] returns the queued snapshot until it is
      * written, so every reader in this process stays consistent.
      */
-    fun saveItemsAsync(items: List<MediaItem>) {
+    /** Returns the new items version. */
+    fun saveItemsAsync(items: List<MediaItem>): Long {
         ensureLegacyImported()
-        synchronized(writeLock) { pendingItems = items }
+        val version = synchronized(writeLock) {
+            pendingItems = items
+            ++ws.itemsVersion
+        }
         writer.execute { flushItems() }
+        return version
+    }
+
+    /**
+     * Like [saveItemsAsync], but only if no other writer saved since
+     * [expectedVersion] — the check and the queueing are one atomic step, so
+     * a widget save cannot slip between them (#169). Returns the new version,
+     * or null when storage moved on and the caller must merge instead.
+     */
+    fun saveItemsAsyncIfVersion(expectedVersion: Long, items: List<MediaItem>): Long? {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            if (ws.itemsVersion != expectedVersion) return@synchronized null
+            pendingItems = items
+            ++ws.itemsVersion
+        } ?: return null
+        writer.execute { flushItems() }
+        return version
     }
 
     private fun flushItems() {
@@ -482,19 +566,61 @@ class SerieeRepository(context: Context) {
         }
     }
 
-    fun saveHistory(events: List<WatchEvent>) {
+    /** Returns the new history version. */
+    fun saveHistory(events: List<WatchEvent>): Long {
         ensureLegacyImported()
         synchronized(writeLock) {
             pendingHistory = null
             writeHistory(events)
+            ++ws.historyVersion
         }
     }
 
-    /** Non-blocking twin of [saveHistory]; same coalescing rules as [saveItemsAsync]. */
-    fun saveHistoryAsync(events: List<WatchEvent>) {
-        ensureLegacyImported()
-        synchronized(writeLock) { pendingHistory = events }
+    /** History twin of [updateItems]: atomic load-modify-save under the write lock. */
+    fun updateHistory(
+        transform: (List<WatchEvent>) -> List<WatchEvent>?,
+    ): Pair<List<WatchEvent>, Long> = synchronized(writeLock) {
+        val current = loadHistory()
+        val next = transform(current)
+            ?: return@synchronized current to ws.historyVersion
+        next to saveHistory(next)
+    }
+
+    /** History twin of [updateItemsAsync]. */
+    fun updateHistoryAsync(
+        transform: (List<WatchEvent>) -> List<WatchEvent>,
+    ): Pair<List<WatchEvent>, Long> {
+        val result = synchronized(writeLock) {
+            val next = transform(loadHistory())
+            pendingHistory = next
+            next to ++ws.historyVersion
+>>>>>>> 7ad6714 (fix(data): versioned atomic repository updates and three-way library merge)
+        }
         writer.execute { flushHistory() }
+        return result
+    }
+
+    /** Non-blocking twin of [saveHistory]; returns the new history version. */
+    fun saveHistoryAsync(events: List<WatchEvent>): Long {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            pendingHistory = events
+            ++ws.historyVersion
+        }
+        writer.execute { flushHistory() }
+        return version
+    }
+
+    /** History twin of [saveItemsAsyncIfVersion]. */
+    fun saveHistoryAsyncIfVersion(expectedVersion: Long, events: List<WatchEvent>): Long? {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            if (ws.historyVersion != expectedVersion) return@synchronized null
+            pendingHistory = events
+            ++ws.historyVersion
+        } ?: return null
+        writer.execute { flushHistory() }
+        return version
     }
 
     private fun flushHistory() {
@@ -538,12 +664,14 @@ class SerieeRepository(context: Context) {
         watchedAt = row.watchedAt,
     )
 
-    fun clearHistory() {
+    /** Returns the new history version. */
+    fun clearHistory(): Long {
         ensureLegacyImported()
         synchronized(writeLock) {
             pendingHistory = null
             dao.clearHistory()
             ws.historyCache = emptyList()
+            ++ws.historyVersion
         }
     }
 
@@ -640,6 +768,10 @@ class SerieeRepository(context: Context) {
             ws.historyCache = restoredHistory
             pendingItems = null
             pendingHistory = null
+            // The whole library/history was replaced in one transaction, so
+            // any snapshot a writer still holds is stale (#169).
+            ++ws.itemsVersion
+            ++ws.historyVersion
             noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
             return true
         }
@@ -992,6 +1124,15 @@ class SerieeRepository(context: Context) {
         ).watchDays
 
     fun saveStreak(streakDays: Int, bestStreak: Int, lastWatchDay: String, watchDays: Set<String>) {
+        synchronized(writeLock) { saveStreakLocked(streakDays, bestStreak, lastWatchDay, watchDays) }
+    }
+
+    private fun saveStreakLocked(
+        streakDays: Int,
+        bestStreak: Int,
+        lastWatchDay: String,
+        watchDays: Set<String>,
+    ) {
         // Single choke point for streak writes (ViewModel, widget, restore):
         // whatever the caller computed, only a sanitized streak is stored.
         val clean = StreakRules.sanitize(StreakState(streakDays, bestStreak, lastWatchDay, watchDays))
@@ -1004,21 +1145,26 @@ class SerieeRepository(context: Context) {
     }
 
     /**
-     * Records one watch action for the daily streak. Used by the widget, which
-     * runs outside the ViewModel and therefore cannot update its in-memory state.
+     * Records one watch action for the daily streak and returns the new
+     * state. The read-advance-save runs under the write lock (#169): the
+     * widget and the ViewModel both record watches, and an unsynchronized
+     * interleaving could resurrect a stale streak over the other's update.
+     * Callers adopt the returned state instead of advancing their own copy.
      */
-    fun recordWatchToday(now: java.time.LocalDate = java.time.LocalDate.now()) {
-        val next = StreakRules.advance(
-            StreakState(
-                streakDays = loadStreakDays(),
-                bestStreak = loadBestStreak(),
-                lastWatchDay = loadLastWatchDay(),
-                watchDays = loadWatchDays(),
-            ),
-            now,
-        )
-        saveStreak(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
-    }
+    fun recordWatchToday(now: java.time.LocalDate = java.time.LocalDate.now()): StreakState =
+        synchronized(writeLock) {
+            val next = StreakRules.advance(
+                StreakState(
+                    streakDays = loadStreakDays(),
+                    bestStreak = loadBestStreak(),
+                    lastWatchDay = loadLastWatchDay(),
+                    watchDays = loadWatchDays(),
+                ),
+                now,
+            )
+            saveStreakLocked(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
+            next
+        }
 
     /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
     fun loadWeeklyGoal(): Int = prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
