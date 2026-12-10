@@ -32,16 +32,20 @@ class ReminderReceiver : BroadcastReceiver() {
         )
 
         val episode = intent.getIntExtra(EXTRA_EPISODE, 0)
+        // Issue #178: redact title/episode/type while the app lock is on.
+        val content = reminderNotificationContent(
+            context,
+            reminderRedactionRequired(context),
+            title = if (episode > 0) context.getString(R.string.airing_episode_today_title, episode)
+                else context.getString(R.string.airing_today_title, title),
+            text = if (episode > 0) context.getString(R.string.airing_episode_today_body, typeLabel, title)
+                else context.getString(R.string.airing_today_body, typeLabel, title),
+        )
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(
-                if (episode > 0) context.getString(R.string.airing_episode_today_title, episode)
-                else context.getString(R.string.airing_today_title, title)
-            )
-            .setContentText(
-                if (episode > 0) context.getString(R.string.airing_episode_today_body, typeLabel, title)
-                else context.getString(R.string.airing_today_body, typeLabel, title)
-            )
+            .setContentTitle(content.title)
+            .setContentText(content.text)
+            .setVisibility(content.visibility)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(tapPending)

@@ -168,6 +168,8 @@
     <string name="notification_channel_name">Pengingat Serial &amp; Film</string>
     <string name="notification_channel_desc">Notifikasi saat serial atau film baru mulai tayang</string>
     <string name="reminder_title_prefix">🔔 Pengingat: %1$s</string>
+    <string name="reminder_locked_title">🔔 Pengingat Seriee</string>
+    <string name="reminder_locked_body">Buka Seriee untuk melihat yang tayang.</string>
     <string name="airing_today_title">🔔 %1$s Tayang Hari Ini!</string>
     <string name="airing_today_body">%1$s "%2$s" sudah mulai tayang. Buka Seriee untuk mulai menonton!</string>
     <string name="default_series_title">Serial Tayang</string>
