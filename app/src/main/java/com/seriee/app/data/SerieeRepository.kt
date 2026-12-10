@@ -106,7 +106,7 @@ class SerieeRepository(context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs = context.applicationContext
+    private val prefs = appContext
         .getSharedPreferences("seriee", Context.MODE_PRIVATE)
 
 
@@ -1274,13 +1274,49 @@ class SerieeRepository(context: Context) {
         prefs.edit().putInt(KEY_WEEKLY_GOAL, goal.coerceIn(1, 99)).apply()
     }
 
-    /** Restores the shipped appearance defaults after repeated crashes. */
+    /**
+     * Restores the shipped appearance defaults: mode/style, every accent,
+     * the whole Custom theme (colours, gradient, glass, high contrast,
+     * extras and the background image file), Reduce Transparency, Reduce
+     * Motion and battery-saver AMOLED. Used by the manual reset and by
+     * crash safe-mode, so nothing appearance-related may survive it —
+     * re-selecting Custom afterwards must not re-enter the state that was
+     * just reset away.
+     *
+     * One synchronous commit: safe-mode runs from the uncaught-exception
+     * handler right before the process is killed, where apply()'s async
+     * flush could lose the reset. Removing keys (rather than writing
+     * defaults) makes every loader fall back to its shipped default,
+     * including the legacy theme key, which must not resurrect a
+     * pre-migration theme on the next read.
+     */
     fun resetAppearanceToDefaults() {
-        saveTheme(AppThemeMode.System, AppThemeStyle.Classic)
-        saveNeoTone("Yellow")
-        saveMetroAccent("Cyan")
-        saveCyberAccent("Cyan")
-        saveReduceTransparency(false)
+        prefs.edit()
+            .putString(KEY_THEME_MODE, AppThemeMode.System.name)
+            .putString(KEY_THEME_STYLE, AppThemeStyle.Classic.name)
+            .remove(KEY_THEME)
+            .putString(KEY_NEO_TONE, "Yellow")
+            .putString(KEY_METRO_ACCENT, "Cyan")
+            .putString(KEY_CYBER_ACCENT, "Cyan")
+            .remove(KEY_CUSTOM_ACCENT)
+            .remove(KEY_CUSTOM_BG_START)
+            .remove(KEY_CUSTOM_BG_END)
+            .remove(KEY_CUSTOM_GRADIENT)
+            .remove(KEY_CUSTOM_GLASS)
+            .remove(KEY_CUSTOM_HIGH_CONTRAST)
+            .remove(KEY_CUSTOM_EXTRAS)
+            .remove(KEY_REDUCE_TRANSPARENCY)
+            .remove(KEY_REDUCE_MOTION)
+            .remove(KEY_BATTERY_AMOLED)
+            .commit()
+        // The picked background image lives in files/theme; extras no
+        // longer reference it, and the file itself must not linger as a
+        // crash suspect or dead weight.
+        runCatching {
+            java.io.File(appContext.filesDir, "theme")
+                .listFiles()
+                ?.forEach { if (it.isFile) it.delete() }
+        }
     }
 
     // Backup reminders: the last successful export and any pending prompt.

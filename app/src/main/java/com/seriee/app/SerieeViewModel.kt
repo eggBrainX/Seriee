@@ -1202,12 +1202,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Falls back to the app defaults after repeated crashes and clears the crash streak. */
     fun resetThemeToDefault() {
+        // Persisted side first (also deletes the background image file),
+        // then every in-memory appearance state and accent singleton, so
+        // nothing of the old theme survives in this process either.
+        repo.resetAppearanceToDefaults()
         setThemeMode(AppThemeMode.System)
         setThemeStyle(AppThemeStyle.Classic)
         setNeoTone(NeoTone.Yellow)
         setMetroAccent(MetroAccent.Cyan)
         setCyberAccent(CyberAccent.Cyan)
-        setReduceTransparency(false)
+        _customAccent.value = Color(repo.loadCustomAccent())
+        _customBackgroundStart.value = Color(repo.loadCustomBackgroundStart())
+        _customBackgroundEnd.value = Color(repo.loadCustomBackgroundEnd())
+        _customGradient.value = repo.loadCustomGradient()
+        _customGlass.value = repo.loadCustomGlass()
+        _customHighContrast.value = repo.loadCustomHighContrast()
+        _customExtras.value = repo.loadCustomExtras()
+        _reduceTransparency.value = repo.loadReduceTransparency()
+        _reduceMotion.value = repo.loadReduceMotion()
+        _batterySaverAmoled.value = repo.loadBatterySaverAmoled()
+        scheduleWidgetThemeRefresh()
         com.seriee.app.debug.AppLogger.dismissPendingCrash()
         val ctx = getApplication<Application>()
         Toast.makeText(ctx, ctx.getString(R.string.crash_theme_reset_done), Toast.LENGTH_SHORT).show()
