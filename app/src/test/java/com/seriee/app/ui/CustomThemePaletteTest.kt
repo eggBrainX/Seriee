@@ -112,6 +112,33 @@ class CustomThemePaletteTest {
     }
 
     @Test
+    fun `preview palette honours reduce transparency`() {
+        val glass = previewPalette(AppThemeMode.Dark, AppThemeStyle.Liquid, systemDark = true)
+        val flat = previewPalette(
+            AppThemeMode.Dark, AppThemeStyle.Liquid,
+            systemDark = true, reduceTransparency = true
+        )
+
+        assertTrue(glass.isGlass)
+        assertFalse(flat.isGlass)
+        assertFalse(flat.isLiquidGlass)
+        assertEquals(1f, flat.card.alpha, 0.001f)
+    }
+
+    @Test
+    fun `cyber preview follows the previewed mode`() {
+        val dark = previewPalette(AppThemeMode.Dark, AppThemeStyle.Cyber, systemDark = true)
+        val light = previewPalette(AppThemeMode.Light, AppThemeStyle.Cyber, systemDark = false)
+
+        assertFalse(dark.isLight)
+        assertTrue(light.isLight)
+        assertEquals(CyberColors.Void, dark.bg)
+        assertEquals(CyberColors.PaperBg, light.bg)
+        // Light accent is the ink-darkened neon, not the raw neon.
+        assertTrue(light.accent.luminance() < dark.accent.luminance())
+    }
+
+    @Test
     fun `older theme codes default the new fields to off`() {
         val legacy = "seriee-theme:1;mode=Dark;style=Custom;accent=FFFFDE59;bg1=FF101828;bg2=FF7C2A64;gradient=1;flat=0"
         val decoded = ThemePresetCodec.decode(legacy)

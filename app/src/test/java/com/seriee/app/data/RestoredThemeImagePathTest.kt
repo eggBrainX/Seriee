@@ -76,6 +76,18 @@ class RestoredThemeImagePathTest {
     }
 
     @Test
+    fun `hasImage is false when the backdrop file no longer exists`() {
+        val themeDir = tmp.newFolder("theme")
+        val missing = File(themeDir, "background-gone.jpg")
+        val extras = CustomThemeExtras(imagePath = missing.absolutePath, imageEnabled = true)
+
+        assertFalse(extras.hasImage)
+
+        missing.writeBytes(byteArrayOf(1))
+        assertTrue(extras.hasImage)
+    }
+
+    @Test
     fun `extras without an image pass through unchanged`() {
         val themeDir = tmp.newFolder("theme")
         val extras = CustomThemeExtras(text = 0xFF112233L)
