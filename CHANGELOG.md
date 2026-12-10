@@ -392,6 +392,14 @@ dialog is generated from the `changelog_*` strings in
   history rows get a proper themed surface (Cyber panel, glass, or
   card) instead of floating borderless.
 
+- **CSV export polish**: the Release Year column now uses the device's
+  local time zone like the rest of the UI (a 1 January 00:30 WIB release
+  no longer exports as the previous year), and a missing/invalid release
+  date exports blank instead of 1970. Building and writing the CSV run
+  off the main thread, so very large collections cannot jank or freeze
+  the app. The spreadsheet formula guard now also sees past CR/LF,
+  vertical tab, form feed, non-breaking space, BOM and other control
+  characters, and covers the DDE-style `|` and `%` cell triggers.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
