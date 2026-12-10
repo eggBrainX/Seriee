@@ -232,6 +232,11 @@ class SerieeRepository(context: Context) {
 
     private fun parseStoredLibrary(raw: String): StoredLibrary {
         val arr = try {
+            // Stored payloads are normally ours, but Auto Backup / device
+            // transfer can deliver a crafted one; cap nesting before the
+            // recursive parser sees it (issue #176). The JSONException
+            // lands in the unrecoverable path below, like any bad payload.
+            requireJsonDepthWithinCap(raw)
             JSONArray(raw)
         } catch (e: Exception) {
             // Syntactically invalid payload: nothing can be recovered entry by
@@ -304,6 +309,7 @@ class SerieeRepository(context: Context) {
     fun recoverQuarantinedItems(): List<MediaItem> {
         val raw = quarantinedData() ?: return emptyList()
         val arr = try {
+            requireJsonDepthWithinCap(raw)
             JSONArray(raw)
         } catch (e: Exception) {
             return emptyList()
@@ -414,6 +420,8 @@ class SerieeRepository(context: Context) {
     fun loadHistory(): List<WatchEvent> {
         ensureLegacyImported()
         synchronized(writeLock) { pendingHistory }?.let { return it }
+        // Watch history now lives in Room (see the Room migration), so the
+        // stored-JSON depth cap no longer applies to this path.
         return synchronized(writeLock) {
             ws.historyCache?.let { return@synchronized it }
             val events = dao.history().map(::fromRow)

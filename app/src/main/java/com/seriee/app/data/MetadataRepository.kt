@@ -811,10 +811,10 @@ class MetadataRepository {
         conn.readTimeout = 15000
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONObject(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonObject(text)
     }
 
     private fun getJsonArray(urlStr: String): JSONArray {
@@ -824,10 +824,10 @@ class MetadataRepository {
         conn.readTimeout = 15000
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONArray(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonArray(text)
     }
 
     private fun postJson(urlStr: String, body: JSONObject): JSONObject {
@@ -841,9 +841,9 @@ class MetadataRepository {
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONObject(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonObject(text)
     }
 }

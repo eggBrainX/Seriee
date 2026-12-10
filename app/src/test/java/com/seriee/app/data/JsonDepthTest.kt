@@ -105,4 +105,29 @@ class JsonDepthTest {
         val bomb = "[".repeat(200) + "]".repeat(200)
         assertEquals(CustomThemeExtras(), CustomThemeExtras.fromJson(bomb))
     }
+
+    // -- stored payloads (Auto Backup / device transfer can deliver these) --
+
+    @Test
+    fun `over-deep stored library loads as unrecoverable, not a stack overflow`() {
+        val bomb = "[".repeat(200) + "]".repeat(200)
+        context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+            .edit().putString("seriee_data_v2", bomb).commit()
+
+        val fresh = SerieeRepository(context)
+        assertEquals(emptyList<MediaItem>(), fresh.loadItems())
+        assertTrue(fresh.loadIssue()?.unrecoverable == true)
+        // The payload is quarantined for recovery, exactly like other
+        // unreadable stored data.
+        assertEquals(bomb, fresh.quarantinedData())
+    }
+
+    @Test
+    fun `over-deep stored history loads as empty, not a stack overflow`() {
+        val bomb = "[".repeat(200) + "]".repeat(200)
+        context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+            .edit().putString("watch_history_v1", bomb).commit()
+
+        assertEquals(emptyList<WatchEvent>(), SerieeRepository(context).loadHistory())
+    }
 }
