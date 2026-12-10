@@ -230,6 +230,41 @@ class WatchHistoryRulesTest {
     }
 
     @Test
+    fun dedupe_dropsDuplicateTuplesKeepingFirst() {
+        // #199: stored history that never passed through trim() can carry
+        // duplicate (item, season, episode, watchedAt) tuples; the tuple is
+        // the full-history LazyColumn key, so duplicates would crash it.
+        val events = listOf(
+            event(episode = 5, count = 3, watchedAt = now),
+            event(episode = 5, count = 1, watchedAt = now),
+            event(episode = 5, watchedAt = now - day),
+            event(itemId = "b", episode = 5, watchedAt = now)
+        )
+
+        val result = WatchHistoryRules.dedupe(events)
+
+        assertEquals(3, result.size)
+        // First occurrence wins, so the count-3 event survives.
+        assertEquals(3, result.first().count)
+    }
+
+    @Test
+    fun groupByDay_duplicateTuplesYieldUniqueKeys() {
+        val events = listOf(
+            event(episode = 5, watchedAt = now),
+            event(episode = 5, watchedAt = now),
+            event(episode = 6, watchedAt = now)
+        )
+
+        val groups = WatchHistoryRules.groupByDay(events, java.time.ZoneId.of("UTC"))
+
+        val keys = groups.flatMap { it.events }
+            .map { "${it.itemId}-${it.season}-${it.episode}-${it.watchedAt}" }
+        assertEquals(keys.size, keys.distinct().size)
+        assertEquals(2, keys.size)
+    }
+
+    @Test
     fun groupByDay_emptyInputStaysEmpty() {
         assertTrue(WatchHistoryRules.groupByDay(emptyList(), java.time.ZoneId.of("UTC")).isEmpty())
     }
