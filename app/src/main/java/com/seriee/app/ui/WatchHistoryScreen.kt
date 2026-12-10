@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,10 +46,8 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * One watch-history row: poster, current title when the item still exists
@@ -58,7 +58,8 @@ import java.util.Locale
 internal fun WatchEventRow(
     event: WatchEvent,
     item: MediaItem?,
-    onOpen: (MediaItem) -> Unit
+    onOpen: (MediaItem) -> Unit,
+    standalone: Boolean = false
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -128,39 +129,54 @@ internal fun WatchEventRow(
             }
         }
     } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (p.isGlass) p.chip.copy(alpha = 0.45f) else Color.Transparent)
-                .then(
-                    if (item != null) {
-                        Modifier.clickable(role = Role.Button) { onOpen(item) }
-                    } else Modifier
+        // Standalone rows (full history view) sit directly on the theme
+        // backdrop, so they get a real themed surface — Cyber panel,
+        // glass, or card — instead of floating borderless on it
+        // (issue #188). Inside the Insights card the card itself is the
+        // surface and rows stay flat.
+        val row: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (!standalone && p.isGlass) p.chip.copy(alpha = 0.45f)
+                        else Color.Transparent
+                    )
+                    .then(
+                        if (item != null) {
+                            Modifier.clickable(role = Role.Button) { onOpen(item) }
+                        } else Modifier
+                    )
+                    .padding(8.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Poster(
+                    url = item?.poster ?: "",
+                    modifier = Modifier.size(width = 40.dp, height = 54.dp),
+                    shape = RoundedCornerShape(10.dp)
                 )
-                .padding(8.dp)
-                .semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Poster(
-                url = item?.poster ?: "",
-                modifier = Modifier.size(width = 40.dp, height = 54.dp),
-                shape = RoundedCornerShape(10.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    item?.title ?: event.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(meta, fontSize = 11.sp, color = p.primary)
-                Text(relative, fontSize = 10.sp, color = p.muted)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        item?.title ?: event.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(meta, fontSize = 11.sp, color = p.primary)
+                    Text(relative, fontSize = 10.sp, color = p.muted)
+                }
             }
+        }
+        if (standalone) {
+            SerieeSurface(Modifier.fillMaxWidth()) { row() }
+        } else {
+            row()
         }
     }
 }
@@ -183,15 +199,23 @@ fun WatchHistoryView(
     onClearRequest: () -> Unit
 ) {
     val p = LocalPalette.current
-    val zone = remember { ZoneId.systemDefault() }
+    // Follow the shared ticking clock (zone re-read on every tick/resume)
+    // so Today/Yesterday labels and day grouping roll over at midnight
+    // and follow timezone changes instead of freezing at first
+    // composition — same approach as Calendar (issues #106, #188).
+    val now = rememberNow()
+    val zone = ZoneId.systemDefault()
     val groups = remember(history, zone) { WatchHistoryRules.groupByDay(history, zone) }
     val byId = remember(items) { items.associateBy { it.id } }
-    val today = remember(zone) { LocalDate.now(zone) }
-    val dayFormatter = remember {
-        DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault())
+    val today = remember(now, zone) { todayAt(now, zone) }
+    val locale = LocalConfiguration.current.primaryLocale()
+    val dayFormatter = remember(locale) {
+        DateTimeFormatter.ofPattern("EEE, d MMM yyyy", locale)
     }
 
-    Column(Modifier.fillMaxSize().background(p.bg)) {
+    // No opaque background: the theme backdrop (gradient, image,
+    // Cyber grid, Liquid) shows through like on Insights (issue #188).
+    Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -258,20 +282,29 @@ fun WatchHistoryView(
             ) {
                 groups.forEach { group ->
                     stickyHeader(key = "history-day-${group.date}") {
-                        Text(
-                            text = when (group.date) {
-                                today -> stringResource(R.string.insights_history_today)
-                                today.minusDays(1) -> stringResource(R.string.time_yesterday)
-                                else -> dayFormatter.format(group.date)
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.muted,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(p.bg)
-                                .padding(vertical = 6.dp)
-                        )
+                        // Floating themed pill (like the Progress sticky
+                        // controls) instead of a full-width opaque band,
+                        // so the backdrop stays visible around it while
+                        // rows still slide cleanly underneath.
+                        Box(
+                            Modifier
+                                .liquidGlass(
+                                    shape = RoundedCornerShape(50),
+                                    tint = p.surface
+                                )
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = when (group.date) {
+                                    today -> stringResource(R.string.insights_history_today)
+                                    today.minusDays(1) -> stringResource(R.string.time_yesterday)
+                                    else -> dayFormatter.format(group.date)
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.muted
+                            )
+                        }
                     }
                     items(
                         group.events,
@@ -282,7 +315,8 @@ fun WatchHistoryView(
                         WatchEventRow(
                             event = event,
                             item = byId[event.itemId],
-                            onOpen = onOpen
+                            onOpen = onOpen,
+                            standalone = true
                         )
                     }
                 }

@@ -62,7 +62,6 @@ import com.seriee.app.data.Insights
 import com.seriee.app.data.InsightsCalculator
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.WatchEvent
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -844,7 +843,9 @@ private fun ActivityCard(insights: Insights) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
     val locale = configuration.primaryLocale()
-    val today = remember { LocalDate.now() }
+    // Ticking-clock today: rolls over at midnight / follows timezone
+    // changes instead of freezing at first composition (issue #188).
+    val today = rememberToday()
     val gridStart = remember(today) {
         val thisMonday = today.minusDays((today.dayOfWeek.value - 1).toLong())
         thisMonday.minusWeeks(11)

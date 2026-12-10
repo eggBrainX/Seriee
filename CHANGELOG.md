@@ -380,6 +380,18 @@ dialog is generated from the `changelog_*` strings in
   crowd real ones out of
   the history cap. Sharing the collection CSV now reports failures with
   a toast instead of crashing.
+- **"Today" no longer goes stale overnight**: the full watch-history
+  view, the Progress streak day circles and the Insights activity
+  heatmap froze "today" (and the time zone) at first composition, so
+  leaving the app open across midnight — or changing time zone — left
+  Today/Yesterday labels, the highlighted streak day and the heatmap's
+  today marker a day behind. They now follow the same ticking clock the
+  Calendar already used. The watch-history view also stops painting an
+  opaque background over the theme backdrop: the gradient/image/Cyber
+  grid shows through again, day headers float as themed pills, and
+  history rows get a proper themed surface (Cyber panel, glass, or
+  card) instead of floating borderless.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
