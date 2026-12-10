@@ -174,6 +174,14 @@ object ImportMapper {
             poster = local.poster.ifBlank { imported.poster },
             source = local.source.ifBlank { imported.source },
             sourceId = local.sourceId.ifBlank { imported.sourceId },
+            // Rows here come from an in-app AniList/MAL fetch, so a row that
+            // confirms the local linkage (or supplies it) re-establishes
+            // trust; a backup-restored linkage the fetch does not confirm
+            // stays untrusted.
+            sourceTrusted = local.sourceTrusted ||
+                local.source.isBlank() || local.sourceId.isBlank() ||
+                (imported.source.equals(local.source, ignoreCase = true) &&
+                    imported.sourceId == local.sourceId),
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             updatedAt = now
         )

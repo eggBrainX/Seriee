@@ -937,6 +937,7 @@ class SerieeRepository(context: Context) {
         put("description", m.description)
         put("source", m.source)
         put("sourceId", m.sourceId)
+        put("sourceTrusted", m.sourceTrusted)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -1047,7 +1048,9 @@ class SerieeRepository(context: Context) {
                         val ej = epsArr.getJSONObject(j)
                         EpisodeFile(
                             number = ej.optInt("number", j + 1),
-                            uri = ej.optString("uri"),
+                            // Imported data must not smuggle non-content or
+                            // own-FileProvider URIs into the player intent.
+                            uri = sanitizeVideoUriString(ej.optString("uri")).orEmpty(),
                             displayName = ej.optString("displayName")
                         )
                     }
@@ -1078,7 +1081,7 @@ class SerieeRepository(context: Context) {
             pinned = o.optBoolean("pinned", false),
             streamUrl = o.optString("streamUrl"),
             videoPath = o.optString("videoPath"),
-            videoUri = o.optString("videoUri"),
+            videoUri = sanitizeVideoUriString(o.optString("videoUri")).orEmpty(),
             releaseDate = if (rel > 0) rel else null,
             reminderEnabled = o.optBoolean("reminderEnabled", false),
             tags = parsedTags,
@@ -1088,6 +1091,7 @@ class SerieeRepository(context: Context) {
             description = o.optString("description"),
             source = o.optString("source"),
             sourceId = o.optString("sourceId"),
+            sourceTrusted = o.optBoolean("sourceTrusted", true),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -1198,6 +1202,18 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * A backup file is untrusted input: its AniList linkage must not drive
+     * outbound progress writes until the user re-imports their list from
+     * AniList (which re-confirms the IDs). Other sources only drive reads.
+     */
+    private fun markBackupLinkageUntrusted(items: List<MediaItem>): List<MediaItem> =
+        items.map { item ->
+            if (item.source.equals("AniList", ignoreCase = true) &&
+                (item.sourceId.toIntOrNull() ?: 0) > 0
+            ) item.copy(sourceTrusted = false) else item
+        }
+
+    /**
      * Parses a backup without touching any storage. Callers apply [ParsedBackup.streak]
      * only after the rest of the restore has been validated and committed.
      */
@@ -1211,7 +1227,7 @@ class SerieeRepository(context: Context) {
             val arr = JSONArray(json)
             val entries = parseItemEntries(arr)
             return ParsedBackup(
-                BackupPayload(items = entries.items, history = null),
+                BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = null),
                 streak = null,
                 skippedMalformedItems = entries.malformed,
                 skippedDuplicateItems = entries.duplicates
@@ -1249,7 +1265,7 @@ class SerieeRepository(context: Context) {
         // already uses): a single bad entry must not fail the whole restore.
         val entries = parseItemEntries(itemsArray)
         return ParsedBackup(
-            BackupPayload(items = entries.items, history = history),
+            BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = history),
             streak,
             skippedMalformedItems = entries.malformed,
             skippedDuplicateItems = entries.duplicates

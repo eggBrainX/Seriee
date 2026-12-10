@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.sanitizeVideoUriString
 
 const val VLC_PACKAGE = "org.videolan.vlc"
 const val MX_PACKAGE = "com.mxtech.videoplayer.ad"
@@ -72,11 +73,24 @@ fun openVideoUri(context: Context, uriString: String, pkg: String?) {
         Toast.makeText(context, context.getString(R.string.pick_file_first), Toast.LENGTH_LONG).show()
         return
     }
-    val uri = Uri.parse(uriString)
+    // Episode URIs can arrive via imported backups: only content:// URIs
+    // outside Seriee's own FileProvider may reach the player intent.
+    val safeUriString = sanitizeVideoUriString(uriString)
+    if (safeUriString == null) {
+        Toast.makeText(context, context.getString(R.string.failed_open_video), Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uri = Uri.parse(safeUriString)
+    // Only forward a read grant for files the user picked in-app (we hold a
+    // persisted grant for those). A restored URI pointing at some other
+    // document we happen to hold access to must not be re-granted onward.
+    val holdsPersistedGrant = runCatching {
+        context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+    }.getOrDefault(false)
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, "video/*")
         clipData = ClipData.newRawUri("", uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (holdsPersistedGrant) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (pkg != null) setPackage(pkg)
     }

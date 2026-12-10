@@ -145,6 +145,32 @@ data class EpisodeFile(
     val displayName: String
 )
 
+/**
+ * Returns [raw] when it is a `content://` URI that is safe to hand to an
+ * external video player, or null otherwise. Picked episode files always
+ * arrive as SAF `content://` URIs, so any other scheme (`file://`,
+ * `https://`, `intent:`, …) can only come from imported data and must never
+ * reach an ACTION_VIEW intent. Seriee's own FileProvider authority is also
+ * rejected: a crafted backup must not be able to aim the player (and its
+ * read grant) at app-private shared files such as debug logs or exports.
+ * Pure string parsing so it is unit-testable without android.net.Uri.
+ */
+internal fun sanitizeVideoUriString(raw: String): String? {
+    val trimmed = raw.trim()
+    val schemeEnd = trimmed.indexOf("://")
+    if (schemeEnd <= 0) return null
+    if (!trimmed.substring(0, schemeEnd).equals("content", ignoreCase = true)) return null
+    val authority = trimmed.substring(schemeEnd + 3)
+        .substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringAfterLast('@').substringBefore(':')
+        .lowercase()
+    if (authority.isEmpty()) return null
+    if (authority == "com.seriee.app.fileprovider" ||
+        (authority.startsWith("com.seriee.app.") && authority.endsWith(".fileprovider"))
+    ) return null
+    return trimmed
+}
+
 data class Season(
     val number: Int,
     val currentEp: Int = 0,
@@ -174,6 +200,16 @@ data class MediaItem(
     val description: String = "",
     val source: String = "",
     val sourceId: String = "",
+    /**
+     * Whether the [source]/[sourceId] linkage was established in-app (metadata
+     * fetch, AniList/MAL list import) rather than arriving inside a backup
+     * file. Untrusted linkage must never drive outbound writes (AniList
+     * progress push): a crafted backup could otherwise point the push at
+     * arbitrary media IDs on the user's account. Re-importing the list from
+     * the source re-confirms the linkage and restores trust. Defaults to
+     * true so libraries stored before this field existed keep syncing.
+     */
+    val sourceTrusted: Boolean = true,
     /**
      * Alternate names from the metadata source (romaji / native / synonyms).
      * Never shown in the UI; used to recognise episode files whose name carries
