@@ -60,6 +60,15 @@ dialog is generated from the `changelog_*` strings in
   the icons, buttons, cards and text no longer have to stay small; one
   slider resizes everything at once, applied as a scaled density for
   the entire app.
+- **Per-episode and per-season ratings, and readable episode notes**:
+  the detail view's Episodes section now shows a star row for the
+  active season next to the season switcher, and long-pressing any
+  episode button opens a small editor with that episode's own star
+  rating and note. Rated episodes carry a star marker in the grid and
+  episodes with a note carry a dot; the current episode's note text is
+  printed under its Note chip so it can be read without opening the
+  editor. The ratings and notes themselves were already stored — they
+  simply had no surface until now.
 
 ### Changed
 

@@ -531,6 +531,7 @@
     <string name="changelog_54">Smoother navigation and motion throughout, and the add/edit form now asks before discarding your changes</string>
     <string name="changelog_55">Export your collection as a CSV spreadsheet — one row per title with type, status, progress, rating, tags and release year</string>
     <string name="changelog_56">Weekly-goal steppers turn to glass under the Liquid style</string>
+    <string name="changelog_57">Rate individual episodes and whole seasons, and read or write episode notes, right from the detail view</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -552,6 +553,7 @@
         <item>@string/changelog_54</item>
         <item>@string/changelog_55</item>
         <item>@string/changelog_56</item>
+        <item>@string/changelog_57</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -953,6 +955,9 @@
     <string name="detail_create_list">+ Create List</string>
     <string name="detail_note_dialog_title">Note S%1$dE%2$d</string>
     <string name="detail_note_label">Episode note</string>
+    <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
+    <string name="detail_episode_your_rating">Your rating</string>
+    <string name="detail_episode_edit_action">Rate or add a note</string>
     <string name="detail_new_list_title">New List</string>
     <string name="detail_list_name_label">List name</string>
     <string name="detail_create">Create</string>
