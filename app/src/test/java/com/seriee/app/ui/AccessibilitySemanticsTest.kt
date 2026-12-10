@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.seriee.app.data.FabStyle
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,7 +85,7 @@ val composeRule = createComposeRule()
         )
 
         field.performClick()
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000)
 
         assertEquals(
             "Expanded",
@@ -114,8 +115,6 @@ val composeRule = createComposeRule()
 
     @Test
     fun catPlusButton_animated_announcesAddAsButton() {
-        // The idle animation never idles; freeze the test clock instead.
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CatPlusButton(modifier = Modifier.size(64.dp), onClick = {})
         }
@@ -130,7 +129,6 @@ val composeRule = createComposeRule()
 
     @Test
     fun canvasFabStyle_announcesAddAsButton() {
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             SerieeAddButton(
                 style = FabStyle.Spin,
