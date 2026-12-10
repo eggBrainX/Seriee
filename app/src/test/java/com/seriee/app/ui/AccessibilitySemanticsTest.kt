@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.seriee.app.data.FabStyle
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +37,15 @@ import org.robolectric.annotation.Config
 class AccessibilitySemanticsTest {
 
     @get:Rule
-val composeRule = createComposeRule()
+    val composeRule = createComposeRule()
+
+    @Before
+    fun freezeClock() {
+        // Several controls animate (glass drift, colour springs, the cat's
+        // idle loop); semantics assertions must not wait for an idle that
+        // never comes under Robolectric.
+        composeRule.mainClock.autoAdvance = false
+    }
 
     @Test
     fun filterChip_exposesSelectedStateAndTabRole() {
