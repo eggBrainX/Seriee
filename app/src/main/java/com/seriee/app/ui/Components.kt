@@ -156,7 +156,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "chipScale"
     )
     val bgColor by animateColorAsState(
@@ -169,7 +169,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             p.isGlass -> Color.White.copy(alpha = 0.12f)
             else -> p.chip
         },
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "chipBg"
     )
     val textColor by animateColorAsState(
@@ -178,7 +178,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             selected -> p.onAccent
             else -> p.text.copy(alpha = 0.84f)
         },
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "chipText"
     )
     val borderColor = when {

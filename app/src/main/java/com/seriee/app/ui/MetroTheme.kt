@@ -367,8 +367,8 @@ internal fun Modifier.metroTilt(interactionSource: MutableInteractionSource): Mo
     }
 
     val amount by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && !LocalReduceMotion.current) 1f else 0f,
+        animationSpec = motionSpec(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
         label = "metroTilt"
     )
 
@@ -392,8 +392,11 @@ internal fun Modifier.metroTilt(interactionSource: MutableInteractionSource): Mo
  * Turnstile page transition: each page swings around its leading edge as it
  * enters or leaves, the signature Metro navigation motion.
  */
-fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier =
-    graphicsLayer {
+@Composable
+fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier {
+    // Reduce Motion (#183): pages sit flat, no turnstile swing.
+    if (LocalReduceMotion.current) return this
+    return graphicsLayer {
         // 0 for the settled page, -1/+1 for the neighbours.
         val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
         val clamped = offset.coerceIn(-1f, 1f)
@@ -404,3 +407,4 @@ fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier =
         alpha = 1f - abs(clamped) * 0.2f
         cameraDistance = 16f * density
     }
+}

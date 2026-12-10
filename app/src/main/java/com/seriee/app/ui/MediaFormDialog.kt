@@ -704,7 +704,7 @@ fun MediaFormDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (fetchLoading) {
-                                    CircularProgressIndicator(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    SerieeCircularProgress(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                                 } else {
                                     Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = NeoBrutalistColors.Black, modifier = Modifier.size(18.dp))
                                 }
@@ -717,7 +717,7 @@ fun MediaFormDialog(
                                     .clickable(enabled = !fetchLoading) { doFetch() }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                if (fetchLoading) CircularProgressIndicator(color = p.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                if (fetchLoading) SerieeCircularProgress(color = p.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                                 else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onAccent, modifier = Modifier.size(16.dp))
                             }
                         }

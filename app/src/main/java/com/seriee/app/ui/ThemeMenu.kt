@@ -387,6 +387,7 @@ fun SerieeOverflowMenu(
     onCheckUpdates: () -> Unit
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var page by remember { mutableStateOf(MenuPage.Root) }
     // Same height cap as the Look & Feel page: on short screens
@@ -442,12 +443,21 @@ fun SerieeOverflowMenu(
             targetState = page,
             label = "menuPage",
             transitionSpec = {
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                    durationMillis = 220,
-                    easing = SerieeMotion.EaseOutExpo
+                val slideSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 220,
+                        easing = SerieeMotion.EaseOutExpo
+                    )
                 )
-                val fadeInSpec = tween<Float>(durationMillis = 190, easing = SerieeMotion.StandardEasing)
-                val fadeOutSpec = tween<Float>(durationMillis = 130, easing = SerieeMotion.StandardEasing)
+                val fadeInSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<Float>(durationMillis = 190, easing = SerieeMotion.StandardEasing)
+                )
+                val fadeOutSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<Float>(durationMillis = 130, easing = SerieeMotion.StandardEasing)
+                )
                 val transition = if (targetState.ordinal > initialState.ordinal) {
                     (slideInHorizontally(slideSpec) { it / 4 } + fadeIn(fadeInSpec)) togetherWith
                         (slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut(fadeOutSpec))
@@ -458,7 +468,10 @@ fun SerieeOverflowMenu(
                 transition using SizeTransform(
                     clip = true,
                     sizeAnimationSpec = { _, _ ->
-                        tween(durationMillis = 220, easing = SerieeMotion.EaseOutExpo)
+                        motionSpecOrSnap(
+                            reduceMotion,
+                            tween(durationMillis = 220, easing = SerieeMotion.EaseOutExpo)
+                        )
                     }
                 )
             }
@@ -791,7 +804,7 @@ private fun ThemePage(
                                 p.isMetro -> p.accent
                                 else -> p.accentSoft
                             },
-                            animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                             label = "themeCellBg_${style.name}"
                         )
                         val cellShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 14.dp)
@@ -1889,7 +1902,7 @@ private fun StartTabPage(
                     isSelected -> p.accentSoft
                     else -> Color.Transparent
                 },
-                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                 label = "startTabBg_${option.name}"
             )
             Row(
@@ -1951,7 +1964,7 @@ private fun LanguagePage(
                     isSelected -> p.accentSoft
                     else -> Color.Transparent
                 },
-                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                 label = "langBg_${option.name}"
             )
             Row(

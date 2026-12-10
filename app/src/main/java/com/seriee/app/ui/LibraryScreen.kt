@@ -338,10 +338,10 @@ fun LibraryScreen(
         ) {
             AnimatedVisibility(
                 visible = !filtersCollapsed,
-                enter = expandVertically(tween(260, easing = SerieeMotion.StandardEasing)) +
-                    fadeIn(tween(200, easing = SerieeMotion.StandardEasing)),
-                exit = shrinkVertically(tween(240, easing = SerieeMotion.StandardEasing)) +
-                    fadeOut(tween(160, easing = SerieeMotion.StandardEasing))
+                enter = expandVertically(motionSpec(tween(260, easing = SerieeMotion.StandardEasing))) +
+                    fadeIn(motionSpec(tween(200, easing = SerieeMotion.StandardEasing))),
+                exit = shrinkVertically(motionSpec(tween(240, easing = SerieeMotion.StandardEasing))) +
+                    fadeOut(motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
             ) {
                 Column(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
@@ -561,14 +561,21 @@ fun LibraryScreen(
             gridView -> 1
             else -> 2
         }
+        val reduceMotion = LocalReduceMotion.current
         AnimatedContent(
             targetState = viewMode,
             modifier = Modifier.weight(1f),
             label = "libraryViewMode",
             transitionSpec = {
-                (fadeIn(tween(200, easing = SerieeMotion.StandardEasing)) +
-                    scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = SerieeMotion.EaseOutExpo))) togetherWith
-                    fadeOut(tween(140, easing = SerieeMotion.StandardEasing))
+                (fadeIn(motionSpecOrSnap(reduceMotion, tween(200, easing = SerieeMotion.StandardEasing))) +
+                    scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = motionSpecOrSnap(
+                            reduceMotion,
+                            tween(220, easing = SerieeMotion.EaseOutExpo)
+                        )
+                    )) togetherWith
+                    fadeOut(motionSpecOrSnap(reduceMotion, tween(140, easing = SerieeMotion.StandardEasing)))
             }
         ) { mode ->
             when (mode) {
@@ -629,9 +636,9 @@ fun LibraryScreen(
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                             )
                         )
                     }
@@ -650,9 +657,9 @@ fun LibraryScreen(
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                             )
                         )
                     }
@@ -668,10 +675,10 @@ fun LibraryScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillTop),
-            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
-                scaleIn(initialScale = 0.85f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
-            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
-                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.85f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.85f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
         ) {
             Row(
                 modifier = Modifier
@@ -765,7 +772,7 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
         val toggleShape = RoundedCornerShape(6.dp)
         val neoBg by animateColorAsState(
             targetValue = if (selected) NeoBrutalistColors.Yellow else Color.Transparent,
-            animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
             label = "neoToggleBg"
         )
         Box(
@@ -786,12 +793,12 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
     }
     val toggleBg by animateColorAsState(
         targetValue = if (selected) p.primary else Color.Transparent,
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "toggleBg"
     )
     val iconColor by animateColorAsState(
         targetValue = if (selected) p.onAccent else p.muted,
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "toggleTint"
     )
     Box(
@@ -1106,7 +1113,7 @@ private fun GridItem(
     val gridPressed by gridInteraction.collectIsPressedAsState()
     val gridScale by animateFloatAsState(
         targetValue = if (gridPressed) 0.96f else 1f,
-        animationSpec = SerieeMotion.PressSpring,
+        animationSpec = motionSpec(SerieeMotion.PressSpring),
         label = "gridCardScale"
     )
     Box(modifier = modifier) {
@@ -1385,7 +1392,7 @@ private fun ListItem(
         val listPressed by listInteraction.collectIsPressedAsState()
         val listScale by animateFloatAsState(
             targetValue = if (listPressed) 0.985f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "listCardScale"
         )
         Box(modifier = modifier) {

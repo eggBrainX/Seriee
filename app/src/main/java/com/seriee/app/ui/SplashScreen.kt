@@ -46,7 +46,13 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
 
     val composition by rememberLottieComposition(LottieCompositionSpec.Asset("splash_logo.json"))
-    val lottieState = animateLottieCompositionAsState(composition = composition, iterations = 1)
+    val lottieState = animateLottieCompositionAsState(
+        composition = composition,
+        iterations = 1,
+        // Reduce Motion (#183): Egi's logo rests on its final frame instead
+        // of playing; the artwork itself is untouched.
+        isPlaying = !reduceMotion
+    )
 
     val letters = remember { "Seriee".map { Animatable(0f) } }
     // The logo gets its full moment. Two guards: Lottie's state reports
@@ -80,8 +86,8 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             onFinished()
         }
     }
-    LaunchedEffect(lottieState.isAtEnd, composition, minTimeElapsed) {
-        if (composition != null && lottieState.isAtEnd && minTimeElapsed) onFinished()
+    LaunchedEffect(lottieState.isAtEnd, composition, minTimeElapsed, reduceMotion) {
+        if (composition != null && (lottieState.isAtEnd || reduceMotion) && minTimeElapsed) onFinished()
     }
 
     Column(
@@ -93,7 +99,7 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         LottieAnimation(
             composition = composition,
-            progress = { lottieState.progress },
+            progress = { if (reduceMotion) 1f else lottieState.progress },
             modifier = Modifier.size(272.dp)
         )
         Spacer(Modifier.height(10.dp))
