@@ -34,7 +34,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -254,9 +254,11 @@ private fun ApiKeySection(
     onClear: () -> Unit
 ) {
     val p = LocalPalette.current
-    // Keyed on savedKey so saving/clearing resets the field to the stored value.
-    var input by remember(savedKey) { mutableStateOf(savedKey) }
-    var revealed by remember(savedKey) { mutableStateOf(savedKey.isBlank()) }
+    // Keyed on savedKey so saving/clearing resets the field to the stored
+    // value; saveable so an unsaved draft survives rotation/process death
+    // instead of resetting to the stored key (issue #187).
+    var input by rememberSaveable(savedKey) { mutableStateOf(savedKey) }
+    var revealed by rememberSaveable(savedKey) { mutableStateOf(savedKey.isBlank()) }
     val saved = savedKey.isNotBlank()
 
     Column(

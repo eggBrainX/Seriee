@@ -80,6 +80,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,18 +149,46 @@ fun DetailDialog(
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var selectedSeasonIdx by remember { mutableIntStateOf(0) }
+    // Saveable (keyed per title) so rotation/process death keep the
+    // selected season, open editor and drafts instead of resetting the
+    // sheet to season 0 with the editor closed (issue #187).
+    var selectedSeasonIdx by rememberSaveable(item.id) { mutableIntStateOf(0) }
 
     var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var episodeEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var newListOpen by remember { mutableStateOf(false) }
+    // Pair isn't saveable by default; persist it as a two-int list.
+    val episodeTargetSaver = listSaver<Pair<Int, Int>?, Int>(
+        save = { target -> target?.let { listOf(it.first, it.second) } ?: emptyList() },
+        restore = { saved -> if (saved.size == 2) saved[0] to saved[1] else null }
+    )
+    var episodeEditTarget by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
+    // Editor drafts hoisted here (not inside the conditional dialog) so
+    // they survive recreation with the target, while opening the editor
+    // always re-seeds them from the stored values — a cancelled draft
+    // never resurrects on the next open.
+    var episodeNoteDraft by rememberSaveable(item.id) { mutableStateOf("") }
+    var episodeRatingDraft by rememberSaveable(item.id) { mutableIntStateOf(0) }
+    fun openEpisodeEditor(seasonNo: Int, epNo: Int) {
+        val key = episodeKey(seasonNo, epNo)
+        episodeNoteDraft = item.episodeNotes[key] ?: ""
+        episodeRatingDraft = item.episodeRatings[key] ?: 0
+        episodeEditTarget = seasonNo to epNo
+    }
+    fun closeEpisodeEditor() {
+        episodeEditTarget = null
+        episodeNoteDraft = ""
+        episodeRatingDraft = 0
+    }
+    var newListOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var newListName by rememberSaveable(item.id) { mutableStateOf("") }
     // Vetro P1a: share-card draft state (comment + card mode).
-    var shareCommentDraft by remember(item.id) { mutableStateOf(item.shareComment) }
+    var shareCommentDraft by rememberSaveable(item.id) { mutableStateOf(item.shareComment) }
     var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
-    var sharePopupOpen by remember { mutableStateOf(false) }
+    var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by remember(item.id) { mutableStateOf(false) }
@@ -858,8 +888,9 @@ fun DetailDialog(
                                                     onEpisodeRating != null || onEpisodeNote != null
                                                 ) {
                                                     {
-                                                        episodeEditTarget =
-                                                            activeSeason.number to ep
+                                                        openEpisodeEditor(
+                                                            activeSeason.number, ep
+                                                        )
                                                     }
                                                 } else {
                                                     null
@@ -975,7 +1006,7 @@ fun DetailDialog(
                                 ) + " • S${activeSeason.number}E$noteEp",
                                 icon = Icons.Filled.StickyNote2,
                                 onClick = {
-                                    episodeEditTarget = activeSeason.number to noteEp
+                                    openEpisodeEditor(activeSeason.number, noteEp)
                                 }
                             )
                             if (hasNote) {
@@ -1468,14 +1499,14 @@ fun DetailDialog(
     // and the ViewModel treats 0 / blank as "remove").
     episodeEditTarget?.let { (seasonNo, epNo) ->
         val key = episodeKey(seasonNo, epNo)
-        var noteText by remember(episodeEditTarget) {
-            mutableStateOf(item.episodeNotes[key] ?: "")
-        }
-        var ratingDraft by remember(episodeEditTarget) {
-            mutableIntStateOf(item.episodeRatings[key] ?: 0)
-        }
         AlertDialog(
-            onDismissRequest = { episodeEditTarget = null },
+            onDismissRequest = { closeEpisodeEditor() },
+            // Themed like the sibling dialogs (share/reminder/list):
+            // palette surface + text colours instead of stock Material,
+            // so Neo/Cyber/glass don't fall back to a default dialog.
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
             title = {
                 Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
             },
@@ -1489,8 +1520,8 @@ fun DetailDialog(
                             color = p.muted
                         )
                         StarRatingBar(
-                            rating = ratingDraft,
-                            onRatingChange = { ratingDraft = it },
+                            rating = episodeRatingDraft,
+                            onRatingChange = { episodeRatingDraft = it },
                             starSize = 28.dp,
                             labelBelow = true
                         )
@@ -1500,10 +1531,16 @@ fun DetailDialog(
                             Spacer(Modifier.height(12.dp))
                         }
                         OutlinedTextField(
-                            value = noteText,
-                            onValueChange = { noteText = it },
+                            value = episodeNoteDraft,
+                            onValueChange = { episodeNoteDraft = it },
                             label = { Text(stringResource(R.string.detail_note_label)) },
-                            minLines = 2
+                            minLines = 2,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = p.primary,
+                                unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                                focusedTextColor = p.text,
+                                unfocusedTextColor = p.text
+                            )
                         )
                     }
                 }
@@ -1511,23 +1548,23 @@ fun DetailDialog(
             confirmButton = {
                 TextButton(onClick = {
                     if (onEpisodeRating != null &&
-                        ratingDraft != (item.episodeRatings[key] ?: 0)
+                        episodeRatingDraft != (item.episodeRatings[key] ?: 0)
                     ) {
-                        onEpisodeRating(seasonNo, epNo, ratingDraft)
+                        onEpisodeRating(seasonNo, epNo, episodeRatingDraft)
                     }
                     // #199: like the rating, only save the note when it
                     // actually changed — an unchanged Save must not trigger
                     // a full library commit. The ViewModel trims on save,
                     // so compare trimmed text.
-                    if (noteText.trim() != (item.episodeNotes[key] ?: "").trim()) {
-                        onEpisodeNote?.invoke(seasonNo, epNo, noteText)
+                    if (episodeNoteDraft.trim() != (item.episodeNotes[key] ?: "").trim()) {
+                        onEpisodeNote?.invoke(seasonNo, epNo, episodeNoteDraft)
                     }
-                    episodeEditTarget = null
-                }) { Text(stringResource(R.string.save)) }
+                    closeEpisodeEditor()
+                }) { Text(stringResource(R.string.save), color = p.primary) }
             },
             dismissButton = {
-                TextButton(onClick = { episodeEditTarget = null }) {
-                    Text(stringResource(R.string.cancel))
+                TextButton(onClick = { closeEpisodeEditor() }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
         )
@@ -2073,6 +2110,7 @@ fun DetailDialog(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 listPopupOpen = false
+                                newListName = ""
                                 newListOpen = true
                             }
                             .padding(horizontal = 8.dp, vertical = 10.dp)
@@ -2097,26 +2135,41 @@ fun DetailDialog(
 
     // F6: create a new custom list and add this title to it.
     if (newListOpen) {
-        var listName by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { newListOpen = false },
+            onDismissRequest = {
+                newListOpen = false
+                newListName = ""
+            },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_new_list_title)) },
             text = {
                 OutlinedTextField(
-                    value = listName,
-                    onValueChange = { listName = it },
+                    value = newListName,
+                    onValueChange = { newListName = it },
                     label = { Text(stringResource(R.string.detail_list_name_label)) },
-                    singleLine = true
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.primary,
+                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                        focusedTextColor = p.text,
+                        unfocusedTextColor = p.text
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (listName.isNotBlank()) onToggleList?.invoke(listName.trim())
+                    if (newListName.isNotBlank()) onToggleList?.invoke(newListName.trim())
                     newListOpen = false
-                }) { Text(stringResource(R.string.detail_create)) }
+                    newListName = ""
+                }) { Text(stringResource(R.string.detail_create), color = p.primary) }
             },
             dismissButton = {
-                TextButton(onClick = { newListOpen = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = {
+                    newListOpen = false
+                    newListName = ""
+                }) { Text(stringResource(R.string.cancel), color = p.muted) }
             }
         )
     }

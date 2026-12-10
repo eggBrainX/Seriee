@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -197,6 +199,9 @@ internal fun WatchEventRow(
 @Composable
 fun WatchHistoryView(
     history: List<WatchEvent>,
+    // Hoisted by Insights so the position survives back/forward as well
+    // as rotation (the holder itself is saveable) — issue #187.
+    listState: LazyListState = rememberLazyListState(),
     items: List<MediaItem>,
     padding: PaddingValues,
     onBack: () -> Unit,
@@ -276,6 +281,7 @@ fun WatchHistoryView(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
