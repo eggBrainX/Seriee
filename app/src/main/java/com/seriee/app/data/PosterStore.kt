@@ -8,9 +8,34 @@ import android.media.ExifInterface
 import android.net.Uri
 import com.seriee.app.debug.AppLogger
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 object PosterStore {
     private const val DEFAULT_EXTENSION = "jpg"
+
+    /**
+     * Posters copied for a form that has not been saved yet, path -> copy
+     * time. [pruneUnused] must never delete these: the item referencing
+     * the file does not exist until the form is saved, so the file looks
+     * unreferenced to any commit that lands while the form is open (e.g.
+     * a background airing refresh). Entries leave the registry once a
+     * prune sees them referenced by the library, or after
+     * [PENDING_POSTER_TTL_MS] if the form was abandoned.
+     */
+    private val pendingPosters = ConcurrentHashMap<String, Long>()
+    private const val PENDING_POSTER_TTL_MS = 24L * 60 * 60 * 1000
+
+    /**
+     * A poster file younger than this is never pruned. Covers the gap the
+     * pending registry cannot: process death while a form is open loses
+     * the registry, and the first commit after relaunch must not delete
+     * the just-copied file before the user can re-save.
+     */
+    internal const val PRUNE_MIN_AGE_MS = 10L * 60 * 1000
+
+    internal fun registerPendingPoster(relativePath: String, nowMs: Long = System.currentTimeMillis()) {
+        pendingPosters[relativePath] = nowMs
+    }
     private val ALLOWED_EXTENSIONS = setOf(
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"
     )
@@ -36,7 +61,9 @@ object PosterStore {
             // Gallery photos are often several MB; shrink them once at import
             // so scrolling the library never has to decode a huge file.
             runCatching { downscaleInPlace(dest) }
-            "posters/${dest.name}"
+            val relativePath = "posters/${dest.name}"
+            registerPendingPoster(relativePath)
+            relativePath
         } catch (_: Exception) {
             null
         }
@@ -197,16 +224,53 @@ object PosterStore {
     fun isRemoteUrl(poster: String): Boolean = poster.startsWith("http://") || poster.startsWith("https://")
 
     /**
-     * Deletes cached poster files that no longer belong to a library item.
-     * [activePosters] holds relative paths such as "posters/&lt;id&gt;_&lt;ts&gt;.jpg".
+     * Whether one poster file may be deleted by [pruneUnused]. A file is
+     * kept when any library (or quarantined) entry still references it —
+     * the active set is the reference count, so a path shared by several
+     * items survives until the last reference goes — when it is pending
+     * (copied for an unsaved form), or when it is younger than
+     * [PRUNE_MIN_AGE_MS]. An unknown mtime (0) is kept rather than guessed.
      */
-    fun pruneUnused(context: Context, activePosters: Set<String>) {
+    internal fun shouldPrune(
+        relativePath: String,
+        activePosters: Set<String>,
+        pendingPosters: Set<String>,
+        lastModifiedMs: Long,
+        nowMs: Long
+    ): Boolean {
+        if (relativePath in activePosters) return false
+        if (relativePath in pendingPosters) return false
+        if (lastModifiedMs <= 0L) return false
+        return lastModifiedMs <= nowMs - PRUNE_MIN_AGE_MS
+    }
+
+    /**
+     * Deletes cached poster files that no longer belong to a library item.
+     * [activePosters] holds relative paths such as "posters/&lt;id&gt;_&lt;ts&gt;.jpg"
+     * and must include posters referenced only by quarantined entries, so
+     * recovery does not come back posterless. Pending (unsaved-form) and
+     * freshly copied files are exempt; see [shouldPrune].
+     */
+    fun pruneUnused(
+        context: Context,
+        activePosters: Set<String>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
         runCatching {
+            // Pending entries that made it into the library, or were
+            // abandoned long ago, no longer need protection.
+            pendingPosters.entries.removeAll { (path, copiedAt) ->
+                path in activePosters || nowMs - copiedAt > PENDING_POSTER_TTL_MS
+            }
             val dir = File(context.filesDir, "posters")
             if (!dir.exists() || !dir.isDirectory) return
             val files = dir.listFiles() ?: return
+            val pending = pendingPosters.keys.toSet()
             for (f in files) {
-                if (f.isFile && "posters/${f.name}" !in activePosters) {
+                if (f.isFile && shouldPrune(
+                        "posters/${f.name}", activePosters, pending, f.lastModified(), nowMs
+                    )
+                ) {
                     f.delete()
                 }
             }
