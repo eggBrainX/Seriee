@@ -528,6 +528,7 @@
     <string name="changelog_52">Cadangan otomatis harian ke folder pilihan Anda, perpustakaan aman tanpa perlu diingat-ingat</string>
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
+    <string name="changelog_55">Beri rating untuk tiap episode dan satu season penuh, serta baca atau tulis catatan episode, langsung dari tampilan detail</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
@@ -917,6 +918,9 @@
     <string name="detail_create_list">+ Buat Daftar</string>
     <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>
     <string name="detail_note_label">Catatan episode</string>
+    <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
+    <string name="detail_episode_your_rating">Rating kamu</string>
+    <string name="detail_episode_edit_action">Beri rating atau tambah catatan</string>
     <string name="detail_new_list_title">Daftar Baru</string>
     <string name="detail_list_name_label">Nama daftar</string>
     <string name="detail_create">Buat</string>
