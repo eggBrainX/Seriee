@@ -400,6 +400,15 @@ dialog is generated from the `changelog_*` strings in
   the app. The spreadsheet formula guard now also sees past CR/LF,
   vertical tab, form feed, non-breaking space, BOM and other control
   characters, and covers the DDE-style `|` and `%` cell triggers.
+- **Minor consistency fixes**: rating, note, pin, custom-list,
+  share-comment, mute and rewatch changes now refresh a title's
+  last-updated time so recency sorting stays honest; an import whose
+  source id matches two library entries no longer silently merges into
+  one of them; the one-time poster shrink pass is retried after a
+  failure instead of being marked done; legacy API keys are moved into
+  the secret store in a crash-safe order without overwriting a newer
+  saved key; and flushing pending writes on backgrounding serializes on
+  the writer thread instead of the main thread.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
