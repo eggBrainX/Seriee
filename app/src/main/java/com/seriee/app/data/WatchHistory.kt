@@ -42,6 +42,26 @@ object WatchHistoryRules {
             .take(MAX_EVENTS)
     }
 
+    /**
+     * Resolves the history after restoring a backup.
+     *
+     * A null [imported] history means the backup predates the history field:
+     * it carries no opinion about history, so the current history is kept in
+     * both replace and merge mode (the same policy an absent streak already
+     * had). An explicitly present history — including an empty one — is
+     * authoritative in replace mode and unioned in merge mode.
+     */
+    fun restore(
+        current: List<WatchEvent>,
+        imported: List<WatchEvent>?,
+        replace: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ): List<WatchEvent> = when {
+        imported == null -> trim(current, now)
+        replace -> trim(imported, now)
+        else -> trim(current + imported, now)
+    }
+
     /** Appends an event and applies the usual trim/retention rules. */
     fun append(
         events: List<WatchEvent>,
