@@ -230,6 +230,15 @@ dialog is generated from the `changelog_*` strings in
   padding/gaps and ellipsizes the wordmark at narrow widths (e.g. 125%
   display size) so the action buttons never clip.
 
+- **Backup restore now lands all-or-nothing**: a restore used to commit
+  its bundled poster/theme files, swap the library in memory, and then
+  save history, streak and theme extras one by one — so a failure midway
+  rolled the files back and reported "restore failed" while the restored
+  library stayed on screen (and its queued save could still land). Files
+  now commit first, items/history/streak/extras persist in a single
+  synchronous commit, and the screen only swaps to the restored data once
+  that commit has landed; a failure before it leaves data, files and UI
+  exactly as they were.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
