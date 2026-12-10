@@ -1814,7 +1814,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     out.use {
                         writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
                     }
-                    }
                 } catch (error: BackupExportException) {
                     throw IllegalStateException(backupExportRefusalMessage(error), error)
                 }

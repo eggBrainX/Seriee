@@ -49,6 +49,7 @@ class BackupExportTest {
         write(files, "theme/background.png", 256)
         val backupJson = """{"version":4,"items":[]}""".toByteArray()
         val extrasJson = "{}".toByteArray()
+        val themePreset = "theme:dark".toByteArray()
 
         val planned = planFullBackupExport(
             files, backupJson.size.toLong(), extrasJson.size.toLong()
@@ -59,13 +60,14 @@ class BackupExportTest {
         )
 
         val archive = ByteArrayOutputStream()
-        writeFullBackupArchive(archive, backupJson, extrasJson, planned)
+        writeFullBackupArchive(archive, backupJson, extrasJson, themePreset, planned)
         val staging = File(temporaryFolder.newFolder(), "staging")
         val staged = stageBackupArchive(
             ByteArrayInputStream(archive.toByteArray()), files, staging
         )
         assertEquals(backupJson.toString(Charsets.UTF_8), staged.backupJson)
         assertEquals("{}", staged.extrasJson)
+        assertEquals(themePreset.toString(Charsets.UTF_8), staged.themePresetCode)
         staged.discard()
     }
 
@@ -179,7 +181,7 @@ class BackupExportTest {
         val error = refusalOf {
             writeFullBackupArchive(
                 ByteArrayOutputStream(),
-                ByteArray(10), ByteArray(2), planned, limits
+                ByteArray(10), ByteArray(2), ByteArray(0), planned, limits
             )
         }
         assertEquals(BackupExportRefusal.FILE_TOO_LARGE, error.refusal)

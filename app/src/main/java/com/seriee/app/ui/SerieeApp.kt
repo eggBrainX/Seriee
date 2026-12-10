@@ -254,17 +254,20 @@ fun SerieeApp(
     // In-app update check: automatic, at most once a day, silent unless newer.
     LaunchedEffect(Unit) { vm.checkForUpdates(context, manual = false) }
     val pendingCrash by AppLogger.pendingCrash.collectAsState()
+    val crashBackupScope = rememberCoroutineScope()
     val crashBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            val msg = vm.exportBackup(context, uri).fold(
-                onSuccess = { count -> context.getString(R.string.backup_success, count) },
-                onFailure = { err ->
-                    context.getString(R.string.backup_failed, err.localizedMessage ?: "error")
-                }
-            )
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            crashBackupScope.launch {
+                val msg = vm.exportBackup(context, uri).fold(
+                    onSuccess = { count -> context.getString(R.string.backup_success, count) },
+                    onFailure = { err ->
+                        context.getString(R.string.backup_failed, err.localizedMessage ?: "error")
+                    }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
         }
     }
     // Issue #88 recovery: export of the raw quarantined library payload.
