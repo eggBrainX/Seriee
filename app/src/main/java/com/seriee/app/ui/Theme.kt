@@ -784,12 +784,41 @@ private fun Color.onto(base: Color, alpha: Float): Color =
     copy(alpha = alpha).compositeOver(base)
 
 /** Complete Material 3 scheme so stock components never fall back to purple. */
-private fun schemeFor(p: SeriePalette): ColorScheme {
+internal fun schemeFor(p: SeriePalette): ColorScheme {
     if (p.isMetro) return metroColorScheme(p)
     if (p.isCyber) return cyberColorScheme(p)
     if (p.isNeoBrutalist) {
-        return (if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme)
+        // Start from the stock Neo scheme, then lay the resolved palette
+        // over it. For the Neo style itself every overridden token already
+        // equals the stock value, so nothing changes; for Custom high
+        // contrast (which borrows the Neo treatment but keeps the user's
+        // accent/background/extras) stock components now follow the user
+        // accent instead of the Neo tone.
+        val base = (if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme)
             .toMaterialColorScheme()
+        return base.copy(
+            primary = p.primary,
+            onPrimary = p.onAccent,
+            primaryContainer = p.primary,
+            onPrimaryContainer = p.onAccent,
+            inversePrimary = p.primary,
+            background = p.bg,
+            onBackground = p.text,
+            surface = p.surface,
+            onSurface = p.text,
+            surfaceVariant = p.chip,
+            onSurfaceVariant = p.muted,
+            error = p.danger,
+            outline = p.border,
+            outlineVariant = p.border,
+            surfaceBright = p.elevated,
+            surfaceDim = p.bg,
+            surfaceContainerLowest = p.bg,
+            surfaceContainerLow = p.surface,
+            surfaceContainer = p.card,
+            surfaceContainerHigh = p.elevated,
+            surfaceContainerHighest = p.chip
+        )
     }
     val onPrimary = contrastOn(p.primary)
     val onDanger = contrastOn(p.danger)
