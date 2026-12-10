@@ -171,15 +171,20 @@ fun BackupRestoreDialog(
         }
     }
 
-    // Issue #118: export the collection as a CSV spreadsheet.
+    // Issue #118: export the collection as a CSV spreadsheet. Building and
+    // writing run on Dispatchers.IO inside writeCollectionCsv (issue #196);
+    // the launcher callback itself stays on the main thread.
     val csvExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) {
-            writeCollectionCsv(context, uri, vm.items).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            val items = vm.items
+            coroutineScope.launch {
+                writeCollectionCsv(context, uri, items).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -567,7 +572,14 @@ fun BackupRestoreDialog(
                             text = stringResource(R.string.share_csv_button),
                             modifier = Modifier.weight(1f)
                         ) {
-                            shareCollectionCsv(context, vm.items)
+                            // File rendering is on Dispatchers.IO inside
+                            // shareCollectionCsv (issue #196).
+                            val items = vm.items
+                            coroutineScope.launch {
+                                shareCollectionCsv(context, items).onFailure { err ->
+                                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     }
                 }

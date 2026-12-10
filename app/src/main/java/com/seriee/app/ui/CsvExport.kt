@@ -12,7 +12,9 @@ import com.seriee.app.data.MediaType
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * CSV export of the collection (issue #118): one row per title in a flat,
@@ -41,15 +43,23 @@ val COLLECTION_CSV_HEADER: List<String> = listOf(
 private const val CSV_BOM = "\uFEFF"
 
 /**
- * Spreadsheet formula-injection guard: a cell whose first non-blank
- * character is one of `= + - @` would be evaluated as a formula by Excel /
- * Sheets, so it is prefixed with a single quote (the same discipline as the
- * KasirKu2 CSV fix). The quote renders as part of the value in raw text but
- * forces spreadsheet apps to treat the cell as text.
+ * Spreadsheet formula-injection guard: a cell whose first meaningful
+ * character is one of `= + - @ | %` would be evaluated as a formula (or a
+ * DDE command, for `|`) by Excel / Sheets, so it is prefixed with a single
+ * quote (the same discipline as the KasirKu2 CSV fix). The quote renders as
+ * part of the value in raw text but forces spreadsheet apps to treat the
+ * cell as text.
+ *
+ * "Meaningful" skips broadly: spreadsheet apps trim more than space/tab
+ * before evaluating, so any whitespace (including NBSP and other Unicode
+ * spaces), ISO control characters (CR, LF, VT, FF, …) and a leading BOM are
+ * all skipped when looking for the trigger character (issue #196).
  */
 internal fun guardCsvFormula(value: String): String {
-    val first = value.dropWhile { it == ' ' || it == '\t' }.firstOrNull() ?: return value
-    return if (first == '=' || first == '+' || first == '-' || first == '@') "'$value" else value
+    val first = value.dropWhile {
+        it.isWhitespace() || it.isISOControl() || it == '\uFEFF'
+    }.firstOrNull() ?: return value
+    return if (first in "=+-@|%") "'$value" else value
 }
 
 /** RFC 4180 escaping: quote when the field contains a comma, quote, CR or LF; double internal quotes. */
@@ -62,18 +72,25 @@ fun escapeCsvField(raw: String): String {
     }
 }
 
-private fun releaseYear(item: MediaItem): String =
+/**
+ * Release year in the device's local zone, matching how the UI formats the
+ * date (issue #196), bounded like every other parsed timestamp so a crafted
+ * value degrades to a blank year instead of an absurd one (issue #195).
+ * Missing or non-positive timestamps export blank, never 1970.
+ */
+private fun releaseYear(item: MediaItem, zone: ZoneId): String =
     // A crafted/corrupt releaseDate degrades to a blank year instead of
-    // exporting an absurd one (Long.MAX_VALUE is year 292278994; it does
-    // not throw, verified in CI) (issue #195).
-    item.releaseDate?.let {
+    // exporting an absurd one (issue #195), and the year is read in the
+    // device's local zone like the UI (issue #196); non-positive dates
+    // export blank, never 1970.
+    item.releaseDate?.takeIf { it > 0 }?.let {
         runCatching {
-            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).year
+            Instant.ofEpochMilli(it).atZone(zone).year
                 .takeIf { year -> year in 1..9999 }?.toString() ?: ""
         }.getOrDefault("")
     } ?: ""
 
-private fun csvRow(item: MediaItem): List<String> = listOf(
+private fun csvRow(item: MediaItem, zone: ZoneId): List<String> = listOf(
     item.title,
     item.type.name,
     item.status.name,
@@ -82,45 +99,61 @@ private fun csvRow(item: MediaItem): List<String> = listOf(
     item.totalEpisodes.toString(),
     item.percent.toString(),
     if (item.rating > 0) item.rating.toString() else "",
-    releaseYear(item),
+    releaseYear(item, zone),
     item.tags.joinToString("; ")
 )
 
-/** Builds the full CSV document (header + one row per title), CRLF line endings. */
-fun buildCollectionCsv(items: List<MediaItem>): String {
+/**
+ * Builds the full CSV document (header + one row per title), CRLF line
+ * endings. [zone] decides the Release Year column and defaults to the
+ * device zone; tests pin it explicitly.
+ */
+fun buildCollectionCsv(
+    items: List<MediaItem>,
+    zone: ZoneId = ZoneId.systemDefault()
+): String {
     val sorted = items.sortedWith(
         compareBy<MediaItem> { it.status.ordinal }.thenBy { it.title.lowercase() }
     )
     val sb = StringBuilder()
     sb.append(COLLECTION_CSV_HEADER.joinToString(",") { escapeCsvField(it) }).append("\r\n")
     sorted.forEach { item ->
-        sb.append(csvRow(item).joinToString(",") { escapeCsvField(it) }).append("\r\n")
+        sb.append(csvRow(item, zone).joinToString(",") { escapeCsvField(it) }).append("\r\n")
     }
     return sb.toString()
 }
 
-/** Writes the collection CSV into [uri] (e.g. from a CreateDocument picker). A UTF-8 BOM is prepended so Excel detects the encoding. */
-fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
-    runCatching {
-        val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
-        context.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(bytes)
-        } ?: error(context.getString(R.string.error_open_output))
-        items.size
+/**
+ * Writes the collection CSV into [uri] (e.g. from a CreateDocument
+ * picker). A UTF-8 BOM is prepended so Excel detects the encoding.
+ * Building the document and writing it run on [Dispatchers.IO] — a very
+ * large collection must not jank or ANR the main thread (issue #196).
+ */
+suspend fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+            } ?: error(context.getString(R.string.error_open_output))
+            items.size
+        }
     }
 
 /**
- * Renders the collection CSV into the cache and opens the share sheet.
- * Guarded like the export path (issue #195): a write failure or a missing
- * share target shows the failure toast instead of crashing.
+ * Renders the collection CSV into the cache (on [Dispatchers.IO]) and
+ * opens the share sheet back on the caller's dispatcher.
  */
-fun shareCollectionCsv(context: Context, items: List<MediaItem>) {
+suspend fun shareCollectionCsv(context: Context, items: List<MediaItem>): Result<Unit> =
     runCatching {
-        val file = ShareFiles.uniqueFile(
-            File(context.cacheDir, "shared"), "seriee-collection", "csv"
-        )
-        FileOutputStream(file).use { out ->
-            out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
+        val file = withContext(Dispatchers.IO) {
+            val target = ShareFiles.uniqueFile(
+                File(context.cacheDir, "shared"), "seriee-collection", "csv"
+            )
+            FileOutputStream(target).use { out ->
+                out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
+            }
+            target
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -130,11 +163,4 @@ fun shareCollectionCsv(context: Context, items: List<MediaItem>) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))
-    }.onFailure { error ->
-        Toast.makeText(
-            context,
-            context.getString(R.string.csv_export_failed, error.localizedMessage ?: ""),
-            Toast.LENGTH_LONG
-        ).show()
     }
-}
