@@ -4,7 +4,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+<<<<<<< HEAD
 import org.junit.Assert.assertNull
+=======
+>>>>>>> 875d171 (test: cover minor consistency bundle)
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +40,7 @@ class PosterStoreTest {
         dir.deleteRecursively()
     }
 
+<<<<<<< HEAD
     // Prune safety (issue #158): the active set is the reference count, so
     // a path shared by several items survives while any of them remains;
     // pending (unsaved-form) and freshly copied files are exempt.
@@ -286,5 +290,21 @@ class PosterStoreTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `downscale pass marks done only when it completes`() {
+        var marked = false
+        assertTrue(PosterStore.runDownscaleOnce(pass = { 3 }, markDone = { marked = true }))
+        assertTrue(marked)
+
+        marked = false
+        assertFalse(
+            PosterStore.runDownscaleOnce(
+                pass = { throw IllegalStateException("disk gone") },
+                markDone = { marked = true }
+            )
+        )
+        assertFalse(marked)
     }
 }

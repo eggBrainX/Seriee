@@ -238,4 +238,69 @@ class ImportMapperTest {
 
         assertEquals("mal-2147483648", item.id)
     }
+
+    private fun sourcedItem(
+        id: String,
+        title: String,
+        source: String = "AniList",
+        sourceId: String = "21",
+        currentEp: Int = 1
+    ) = MediaItem(
+        id = id,
+        title = title,
+        type = MediaType.Series,
+        status = WatchStatus.Watching,
+        poster = "",
+        currentEp = currentEp,
+        totalEp = 12,
+        source = source,
+        sourceId = sourceId
+    )
+
+    @Test
+    fun `duplicate source ids are ambiguous and never last-win`() {
+        val existing = listOf(
+            sourcedItem("a", "Show A", currentEp = 1),
+            sourcedItem("b", "Show B", currentEp = 2)
+        )
+        // Title matches neither duplicate, so nothing may receive the merge.
+        val imported = listOf(sourcedItem("anilist-21", "Other Show", currentEp = 10))
+
+        val (items, result) = ImportMapper.merge(imported, existing)
+
+        assertEquals(1, result.added)
+        assertEquals(0, result.updated)
+        assertEquals(1, items.single { it.id == "a" }.currentEp)
+        assertEquals(2, items.single { it.id == "b" }.currentEp)
+    }
+
+    @Test
+    fun `title lookup disambiguates duplicate source ids`() {
+        val existing = listOf(
+            sourcedItem("a", "Show A", currentEp = 1),
+            sourcedItem("b", "Show B", currentEp = 2)
+        )
+        val imported = listOf(sourcedItem("anilist-21", "Show B", currentEp = 10))
+
+        val (items, result) = ImportMapper.merge(imported, existing)
+
+        assertEquals(0, result.added)
+        assertEquals(1, items.single { it.id == "a" }.currentEp)
+        assertEquals(10, items.single { it.id == "b" }.currentEp)
+    }
+
+    @Test
+    fun `unique source id still merges and ignores surrounding whitespace`() {
+        val existing = listOf(
+            sourcedItem("a", "Show A", source = " AniList ", sourceId = " 21 ", currentEp = 1)
+        )
+        val imported = listOf(
+            sourcedItem("anilist-21", "Renamed Show", source = "anilist", sourceId = "21", currentEp = 7)
+        )
+
+        val (items, result) = ImportMapper.merge(imported, existing)
+
+        assertEquals(0, result.added)
+        assertEquals(7, items.single().currentEp)
+    }
 }
