@@ -63,7 +63,12 @@ internal fun WatchEventRow(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val relative = remember(event.watchedAt) { relativeTime(context, event.watchedAt) }
+    // Re-derive on the shared minute ticker (and on resume) so "5m ago"
+    // does not stay frozen on a history left open across the hour.
+    val now = rememberNow()
+    val relative = remember(event.watchedAt, now / 60_000L) {
+        relativeTime(context, event.watchedAt)
+    }
     val meta = when {
         event.count > 1 -> pluralStringResource(
             R.plurals.insights_episode_count,

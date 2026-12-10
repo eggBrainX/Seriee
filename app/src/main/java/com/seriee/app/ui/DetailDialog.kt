@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -788,10 +789,41 @@ fun DetailDialog(
                                 val epKey = episodeKey(activeSeason.number, ep)
                                 val epRating = item.episodeRatings[epKey] ?: 0
                                 val epHasNote = !item.episodeNotes[epKey].isNullOrBlank()
+                                // #199: the star/dot markers are visual
+                                // only, so the button itself announces
+                                // rating/note state to TalkBack.
+                                val episodeDesc = buildString {
+                                    append(
+                                        stringResource(R.string.detail_episode_desc, ep)
+                                    )
+                                    if (epRating > 0) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_rated_desc,
+                                                epRating
+                                            )
+                                        )
+                                    }
+                                    if (epHasNote) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_noted_desc
+                                            )
+                                        )
+                                    }
+                                }
+                                // #199: grow the circle with the system
+                                // font scale so the number + marker row
+                                // cannot clip at large fonts (identical
+                                // 40/32dp at font scale 1.0).
+                                val fontScale = LocalDensity.current.fontScale
+                                    .coerceIn(1f, 1.3f)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size((40f * fontScale).dp)
                                         .then(
                                             if (isCurrent) {
                                                 Modifier.border(2.dp, p.primary, CircleShape)
@@ -803,7 +835,10 @@ fun DetailDialog(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(if (isCurrent) 32.dp else 40.dp)
+                                            .size(
+                                                ((if (isCurrent) 32f else 40f) *
+                                                    fontScale).dp
+                                            )
                                             .clip(CircleShape)
                                             .background(if (watched) p.primary else p.chip)
                                             .then(
@@ -831,6 +866,9 @@ fun DetailDialog(
                                                     onSelectEpisode?.invoke(activeSeason.number, ep)
                                                 }
                                             )
+                                            .semantics {
+                                                contentDescription = episodeDesc
+                                            }
                                     ) {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally
@@ -839,7 +877,9 @@ fun DetailDialog(
                                                 "$ep",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (watched) Color.White else p.muted
+                                                color = if (watched) Color.White else p.muted,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                             if (epRating > 0 || epHasNote) {
                                                 Row(
@@ -1473,7 +1513,13 @@ fun DetailDialog(
                     ) {
                         onEpisodeRating(seasonNo, epNo, ratingDraft)
                     }
-                    onEpisodeNote?.invoke(seasonNo, epNo, noteText)
+                    // #199: like the rating, only save the note when it
+                    // actually changed — an unchanged Save must not trigger
+                    // a full library commit. The ViewModel trims on save,
+                    // so compare trimmed text.
+                    if (noteText.trim() != (item.episodeNotes[key] ?: "").trim()) {
+                        onEpisodeNote?.invoke(seasonNo, epNo, noteText)
+                    }
                     episodeEditTarget = null
                 }) { Text(stringResource(R.string.save)) }
             },

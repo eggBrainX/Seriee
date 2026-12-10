@@ -1796,9 +1796,13 @@ class SerieeRepository(context: Context) {
                             "over the ${BackupDataCaps.MAX_HISTORY_EVENTS} limit"
                     )
                 }
-                (0 until historyArr.length()).mapNotNull { i ->
-                    runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
-                }
+                // Same duplicate-tuple guard as loadHistory (#199): an
+                // edited backup must not plant crashing history keys.
+                WatchHistoryRules.dedupe(
+                    (0 until historyArr.length()).mapNotNull { i ->
+                        runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
+                    }
+                )
             }
         } else {
             null
