@@ -299,9 +299,14 @@ class SerieeRepository(context: Context) {
         } ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)).mapNotNull { i ->
-                runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
-            }.sortedByDescending { it.watchedAt }
+            // Stored history bypasses trim(), so duplicates written by an
+            // older version must be distinct-ed here: the tuple is the
+            // history list's key (#199).
+            WatchHistoryRules.dedupe(
+                (0 until minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)).mapNotNull { i ->
+                    runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
+                }
+            ).sortedByDescending { it.watchedAt }
         } catch (e: Exception) {
             emptyList()
         }

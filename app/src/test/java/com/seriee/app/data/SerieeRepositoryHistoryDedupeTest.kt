@@ -37,9 +37,9 @@ class SerieeRepositoryHistoryDedupeTest {
     @Test
     fun `loadHistory distincts duplicate tuples from storage`() {
         val stored = JSONArray()
-            .put(historyEntry(episode = 5, watchedAt = 1_800_000_000_000L))
-            .put(historyEntry(episode = 5, watchedAt = 1_800_000_000_000L))
-            .put(historyEntry(episode = 6, watchedAt = 1_800_000_000_000L))
+            .put(historyEntry(episode = 5, watchedAt = 1_700_000_000_000L))
+            .put(historyEntry(episode = 5, watchedAt = 1_700_000_000_000L))
+            .put(historyEntry(episode = 6, watchedAt = 1_700_000_000_000L))
         prefs.edit().putString("watch_history_v1", stored.toString()).commit()
 
         val history = SerieeRepository(context).loadHistory()
@@ -55,8 +55,8 @@ class SerieeRepositoryHistoryDedupeTest {
             .put(
                 "history",
                 JSONArray()
-                    .put(historyEntry(episode = 5, watchedAt = 1_800_000_000_000L))
-                    .put(historyEntry(episode = 5, watchedAt = 1_800_000_000_000L))
+                    .put(historyEntry(episode = 5, watchedAt = 1_700_000_000_000L))
+                    .put(historyEntry(episode = 5, watchedAt = 1_700_000_000_000L))
             )
 
         val parsed = SerieeRepository(context).parseBackupJson(backup.toString())
