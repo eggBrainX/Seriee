@@ -822,19 +822,26 @@ class SerieeRepository(context: Context) {
     }
 
     // Daily streak. lastWatchDay is ISO yyyy-MM-dd; watchDays holds the last 7 activity days.
-    fun loadStreakDays(): Int = prefs.getInt(KEY_STREAK_DAYS, 0)
-    fun loadBestStreak(): Int = prefs.getInt(KEY_BEST_STREAK, 0)
+    fun loadStreakDays(): Int =
+        prefs.getInt(KEY_STREAK_DAYS, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+    fun loadBestStreak(): Int =
+        prefs.getInt(KEY_BEST_STREAK, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
     fun loadLastWatchDay(): String = prefs.getString(KEY_LAST_WATCH_DAY, "") ?: ""
     fun loadWatchDays(): Set<String> =
-        (prefs.getString(KEY_WATCH_DAYS, "") ?: "")
-            .split(",").map { it.trim() }.filter { it.length == 10 }.toSet()
+        StreakRules.sanitize(
+            StreakState(0, 0, "", (prefs.getString(KEY_WATCH_DAYS, "") ?: "")
+                .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet())
+        ).watchDays
 
     fun saveStreak(streakDays: Int, bestStreak: Int, lastWatchDay: String, watchDays: Set<String>) {
+        // Single choke point for streak writes (ViewModel, widget, restore):
+        // whatever the caller computed, only a sanitized streak is stored.
+        val clean = StreakRules.sanitize(StreakState(streakDays, bestStreak, lastWatchDay, watchDays))
         prefs.edit()
-            .putInt(KEY_STREAK_DAYS, streakDays)
-            .putInt(KEY_BEST_STREAK, bestStreak)
-            .putString(KEY_LAST_WATCH_DAY, lastWatchDay)
-            .putString(KEY_WATCH_DAYS, watchDays.sorted().joinToString(","))
+            .putInt(KEY_STREAK_DAYS, clean.streakDays)
+            .putInt(KEY_BEST_STREAK, clean.bestStreak)
+            .putString(KEY_LAST_WATCH_DAY, clean.lastWatchDay)
+            .putString(KEY_WATCH_DAYS, clean.watchDays.sorted().joinToString(","))
             .apply()
     }
 
@@ -1247,11 +1254,21 @@ class SerieeRepository(context: Context) {
             val daysArr = root.optJSONArray("watchDays")
             val days = mutableSetOf<String>()
             if (daysArr != null) for (i in 0 until daysArr.length()) days.add(daysArr.optString(i))
+            // A backup is untrusted input: clamp negative/huge counts,
+            // drop unparseable or far-future days, cap the watch-day set.
+            val clean = StreakRules.sanitize(
+                StreakState(
+                    streakDays = root.optInt("streakDays", 0),
+                    bestStreak = root.optInt("bestStreak", 0),
+                    lastWatchDay = root.optString("lastWatchDay"),
+                    watchDays = days,
+                )
+            )
             BackupStreak(
-                days = root.optInt("streakDays", 0),
-                best = root.optInt("bestStreak", 0),
-                lastWatchDay = root.optString("lastWatchDay"),
-                watchDays = days
+                days = clean.streakDays,
+                best = clean.bestStreak,
+                lastWatchDay = clean.lastWatchDay,
+                watchDays = clean.watchDays
             )
         } else {
             null
