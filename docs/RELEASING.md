@@ -58,8 +58,21 @@ a release.
 2. Update the `changelog_*` strings in both `values/strings.xml` and
    `values-in/strings.xml`; release notes are generated from them.
 3. Update [CHANGELOG.md](../CHANGELOG.md).
-4. Open a PR and wait for CI to pass on `main`.
-5. Tag and push:
+4. Refresh the Baseline Profile if the startup journey changed (new launch
+   screen, renamed entry activity, or a new tab shown on launch):
+
+```bash
+# API 33+ device or emulator connected, app uninstalled
+./gradlew :app:generateBaselineProfile
+```
+
+   The generator lives in
+   [`macrobenchmark/`](../macrobenchmark/src/main/java/com/seriee/macrobenchmark/BaselineProfileGenerator.kt)
+   and writes the refreshed rules straight into
+   [`app/src/main/baseline-prof.txt`](../app/src/main/baseline-prof.txt)
+   (`saveInSrc = true`). Commit the diff with the release PR.
+5. Open a PR and wait for CI to pass on `main`.
+6. Tag and push:
 
 ```bash
 git tag -a v0.3.0 -m "Seriee 0.3.0"
