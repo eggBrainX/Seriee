@@ -172,21 +172,30 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun `declared entry size counts against the free-space headroom`() {
+    fun `free space is rechecked while staging a file`() {
         val f = fixture()
         val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+        // Entry sizes are unknown while streaming (data descriptor), so the
+        // pre-write check passes; free space then drops below the headroom
+        // as bytes land, which the in-copy re-check must catch.
+        var calls = 0
+        val shrinkingFreeSpace = {
+            calls++
+            if (calls == 1) MIN_FREE_BYTES_AFTER_STAGING + 3L
+            else MIN_FREE_BYTES_AFTER_STAGING - 1L
+        }
 
         try {
             stageBackupArchive(
                 ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
-                // Headroom plus less than the 6-byte declared entry size.
-                availableBytes = { MIN_FREE_BYTES_AFTER_STAGING + 3L }
+                availableBytes = shrinkingFreeSpace
             )
-            fail("Expected the declared size to be checked against free space")
+            fail("Expected staging to abort when free space drops below the headroom")
         } catch (_: BackupArchiveException) {
             // expected
         }
         assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
     }
 
     @Test

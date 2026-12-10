@@ -261,7 +261,11 @@ internal fun stageBackupArchive(
                             val stagedFile = File(stagingDir, "staged_${stagedFiles.size}")
                             stagedFile.outputStream().use { out ->
                                 totalBytes += zip.copyLimitedTo(
-                                    out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes
+                                    out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes,
+                                    // Entry sizes are usually unknown while
+                                    // streaming (data descriptor), so re-check
+                                    // the headroom as bytes land on disk.
+                                    onBytesCopied = { requireFreeSpace() }
                                 )
                             }
                             requireFreeSpace()
@@ -350,7 +354,12 @@ private fun InputStream.readLimitedBytes(perEntryLimit: Long, globalRemaining: L
     return output.toByteArray() to used
 }
 
-private fun InputStream.copyLimitedTo(out: OutputStream, perEntryLimit: Long, globalRemaining: Long): Long {
+private fun InputStream.copyLimitedTo(
+    out: OutputStream,
+    perEntryLimit: Long,
+    globalRemaining: Long,
+    onBytesCopied: ((Long) -> Unit)? = null
+): Long {
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var copied = 0L
     while (true) {
@@ -361,6 +370,7 @@ private fun InputStream.copyLimitedTo(out: OutputStream, perEntryLimit: Long, gl
             throw BackupArchiveException("Backup entry exceeds extraction limits")
         }
         out.write(buffer, 0, count)
+        onBytesCopied?.invoke(copied)
     }
     return copied
 }
