@@ -626,4 +626,37 @@ class ImportMergeTest {
         assertEquals(5, completed.currentEp)
         assertEquals(5, completed.totalEp)
     }
+
+    @Test
+    fun `duplicate and out-of-order seasons are normalized before merging`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 15,
+            totalEp = 25,
+            seasons = listOf(
+                Season(2, 3, 12, listOf(EpisodeFile(1, "content://s2e1", "S2E1"))),
+                Season(1, 10, 12),
+                Season(1, 12, 13, listOf(EpisodeFile(1, "content://s1e1", "S1E1")))
+            )
+        )
+        val imported = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 17,
+            totalEp = 25,
+            seasons = listOf(Season(2, 5, 12), Season(2, 4, 12))
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(1, 2), row.seasons.map { it.number })
+        assertEquals(12, row.seasons[0].currentEp)
+        assertEquals(13, row.seasons[0].totalEp)
+        assertEquals(listOf(EpisodeFile(1, "content://s1e1", "S1E1")), row.seasons[0].episodes)
+        assertEquals(5, row.seasons[1].currentEp)
+        assertEquals(listOf(EpisodeFile(1, "content://s2e1", "S2E1")), row.seasons[1].episodes)
+        assertEquals(17, row.currentEp)
+        assertEquals(25, row.totalEp)
+    }
 }

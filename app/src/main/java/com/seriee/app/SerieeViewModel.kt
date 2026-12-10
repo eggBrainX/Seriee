@@ -43,6 +43,7 @@ import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.normalizeSeasons
 import com.seriee.app.data.episodeKey
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
@@ -693,7 +694,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.map { m ->
             if (m.id != id) return@map m
             if (m.seasons.isNotEmpty()) {
-                val newSeasons = m.seasons.map { s ->
+                // Normalize first (issue #193) so duplicate season numbers
+                // cannot both be set and double-count watched episodes.
+                val newSeasons = normalizeSeasons(m.seasons).map { s ->
                     if (s.number == seasonNo) s.copy(currentEp = epNo.coerceIn(0, s.totalEp.coerceAtLeast(1))) else s
                 }
                 val watched = newSeasons.sumOf { it.currentEp }
@@ -1897,7 +1900,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         Result.success(
                             BackupImportResult(
                                 restoredCount = imported.size,
-                                skippedMalformed = prepared.parsed.skippedMalformedItems,
+                                // Nested season/episode entries dropped while
+                                // salvaging an item are data the user lost
+                                // in the restore, so report them too.
+                                skippedMalformed = prepared.parsed.skippedMalformedItems +
+                                    prepared.parsed.skippedMalformedSeasonEntries,
                                 skippedDuplicates = prepared.parsed.skippedDuplicateItems
                             )
                         )

@@ -27,7 +27,9 @@ data class ParsedBackup(
     /** Item entries dropped while parsing because they were not parseable objects. */
     val skippedMalformedItems: Int = 0,
     /** Item entries dropped because an earlier entry already used the same id. */
-    val skippedDuplicateItems: Int = 0
+    val skippedDuplicateItems: Int = 0,
+    /** Nested season/episode entries dropped while salvaging otherwise usable items. */
+    val skippedMalformedSeasonEntries: Int = 0
 )
 
 /**
@@ -267,19 +269,26 @@ class SerieeRepository(context: Context) {
             return StoredLibrary(emptyList(), skippedEntries = 0, unrecoverable = true)
         }
         var skipped = 0
+        val seenIds = HashSet<String>()
         val items = ArrayList<MediaItem>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i)
             val item = obj?.let { fromJsonOrNull(it) }
-            if (item == null) skipped++ else items.add(item)
+            when {
+                item == null -> skipped++
+                // Malformed entries are rejected before this duplicate check,
+                // so an invalid entry can never shadow a later valid entry
+                // carrying the same id. Valid duplicates are counted as
+                // skipped (issue #193), triggering quarantine/banner instead
+                // of vanishing silently before the next save.
+                !seenIds.add(item.id) -> skipped++
+                else -> items.add(item)
+            }
         }
-        // Malformed entries are filtered BEFORE distinctBy, so an invalid
-        // entry can never shadow a later valid entry carrying the same id.
-        val distinct = items.distinctBy { it.id }
         return StoredLibrary(
-            items = distinct,
+            items = items,
             skippedEntries = skipped,
-            unrecoverable = arr.length() > 0 && distinct.isEmpty()
+            unrecoverable = arr.length() > 0 && items.isEmpty()
         )
     }
 
@@ -1150,6 +1159,73 @@ class SerieeRepository(context: Context) {
         put("seasonRatings", seasonRatings)
     }
 
+    /** Seasons salvaged from one item plus how many nested entries were dropped. */
+    private data class ParsedSeasons(
+        val seasons: List<Season>,
+        val malformedEntries: Int
+    )
+
+    /**
+     * Parses nested seasons/episodes entry by entry (issue #156). A
+     * non-object season or episode, a non-array `seasons`/`episodes` value,
+     * or a non-numeric season/episode counter drops only that nested entry;
+     * every valid sibling survives. The result is normalized (sorted,
+     * duplicates merged) for issue #193. Range damage that older data may
+     * legitimately carry (negative progress/totals) is repaired by
+     * [normalizeSeasons], not counted as malformed.
+     */
+    private fun parseSeasons(o: JSONObject): ParsedSeasons {
+        if (!o.has("seasons") || o.isNull("seasons")) return ParsedSeasons(emptyList(), 0)
+        val arr = o.optJSONArray("seasons") ?: return ParsedSeasons(emptyList(), 1)
+        var malformed = 0
+        val seasons = ArrayList<Season>(arr.length())
+        for (i in 0 until arr.length()) {
+            val sj = arr.optJSONObject(i)
+            if (sj == null) {
+                malformed++
+                continue
+            }
+            if (listOf("number", "currentEp", "totalEp").any { sj.has(it) && sj.opt(it) !is Number }) {
+                malformed++
+                continue
+            }
+            val episodes = ArrayList<EpisodeFile>()
+            if (sj.has("episodes") && !sj.isNull("episodes")) {
+                val epsArr = sj.optJSONArray("episodes")
+                if (epsArr == null) {
+                    malformed++
+                } else {
+                    for (j in 0 until epsArr.length()) {
+                        val ej = epsArr.optJSONObject(j)
+                        if (ej == null || (ej.has("number") && ej.opt("number") !is Number)) {
+                            malformed++
+                        } else {
+                            episodes.add(
+                                EpisodeFile(
+                                    number = ej.optInt("number", j + 1),
+                                    // Imported data must not smuggle
+                                    // non-content or own-FileProvider URIs
+                                    // into the player intent.
+                                    uri = sanitizeVideoUriString(ej.optString("uri")).orEmpty(),
+                                    displayName = ej.optString("displayName")
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            seasons.add(
+                Season(
+                    number = sj.optInt("number", 1),
+                    currentEp = sj.optInt("currentEp", 0),
+                    totalEp = sj.optInt("totalEp", 1),
+                    episodes = episodes
+                )
+            )
+        }
+        return ParsedSeasons(normalizeSeasons(seasons), malformed)
+    }
+
     /**
      * Strict decoder for the stored-library load path (issue #88, review
      * finding 3). Unlike [fromJson] — which stays lenient for backup/import
@@ -1180,6 +1256,12 @@ class SerieeRepository(context: Context) {
         val currentEp = (o.opt("currentEp") as? Number)?.toInt() ?: 0
         val totalEp = (o.opt("totalEp") as? Number)?.toInt() ?: 1
         if (season < 1 || currentEp < 0 || totalEp < 1) return null
+        // Nested season/episode damage rejects the stored entry (issue
+        // #156): it is counted as skipped and the original payload is
+        // quarantined, rather than loading the item with its whole season
+        // list silently missing. The lenient decoder below salvages the
+        // valid seasons for backup/import and quarantine recovery.
+        if (parseSeasons(o).malformedEntries > 0) return null
         return fromJson(o)
     }
 
@@ -1202,32 +1284,7 @@ class SerieeRepository(context: Context) {
                 altTitlesArr.optString(i).trim().takeIf { it.isNotEmpty() }
             }.distinctBy { it.lowercase() }
         } else emptyList()
-        val parsedSeasons: List<Season> = runCatching {
-            val arr = o.optJSONArray("seasons") ?: return@runCatching emptyList()
-            (0 until arr.length()).map { i ->
-                val sj = arr.getJSONObject(i)
-                val epsArr = sj.optJSONArray("episodes")
-                val eps = if (epsArr != null) {
-                    (0 until epsArr.length()).map { j ->
-                        val ej = epsArr.getJSONObject(j)
-                        EpisodeFile(
-                            number = ej.optInt("number", j + 1),
-                            // Imported data must not smuggle non-content or
-                            // own-FileProvider URIs into the player intent.
-                            uri = sanitizeVideoUriString(ej.optString("uri")).orEmpty(),
-                            displayName = ej.optString("displayName")
-                        )
-                    }
-                } else emptyList()
-                Season(
-                    number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0).coerceAtLeast(0),
-                    totalEp = sj.optInt("totalEp", 1).coerceAtLeast(1),
-                    episodes = eps
-                )
-            }
-        }.getOrDefault(emptyList())
-
+        val parsedSeasons = parseSeasons(o).seasons
         val rawId = o.optString("id").trim()
         val safeId = rawId.ifEmpty { UUID.randomUUID().toString() }
         val safeTotalEp = o.optInt("totalEp", 1).coerceAtLeast(1)
@@ -1330,7 +1387,8 @@ class SerieeRepository(context: Context) {
     private class ItemEntries(
         val items: List<MediaItem>,
         val malformed: Int,
-        val duplicates: Int
+        val duplicates: Int,
+        val malformedSeasonEntries: Int
     )
 
     /**
@@ -1345,24 +1403,30 @@ class SerieeRepository(context: Context) {
      * [fromJson] repairs them with defaults (a fresh id when the id is missing
      * or blank, default type/status for unknown values, clamped numbers,
      * malformed nested seasons dropped while the item itself is kept), so they
-     * restore normally and are not counted in either bucket.
+     * restore normally; dropped nested entries are counted separately in
+     * [ItemEntries.malformedSeasonEntries] instead of either item bucket.
      */
     private fun parseItemEntries(arr: JSONArray): ItemEntries {
         val seenIds = HashSet<String>()
         val items = ArrayList<MediaItem>()
         var malformed = 0
         var duplicates = 0
+        var malformedSeasonEntries = 0
         for (i in 0 until arr.length()) {
-            val item = runCatching {
-                fromJson(arr.getJSONObject(i)).copy(airingCheckedAt = 0L)
-            }.getOrNull()
+            val obj = arr.optJSONObject(i)
+            val item = obj?.let {
+                runCatching { fromJson(it).copy(airingCheckedAt = 0L) }.getOrNull()
+            }
             when {
                 item == null -> malformed++
                 !seenIds.add(item.id) -> duplicates++
-                else -> items.add(item)
+                else -> {
+                    items.add(item)
+                    malformedSeasonEntries += parseSeasons(obj).malformedEntries
+                }
             }
         }
-        return ItemEntries(items, malformed, duplicates)
+        return ItemEntries(items, malformed, duplicates, malformedSeasonEntries)
     }
 
     /**
@@ -1394,7 +1458,8 @@ class SerieeRepository(context: Context) {
                 BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = null),
                 streak = null,
                 skippedMalformedItems = entries.malformed,
-                skippedDuplicateItems = entries.duplicates
+                skippedDuplicateItems = entries.duplicates,
+                skippedMalformedSeasonEntries = entries.malformedSeasonEntries
             )
         }
         val root = JSONObject(json)
@@ -1442,7 +1507,8 @@ class SerieeRepository(context: Context) {
             BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = history),
             streak,
             skippedMalformedItems = entries.malformed,
-            skippedDuplicateItems = entries.duplicates
+            skippedDuplicateItems = entries.duplicates,
+            skippedMalformedSeasonEntries = entries.malformedSeasonEntries
         )
     }
 
