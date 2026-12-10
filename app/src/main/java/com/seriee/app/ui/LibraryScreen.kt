@@ -367,7 +367,7 @@ fun LibraryScreen(
                         Box(
                                         modifier = Modifier
                                             .size(48.dp)
-                                            .clickable(role = Role.Button) { query = "" }
+                                            .clickable(role = Role.Button) { query = "" },
                                                                                     contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
