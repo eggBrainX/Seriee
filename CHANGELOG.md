@@ -330,6 +330,12 @@ dialog is generated from the `changelog_*` strings in
   (furthest progress, largest total, episode files unioned) at decode and
   import. Duplicate stored item ids are now counted as skipped instead of
   vanishing before the next save.
+- **Widget +1 no longer lost to a concurrent in-app edit**: widget progress,
+  history and streak updates are now applied atomically against the newest
+  stored snapshot, and an in-app save that detects a widget change underneath
+  it merges per title instead of overwriting it — so tapping +1 on the home
+  screen while the app is open (split-screen, overlay) keeps both changes.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
