@@ -183,7 +183,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     }.getOrDefault(0)
                 }
-                val lensTested = vm.lensProbeVersion == appVersion
+                // Keyed by app version AND OS build fingerprint: a ROM or
+                // GPU-driver update changes the fingerprint, so a verdict
+                // cached under the old system is re-tested instead of
+                // trusted until the next app update.
+                val lensProbeKey = remember(appVersion) {
+                    "$appVersion|${Build.FINGERPRINT.orEmpty()}"
+                }
+                val lensTested = vm.lensProbeKey == lensProbeKey
                 val lensAllowed = lensTested && vm.lensProbeVerdict == 1
                 // Display size (user setting): scale the density for the
                 // whole composition, so every dp/sp in the app — icons,
@@ -218,11 +225,14 @@ class MainActivity : AppCompatActivity() {
                     LocalReduceMotion provides vm.reduceMotion
                 ) {
                     var splashDone by rememberSaveable { mutableStateOf(false) }
-                    // One prompt per app task: a configuration change (rotation)
-                    // recreates this composition with the same saved state, and
-                    // re-launching the dialog after a denial would burn the
-                    // second — and final — system prompt.
-                    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+                    // Ask only once, ever: the asked flag is persisted, so a
+                    // denial is not re-asked on the next cold start (the
+                    // per-task rememberSaveable alone re-asked every launch
+                    // until Android stopped showing the dialog). Seeded from
+                    // the persisted value; rotation keeps the same state.
+                    var notificationAsked by rememberSaveable {
+                        mutableStateOf(vm.notificationPermissionAsked)
+                    }
                     // Ask for the notification permission only once the user
                     // is actually in the app: splash finished, data loaded and
                     // the welcome/changelog flows done — never over a modal.
@@ -247,6 +257,7 @@ class MainActivity : AppCompatActivity() {
                         ) {
                             delay(400)
                             notificationAsked = true
+                            vm.markNotificationPermissionAsked()
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
@@ -255,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                         // (splash / first screen covers it) and removes
                         // itself once the verdict is stored.
                         if (!lensTested) {
-                            LensSelfTest { pass -> vm.setLensProbe(pass, appVersion) }
+                            LensSelfTest { pass -> vm.setLensProbe(pass, lensProbeKey) }
                         }
                         Crossfade(targetState = vm.showWelcome, animationSpec = motionSpec(tween(300)), label = "welcome") { welcome ->
                             if (!vm.isLoaded) {

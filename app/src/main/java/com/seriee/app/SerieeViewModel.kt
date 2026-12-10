@@ -18,6 +18,7 @@ import androidx.lifecycle.viewModelScope
 import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
+import com.seriee.app.data.RefreshPolicy
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
@@ -169,8 +170,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val keepScreenOn: Boolean get() = _keepScreenOn.value
     private val _lensProbeVerdict = mutableStateOf(repo.loadLensProbeVerdict())
     val lensProbeVerdict: Int get() = _lensProbeVerdict.value
-    private val _lensProbeVersion = mutableStateOf(repo.loadLensProbeVersion())
-    val lensProbeVersion: Int get() = _lensProbeVersion.value
+    private val _lensProbeKey = mutableStateOf(repo.loadLensProbeKey())
+    val lensProbeKey: String get() = _lensProbeKey.value
+    private val _notificationPermissionAsked =
+        mutableStateOf(repo.loadNotificationPermissionAsked())
+    val notificationPermissionAsked: Boolean get() = _notificationPermissionAsked.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
 
@@ -315,8 +319,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     // Discover results live here, not in DiscoverScreen's remember state:
     // the pager disposes the Discover page on far tab jumps, which used to
     // throw the results away and refetch from AniList on every return.
-    // Cached per mode; loadDiscover() is a no-op once a mode has loaded,
-    // and only an explicit pull-to-refresh (force = true) refetches.
+    // Cached per mode; loadDiscover() is a no-op while a mode's cache is
+    // fresh (see RefreshPolicy.DISCOVER_TTL_MS), refetches once it goes
+    // stale — trending/seasonal must not freeze for the process lifetime —
+    // and an explicit pull-to-refresh (force = true) always refetches.
     var discoverMode by mutableStateOf(0)
         private set
     var discoverTrending by mutableStateOf<List<MetadataResult>>(emptyList())
@@ -327,7 +333,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var discoverFailed by mutableStateOf(false)
         private set
-    private val discoverLoadedModes = mutableSetOf<Int>()
+    private val discoverLoadedAt = mutableMapOf<Int, Long>()
 
     /**
      * Held here so each Discover mode keeps its own scroll position. One
@@ -354,14 +360,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun loadDiscover(force: Boolean = false) {
         val mode = discoverMode
         if (discoverLoading) return
-        if (!force && mode in discoverLoadedModes) return
+        if (!force && RefreshPolicy.isDiscoverCacheFresh(
+                discoverLoadedAt[mode] ?: 0L, System.currentTimeMillis()
+            )
+        ) return
         discoverLoading = true
         discoverFailed = false
         viewModelScope.launch {
             val res = if (mode == 0) metadataRepo.discoverTrending() else metadataRepo.discoverSeasonal()
             res.onSuccess {
                 if (mode == 0) discoverTrending = it else discoverSeasonal = it
-                discoverLoadedModes += mode
+                discoverLoadedAt[mode] = System.currentTimeMillis()
             }.onFailure {
                 // Keep showing any cached list; only surface the failure
                 // when this mode has nothing cached to show.
@@ -693,6 +702,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (airingRefreshStarted) return
         airingRefreshStarted = true
         if (items.isEmpty()) return
+        // Backoff across app opens: AniList/TVmaze are rate-limited, and
+        // reopening the app every few minutes must not re-hit every item.
+        // An overdue or never-checked title still refreshes promptly.
+        val now = System.currentTimeMillis()
+        val urgent = items.any {
+            (it.source.equals("AniList", ignoreCase = true) ||
+                it.source.equals("TVMaze", ignoreCase = true)) &&
+                (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
+        }
+        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
+        repo.saveLastAiringRefreshAt(now)
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { refresher.refresh(items) }.getOrNull() ?: return@launch
@@ -1360,12 +1380,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveHideStatusBar(value)
     }
 
-    /** Records the Liquid Glass lens self-test result for [version]. */
-    fun setLensProbe(pass: Boolean, version: Int) {
+    /** Records the Liquid Glass lens self-test result for [key]. */
+    fun setLensProbe(pass: Boolean, key: String) {
         val verdict = if (pass) 1 else 0
         _lensProbeVerdict.value = verdict
-        _lensProbeVersion.value = version
-        repo.saveLensProbe(verdict, version)
+        _lensProbeKey.value = key
+        repo.saveLensProbe(verdict, key)
+    }
+
+    /** Persists that the notification permission was requested once. */
+    fun markNotificationPermissionAsked() {
+        _notificationPermissionAsked.value = true
+        repo.saveNotificationPermissionAsked()
     }
 
     fun setHideNavigationBar(value: Boolean) {
@@ -2084,7 +2110,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() }
             updateCheckRunning = false
-            repo.saveLastUpdateCheckAt(System.currentTimeMillis())
+            // Only a successful fetch starts the 24 h quiet period: stamping
+            // a failed (e.g. offline) attempt delayed the next real check by
+            // a full day.
+            if (latest != null) repo.saveLastUpdateCheckAt(System.currentTimeMillis())
             if (latest == null) {
                 if (manual) {
                     Toast.makeText(context, context.getString(R.string.update_check_failed), Toast.LENGTH_SHORT).show()

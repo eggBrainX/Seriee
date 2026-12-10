@@ -983,18 +983,33 @@ class SerieeRepository(context: Context) {
     /**
      * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
      * returned a black backdrop (lens broken on this device), 1 = passed.
-     * Stored together with the app versionCode that produced it, so an app
-     * update re-runs the test.
+     * Stored together with a key naming the app versionCode AND the OS
+     * build fingerprint that produced it, so an app update or a ROM/driver
+     * update (which changes the fingerprint) re-runs the test instead of
+     * trusting a stale verdict.
      */
     fun loadLensProbeVerdict(): Int = prefs.safeGetInt(KEY_LENS_PROBE_VERDICT, -1)
 
-    fun loadLensProbeVersion(): Int = prefs.safeGetInt(KEY_LENS_PROBE_VERSION, -1)
+    fun loadLensProbeKey(): String = prefs.safeGetString(KEY_LENS_PROBE_KEY, "") ?: ""
 
-    fun saveLensProbe(verdict: Int, version: Int) {
+    fun saveLensProbe(verdict: Int, key: String) {
         prefs.edit()
             .putInt(KEY_LENS_PROBE_VERDICT, verdict)
-            .putInt(KEY_LENS_PROBE_VERSION, version)
+            .putString(KEY_LENS_PROBE_KEY, key)
             .apply()
+    }
+
+    /**
+     * Whether the POST_NOTIFICATIONS runtime permission has already been
+     * requested once. Persisted (not just per-task state) so a denial is
+     * never re-asked on the next cold start — the standing rule is to ask
+     * only once, inside the app.
+     */
+    fun loadNotificationPermissionAsked(): Boolean =
+        prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
+
+    fun saveNotificationPermissionAsked() {
+        prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
     }
 
     /** Full immersive: also hide the system navigation bar (off by default). */
@@ -1275,6 +1290,11 @@ class SerieeRepository(context: Context) {
     fun loadSkippedUpdateVersion(): String = prefs.safeGetString(KEY_SKIPPED_UPDATE, "") ?: ""
     fun saveSkippedUpdateVersion(v: String) =
         prefs.edit().putString(KEY_SKIPPED_UPDATE, v).apply()
+    // Airing refresh backoff: when the last refresh pass was attempted, so
+    // reopening the app repeatedly does not hammer AniList/TVmaze.
+    fun loadLastAiringRefreshAt(): Long = prefs.safeGetLong(KEY_LAST_AIRING_REFRESH, 0L)
+    fun saveLastAiringRefreshAt(ms: Long) =
+        prefs.edit().putLong(KEY_LAST_AIRING_REFRESH, ms).apply()
     fun loadPendingBackupPrompt(): Boolean = prefs.safeGetBoolean(KEY_PENDING_BACKUP_PROMPT, false)
     fun savePendingBackupPrompt(v: Boolean) =
         prefs.edit().putBoolean(KEY_PENDING_BACKUP_PROMPT, v).apply()
@@ -1844,7 +1864,8 @@ class SerieeRepository(context: Context) {
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
         const val KEY_LENS_PROBE_VERDICT = "seriee_lens_probe_verdict"
-        const val KEY_LENS_PROBE_VERSION = "seriee_lens_probe_version"
+        const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
+        const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"
@@ -1862,6 +1883,7 @@ class SerieeRepository(context: Context) {
         const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"
         const val KEY_LAST_BACKUP_AT = "last_backup_at"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+        const val KEY_LAST_AIRING_REFRESH = "last_airing_refresh_at"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         const val KEY_PENDING_BACKUP_PROMPT = "pending_backup_prompt"
         const val KEY_BACKUP_PROMPTED_AT_COUNT = "backup_prompted_at_count"

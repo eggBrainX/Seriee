@@ -41,6 +41,30 @@ class AiringRefresherTest {
     }
 
     @Test
+    fun `freshly checked anilist items are not re-hit`() {
+        val fresh = aniItem("1").copy(
+            airingCheckedAt = NOW - 60_000,
+            nextAirAt = NOW + 86_400_000,
+        )
+        val overdue = aniItem("2").copy(
+            airingCheckedAt = NOW - 60_000,
+            nextAirAt = NOW - 1,
+        )
+        val stale = aniItem("3").copy(
+            airingCheckedAt = NOW - 13 * 60 * 60 * 1000L,
+            nextAirAt = NOW + 86_400_000,
+        )
+        val requested = mutableListOf<String>()
+        val refresher = AiringRefresher(
+            fetchAniList = { ids -> requested += ids; emptyMap() },
+            fetchTvmaze = { null },
+            now = { NOW },
+        )
+        runBlocking { refresher.refresh(listOf(fresh, overdue, stale)) }
+        assertEquals(listOf("2", "3"), requested)
+    }
+
+    @Test
     fun `non numeric anilist ids are skipped`() {
         val refresher = AiringRefresher(
             fetchAniList = { ids -> ids.forEach { id -> assertTrue(id.toIntOrNull() != null) }; emptyMap() },

@@ -73,9 +73,15 @@ fun LensSelfTest(onResult: (Boolean) -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        var pass: Boolean? = null
+        var pass = false
         var attempts = 0
-        while (pass == null && attempts < 40) {
+        // A bright read passes immediately. A dark read does NOT fail
+        // immediately: on a slow first frame the lens may simply not have
+        // drawn yet, and caching that false negative would disable the
+        // lens until the next app/system update. Dark (or not-yet-opaque)
+        // reads keep retrying for the whole frame budget; only a scene
+        // that stays dark for all of it counts as broken.
+        while (!pass && attempts < 40) {
             withFrameNanos { }
             attempts++
             // Give the scene a few frames to lay out, record and draw.
@@ -83,12 +89,14 @@ fun LensSelfTest(onResult: (Boolean) -> Unit) {
             pass = runCatching {
                 val bitmap = capture.toImageBitmap().asAndroidBitmap()
                 if (bitmap.width <= 0 || bitmap.height <= 0) {
-                    null
+                    false
                 } else {
                     // Sample the middle of the lens area (the centred 72.dp
                     // box inside the 128.dp scene). The source is a vivid
                     // orange-red, so a working lens keeps the red channel
                     // clearly alive; the broken pipeline returns ~black.
+                    // Fully transparent samples mean "not drawn yet", which
+                    // the retry loop above treats as inconclusive.
                     val cx = bitmap.width / 2
                     val cy = bitmap.height / 2
                     val step = (bitmap.width * 0.06f).toInt().coerceAtLeast(1)
@@ -103,11 +111,11 @@ fun LensSelfTest(onResult: (Boolean) -> Unit) {
                     }
                     bestRed > 60
                 }
-            }.getOrNull()
+            }.getOrDefault(false)
         }
         if (!resultState[0]) {
             resultState[0] = true
-            onResult(pass ?: false)
+            onResult(pass)
         }
     }
 }
