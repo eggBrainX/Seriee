@@ -529,6 +529,7 @@
     <string name="changelog_52">Automatic daily backups to a folder you choose, so your library stays safe without thinking about it</string>
     <string name="changelog_53">Shareable stats cards and per-title share cards that borrow their colours from the poster</string>
     <string name="changelog_54">Smoother navigation and motion throughout, and the add/edit form now asks before discarding your changes</string>
+    <string name="changelog_55">Browse your full watch history from Insights, grouped by day</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -548,6 +549,7 @@
         <item>@string/changelog_52</item>
         <item>@string/changelog_53</item>
         <item>@string/changelog_54</item>
+        <item>@string/changelog_55</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -706,6 +708,9 @@
     <string name="insights_activity_note">Activity starts with this version.</string>
     <string name="insights_recent_title">Recent activity</string>
     <string name="insights_recent_empty">Your watch history starts with the next episode</string>
+    <string name="insights_history_title">Watch history</string>
+    <string name="insights_history_see_all">See all</string>
+    <string name="insights_history_today">Today</string>
     <string name="insights_watch_time_note">Series time is estimated at 24 minutes per episode when unknown. Movie time uses runtime when known, otherwise 90 minutes.</string>
     <string name="insights_clear_history">Clear history</string>
     <string name="insights_clear_history_title">Clear watch history?</string>
@@ -735,6 +740,10 @@
     <plurals name="insights_recent_count">
         <item quantity="one">%1$d recent event</item>
         <item quantity="other">%1$d recent events</item>
+    </plurals>
+    <plurals name="insights_history_count">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
     </plurals>
     <plurals name="insights_title_count">
         <item quantity="one">%1$d title</item>

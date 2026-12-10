@@ -528,6 +528,7 @@
     <string name="changelog_52">Cadangan otomatis harian ke folder pilihan Anda, perpustakaan aman tanpa perlu diingat-ingat</string>
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
+    <string name="changelog_55">Jelajahi riwayat tontonan lengkapmu dari Insights, dikelompokkan per hari</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
@@ -685,6 +686,9 @@
     <string name="insights_activity_note">Aktivitas dimulai sejak versi ini.</string>
     <string name="insights_recent_title">Aktivitas terbaru</string>
     <string name="insights_recent_empty">Riwayat tontonan dimulai dari episode berikutnya</string>
+    <string name="insights_history_title">Riwayat tontonan</string>
+    <string name="insights_history_see_all">Lihat semua</string>
+    <string name="insights_history_today">Hari ini</string>
     <string name="insights_watch_time_note">Waktu series diperkirakan 24 menit per episode jika durasi tidak diketahui. Waktu film memakai durasi jika diketahui, jika tidak 90 menit.</string>
     <string name="insights_clear_history">Hapus riwayat</string>
     <string name="insights_clear_history_title">Hapus riwayat tontonan?</string>
@@ -709,6 +713,9 @@
     </plurals>
     <plurals name="insights_recent_count">
         <item quantity="other">%1$d peristiwa terbaru</item>
+    </plurals>
+    <plurals name="insights_history_count">
+        <item quantity="other">%1$d peristiwa</item>
     </plurals>
     <plurals name="insights_title_count">
         <item quantity="other">%1$d judul</item>

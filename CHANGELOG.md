@@ -8,6 +8,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Full watch history**: the Insights recent-activity card gains a
+  "See all" entry opening the complete stored history (up to 500 events
+  over 365 days) as a day-grouped lazy list with the same posters and
+  episode labels as the card. Clear history stays available from both
+  places.
+
 - **Cyber theme**: a ninth look in Look & Feel — a neon terminal with a
   void-black canvas, chamfered (cut-corner) panels, monospace type, a
   graph-paper grid backdrop and one full-screen CRT pass (scanlines,
