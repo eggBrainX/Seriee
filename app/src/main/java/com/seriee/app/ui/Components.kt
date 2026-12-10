@@ -757,14 +757,33 @@ fun GenreTagBadge(
     }
 }
 
+/**
+ * Merges a not-yet-committed tag typed into [TagInputField] into [tags],
+ * applying the same cleanup and case-insensitive de-duplication as the
+ * field's own Add action. Returns [tags] unchanged when [raw] is blank or
+ * already present, so callers can commit pending text on save without
+ * silently dropping it (issue #163).
+ */
+internal fun mergePendingTag(tags: List<String>, raw: String): List<String> {
+    val clean = raw.trim().replace(",", "")
+    return if (clean.isNotBlank() && !tags.any { it.equals(clean, ignoreCase = true) }) {
+        tags + clean
+    } else {
+        tags
+    }
+}
+
 @Composable
 fun TagInputField(
     tags: List<String>,
     onTagsChanged: (List<String>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Hoisted so the caller can keep the uncommitted text in saveable state
+    // (survives rotation) and commit it on save instead of dropping it.
+    input: String = "",
+    onInputChanged: (String) -> Unit = {}
 ) {
     val p = LocalPalette.current
-    var input by remember { mutableStateOf("") }
 
     // Canonical tag value first (stored in metadata), localized label second.
     val popularGenres = listOf(
@@ -782,11 +801,9 @@ fun TagInputField(
     )
 
     fun addTag(raw: String) {
-        val clean = raw.trim().replace(",", "")
-        if (clean.isNotBlank() && !tags.any { it.equals(clean, ignoreCase = true) }) {
-            onTagsChanged(tags + clean)
-        }
-        input = ""
+        val merged = mergePendingTag(tags, raw)
+        if (merged !== tags) onTagsChanged(merged)
+        onInputChanged("")
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -813,7 +830,7 @@ fun TagInputField(
                         value = input,
                         onValueChange = { newVal ->
                             if (newVal.endsWith(",") || newVal.endsWith("\n")) addTag(newVal)
-                            else input = newVal
+                            else onInputChanged(newVal)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
@@ -866,7 +883,7 @@ fun TagInputField(
                         if (newVal.endsWith(",") || newVal.endsWith("\n")) {
                             addTag(newVal)
                         } else {
-                            input = newVal
+                            onInputChanged(newVal)
                         }
                     },
                     modifier = containerModifier,

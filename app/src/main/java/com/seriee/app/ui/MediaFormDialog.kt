@@ -119,6 +119,49 @@ internal data class SeasonDraft(
 )
 
 /**
+ * Encodes the form signature as one unambiguous string so the *initial*
+ * signature can live in saveable state (issue #163): with plain `remember`
+ * it was recomputed from the restored dirty fields after rotation/process
+ * death, which silently disarmed the discard confirmation. Length-prefixed
+ * leaves keep user text containing separators from colliding, and nested
+ * lists/maps are encoded recursively so e.g. tags ["a, b"] and ["a", "b"]
+ * stay distinct.
+ */
+internal fun mediaFormSignature(parts: List<Any?>): String {
+    val out = StringBuilder()
+    fun encode(value: Any?) {
+        when (value) {
+            null -> out.append("N;")
+            is String -> out.append('S').append(value.length).append(':').append(value).append(';')
+            is List<*> -> {
+                out.append('L').append(value.size).append('[')
+                value.forEach(::encode)
+                out.append("];")
+            }
+            is Map<*, *> -> {
+                out.append('M').append(value.size).append('{')
+                value.entries.sortedBy { it.key.toString() }.forEach { (k, v) ->
+                    encode(k)
+                    encode(v)
+                }
+                out.append("};")
+            }
+            is EpisodeFile -> {
+                out.append("E[")
+                encode(value.number)
+                encode(value.uri)
+                encode(value.displayName)
+                out.append("];")
+            }
+            else -> out.append('V').append(value.toString().length).append(':')
+                .append(value.toString()).append(';')
+        }
+    }
+    encode(parts)
+    return out.toString()
+}
+
+/**
  * Saves the season drafts as one JSON string so the whole seasons editor
  * survives configuration changes and process death (issue #90). SeasonDraft
  * holds a Map and is not Bundle-saveable on its own; org.json is the same
@@ -200,6 +243,9 @@ fun MediaFormDialog(
     var airingCheckedAt by rememberSaveable { mutableStateOf(initial?.airingCheckedAt ?: 0L) }
     var episodeDurationMin by rememberSaveable { mutableStateOf(initial?.episodeDurationMin ?: 0) }
     var tags by rememberSaveable { mutableStateOf(initial?.tags ?: emptyList()) }
+    // Uncommitted text in the tag field: saveable so rotation keeps it, and
+    // committed on save (and part of the dirty signature) instead of dropped.
+    var pendingTag by rememberSaveable { mutableStateOf("") }
     var rating by rememberSaveable { mutableStateOf(initial?.rating ?: 0) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -505,14 +551,19 @@ fun MediaFormDialog(
     // Discard protection: every exit path (back, X, Cancel, swipe, scrim)
     // asks for confirmation first whenever the form differs from how it was
     // opened, so a stray tap can no longer throw away a filled-in form.
-    fun formSignature(): List<Any?> = listOf(
-        title, description, type, status, poster, posterIsStorage, altTitles, source, sourceId,
-        streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags,
-        rating, episodeDurationMin,
-        airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
-        seasonsDraft.map { listOf(it.number, it.totalEpStr, it.currentEpStr, it.episodes) }
+    fun formSignature(): String = mediaFormSignature(
+        listOf(
+            title, description, type, status, poster, posterIsStorage, altTitles, source, sourceId,
+            streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags, pendingTag,
+            rating, episodeDurationMin,
+            airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
+            seasonsDraft.map { listOf(it.number, it.totalEpStr, it.currentEpStr, it.episodes) }
+        )
     )
-    val initialSignature = remember { formSignature() }
+    // Saveable (and keyed to the item being edited) so recreation restores the
+    // signature captured when the form opened instead of re-deriving it from
+    // the restored, possibly dirty fields.
+    val initialSignature = rememberSaveable(initial?.id) { formSignature() }
     val isDirty = formSignature() != initialSignature
     val isDirtyState = rememberUpdatedState(isDirty)
     var showDiscardConfirm by remember { mutableStateOf(false) }
@@ -899,7 +950,7 @@ fun MediaFormDialog(
                     StarRatingBar(rating = rating, onRatingChange = { rating = it }, starSize = 26.dp)
                 }
 
-                TagInputField(tags = tags, onTagsChanged = { tags = it })
+                TagInputField(tags = tags, onTagsChanged = { tags = it }, input = pendingTag, onInputChanged = { pendingTag = it })
 
                 val showReminderSection = status == WatchStatus.ComingSoon || status == WatchStatus.PlanToWatch ||
                     releaseDate != null || (airing && airingStarted)
@@ -1818,7 +1869,7 @@ fun MediaFormDialog(
                                 nextAirAt = nextAirAt,
                                 airingCheckedAt = airingCheckedAt,
                                 episodeDurationMin = episodeDurationMin,
-                                tags = tags,
+                                tags = mergePendingTag(tags, pendingTag),
                                 rating = rating,
                                 altTitles = altTitles
                                     .map { it.trim() }

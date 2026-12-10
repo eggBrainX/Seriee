@@ -274,6 +274,13 @@ dialog is generated from the `changelog_*` strings in
   entries are kept too, and a poster just picked in the add/edit form
   can no longer be pruned by a background save before the form itself
   is saved.
+- **Media-form discard protection survives rotation**: the add/edit form
+  compared against a snapshot that was recomputed from the restored fields
+  after rotation or process death, so edited forms could be dismissed
+  without the discard confirmation. The opening snapshot is now kept in
+  saveable state. A tag typed into the tag field but not yet added is also
+  kept across rotation, counts as an unsaved change, and is committed when
+  the form is saved instead of being silently dropped.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
