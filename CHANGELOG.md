@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Touch targets**: small controls across the app now have at least a
+  48dp touch target — Progress episode +/-, Library pin and rating
+  badge, search clear icons, filter/tag/genre chips, top-bar pills,
+  dialog close buttons, segmented tabs, theme accent swatches, the
+  Discover Add pill, notification rows, detail-view actions, the
+  Welcome Skip button, and wider inactive bottom-nav slots. Visual
+  faces mostly keep their size; the tappable area around them grew.
+
 ### Added
 
 - **Full watch history**: the Insights recent-activity card gains a

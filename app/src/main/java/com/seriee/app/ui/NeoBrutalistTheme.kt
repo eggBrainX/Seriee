@@ -521,7 +521,7 @@ fun NeoBrutalistConfirmDialog(
                         shadowOffset = 3.dp,
                         cornerRadius = 6.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -542,7 +542,7 @@ fun NeoBrutalistConfirmDialog(
                         shadowOffset = 3.dp,
                         cornerRadius = 6.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

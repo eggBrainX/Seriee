@@ -2,6 +2,7 @@ package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -183,6 +184,7 @@ fun DiscoverScreen(
                         // of the glass UI.
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .liquidGlass(
                                     shape = CircleShape,
                                     tint = if (alreadyAdded) p.chip else p.primary
@@ -206,7 +208,8 @@ fun DiscoverScreen(
                     } else {
                         Button(
                             onClick = { onAddFromMetadata(r) },
-                            enabled = !alreadyAdded
+                            enabled = !alreadyAdded,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
                                 stringResource(

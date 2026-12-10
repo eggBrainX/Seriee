@@ -364,14 +364,19 @@ fun LibraryScreen(
                 leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailing = if (query.isNotBlank()) {
                     {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.clear),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { query = "" },
-                            tint = if (p.isNeoBrutalist) p.text else p.muted
-                        )
+                        Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" }
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
                     }
                 } else null
             )
@@ -1041,13 +1046,15 @@ private fun GridItem(
                 )
             }
             if (p.isNeoBrutalist) {
+              Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onPin),
+                contentAlignment = Alignment.Center
+              ) {
                 NeoBrutalistBox(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(32.dp),
-                    onClick = onPin,
-                    role = Role.Button,
+                    modifier = Modifier.size(32.dp),
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else NeoBrutalistColors.PureWhite,
                     borderColor = NeoBrutalistColors.Black,
                     shadowColor = NeoBrutalistColors.Black,
@@ -1063,27 +1070,33 @@ private fun GridItem(
                         modifier = Modifier.size(14.dp)
                     )
                 }
+              }
             } else {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .size(48.dp)
+                        .clickable(role = Role.Button, onClick = onPin),
+                    contentAlignment = Alignment.Center
+                ) {
+                  Box(
+                    modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = if (p.isGlass) 0.45f else 0.5f))
                         .then(
                             if (p.isGlass) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                             else Modifier
-                        )
-                        .clickable(onClick = onPin),
+                        ),
                     contentAlignment = Alignment.Center
-                ) {
+                  ) {
                     Icon(
                         Icons.Filled.PushPin,
                         contentDescription = stringResource(R.string.pin),
                         tint = if (item.pinned) p.star else Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.size(14.dp)
                     )
+                  }
                 }
             }
         }
@@ -1348,10 +1361,14 @@ private fun ListItem(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
+              Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onPin),
+                contentAlignment = Alignment.Center
+              ) {
                 NeoBrutalistBox(
                     modifier = Modifier.size(40.dp),
-                    onClick = onPin,
-                    role = Role.Button,
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else p.chip,
                     borderColor = p.border,
                     shadowColor = NeoBrutalistColors.Black,
@@ -1367,6 +1384,7 @@ private fun ListItem(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+              }
             } else {
                 Box(
                     modifier = Modifier
@@ -1390,9 +1408,9 @@ private fun ListItem(
                 }
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onPin),
+                        .clickable(role = Role.Button, onClick = onPin),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

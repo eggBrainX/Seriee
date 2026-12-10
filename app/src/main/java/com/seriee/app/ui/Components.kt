@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,11 +135,18 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
 fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
+      // 48dp hit height around the unchanged chip face (#186).
+      Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
-            modifier = Modifier.semantics(mergeDescendants = true) {},
-            onClick = onClick,
-            role = Role.Tab,
-            selected = selected,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -154,6 +163,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 color = if (selected) NeoBrutalistColors.Black else p.text
             )
         }
+      }
         return
     }
     val shape = CircleShape
@@ -195,6 +205,18 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
     Box(
         modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
+        modifier = Modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -206,22 +228,15 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                     Modifier.border(if (p.isGlass) 0.75.dp else 1.dp, borderColor, shape)
                 } else Modifier
             )
-            .semantics(mergeDescendants = true) {}
-            .selectable(
-                selected = selected,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
             .padding(horizontal = 13.dp, vertical = 7.dp)
-    ) {
+      ) {
         Text(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = textColor
         )
+      }
     }
 }
 
@@ -671,10 +686,17 @@ fun StarRatingBadge(
 ) {
     if (rating <= 0) return
     val p = LocalPalette.current
+    val ratingLabel = stringResource(R.string.rating_content_desc, rating, 5)
     if (p.isNeoBrutalist) {
         val shape = RoundedCornerShape(6.dp)
+      Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = ratingLabel },
+        contentAlignment = Alignment.Center
+      ) {
         Box(
-            modifier = modifier
+            modifier = Modifier
                 .clip(shape)
                 .background(NeoBrutalistColors.Yellow)
                 .border(1.5.dp, NeoBrutalistColors.Black, shape)
@@ -697,10 +719,17 @@ fun StarRatingBadge(
                 )
             }
         }
+      }
         return
     }
     Box(
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = ratingLabel },
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
+        modifier = Modifier
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = if (p.isGlass) 0.56f else 0.65f))
             .then(
@@ -724,6 +753,7 @@ fun StarRatingBadge(
                 color = Color.White
             )
         }
+      }
     }
 }
 
@@ -863,6 +893,8 @@ fun TagInputField(
                             {
                                 NeoBrutalistBox(
                                     onClick = { addTag(input) },
+                                    role = Role.Button,
+                                    contentAlignment = Alignment.Center,
                                     backgroundColor = NeoBrutalistColors.Mint,
                                     borderColor = p.border,
                                     shadowColor = NeoBrutalistColors.Black,
@@ -870,7 +902,7 @@ fun TagInputField(
                                     shadowOffset = 2.dp,
                                     cornerRadius = 6.dp,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                                    modifier = Modifier.padding(end = 6.dp)
+                                    modifier = Modifier.padding(end = 6.dp).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 ) {
                                     Text(
                                         stringResource(R.string.add),
@@ -922,10 +954,12 @@ fun TagInputField(
                         {
                             Box(
                                 modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(p.primary)
-                                    .clickable { addTag(input) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .clickable(role = Role.Button) { addTag(input) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(stringResource(R.string.add), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
                             }
@@ -960,8 +994,13 @@ fun TagInputField(
             ) {
                 tags.forEach { tag ->
                     if (p.isNeoBrutalist) {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) { onTagsChanged(tags - tag) },
+                        contentAlignment = Alignment.Center
+                      ) {
                         NeoBrutalistBox(
-                            onClick = { onTagsChanged(tags - tag) },
                             backgroundColor = NeoBrutalistColors.Pink,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -987,13 +1026,19 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     } else {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) { onTagsChanged(tags - tag) },
+                        contentAlignment = Alignment.Center
+                      ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(p.primary.copy(alpha = 0.2f))
                                 .border(1.dp, p.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                .clickable { onTagsChanged(tags - tag) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1012,6 +1057,7 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     }
                 }
             }
@@ -1035,14 +1081,19 @@ fun TagInputField(
                     val label = stringResource(labelRes)
                     val isSelected = tags.any { it.equals(genre, ignoreCase = true) }
                     if (p.isNeoBrutalist) {
-                        NeoBrutalistBox(
-                            onClick = {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) {
                                 if (isSelected) {
                                     onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
                                 } else {
                                     onTagsChanged(tags + genre)
                                 }
                             },
+                        contentAlignment = Alignment.Center
+                      ) {
+                        NeoBrutalistBox(
                             backgroundColor = if (isSelected) NeoBrutalistColors.Yellow else p.surface,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -1070,18 +1121,24 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     } else {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) {
+                                if (isSelected) {
+                                    onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
+                                } else {
+                                    onTagsChanged(tags + genre)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                      ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (isSelected) p.primary else p.chip)
-                                .clickable {
-                                    if (isSelected) {
-                                        onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
-                                    } else {
-                                        onTagsChanged(tags + genre)
-                                    }
-                                }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1102,6 +1159,7 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     }
                 }
             }
