@@ -828,6 +828,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.map { m ->
             if (m.id == id) m.copy(status = status, updatedAt = System.currentTimeMillis()) else m
         })
+        // Keep the alarm in step with the new status (issue #153): the
+        // scheduler cancels for Completed/Dropped and re-arms with the
+        // correct target otherwise (e.g. ComingSoon -> Watching must not
+        // keep the stale premiere time).
+        items.firstOrNull { it.id == id }?.let { updated ->
+            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(getApplication(), updated)
+        }
     }
 
     /** Vetro P1a: set the share-card thought-bubble comment (trimmed, max 52 chars). */
@@ -1682,6 +1689,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         val imported = prepared.parsed.payload.items
                         if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
+                        val previousItems = items
                         val finalItems = (if (replace) {
                             imported
                         } else {
@@ -1775,11 +1783,23 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         // effects of a restore that already succeeded; their
                         // failure must not flip the reported result.
                         runCatching {
-                            finalItems.forEach { item ->
-                                if (item.reminderEnabled) {
+                            // No ghost alarms after restore (issue #153):
+                            // cancel alarms of titles the restore removed,
+                            // then run every final title through the
+                            // scheduler — it cancels for disabled/muted/
+                            // completed/dropped and arms the rest, so a
+                            // restored reminderEnabled=false also clears
+                            // any alarm the old copy had armed.
+                            val finalIds = finalItems.map { it.id }.toSet()
+                            previousItems.forEach { old ->
+                                if (old.id !in finalIds && old.reminderEnabled) {
                                     com.seriee.app.reminder.ReminderScheduler
-                                        .scheduleReminder(app, item)
+                                        .cancelReminder(app, old.id)
                                 }
+                            }
+                            finalItems.forEach { item ->
+                                com.seriee.app.reminder.ReminderScheduler
+                                    .scheduleReminder(app, item)
                             }
                             maybeTriggerBackupReminder(
                                 finalItems.size, importedDelta = imported.size
