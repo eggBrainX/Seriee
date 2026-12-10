@@ -973,39 +973,7 @@ private fun Color.onto(base: Color, alpha: Float): Color =
 internal fun schemeFor(p: SeriePalette): ColorScheme {
     if (p.isMetro) return metroColorScheme(p)
     if (p.isCyber) return cyberColorScheme(p)
-    if (p.isNeoBrutalist) {
-        // Start from the stock Neo scheme, then lay the resolved palette
-        // over it. For the Neo style itself every overridden token already
-        // equals the stock value, so nothing changes; for Custom high
-        // contrast (which borrows the Neo treatment but keeps the user's
-        // accent/background/extras) stock components now follow the user
-        // accent instead of the Neo tone.
-        val base = (if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme)
-            .toMaterialColorScheme()
-        return base.copy(
-            primary = p.primary,
-            onPrimary = p.onAccent,
-            primaryContainer = p.primary,
-            onPrimaryContainer = p.onAccent,
-            inversePrimary = p.primary,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.surface,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            error = p.danger,
-            outline = p.border,
-            outlineVariant = p.border,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    }
+    if (p.isNeoBrutalist) return neoColorScheme(p)
     val inverseSurface = if (p.isLight) Color(0xFF0F172A) else Color(0xFFF2F6FC)
     val containerBase = if (p.isLight) p.surface else p.bg
     val containerAlpha = if (p.isLight) 0.14f else 0.22f
