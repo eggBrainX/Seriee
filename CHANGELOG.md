@@ -24,6 +24,12 @@ dialog is generated from the `changelog_*` strings in
   instead of 34%) so cards separate more clearly from the void-black
   canvas.
 
+- **CSV export**: the backup sheet gains Export CSV / Share CSV beside the
+  PDF export — one row per title with type, status, season/episode
+  progress, rating, tags and release year, in a spreadsheet-safe CSV
+  (RFC 4180 quoting, UTF-8 BOM, and a formula-injection guard for cells
+  starting with `=`, `+`, `-` or `@`) for use in spreadsheets or other
+  trackers.
 - **Baseline Profile**: the app now ships a baseline profile covering its
   own classes and the Compose hot paths, so Android can compile them ahead
   of time at install instead of JIT-ing them on the first launches —
