@@ -514,6 +514,21 @@ dialog is generated from the `changelog_*` strings in
   user's accent and background, and the Cyber/Metro/Neo schemes
   populate their tertiary-container, inverse and surface bright/dim
   tokens instead of leaving baseline Material values.
+- **Theme polish**: the Cyber style swatch now shows the pale blueprint
+  variant in Light mode instead of always the dark void tile, glass
+  previews honour Reduce Transparency, and swatch corners no longer
+  inherit the active style's square/chamfer shim. Neo-Brutalism shadows,
+  Cyber HUD ticks and progress fills, and the Metro turnstile now mirror
+  correctly in RTL locales. The liquid lens paints its translucent
+  fallback surface when it cannot sample (generic shape or backdrop not
+  laid out yet) instead of rendering transparent. A custom background
+  image whose file has gone missing no longer keeps surfaces translucent,
+  and backdrop photos now respect EXIF orientation. The display-size
+  slider commits on dismiss so accessibility/keyboard adjustment is not
+  discarded, the add-button picker cells fit the popup, and Theme Studio
+  colour picking no longer fights the scroll column, forces translucent
+  tokens opaque, or hides the hex field behind the keyboard.
+
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
