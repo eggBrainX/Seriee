@@ -431,6 +431,7 @@ fun Modifier.liquidGlass(
                 backdrop = lensBackdrop,
                 shape = shape,
                 style = style,
+                fallbackSurface = surface,
                 fallback = { clip(shape).background(surface) }
             )
             .clip(shape)
