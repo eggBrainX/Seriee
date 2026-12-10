@@ -11,8 +11,11 @@ class ImportMergeTest {
         title: String = id,
         source: String = "AniList",
         sourceId: String = id,
+        type: MediaType = MediaType.Series,
+        season: Int = 1,
         currentEp: Int = 0,
         totalEp: Int = 12,
+        seasons: List<Season> = emptyList(),
         status: WatchStatus = WatchStatus.PlanToWatch,
         rating: Int = 0,
         tags: List<String> = emptyList(),
@@ -20,11 +23,13 @@ class ImportMergeTest {
     ) = MediaItem(
         id = id,
         title = title,
-        type = MediaType.Series,
+        type = type,
         status = status,
         poster = "local://poster",
+        season = season,
         currentEp = currentEp,
         totalEp = totalEp,
+        seasons = seasons,
         pinned = pinned,
         tags = tags,
         rating = rating,
@@ -192,5 +197,185 @@ class ImportMergeTest {
         assertEquals(1, preview.newCount)
         assertEquals(1, preview.updatedCount)
         assertEquals(0, preview.unchangedCount)
+    }
+
+    // ------------------------------------------------------- season-aware
+
+    @Test
+    fun `re-import raises the matching season inside the local season list`() {
+        // The issue-#119 scenario: the flat max-merge alone would keep
+        // currentEp at 15 (the imported flat 10 loses), so the season list
+        // the UI reads never moved. The season merge must land the imported
+        // progress in season 2 itself.
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 15,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24))
+        )
+        val imported = item("anilist-1", season = 2, currentEp = 10, totalEp = 24)
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 10, 24)), row.seasons)
+        assertEquals(22, row.currentEp)
+        assertEquals(36, row.totalEp)
+        assertEquals(2, row.season)
+        assertEquals(22, row.watchedEpisodes)
+        assertEquals(1, result.updated)
+    }
+
+    @Test
+    fun `season raise counts as updated in preview even when the flat counters do not move`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 15,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24))
+        )
+        val imported = item("anilist-1", season = 2, currentEp = 10, totalEp = 24)
+        val preview = ImportMapper.preview(listOf(imported), listOf(local))
+
+        assertEquals(1, preview.updatedCount)
+        assertEquals(0, preview.unchangedCount)
+    }
+
+    @Test
+    fun `re-import adds a season the local item does not track yet`() {
+        val local = item(
+            "anilist-1",
+            season = 1,
+            currentEp = 12,
+            totalEp = 12,
+            seasons = listOf(Season(1, 12, 12))
+        )
+        val imported = item("anilist-1", season = 2, currentEp = 5, totalEp = 13)
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 5, 13)), row.seasons)
+        assertEquals(17, row.currentEp)
+        assertEquals(25, row.totalEp)
+        assertEquals(2, row.season)
+    }
+
+    @Test
+    fun `season merge never lowers a season and a no-op re-import is skipped`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 22,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 10, 24))
+        )
+        // Lower progress AND a lower total for the same season: neither may
+        // shrink the local season.
+        val imported = item("anilist-1", season = 2, currentEp = 4, totalEp = 12)
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 10, 24)), row.seasons)
+        assertEquals(22, row.currentEp)
+        assertEquals(36, row.totalEp)
+        assertEquals(0, result.updated)
+        assertEquals(1, result.skipped)
+    }
+
+    @Test
+    fun `imported season total raises the local season total`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 15,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24))
+        )
+        val imported = item("anilist-1", season = 2, currentEp = 3, totalEp = 26)
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 3, 26)), row.seasons)
+        assertEquals(15, row.currentEp)
+        assertEquals(38, row.totalEp)
+    }
+
+    @Test
+    fun `season re-import is idempotent`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 15,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 24))
+        )
+        val imported = item("anilist-1", season = 2, currentEp = 10, totalEp = 24)
+        val (first, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val (second, result) = ImportMapper.merge(listOf(imported), first)
+
+        assertEquals(first.single().seasons, second.single().seasons)
+        assertEquals(0, result.updated)
+        assertEquals(1, result.skipped)
+    }
+
+    @Test
+    fun `imported item carrying its own seasons merges each season`() {
+        val local = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 14,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 2, 24))
+        )
+        val imported = item(
+            "anilist-1",
+            season = 2,
+            currentEp = 21,
+            totalEp = 36,
+            seasons = listOf(Season(1, 12, 12), Season(2, 9, 24))
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 9, 24)), row.seasons)
+        assertEquals(21, row.currentEp)
+        assertEquals(36, row.totalEp)
+    }
+
+    @Test
+    fun `item without seasons keeps the flat merge and stays season-less`() {
+        val local = item("anilist-1", season = 1, currentEp = 5, totalEp = 12)
+        val imported = item("anilist-1", season = 1, currentEp = 8, totalEp = 12)
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(8, row.currentEp)
+        assertEquals(12, row.totalEp)
+        assertTrue(row.seasons.isEmpty())
+    }
+
+    @Test
+    fun `movie merge never touches the season list`() {
+        val local = item(
+            "anilist-1",
+            type = MediaType.Movie,
+            season = 1,
+            currentEp = 0,
+            totalEp = 1,
+            seasons = listOf(Season(1, 0, 1))
+        )
+        val imported = item(
+            "anilist-1",
+            type = MediaType.Movie,
+            season = 1,
+            currentEp = 1,
+            totalEp = 1
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        val row = merged.single()
+
+        assertEquals(1, row.currentEp)
+        assertEquals(listOf(Season(1, 0, 1)), row.seasons)
     }
 }
