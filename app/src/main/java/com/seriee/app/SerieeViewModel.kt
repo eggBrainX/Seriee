@@ -1638,88 +1638,128 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     parsed
                 }
 
-                val result = withContext(Dispatchers.Main) {
-                    payloadResult.mapCatching { prepared ->
-                        val staged = prepared.staged
-                        try {
-                            val imported = prepared.parsed.payload.items
-                            if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
+                // Restore is staged so the reported result can never contradict
+                // what actually landed (#170): bundled files commit first
+                // (rollback-able), then items/history/streak/extras persist in
+                // ONE synchronous commit, and only then is in-memory state
+                // swapped. Any failure before the data commit rolls the files
+                // back with data and UI state untouched; once the data commit
+                // has landed, nothing rolls back and the restore reports
+                // success.
+                val result: Result<BackupImportResult> = try {
+                    val prepared = payloadResult.getOrThrow()
+                    val staged = prepared.staged
+                    try {
+                        val imported = prepared.parsed.payload.items
+                        if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
-                            val finalItems = if (replace) {
-                                imported
-                            } else {
-                                val importedIds = imported.map { it.id }.toSet()
-                                // Merging a backup over an item whose identical
-                                // AniList linkage was already confirmed in-app
-                                // keeps that trust; anything else stays
-                                // untrusted until re-confirmed.
-                                val localById = items.associateBy { it.id }
-                                val mergedImported = imported.map { item ->
-                                    val local = localById[item.id]
-                                    if (!item.sourceTrusted && local != null && local.sourceTrusted &&
-                                        local.source.equals(item.source, ignoreCase = true) &&
-                                        local.sourceId == item.sourceId
-                                    ) item.copy(sourceTrusted = true) else item
+                        val finalItems = (if (replace) {
+                            imported
+                        } else {
+                            val importedIds = imported.map { it.id }.toSet()
+                            // Merging a backup over an item whose identical
+                            // AniList linkage was already confirmed in-app
+                            // keeps that trust; anything else stays
+                            // untrusted until re-confirmed.
+                            val localById = items.associateBy { it.id }
+                            val mergedImported = imported.map { item ->
+                                val local = localById[item.id]
+                                if (!item.sourceTrusted && local != null && local.sourceTrusted &&
+                                    local.source.equals(item.source, ignoreCase = true) &&
+                                    local.sourceId == item.sourceId
+                                ) item.copy(sourceTrusted = true) else item
+                            }
+                            mergedImported + items.filterNot { it.id in importedIds }
+                        }).distinctBy { it.id }
+                        val restoredHistory = if (replace) {
+                            WatchHistoryRules.trim(prepared.parsed.payload.history ?: emptyList())
+                        } else {
+                            WatchHistoryRules.trim(history + (prepared.parsed.payload.history ?: emptyList()))
+                        }
+
+                        var dataCommitted = false
+                        val extras = try {
+                            withContext(Dispatchers.IO) {
+                                try {
+                                    staged.commitFiles()
+                                } catch (error: BackupArchiveException) {
+                                    throw IllegalStateException(
+                                        app.getString(R.string.error_read_backup), error
+                                    )
                                 }
-                                mergedImported + items.filterNot { it.id in importedIds }
-                            }
-                            // Rollback covers bundled app-owned files only. Collection
-                            // items, history, streak, theme extras, reminders and
-                            // in-memory state are not restored after a data-write
-                            // failure; see narrowed guarantee in `staged.rollbackFiles()`.
-                            try {
-                                staged.commitFiles()
-                            } catch (error: BackupArchiveException) {
-                                throw IllegalStateException(app.getString(R.string.error_read_backup), error)
-                            }
-                            try {
                                 // The bundled files are in place only now, so the
                                 // theme extras' background image is resolved here:
                                 // withRestoredImagePath keeps it only when the
                                 // backup actually restored the bundled file, and
                                 // drops the making device's absolute path otherwise.
-                                val extras = staged.extrasJson?.let { raw ->
+                                val resolvedExtras = staged.extrasJson?.let { raw ->
                                     CustomThemeExtras.fromJson(raw)
                                         .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
                                 }
-                                commit(finalItems)
-                                val restoredHistory = if (replace) {
-                                    WatchHistoryRules.trim(prepared.parsed.payload.history ?: emptyList())
-                                } else {
-                                    WatchHistoryRules.trim(history + (prepared.parsed.payload.history ?: emptyList()))
+                                if (!repo.saveRestoredData(
+                                        finalItems,
+                                        restoredHistory,
+                                        prepared.parsed.streak,
+                                        resolvedExtras
+                                    )
+                                ) {
+                                    throw IllegalStateException(
+                                        app.getString(R.string.error_read_backup)
+                                    )
                                 }
-                                history = restoredHistory
-                                repo.saveHistory(restoredHistory)
-                                prepared.parsed.streak?.let {
-                                    repo.saveStreak(it.days, it.best, it.lastWatchDay, it.watchDays)
-                                }
-                                _streakDays.value = repo.loadStreakDays()
-                                _bestStreak.value = repo.loadBestStreak()
-                                _watchDays.value = repo.loadWatchDays()
-                                if (extras != null) {
-                                    _customExtras.value = extras
-                                    repo.saveCustomExtras(extras)
-                                }
-
-                                finalItems.forEach { item ->
-                                    if (item.reminderEnabled) {
-                                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
-                                    }
-                                }
-                                maybeTriggerBackupReminder(finalItems.size, importedDelta = imported.size)
-                            } catch (error: Throwable) {
-                                staged.rollbackFiles()
-                                throw error
+                                dataCommitted = true
+                                resolvedExtras
                             }
+                        } catch (error: Throwable) {
+                            if (!dataCommitted) {
+                                runCatching { staged.rollbackFiles() }
+                                    .exceptionOrNull()
+                                    ?.let { error.addSuppressed(it) }
+                            }
+                            throw error
+                        }
+
+                        // The restore is durable; swap in-memory state to match.
+                        items = finalItems
+                        history = restoredHistory
+                        latestActivePosters = finalItems
+                            .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
+                            .toSet()
+                        scheduleMaintenance()
+                        _streakDays.value = repo.loadStreakDays()
+                        _bestStreak.value = repo.loadBestStreak()
+                        _watchDays.value = repo.loadWatchDays()
+                        if (extras != null) _customExtras.value = extras
+
+                        // Reminder re-arming and the backup nudge are side
+                        // effects of a restore that already succeeded; their
+                        // failure must not flip the reported result.
+                        runCatching {
+                            finalItems.forEach { item ->
+                                if (item.reminderEnabled) {
+                                    com.seriee.app.reminder.ReminderScheduler
+                                        .scheduleReminder(app, item)
+                                }
+                            }
+                            maybeTriggerBackupReminder(
+                                finalItems.size, importedDelta = imported.size
+                            )
+                        }
+
+                        Result.success(
                             BackupImportResult(
                                 restoredCount = imported.size,
                                 skippedMalformed = prepared.parsed.skippedMalformedItems,
                                 skippedDuplicates = prepared.parsed.skippedDuplicateItems
                             )
-                        } finally {
-                            staged.discard()
-                        }
+                        )
+                    } finally {
+                        staged.discard()
                     }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    Result.failure(error)
                 }
                 withContext(Dispatchers.Main) { onResult(result) }
             } finally {

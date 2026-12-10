@@ -175,4 +175,74 @@ class SerieeRepositoryBackupRestoreTest {
         assertEquals("", repo.loadLastWatchDay())
         assertTrue(repo.loadWatchDays().isEmpty())
     }
+
+    // ---- Issue #170: a restore persists as one synchronous commit ----
+
+    private fun mediaItem(id: String, ep: Int) = MediaItem(
+        id = id, title = "T$id", type = MediaType.Series,
+        status = WatchStatus.Watching, poster = "", currentEp = ep, totalEp = 20,
+    )
+
+    @Test
+    fun `saveRestoredData lands items history streak and extras together`() {
+        val items = listOf(mediaItem("1", 3), mediaItem("2", 5))
+        val history = listOf(WatchEvent("1", "T1", MediaType.Series, 1, 3, 1, 1_000L))
+        val streak = BackupStreak(4, 9, "2026-12-09", setOf("2026-12-08", "2026-12-09"))
+        val extras = CustomThemeExtras(text = 0xFF112233L)
+
+        assertTrue(repo.saveRestoredData(items, history, streak, extras))
+
+        // A fresh instance reads what actually reached storage.
+        val fresh = SerieeRepository(context)
+        assertEquals(items.map { it.id }, fresh.loadItems().map { it.id })
+        assertEquals(history, fresh.loadHistory())
+        assertEquals(4, fresh.loadStreakDays())
+        assertEquals(9, fresh.loadBestStreak())
+        assertEquals("2026-12-09", fresh.loadLastWatchDay())
+        assertEquals(setOf("2026-12-08", "2026-12-09"), fresh.loadWatchDays())
+        assertEquals(0xFF112233L, fresh.loadCustomExtras().text)
+    }
+
+    @Test
+    fun `saveRestoredData with null streak and extras leaves stored values`() {
+        repo.saveStreak(7, 11, "2026-12-01", setOf("2026-12-01"))
+        repo.saveCustomExtras(CustomThemeExtras(text = 0xFF445566L))
+
+        assertTrue(
+            repo.saveRestoredData(
+                listOf(mediaItem("1", 1)), emptyList(), streak = null, extras = null
+            )
+        )
+
+        val fresh = SerieeRepository(context)
+        assertEquals(listOf("1"), fresh.loadItems().map { it.id })
+        assertEquals(emptyList<WatchEvent>(), fresh.loadHistory())
+        assertEquals(7, fresh.loadStreakDays())
+        assertEquals(11, fresh.loadBestStreak())
+        assertEquals(0xFF445566L, fresh.loadCustomExtras().text)
+    }
+
+    @Test
+    fun `saveRestoredData supersedes queued async snapshots`() {
+        // A pre-restore edit still sitting in the write-behind queue must not
+        // land after the restore and overwrite it (#170).
+        repo.saveItemsAsync(listOf(mediaItem("old", 1)))
+        repo.saveHistoryAsync(
+            listOf(WatchEvent("old", "Old", MediaType.Series, 1, 1, 1, 500L))
+        )
+
+        assertTrue(
+            repo.saveRestoredData(
+                listOf(mediaItem("new", 2)),
+                listOf(WatchEvent("new", "New", MediaType.Series, 1, 2, 1, 2_000L)),
+                streak = null,
+                extras = null,
+            )
+        )
+        repo.flushPendingWrites()
+
+        val fresh = SerieeRepository(context)
+        assertEquals(listOf("new"), fresh.loadItems().map { it.id })
+        assertEquals(listOf("new"), fresh.loadHistory().map { it.itemId })
+    }
 }
