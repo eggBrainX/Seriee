@@ -8,6 +8,8 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
+import com.seriee.app.data.safeGetInt
+import com.seriee.app.data.safeGetString
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,11 +85,11 @@ object AppLogger {
         synchronized(lock) {
             appContext = ctx
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedLogs = prefs.getString(KEY_LOGS, null)
+            val savedLogs = prefs.safeGetString(KEY_LOGS, null)
             if (!savedLogs.isNullOrBlank()) {
                 _logs.value = parseLogs(savedLogs)
             }
-            val savedCrash = prefs.getString(KEY_PENDING_CRASH, null)
+            val savedCrash = prefs.safeGetString(KEY_PENDING_CRASH, null)
             if (!savedCrash.isNullOrBlank()) {
                 _pendingCrash.value = parseCrash(savedCrash)
             }
@@ -121,7 +123,7 @@ object AppLogger {
         Log.e("UncaughtException", "Crash on thread=$threadName: $msg", throwable)
         synchronized(lock) {
             val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val count = (prefs?.getInt(KEY_CRASH_STREAK, 0) ?: 0) + 1
+            val count = (prefs?.safeGetInt(KEY_CRASH_STREAK, 0) ?: 0) + 1
             val report = CrashReport(
                 timestampMs = System.currentTimeMillis(),
                 threadName = threadName,
@@ -168,7 +170,7 @@ object AppLogger {
     fun allowCrashRelaunch(now: Long = System.currentTimeMillis()): Boolean {
         synchronized(lock) {
             val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return true
-            val recent = (prefs.getString(KEY_RELAUNCH_TIMES, "") ?: "")
+            val recent = (prefs.safeGetString(KEY_RELAUNCH_TIMES, "") ?: "")
                 .split(',')
                 .mapNotNull { it.toLongOrNull() }
                 .filter { now - it in 0..RELAUNCH_WINDOW_MS }
@@ -308,7 +310,7 @@ object AppLogger {
         val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return
         val editor = prefs.edit()
             .putString(KEY_LOGS, serializeLogs(_logs.value))
-            .putInt(KEY_CRASH_STREAK, prefs.getInt(KEY_CRASH_STREAK, 0))
+            .putInt(KEY_CRASH_STREAK, prefs.safeGetInt(KEY_CRASH_STREAK, 0))
         _pendingCrash.value?.let { editor.putString(KEY_PENDING_CRASH, serializeCrash(it)) }
         if (commit) editor.commit() else editor.apply()
     }

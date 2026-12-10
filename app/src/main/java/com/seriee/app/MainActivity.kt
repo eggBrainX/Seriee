@@ -42,6 +42,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.safeGetString
 import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.LocalReduceMotion
 import com.seriee.app.ui.SerieeApp
@@ -64,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val pendingWidgetDest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).getString("seriee_lang", "") ?: ""
+        val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).safeGetString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
         if (savedTag.isNotBlank() && currentTags != savedTag) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(savedTag))

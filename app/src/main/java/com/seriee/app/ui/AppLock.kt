@@ -9,6 +9,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.seriee.app.data.safeGetInt
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -162,7 +163,7 @@ object AppLock {
 
     private fun keyApiBucket(context: Context): Int =
         context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_API_BUCKET, -1)
+            .safeGetInt(KEY_API_BUCKET, -1)
 
     private fun markKeyApiBucket(context: Context) {
         context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)

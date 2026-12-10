@@ -133,13 +133,13 @@ internal object SecretStore {
         keys: List<String>
     ) {
         val pending = keys.mapNotNull { key ->
-            plain.getString(key, null)?.let { key to it }
+            plain.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
         val editor = target.edit()
         var wrote = false
         for ((key, value) in pending) {
-            if (target.getString(key, null) == null) {
+            if (target.safeGetString(key, null) == null) {
                 editor.putString(key, value)
                 wrote = true
             }

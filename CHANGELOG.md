@@ -195,6 +195,11 @@ dialog is generated from the `changelog_*` strings in
   linear index-based pass instead of DOTALL regexes (a file full of
   unclosed `<anime>` tags no longer rescans quadratically), and exports
   are capped at 20,000 entries.
+- **Damaged settings can no longer crash-loop the app**: if a stored
+  history or settings value ever ends up with the wrong type (corruption,
+  or preferences restored from a version that stored it differently), the
+  app now falls back to that setting's default instead of crashing on
+  every launch. Saving the setting again overwrites the bad value.
 
 - **Streak and history counting**: travelling back across the date line
   and forward again no longer earns the same calendar day twice (the

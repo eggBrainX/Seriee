@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -41,6 +42,27 @@ data class LibraryLoadIssue(
     val skippedEntries: Int,
     val quarantinePresent: Boolean
 )
+
+/**
+ * Typed preference reads that degrade to [default] instead of throwing
+ * [ClassCastException] when a wrong-typed value sits under [key] (issue
+ * #171). The app itself never writes a mismatched type, but corruption or a
+ * prefs file restored from a version that stored the key differently must
+ * not crash-loop every launch — the library payload already degrades this
+ * way via `readDataRaw`, and history/settings now do the same. The next
+ * save of the setting overwrites the bad value with the right type.
+ */
+internal fun SharedPreferences.safeGetString(key: String, default: String?): String? =
+    try { getString(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetInt(key: String, default: Int): Int =
+    try { getInt(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetBoolean(key: String, default: Boolean): Boolean =
+    try { getBoolean(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetLong(key: String, default: Long): Long =
+    try { getLong(key, default) } catch (e: ClassCastException) { default }
 
 class SerieeRepository(context: Context) {
 
@@ -97,8 +119,8 @@ class SerieeRepository(context: Context) {
 
     /** Moves keys saved by versions <= 0.2.7 out of the backed-up prefs file. */
     private fun migrateLegacyKeys() {
-        val legacyTmdb = prefs.getString(KEY_TMDB, null)
-        val legacyOmdb = prefs.getString(KEY_OMDB, null)
+        val legacyTmdb = prefs.safeGetString(KEY_TMDB, null)
+        val legacyOmdb = prefs.safeGetString(KEY_OMDB, null)
         if (legacyTmdb == null && legacyOmdb == null) return
         val editor = secretPrefs.edit()
         if (legacyTmdb != null) editor.putString(KEY_TMDB, legacyTmdb)
@@ -421,7 +443,7 @@ class SerieeRepository(context: Context) {
         ensureLegacyImported()
         synchronized(writeLock) { pendingHistory }?.let { return it }
         // Watch history now lives in Room (see the Room migration), so the
-        // stored-JSON depth cap no longer applies to this path.
+        // prefs type-safety wrapper no longer applies to this path.
         return synchronized(writeLock) {
             ws.historyCache?.let { return@synchronized it }
             val events = dao.history().map(::fromRow)
@@ -500,9 +522,9 @@ class SerieeRepository(context: Context) {
      * users upgrading from 0.4.1 keep the look they picked.
      */
     fun loadThemeMode(): AppThemeMode {
-        val stored = prefs.getString(KEY_THEME_MODE, null)
+        val stored = prefs.safeGetString(KEY_THEME_MODE, null)
         if (stored != null) return AppThemeMode.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeMode.System
+        val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeMode.System
         return LegacyThemeMap.migrate(legacy).first
     }
 
@@ -512,9 +534,9 @@ class SerieeRepository(context: Context) {
      * any style the user picked is stored and always wins.
      */
     fun loadThemeStyle(): AppThemeStyle {
-        val stored = prefs.getString(KEY_THEME_STYLE, null)
+        val stored = prefs.safeGetString(KEY_THEME_STYLE, null)
         if (stored != null) return AppThemeStyle.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Classic
+        val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeStyle.Classic
         return LegacyThemeMap.migrate(legacy).second
     }
 
@@ -526,21 +548,21 @@ class SerieeRepository(context: Context) {
     }
 
     /** Neo-Brutalism primary tone, stored by enum name. Null means the default yellow. */
-    fun loadNeoTone(): String? = prefs.getString(KEY_NEO_TONE, null)
+    fun loadNeoTone(): String? = prefs.safeGetString(KEY_NEO_TONE, null)
 
     fun saveNeoTone(name: String) {
         prefs.edit().putString(KEY_NEO_TONE, name).apply()
     }
 
     /** Metro accent colour, stored by enum name. Null means the default cyan. */
-    fun loadMetroAccent(): String? = prefs.getString(KEY_METRO_ACCENT, null)
+    fun loadMetroAccent(): String? = prefs.safeGetString(KEY_METRO_ACCENT, null)
 
     fun saveMetroAccent(name: String) {
         prefs.edit().putString(KEY_METRO_ACCENT, name).apply()
     }
 
     /** Cyber neon accent, stored by enum name. Null means the default cyan. */
-    fun loadCyberAccent(): String? = prefs.getString(KEY_CYBER_ACCENT, null)
+    fun loadCyberAccent(): String? = prefs.safeGetString(KEY_CYBER_ACCENT, null)
 
     fun saveCyberAccent(name: String) {
         prefs.edit().putString(KEY_CYBER_ACCENT, name).apply()
@@ -569,15 +591,15 @@ class SerieeRepository(context: Context) {
     }
 
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
-    fun loadCustomAccent(): Int = prefs.getInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
+    fun loadCustomAccent(): Int = prefs.safeGetInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
 
     fun saveCustomAccent(argb: Int) {
         prefs.edit().putInt(KEY_CUSTOM_ACCENT, argb).apply()
     }
 
     /** Custom gradient stops, stored as ARGB. */
-    fun loadCustomBackgroundStart(): Int = prefs.getInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt())
-    fun loadCustomBackgroundEnd(): Int = prefs.getInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt())
+    fun loadCustomBackgroundStart(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt())
+    fun loadCustomBackgroundEnd(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt())
 
     fun saveCustomBackground(start: Int, end: Int) {
         prefs.edit()
@@ -587,21 +609,21 @@ class SerieeRepository(context: Context) {
     }
 
     /** Custom theme background: true = gradient, false = solid. */
-    fun loadCustomGradient(): Boolean = prefs.getBoolean(KEY_CUSTOM_GRADIENT, false)
+    fun loadCustomGradient(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_GRADIENT, false)
 
     fun saveCustomGradient(gradient: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_GRADIENT, gradient).apply()
     }
 
     /** Custom theme surface treatment: translucent glass cards. */
-    fun loadCustomGlass(): Boolean = prefs.getBoolean(KEY_CUSTOM_GLASS, false)
+    fun loadCustomGlass(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_GLASS, false)
 
     fun saveCustomGlass(glass: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_GLASS, glass).apply()
     }
 
     /** Custom theme surface treatment: Neo-Brutalist high contrast. */
-    fun loadCustomHighContrast(): Boolean = prefs.getBoolean(KEY_CUSTOM_HIGH_CONTRAST, false)
+    fun loadCustomHighContrast(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_HIGH_CONTRAST, false)
 
     fun saveCustomHighContrast(value: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_HIGH_CONTRAST, value).apply()
@@ -609,14 +631,14 @@ class SerieeRepository(context: Context) {
 
     /** Per-token colour overrides, background image path, and image tuning. */
     fun loadCustomExtras(): CustomThemeExtras =
-        CustomThemeExtras.fromJson(prefs.getString(KEY_CUSTOM_EXTRAS, null))
+        CustomThemeExtras.fromJson(prefs.safeGetString(KEY_CUSTOM_EXTRAS, null))
 
     fun saveCustomExtras(extras: CustomThemeExtras) {
         prefs.edit().putString(KEY_CUSTOM_EXTRAS, extras.toJson()).apply()
     }
 
     /** Immersive mode: hide the system status bar while Seriee is open (on by default). */
-    fun loadHideStatusBar(): Boolean = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true)
+    fun loadHideStatusBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_STATUS_BAR, true)
 
     fun saveHideStatusBar(value: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
@@ -628,9 +650,9 @@ class SerieeRepository(context: Context) {
      * Stored together with the app versionCode that produced it, so an app
      * update re-runs the test.
      */
-    fun loadLensProbeVerdict(): Int = prefs.getInt(KEY_LENS_PROBE_VERDICT, -1)
+    fun loadLensProbeVerdict(): Int = prefs.safeGetInt(KEY_LENS_PROBE_VERDICT, -1)
 
-    fun loadLensProbeVersion(): Int = prefs.getInt(KEY_LENS_PROBE_VERSION, -1)
+    fun loadLensProbeVersion(): Int = prefs.safeGetInt(KEY_LENS_PROBE_VERSION, -1)
 
     fun saveLensProbe(verdict: Int, version: Int) {
         prefs.edit()
@@ -640,38 +662,38 @@ class SerieeRepository(context: Context) {
     }
 
     /** Full immersive: also hide the system navigation bar (off by default). */
-    fun loadHideNavigationBar(): Boolean = prefs.getBoolean(KEY_HIDE_NAV_BAR, false)
+    fun loadHideNavigationBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_NAV_BAR, false)
 
     fun saveHideNavigationBar(value: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_NAV_BAR, value).apply()
     }
 
     /** Keep the screen awake while Seriee is open (off by default). */
-    fun loadKeepScreenOn(): Boolean = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
+    fun loadKeepScreenOn(): Boolean = prefs.safeGetBoolean(KEY_KEEP_SCREEN_ON, false)
 
     fun saveKeepScreenOn(value: Boolean) {
         prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
     }
 
     /** Accessibility: collapse translucent glass surfaces to opaque ones. */
-    fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
+    fun loadReduceTransparency(): Boolean = prefs.safeGetBoolean(KEY_REDUCE_TRANSPARENCY, false)
 
     fun saveReduceTransparency(value: Boolean) {
         prefs.edit().putBoolean(KEY_REDUCE_TRANSPARENCY, value).apply()
     }
 
     /** Smart theme: switch the dark Classic style to AMOLED while battery saver runs. */
-    fun loadBatterySaverAmoled(): Boolean = prefs.getBoolean(KEY_BATTERY_AMOLED, false)
+    fun loadBatterySaverAmoled(): Boolean = prefs.safeGetBoolean(KEY_BATTERY_AMOLED, false)
 
     fun saveBatterySaverAmoled(value: Boolean) {
         prefs.edit().putBoolean(KEY_BATTERY_AMOLED, value).apply()
     }
 
     /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
-    fun loadAppLock(): Boolean = prefs.getBoolean(KEY_APP_LOCK, false)
+    fun loadAppLock(): Boolean = prefs.safeGetBoolean(KEY_APP_LOCK, false)
 
     fun loadAppLockTimeout(): AppLockTimeout =
-        AppLockTimeout.fromName(prefs.getString(KEY_APP_LOCK_TIMEOUT, ""))
+        AppLockTimeout.fromName(prefs.safeGetString(KEY_APP_LOCK_TIMEOUT, ""))
 
     fun saveAppLockTimeout(timeout: AppLockTimeout) {
         prefs.edit().putString(KEY_APP_LOCK_TIMEOUT, timeout.name).apply()
@@ -682,27 +704,27 @@ class SerieeRepository(context: Context) {
     }
 
     /** Progress screen lock: while on, the +/− episode steppers are disabled. */
-    fun loadProgressLocked(): Boolean = prefs.getBoolean(KEY_PROGRESS_LOCKED, false)
+    fun loadProgressLocked(): Boolean = prefs.safeGetBoolean(KEY_PROGRESS_LOCKED, false)
 
     fun saveProgressLocked(value: Boolean) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
     /** Experimental: request 120 Hz refresh rate when the display supports it. */
-    fun loadExperimental120Hz(): Boolean = prefs.getBoolean(KEY_EXPERIMENTAL_120HZ, true)
+    fun loadExperimental120Hz(): Boolean = prefs.safeGetBoolean(KEY_EXPERIMENTAL_120HZ, true)
 
     fun saveExperimental120Hz(value: Boolean) {
         prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
     }
 
-    fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
+    fun loadGridView(): Boolean = prefs.safeGetBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
     fun loadLanguage(): AppLanguage =
-        AppLanguage.fromTag(prefs.getString(KEY_LANG, ""))
+        AppLanguage.fromTag(prefs.safeGetString(KEY_LANG, ""))
 
     fun saveLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
@@ -716,9 +738,9 @@ class SerieeRepository(context: Context) {
      */
     fun loadUiScalePercent(): Int {
         if (prefs.contains(KEY_UI_SCALE_PERCENT)) {
-            return prefs.getInt(KEY_UI_SCALE_PERCENT, 100).coerceIn(85, 125)
+            return prefs.safeGetInt(KEY_UI_SCALE_PERCENT, 100).coerceIn(85, 125)
         }
-        return when (prefs.getString(KEY_UI_SIZE, "")) {
+        return when (prefs.safeGetString(KEY_UI_SIZE, "")) {
             "small" -> 90
             "large" -> 110
             "xlarge" -> 120
@@ -730,42 +752,42 @@ class SerieeRepository(context: Context) {
         prefs.edit().putInt(KEY_UI_SCALE_PERCENT, percent.coerceIn(85, 125)).apply()
     }
 
-    fun loadStartTab(): StartTab = StartTab.fromName(prefs.getString(KEY_START_TAB, ""))
+    fun loadStartTab(): StartTab = StartTab.fromName(prefs.safeGetString(KEY_START_TAB, ""))
 
     fun saveStartTab(tab: StartTab) {
         prefs.edit().putString(KEY_START_TAB, tab.name).apply()
     }
 
-    fun loadFabStyle(): FabStyle = FabStyle.fromName(prefs.getString(KEY_FAB_STYLE, ""))
+    fun loadFabStyle(): FabStyle = FabStyle.fromName(prefs.safeGetString(KEY_FAB_STYLE, ""))
 
     fun saveFabStyle(style: FabStyle) {
         prefs.edit().putString(KEY_FAB_STYLE, style.name).apply()
     }
 
     /** Last tab the user actually visited; the StartTab.LastUsed target. */
-    fun loadLastTab(): Int = prefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
+    fun loadLastTab(): Int = prefs.safeGetInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
 
     fun saveLastTab(index: Int) {
         prefs.edit().putInt(KEY_LAST_TAB, index.coerceIn(0, 4)).apply()
     }
 
-    fun loadHapticsEnabled(): Boolean = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
+    fun loadHapticsEnabled(): Boolean = prefs.safeGetBoolean(KEY_HAPTICS_ENABLED, true)
 
     fun saveHapticsEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
     }
 
-    fun loadReduceMotion(): Boolean = prefs.getBoolean(KEY_REDUCE_MOTION, false)
+    fun loadReduceMotion(): Boolean = prefs.safeGetBoolean(KEY_REDUCE_MOTION, false)
 
     fun saveReduceMotion(value: Boolean) {
         prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
     }
 
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
-    fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+    fun loadAutoBackupEnabled(): Boolean = prefs.safeGetBoolean(KEY_AUTO_BACKUP_ENABLED, false)
 
     fun loadAutoBackupInterval(): AutoBackupInterval =
-        AutoBackupInterval.fromName(prefs.getString(KEY_AUTO_BACKUP_INTERVAL, ""))
+        AutoBackupInterval.fromName(prefs.safeGetString(KEY_AUTO_BACKUP_INTERVAL, ""))
 
     fun saveAutoBackupInterval(interval: AutoBackupInterval) {
         prefs.edit().putString(KEY_AUTO_BACKUP_INTERVAL, interval.name).apply()
@@ -774,28 +796,28 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
 
-    fun loadAutoBackupFolderUri(): String = prefs.getString(KEY_AUTO_BACKUP_URI, "") ?: ""
+    fun loadAutoBackupFolderUri(): String = prefs.safeGetString(KEY_AUTO_BACKUP_URI, "") ?: ""
     fun saveAutoBackupFolderUri(uri: String) {
         prefs.edit().putString(KEY_AUTO_BACKUP_URI, uri).apply()
     }
 
-    fun loadLastAutoBackupAt(): Long = prefs.getLong(KEY_LAST_AUTO_BACKUP_AT, 0L)
+    fun loadLastAutoBackupAt(): Long = prefs.safeGetLong(KEY_LAST_AUTO_BACKUP_AT, 0L)
     fun saveLastAutoBackupAt(value: Long) {
         prefs.edit().putLong(KEY_LAST_AUTO_BACKUP_AT, value).apply()
     }
 
     // F3: AniList OAuth access token (stored with the other API secrets).
-    fun loadAniListToken(): String = secretPrefs.getString(KEY_ANILIST_TOKEN, "") ?: ""
+    fun loadAniListToken(): String = secretPrefs.safeGetString(KEY_ANILIST_TOKEN, "") ?: ""
     fun saveAniListToken(token: String) {
         secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
     }
 
-    fun loadTmdbKey(): String = secretPrefs.getString(KEY_TMDB, "") ?: ""
+    fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
     }
 
-    fun loadOmdbKey(): String = secretPrefs.getString(KEY_OMDB, "") ?: ""
+    fun loadOmdbKey(): String = secretPrefs.safeGetString(KEY_OMDB, "") ?: ""
     fun saveOmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
     }
@@ -805,31 +827,31 @@ class SerieeRepository(context: Context) {
         SecretStore.isPlaintextFallback(appContext)
 
     /** True once the first-run welcome slides were finished or skipped. */
-    fun loadOnboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+    fun loadOnboardingDone(): Boolean = prefs.safeGetBoolean(KEY_ONBOARDING_DONE, false)
     fun saveOnboardingDone(done: Boolean) {
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
     }
 
     /** True once posters from older versions were shrunk (see PosterStore.downscaleExisting). */
-    fun loadPostersDownscaled(): Boolean = prefs.getBoolean(KEY_POSTERS_DOWNSCALED, false)
+    fun loadPostersDownscaled(): Boolean = prefs.safeGetBoolean(KEY_POSTERS_DOWNSCALED, false)
     fun savePostersDownscaled(done: Boolean) {
         prefs.edit().putBoolean(KEY_POSTERS_DOWNSCALED, done).apply()
     }
 
-    fun loadLastSeenVersionCode(): Int = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
+    fun loadLastSeenVersionCode(): Int = prefs.safeGetInt(KEY_LAST_SEEN_VERSION, 0)
     fun saveLastSeenVersionCode(code: Int) {
         prefs.edit().putInt(KEY_LAST_SEEN_VERSION, code).apply()
     }
 
     // Daily streak. lastWatchDay is ISO yyyy-MM-dd; watchDays holds the last 7 activity days.
     fun loadStreakDays(): Int =
-        prefs.getInt(KEY_STREAK_DAYS, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+        prefs.safeGetInt(KEY_STREAK_DAYS, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
     fun loadBestStreak(): Int =
-        prefs.getInt(KEY_BEST_STREAK, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
-    fun loadLastWatchDay(): String = prefs.getString(KEY_LAST_WATCH_DAY, "") ?: ""
+        prefs.safeGetInt(KEY_BEST_STREAK, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+    fun loadLastWatchDay(): String = prefs.safeGetString(KEY_LAST_WATCH_DAY, "") ?: ""
     fun loadWatchDays(): Set<String> =
         StreakRules.sanitize(
-            StreakState(0, 0, "", (prefs.getString(KEY_WATCH_DAYS, "") ?: "")
+            StreakState(0, 0, "", (prefs.safeGetString(KEY_WATCH_DAYS, "") ?: "")
                 .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet())
         ).watchDays
 
@@ -863,7 +885,7 @@ class SerieeRepository(context: Context) {
     }
 
     /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
-    fun loadWeeklyGoal(): Int = prefs.getInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
+    fun loadWeeklyGoal(): Int = prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
 
     fun saveWeeklyGoal(goal: Int) {
         prefs.edit().putInt(KEY_WEEKLY_GOAL, goal.coerceIn(1, 99)).apply()
@@ -879,22 +901,22 @@ class SerieeRepository(context: Context) {
     }
 
     // Backup reminders: the last successful export and any pending prompt.
-    fun loadLastBackupAt(): Long = prefs.getLong(KEY_LAST_BACKUP_AT, 0L)
+    fun loadLastBackupAt(): Long = prefs.safeGetLong(KEY_LAST_BACKUP_AT, 0L)
     fun saveLastBackupAt(ms: Long) = prefs.edit().putLong(KEY_LAST_BACKUP_AT, ms).apply()
 
     // Update check: when GitHub Releases was last asked, and which offered
     // version the user already waved away with "Later".
-    fun loadLastUpdateCheckAt(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+    fun loadLastUpdateCheckAt(): Long = prefs.safeGetLong(KEY_LAST_UPDATE_CHECK, 0L)
     fun saveLastUpdateCheckAt(ms: Long) =
         prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, ms).apply()
-    fun loadSkippedUpdateVersion(): String = prefs.getString(KEY_SKIPPED_UPDATE, "") ?: ""
+    fun loadSkippedUpdateVersion(): String = prefs.safeGetString(KEY_SKIPPED_UPDATE, "") ?: ""
     fun saveSkippedUpdateVersion(v: String) =
         prefs.edit().putString(KEY_SKIPPED_UPDATE, v).apply()
-    fun loadPendingBackupPrompt(): Boolean = prefs.getBoolean(KEY_PENDING_BACKUP_PROMPT, false)
+    fun loadPendingBackupPrompt(): Boolean = prefs.safeGetBoolean(KEY_PENDING_BACKUP_PROMPT, false)
     fun savePendingBackupPrompt(v: Boolean) =
         prefs.edit().putBoolean(KEY_PENDING_BACKUP_PROMPT, v).apply()
     /** Library size when the banner was last shown, so it only re-appears after real growth. */
-    fun loadBackupPromptedAtCount(): Int = prefs.getInt(KEY_BACKUP_PROMPTED_AT_COUNT, 0)
+    fun loadBackupPromptedAtCount(): Int = prefs.safeGetInt(KEY_BACKUP_PROMPTED_AT_COUNT, 0)
     fun saveBackupPromptedAtCount(v: Int) =
         prefs.edit().putInt(KEY_BACKUP_PROMPTED_AT_COUNT, v).apply()
 
