@@ -150,4 +150,29 @@ class SerieeRepositoryBackupRestoreTest {
         assertEquals(listOf("1"), payload.items.map { it.id })
         assertEquals(0, repo.loadStreakDays())
     }
+
+    @Test
+    fun `restored streak is sanitized`() {
+        // Negative/huge counts, a far-future last day and junk watch days in
+        // a crafted backup must not reach storage as-is.
+        val today = java.time.LocalDate.now()
+        val json = """{"version":4,"streakDays":-5,"bestStreak":2147483647,""" +
+            """"lastWatchDay":"${today.plusDays(365)}",""" +
+            """"watchDays":["${today.minusDays(1)}","${today.plusDays(365)}","2026-13-45","junk"],""" +
+            """"items":[${itemJson("1")}]}"""
+        val streak = repo.parseBackupJson(json).streak
+        assertEquals(0, streak?.days)
+        assertEquals(StreakRules.MAX_STREAK_DAYS, streak?.best)
+        assertEquals(today.toString(), streak?.lastWatchDay)
+        assertEquals(setOf(today.minusDays(1).toString()), streak?.watchDays)
+    }
+
+    @Test
+    fun `saveStreak sanitizes before storing`() {
+        repo.saveStreak(-3, Int.MAX_VALUE, "not-a-date", setOf("junk", "2026-13-45"))
+        assertEquals(0, repo.loadStreakDays())
+        assertEquals(StreakRules.MAX_STREAK_DAYS, repo.loadBestStreak())
+        assertEquals("", repo.loadLastWatchDay())
+        assertTrue(repo.loadWatchDays().isEmpty())
+    }
 }
