@@ -511,6 +511,15 @@ object PosterStore {
     }
 
     /**
+     * Runs the one-time downscale [pass] and calls [markDone] only when it
+     * completes. A throwing pass leaves the done-flag unset so the caller
+     * retries on the next launch instead of skipping oversized posters
+     * forever. Returns true when the pass completed.
+     */
+    internal fun runDownscaleOnce(pass: () -> Int, markDone: () -> Unit): Boolean =
+        runCatching(pass).onSuccess { markDone() }.isSuccess
+
+    /**
      * One-time pass over posters imported by older versions: strips any
      * embedded metadata they still carry and shrinks oversized ones, in
      * place (file names must not change — the library references them).
