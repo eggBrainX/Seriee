@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -253,12 +254,16 @@ fun FieldLabel(text: String) {
     )
 }
 
+/** [label] names the field for TalkBack; when blank the placeholder is
+ * used. Call sites with a visible [FieldLabel] above pass the same text so
+ * the label is programmatically tied to the field (#200). */
 @Composable
 fun SField(
     value: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "",
+    label: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -278,6 +283,10 @@ fun SField(
         autoCorrect = keyboardType != KeyboardType.Password
     )
     val p = LocalPalette.current
+    val fieldLabel = label.ifBlank { placeholder }
+    val labelModifier = if (fieldLabel.isNotBlank()) {
+        Modifier.semantics { contentDescription = fieldLabel }
+    } else Modifier
     if (p.isNeoBrutalist) {
         val neoShape = RoundedCornerShape(8.dp)
         Box(
@@ -295,14 +304,15 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
                     Text(
                         placeholder,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = p.muted
+                        color = p.muted,
+                        modifier = Modifier.clearAndSetSemantics { }
                     )
                 },
                 leadingIcon = leading,
@@ -355,9 +365,15 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
-                placeholder = { Text(placeholder, fontSize = 14.sp) },
+                placeholder = {
+                    Text(
+                        placeholder,
+                        fontSize = 14.sp,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                },
                 leadingIcon = leading,
                 trailingIcon = trailing,
                 visualTransformation = visualTransformation,
@@ -400,9 +416,15 @@ fun SField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth().then(glassModifier),
+        modifier = modifier.fillMaxWidth().then(glassModifier).then(labelModifier),
         singleLine = true,
-        placeholder = { Text(placeholder, fontSize = 14.sp) },
+        placeholder = {
+            Text(
+                placeholder,
+                fontSize = 14.sp,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        },
         leadingIcon = leading,
         trailingIcon = trailing,
         visualTransformation = visualTransformation,
@@ -877,13 +899,15 @@ fun TagInputField(
 
             if (p.isNeoBrutalist) {
                 Box(modifier = containerModifier) {
+                    val genreLabel = stringResource(R.string.genre_tag_label)
                     TextField(
                         value = input,
                         onValueChange = { newVal ->
                             if (newVal.endsWith(",") || newVal.endsWith("\n")) addTag(newVal)
                             else onInputChanged(newVal)
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = genreLabel },
                         singleLine = true,
                         placeholder = { Text(stringResource(R.string.genre_placeholder), fontSize = 13.sp, color = p.muted) },
                         leadingIcon = {
@@ -930,6 +954,7 @@ fun TagInputField(
                     )
                 }
             } else {
+                val genreLabel = stringResource(R.string.genre_tag_label)
                 OutlinedTextField(
                     value = input,
                     onValueChange = { newVal ->
@@ -939,7 +964,8 @@ fun TagInputField(
                             onInputChanged(newVal)
                         }
                     },
-                    modifier = containerModifier,
+                    modifier = containerModifier
+                        .semantics { contentDescription = genreLabel },
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.genre_placeholder), fontSize = 13.sp) },
                     leadingIcon = {

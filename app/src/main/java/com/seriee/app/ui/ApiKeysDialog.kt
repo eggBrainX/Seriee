@@ -303,6 +303,7 @@ private fun ApiKeySection(
                 if (!revealed && saved && it != savedKey) revealed = true
             },
             placeholder = if (saved && !revealed) "••••••••••••••••••••" else placeholder,
+            label = title,
             // Password keyboard even while revealed: keeps the secret out
             // of IME learning/suggestions (SField also drops autocorrect).
             keyboardType = KeyboardType.Password,

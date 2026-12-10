@@ -663,8 +663,10 @@ fun DetailDialog(
                             color = p.primary,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .clickable(role = Role.Button) { descriptionExpanded = !descriptionExpanded }
-                                .padding(top = 4.dp, bottom = 4.dp)
+                                .clickable(role = Role.Button) {
+                                    descriptionExpanded = !descriptionExpanded
+                                }
+                                .padding(horizontal = 4.dp, vertical = 12.dp)
                         )
                     }
                 }
