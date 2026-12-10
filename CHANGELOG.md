@@ -196,6 +196,14 @@ dialog is generated from the `changelog_*` strings in
   unclosed `<anime>` tags no longer rescans quadratically), and exports
   are capped at 20,000 entries.
 
+- **Streak and history counting**: travelling back across the date line
+  and forward again no longer earns the same calendar day twice (the
+  last-watch day never moves backwards), a restored streak is clamped to
+  sane bounds instead of trusting negative/huge counts and far-future
+  days from the backup file, a zero streak with activity today counts as
+  one day, and jumping progress backwards now un-logs as many history
+  counts as the forward jump logged — jumping back and forward again no
+  longer double-counts episodes in weekly-goal and Insights totals.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
