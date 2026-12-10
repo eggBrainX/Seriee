@@ -12,6 +12,14 @@ import kotlin.io.path.Path
 internal const val BACKUP_ENTRY_NAME = "backup.json"
 internal const val THEME_EXTRAS_ENTRY_NAME = "theme_extras.json"
 
+/**
+ * The full theme snapshot (mode, style, Custom settings, accent choices) as a
+ * [ThemePresetCodec] text code. Older app versions don't know this entry and
+ * skip it under the unknown-entry budget, so new backups still restore there
+ * (just without the theme); older backups simply have no such entry.
+ */
+internal const val THEME_PRESET_ENTRY_NAME = "theme_preset.txt"
+
 /** Thrown for any archive that violates the backup format or extraction limits. */
 internal class BackupArchiveException(message: String) : Exception(message)
 
@@ -24,6 +32,7 @@ internal data class BackupArchiveLimits(
     val maxTotalBytes: Long = 200L * 1024 * 1024,
     val maxBackupJsonBytes: Long = 64L * 1024 * 1024,
     val maxExtrasJsonBytes: Long = 1024L * 1024,
+    val maxThemePresetBytes: Long = 64L * 1024,
     val maxRestoredFileBytes: Long = 50L * 1024 * 1024,
     val maxUnknownEntryBytes: Long = 1024L * 1024
 )
@@ -44,6 +53,8 @@ private data class AppliedFile(val destination: File, val original: File?)
 internal class StagedBackup internal constructor(
     val backupJson: String,
     val extrasJson: String?,
+    /** ThemePresetCodec code from a full backup, or null for older/plain backups. */
+    val themePresetCode: String?,
     private val stagingDir: File?,
     private val stagedFiles: List<StagedFile>,
     private val filesDir: File?
@@ -53,7 +64,8 @@ internal class StagedBackup internal constructor(
 
     companion object {
         /** Plain .json backups have no bundled files to stage. */
-        fun plain(json: String): StagedBackup = StagedBackup(json, null, null, emptyList(), null)
+        fun plain(json: String): StagedBackup =
+            StagedBackup(json, null, null, null, emptyList(), null)
     }
 
     fun commitFiles() {
@@ -168,6 +180,7 @@ internal fun stageBackupArchive(
 
     var backupJson: String? = null
     var extrasJson: String? = null
+    var themePresetCode: String? = null
     var totalBytes = 0L
     var entryCount = 0
     val stagedFiles = mutableListOf<StagedFile>()
@@ -233,6 +246,18 @@ internal fun stageBackupArchive(
                         extrasJson = data.toString(Charsets.UTF_8)
                     }
 
+                    name == THEME_PRESET_ENTRY_NAME -> {
+                        if (entry.isDirectory || !seenNames.add(name)) {
+                            throw BackupArchiveException("Duplicate or invalid theme_preset.txt entry")
+                        }
+                        checkDeclaredSize(entry, limits.maxThemePresetBytes)
+                        val (data, used) = zip.readLimitedBytes(
+                            limits.maxThemePresetBytes, limits.maxTotalBytes - totalBytes
+                        )
+                        totalBytes += used
+                        themePresetCode = data.toString(Charsets.UTF_8)
+                    }
+
                     name.startsWith("files/") && !entry.isDirectory -> {
                         val destination = resolveBackupDestination(filesDir, name)
                         if (destination != null && !seenDestinations.add(
@@ -288,7 +313,7 @@ internal fun stageBackupArchive(
         }
 
         val json = backupJson ?: throw BackupArchiveException("Backup archive has no backup.json")
-        return StagedBackup(json, extrasJson, stagingDir, stagedFiles, filesDir)
+        return StagedBackup(json, extrasJson, themePresetCode, stagingDir, stagedFiles, filesDir)
     } catch (error: Throwable) {
         stagingDir.deleteRecursively()
         throw error

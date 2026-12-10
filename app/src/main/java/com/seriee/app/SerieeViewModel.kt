@@ -1545,8 +1545,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Full backup: the same backup.json as [exportBackup], plus the custom theme
-     * extras and every app-owned image file (custom posters, theme background),
-     * packed into one .zip so a restore on a fresh install brings images back too.
+     * extras, the full theme snapshot (mode, style, Custom settings and accent
+     * choices as a theme code, so the restored extras/image are actually
+     * activated on a fresh install), and every app-owned image file (custom
+     * posters, theme background), packed into one .zip so a restore on a fresh
+     * install brings images back too.
      */
     fun exportFullBackup(context: Context, uri: Uri): Result<Int> {
         return runCatching {
@@ -1559,6 +1562,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("theme_extras.json"))
                 zip.write(_customExtras.value.toJson().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                // The theme code carries mode/style/Custom settings/accents but
+                // never the background image file; theme_extras.json above (with
+                // the bundled files/theme/ image) stays authoritative for that.
+                // Older app versions skip this unknown entry on restore.
+                zip.putNextEntry(ZipEntry("theme_preset.txt"))
+                zip.write(themeCode().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 for (dirName in listOf("posters", "theme")) {
                     val dir = java.io.File(app.filesDir, dirName)
@@ -1718,6 +1728,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                                 dataCommitted = true
                                 resolvedExtras
+
+                                finalItems.forEach { item ->
+                                    if (item.reminderEnabled) {
+                                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                                    }
+                                }
+                                maybeTriggerBackupReminder(finalItems.size, importedDelta = imported.size)
+                            } catch (error: Throwable) {
+                                staged.rollbackFiles()
+                                throw error
+>>>>>>> 6eba153 (fix(backup): embed theme snapshot in full backup and apply it on restore)
                             }
                         } catch (error: Throwable) {
                             if (!dataCommitted) {
@@ -1738,6 +1759,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         _streakDays.value = repo.loadStreakDays()
                         _bestStreak.value = repo.loadBestStreak()
                         _watchDays.value = repo.loadWatchDays()
+                        // Apply the bundled theme snapshot (mode, style, Custom
+                        // settings, accent singletons) before the extras, so
+                        // theme_extras.json — which carries the restored
+                        // background image path — wins for extras. Backups from
+                        // older versions have no theme entry and keep the
+                        // current theme; an invalid code is ignored rather
+                        // than failing the whole restore.
+                        staged.themePresetCode?.let { applyThemeCode(it) }
                         if (extras != null) _customExtras.value = extras
 
                         // Reminder re-arming and the backup nudge are side
