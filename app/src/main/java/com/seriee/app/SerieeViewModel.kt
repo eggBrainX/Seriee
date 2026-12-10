@@ -977,7 +977,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val token = _anilistToken.value
         if (token.isBlank()) return
         if (!item.source.equals("AniList", ignoreCase = true)) return
-        val mediaId = item.sourceId.toIntOrNull() ?: return
+        // Linkage that arrived inside a backup file is untrusted: never let
+        // it write to the user's AniList account until re-confirmed by an
+        // in-app AniList list import.
+        if (!item.sourceTrusted) return
+        val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return
         val progress = item.watchedEpisodes
         val status = item.status
         val score = item.rating
@@ -1634,7 +1638,19 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 imported
                             } else {
                                 val importedIds = imported.map { it.id }.toSet()
-                                imported + items.filterNot { it.id in importedIds }
+                                // Merging a backup over an item whose identical
+                                // AniList linkage was already confirmed in-app
+                                // keeps that trust; anything else stays
+                                // untrusted until re-confirmed.
+                                val localById = items.associateBy { it.id }
+                                val mergedImported = imported.map { item ->
+                                    val local = localById[item.id]
+                                    if (!item.sourceTrusted && local != null && local.sourceTrusted &&
+                                        local.source.equals(item.source, ignoreCase = true) &&
+                                        local.sourceId == item.sourceId
+                                    ) item.copy(sourceTrusted = true) else item
+                                }
+                                mergedImported + items.filterNot { it.id in importedIds }
                             }
                             // Rollback covers bundled app-owned files only. Collection
                             // items, history, streak, theme extras, reminders and
