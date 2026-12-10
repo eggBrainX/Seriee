@@ -117,7 +117,7 @@ class CsvExportTest {
     }
 
     @Test
-    fun `giant release date exports a blank year instead of crashing`() {
+    fun `giant release date exports a blank year instead of an absurd one`() {
         val csv = buildCollectionCsv(
             listOf(series(title = "Far Future", releaseDate = Long.MAX_VALUE))
         )

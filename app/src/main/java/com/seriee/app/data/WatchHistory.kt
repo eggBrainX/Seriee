@@ -91,12 +91,15 @@ object WatchHistoryRules {
     ): List<WatchDayGroup> = events
         .sortedByDescending { it.watchedAt }
         // Defence in depth (issue #195): parse bounds watchedAt, but an
-        // event already in memory with an absurd timestamp must degrade to
-        // "not shown" instead of throwing DateTimeException here.
+        // event already in memory with an absurd timestamp (Long.MAX_VALUE
+        // lands in year 292278994 — no throw, just nonsense) degrades to
+        // "not shown" instead of heading the history list.
         .mapNotNull { event ->
             runCatching {
                 Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
-            }.getOrNull()?.let { date -> date to event }
+            }.getOrNull()
+                ?.takeIf { date -> date.year in 1..9999 }
+                ?.let { date -> date to event }
         }
         .groupBy({ it.first }, { it.second })
         .entries

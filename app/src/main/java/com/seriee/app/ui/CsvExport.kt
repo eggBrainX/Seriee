@@ -63,11 +63,14 @@ fun escapeCsvField(raw: String): String {
 }
 
 private fun releaseYear(item: MediaItem): String =
-    // A crafted/corrupt releaseDate outside the Instant range degrades to
-    // a blank year instead of crashing the export (issue #195).
+    // A crafted/corrupt releaseDate degrades to a blank year instead of
+    // exporting an absurd one (Long.MAX_VALUE is year 292278994; it does
+    // not throw, verified in CI) (issue #195).
     item.releaseDate?.let {
-        runCatching { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).year.toString() }
-            .getOrDefault("")
+        runCatching {
+            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).year
+                .takeIf { year -> year in 1..9999 }?.toString() ?: ""
+        }.getOrDefault("")
     } ?: ""
 
 private fun csvRow(item: MediaItem): List<String> = listOf(

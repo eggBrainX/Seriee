@@ -1467,8 +1467,8 @@ class SerieeRepository(context: Context) {
     /**
      * A stored/backup timestamp is only trusted inside a sane window
      * (issue #195): positive and no further ahead than [maxFutureMs].
-     * Absurd values (e.g. [Long.MAX_VALUE]) become null instead of reaching
-     * `Instant.ofEpochMilli`, which throws on them.
+     * Absurd values (e.g. [Long.MAX_VALUE], year 292278994) become null
+     * instead of reaching date formatters and exports.
      */
     private fun saneTimestamp(value: Long, now: Long, maxFutureMs: Long): Long? =
         value.takeIf { it > 0L && it <= now + maxFutureMs }
@@ -1577,9 +1577,9 @@ class SerieeRepository(context: Context) {
     private fun historyFromJson(o: JSONObject): WatchEvent? {
         val itemId = o.optString("itemId").trim()
         val watchedAt = o.optLong("watchedAt", 0L)
-        // Future bound (issue #195): a giant watchedAt throws in
-        // Instant.ofEpochMilli downstream, and merely-future events would
-        // occupy the history cap ahead of real ones. Clock skew up to
+        // Future bound (issue #195): a giant watchedAt produces absurd
+        // dates downstream, and merely-future events would occupy the
+        // history cap ahead of real ones. Clock skew up to
         // WatchHistoryRules.MAX_FUTURE_SKEW_MS stays welcome.
         val latest = System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS
         if (itemId.isEmpty() || watchedAt <= 0L || watchedAt > latest) return null

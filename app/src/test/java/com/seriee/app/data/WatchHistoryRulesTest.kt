@@ -290,7 +290,7 @@ class WatchHistoryRulesTest {
     }
 
     @Test
-    fun groupByDay_giantTimestampIsSkippedInsteadOfCrashing() {
+    fun groupByDay_giantTimestampIsSkippedInsteadOfHeadingTheList() {
         val events = listOf(
             event(episode = 1, watchedAt = Long.MAX_VALUE),
             event(episode = 2, watchedAt = now)

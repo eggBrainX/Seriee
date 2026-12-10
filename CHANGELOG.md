@@ -375,8 +375,9 @@ dialog is generated from the `changelog_*` strings in
   a backup past the title/history caps is refused with a clear message
   instead of restoring into a giant payload that is re-serialized on every
   save. Giant or far-future timestamps in a backup are dropped or clamped
-  at parse, so they can no longer crash the full watch history, Insights
-  or CSV export, and future-dated events cannot crowd real ones out of
+  at parse, so they can no longer head the full watch history with absurd
+  dates or leak into Insights/CSV export, and future-dated events cannot
+  crowd real ones out of
   the history cap. Sharing the collection CSV now reports failures with
   a toast instead of crashing.
 - **A damaged library entry can no longer wipe the library**: the saved
