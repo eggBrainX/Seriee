@@ -139,6 +139,15 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Small security hardening**: API-key fields now use a password
+  keyboard with autocorrect off, so secrets stay out of the keyboard's
+  learned suggestions; if the encrypted key store is unavailable on a
+  device, the API-key settings now say keys are stored unencrypted
+  instead of falling back silently; the Random Pick widget's dice
+  button moved to a non-exported receiver so other apps cannot spoof
+  re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
+  reports) use unique file names pruned after a day, so a previous
+  recipient can never re-read a newer export through an old grant.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
