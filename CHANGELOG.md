@@ -321,6 +321,15 @@ dialog is generated from the `changelog_*` strings in
   files from failed writes, and surfaces a warning in the backup sheet
   after repeated failures (e.g. a revoked folder permission) instead of
   failing silently forever.
+- **Damaged or duplicated season data no longer loses seasons silently**:
+  one malformed nested season/episode entry used to drop a title's whole
+  season list on load or restore. Stored entries with nested damage are
+  now skipped and quarantined like other damaged entries, backup restore
+  salvages every valid season/episode and counts the dropped nested
+  entries, and duplicate or out-of-order seasons are merged and sorted
+  (furthest progress, largest total, episode files unioned) at decode and
+  import. Duplicate stored item ids are now counted as skipped instead of
+  vanishing before the next save.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
