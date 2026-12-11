@@ -383,9 +383,11 @@ private fun LiquidAddOrb(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
+        animationSpec = motionSpec(
+            spring(
+                dampingRatio = 0.72f,
+                stiffness = 460f
+            )
         ),
         label = "fabScale"
     )

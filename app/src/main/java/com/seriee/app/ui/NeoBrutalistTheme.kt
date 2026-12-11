@@ -382,7 +382,7 @@ fun NeoBrutalistBox(
 
     val pressProgress by animateFloatAsState(
         targetValue = if (activelyPressed) 1f else 0f,
-        animationSpec = tween(durationMillis = 125, easing = NeoPressEasing),
+        animationSpec = motionSpec(tween(durationMillis = 125, easing = NeoPressEasing)),
         label = "neoPressProgress"
     )
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
@@ -577,7 +577,7 @@ fun NeoBrutalistProgressBar(
     val clamped = fraction.coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = motionSpec(SerieeMotion.SmoothSpring),
         label = "neoProgressFill"
     )
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
@@ -653,6 +653,15 @@ fun NeoBrutalistIndeterminateProgressBar(
     val resolvedBorder = borderColor ?: if (p.isNeoBrutalist) p.border else neo.border
     val resolvedShadow = shadowColor ?: neo.shadow
 
+    // Reduce Motion (#183): mirror Cyber's static variant — the block rests
+    // mid-track instead of sliding forever, and no infinite transition runs.
+    if (LocalReduceMotion.current) {
+        NeoIndeterminateBar(
+            modifier, resolvedFill, resolvedTrack, resolvedBorder, resolvedShadow,
+            borderWidth, shadowOffset, cornerRadius, height, travel = 0.5f
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "neoIndeterminateProgress")
     val travel by transition.animateFloat(
         initialValue = 0f,
@@ -663,6 +672,25 @@ fun NeoBrutalistIndeterminateProgressBar(
         ),
         label = "neoIndeterminateTravel"
     )
+    NeoIndeterminateBar(
+        modifier, resolvedFill, resolvedTrack, resolvedBorder, resolvedShadow,
+        borderWidth, shadowOffset, cornerRadius, height, travel = travel
+    )
+}
+
+@Composable
+private fun NeoIndeterminateBar(
+    modifier: Modifier,
+    resolvedFill: Color,
+    resolvedTrack: Color,
+    resolvedBorder: Color,
+    resolvedShadow: Color,
+    borderWidth: Dp,
+    shadowOffset: Dp,
+    cornerRadius: Dp,
+    height: Dp,
+    travel: Float
+) {
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
 
     Box(

@@ -109,7 +109,7 @@ fun DiscoverScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                         horizontalArrangement = Arrangement.Center
-                    ) { CircularProgressIndicator() }
+                    ) { SerieeCircularProgress() }
                 }
             } else if (failed && results.isEmpty()) {
                 item {
@@ -150,9 +150,9 @@ fun DiscoverScreen(
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = SerieeMotion.enterTween(),
-                            placementSpec = SerieeMotion.PlacementSpring,
-                            fadeOutSpec = SerieeMotion.exitTween()
+                            fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                            placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                            fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                         )
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),

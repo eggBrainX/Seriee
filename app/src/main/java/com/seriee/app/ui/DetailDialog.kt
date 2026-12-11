@@ -2,6 +2,7 @@ package com.seriee.app.ui
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -140,6 +141,7 @@ fun DetailDialog(
     onUpdateStatus: ((WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var selectedSeasonIdx by remember { mutableIntStateOf(0) }
@@ -476,7 +478,10 @@ fun DetailDialog(
                                         } else {
                                             stringResource(R.string.alarm_reminder_button)
                                         },
-                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        transitionSpec = {
+                                            fadeIn(motionSpecOrSnap(reduceMotion, tween(300))) togetherWith
+                                                fadeOut(motionSpecOrSnap(reduceMotion, tween(300)))
+                                        },
                                         label = "alarmReminderLabel"
                                     ) { labelText ->
                                         Text(

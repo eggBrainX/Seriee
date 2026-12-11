@@ -878,10 +878,14 @@ private fun schemeFor(p: SeriePalette): ColorScheme {
 
 /** Cross-fades every colour token so switching themes never hard-cuts. */
 @Composable
-private fun SeriePalette.animatedColors(): SeriePalette {
-    val spec = tween<Color>(
-        durationMillis = SerieeMotion.quick,
-        easing = SerieeMotion.StandardEasing
+private fun SeriePalette.animatedColors(reduceMotion: Boolean): SeriePalette {
+    // Reduce Motion (#183): theme switches land instantly, no cross-fade.
+    val spec = motionSpecOrSnap(
+        reduceMotion,
+        tween<Color>(
+            durationMillis = SerieeMotion.quick,
+            easing = SerieeMotion.StandardEasing
+        )
     )
 
     @Composable
@@ -979,6 +983,7 @@ fun SerieeTheme(
     customHighContrast: Boolean = false,
     customExtras: CustomThemeExtras = CustomThemeExtras(),
     reduceTransparency: Boolean = false,
+    reduceMotion: Boolean = false,
     batterySaverAmoled: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -1012,7 +1017,7 @@ fun SerieeTheme(
         dynamicScheme = dynamicScheme,
         reduceTransparency = reduceTransparency
     )
-    val p = target.animatedColors()
+    val p = target.animatedColors(reduceMotion)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -1050,6 +1055,7 @@ fun SerieeTheme(
         } else null
     }
     CompositionLocalProvider(
+        LocalReduceMotion provides reduceMotion,
         LocalPalette provides p,
         LocalThemeBackdrop provides backdrop,
         LocalNeoBrutalistColors provides neoScheme

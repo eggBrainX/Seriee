@@ -322,10 +322,10 @@ fun ImportSheet(
 
                         AnimatedVisibility(
                             visible = state.phase == ImportPhase.Loading,
-                            enter = fadeIn(tween(SerieeMotion.quick, easing = SerieeMotion.EaseOutExpo)) +
-                                expandVertically(tween(SerieeMotion.standard, easing = SerieeMotion.EaseOutExpo)),
-                            exit = fadeOut(tween(SerieeMotion.quick)) +
-                                shrinkVertically(tween(SerieeMotion.quick))
+                            enter = fadeIn(motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.EaseOutExpo))) +
+                                expandVertically(motionSpec(tween(SerieeMotion.standard, easing = SerieeMotion.EaseOutExpo))),
+                            exit = fadeOut(motionSpec(tween(SerieeMotion.quick))) +
+                                shrinkVertically(motionSpec(tween(SerieeMotion.quick)))
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (p.isNeoBrutalist) {
@@ -341,7 +341,7 @@ fun ImportSheet(
                                         trackColor = p.chip
                                     )
                                 } else {
-                                    LinearProgressIndicator(
+                                    SerieeLinearProgress(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(3.dp)

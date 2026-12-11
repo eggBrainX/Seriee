@@ -45,6 +45,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.safeGetString
 import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.LocalReduceMotion
+import com.seriee.app.ui.motionSpec
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
@@ -161,6 +162,7 @@ class MainActivity : AppCompatActivity() {
                 customHighContrast = vm.customHighContrast,
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
+                reduceMotion = vm.reduceMotion,
                 batterySaverAmoled = vm.batterySaverAmoled
             ) {
                 // One lens backdrop for the whole window: SerieeBackground
@@ -255,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                         if (!lensTested) {
                             LensSelfTest { pass -> vm.setLensProbe(pass, appVersion) }
                         }
-                        Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
+                        Crossfade(targetState = vm.showWelcome, animationSpec = motionSpec(tween(300)), label = "welcome") { welcome ->
                             if (!vm.isLoaded) {
                                 // Library is still being read off the main thread;
                                 // the splash covers this (usually a few ms).
@@ -276,7 +278,7 @@ class MainActivity : AppCompatActivity() {
                             // Never reveal the UI before the data is in.
                             visible = !splashDone || !vm.isLoaded,
                             enter = EnterTransition.None,
-                            exit = fadeOut(tween(240))
+                            exit = fadeOut(motionSpec(tween(240)))
                         ) {
                             SerieeSplash(onFinished = { splashDone = true })
                         }

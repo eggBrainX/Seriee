@@ -89,29 +89,40 @@ fun WelcomeScreen(onFinish: () -> Unit) {
     val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
 
     // Shared gentle float + breathing zoom for every slide's illustration.
-    val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")
-    val bob by floatAnim.animateFloat(
-        initialValue = -7f,
-        targetValue = 7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "welcomeBob"
-    )
-    val breathe by floatAnim.animateFloat(
-        initialValue = 1.03f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "welcomeBreathe"
-    )
+    // Reduce Motion (#183): the illustration rests still and no infinite
+    // transition runs at all.
+    val reduceMotion = LocalReduceMotion.current
+    val (bob, breathe) = if (reduceMotion) {
+        0f to 1.06f
+    } else {
+        val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")
+        val bobAnim by floatAnim.animateFloat(
+            initialValue = -7f,
+            targetValue = 7f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "welcomeBob"
+        )
+        val breatheAnim by floatAnim.animateFloat(
+            initialValue = 1.03f,
+            targetValue = 1.09f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "welcomeBreathe"
+        )
+        bobAnim to breatheAnim
+    }
 
     // Back goes to the previous slide; on the first slide it leaves the app as usual.
     BackHandler(enabled = pagerState.currentPage > 0) {
-        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+        scope.launch {
+            if (reduceMotion) pagerState.scrollToPage(pagerState.currentPage - 1)
+            else pagerState.animateScrollToPage(pagerState.currentPage - 1)
+        }
     }
 
     Box(
@@ -162,7 +173,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
             ) { index ->
                 WelcomePageContent(
                     page = welcomePages[index],
-                    offset = position - index,
+                    offset = if (reduceMotion) 0f else position - index,
                     bob = bob,
                     breathe = breathe
                 )
@@ -182,7 +193,10 @@ fun WelcomeScreen(onFinish: () -> Unit) {
                 ),
                 onClick = {
                     if (isLast) onFinish()
-                    else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    else scope.launch {
+                        if (reduceMotion) pagerState.scrollToPage(pagerState.currentPage + 1)
+                        else pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    }
                 },
                 gradient = true,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
@@ -272,7 +286,11 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     ) {
         repeat(count) { i ->
             val selected = i == current
-            val width by animateDpAsState(if (selected) 24.dp else 8.dp, label = "dotWidth")
+            val width by animateDpAsState(
+                if (selected) 24.dp else 8.dp,
+                animationSpec = motionSpec(tween(300)),
+                label = "dotWidth"
+            )
             Box(
                 modifier = Modifier
                     .size(width = width, height = 8.dp)

@@ -223,94 +223,116 @@ fun SerieeMascot(modifier: Modifier = Modifier) {
     FlatPeekingCat(modifier.size(190.dp))
 }
 
+private data class MascotIdle(
+    val tilt: Float,
+    val breathe: Float,
+    val blink: Float,
+    val gazeX: Float,
+    val gazeY: Float,
+    val whisker: Float,
+    val pawL: Float,
+    val pawR: Float
+)
+
 /* ---------- Public composable ---------- */
 @Composable
 fun FlatPeekingCat(
     modifier: Modifier = Modifier,
     animate: Boolean = true,
 ) {
+    // Reduce Motion (#183): Egi's cat rests in its final pose — no peek
+    // intro and no idle loop. The drawing below is untouched.
+    val effectiveAnimate = animate && !LocalReduceMotion.current
     // Intro mengintip (sekali jalan)
-    val peek = remember { Animatable(if (animate) 110f else 0f) }
-    LaunchedEffect(animate) {
-        if (animate) peek.animateTo(0f, tween(1100, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
+    val peek = remember { Animatable(if (effectiveAnimate) 110f else 0f) }
+    LaunchedEffect(effectiveAnimate) {
+        if (effectiveAnimate) peek.animateTo(0f, tween(1100, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
         else peek.snapTo(0f)
     }
 
-    val t = rememberInfiniteTransition(label = "flatPeekingCat")
+    // Idle loop values; under Reduce Motion they rest at their neutral pose
+    // and no infinite transition is started at all.
+    val idle = if (effectiveAnimate) {
+        val t = rememberInfiniteTransition(label = "flatPeekingCat")
 
-    val tilt by t.animateFloat(
-        -1.2f, 1.2f,
-        infiniteRepeatable(tween(5000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tilt",
-    )
-    val breathe by t.animateFloat(
-        1f, 1.012f,
-        infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
-    )
-    val blink by t.animateFloat(
-        1f, 1f,
-        infiniteRepeatable(keyframes {
-            durationMillis = 4500
-            1f at 0
-            1f at 4140
-            0.08f at 4300 using FastOutSlowInEasing
-            1f at 4460 using FastOutSlowInEasing
-            1f at 4500
-        }), label = "blink",
-    )
-    val gazeX by t.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(keyframes {
-            durationMillis = 8000
-            0f at 0
-            0f at 800
-            -4f at 2000 using FastOutSlowInEasing
-            -4f at 3000
-            4f at 4400 using FastOutSlowInEasing
-            4f at 5800
-            0f at 7200 using FastOutSlowInEasing
-            0f at 8000
-        }), label = "gazeX",
-    )
-    val gazeY by t.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(keyframes {
-            durationMillis = 8000
-            0f at 0
-            0f at 800
-            1f at 2000 using FastOutSlowInEasing
-            1f at 3000
-            -1f at 4400 using FastOutSlowInEasing
-            -1f at 5800
-            0f at 7200 using FastOutSlowInEasing
-            0f at 8000
-        }), label = "gazeY",
-    )
-    val whisker by t.animateFloat(
-        0f, 2.5f,
-        infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "whisker",
-    )
-    val pawL by t.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(keyframes {
-            durationMillis = 6000
-            0f at 0
-            0f at 4200
-            -3f at 4560 using FastOutSlowInEasing
-            0f at 4920 using FastOutSlowInEasing
-            0f at 6000
-        }), label = "pawL",
-    )
-    val pawR by t.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(keyframes {
-            durationMillis = 7000
-            0f at 0
-            0f at 4900
-            -3f at 5320 using FastOutSlowInEasing
-            0f at 5740 using FastOutSlowInEasing
-            0f at 7000
-        }), label = "pawR",
-    )
+        val tilt by t.animateFloat(
+            -1.2f, 1.2f,
+            infiniteRepeatable(tween(5000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tilt",
+        )
+        val breathe by t.animateFloat(
+            1f, 1.012f,
+            infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
+        )
+        val blink by t.animateFloat(
+            1f, 1f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 4500
+                1f at 0
+                1f at 4140
+                0.08f at 4300 using FastOutSlowInEasing
+                1f at 4460 using FastOutSlowInEasing
+                1f at 4500
+            }), label = "blink",
+        )
+        val gazeX by t.animateFloat(
+            0f, 0f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 8000
+                0f at 0
+                0f at 800
+                -4f at 2000 using FastOutSlowInEasing
+                -4f at 3000
+                4f at 4400 using FastOutSlowInEasing
+                4f at 5800
+                0f at 7200 using FastOutSlowInEasing
+                0f at 8000
+            }), label = "gazeX",
+        )
+        val gazeY by t.animateFloat(
+            0f, 0f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 8000
+                0f at 0
+                0f at 800
+                1f at 2000 using FastOutSlowInEasing
+                1f at 3000
+                -1f at 4400 using FastOutSlowInEasing
+                -1f at 5800
+                0f at 7200 using FastOutSlowInEasing
+                0f at 8000
+            }), label = "gazeY",
+        )
+        val whisker by t.animateFloat(
+            0f, 2.5f,
+            infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "whisker",
+        )
+        val pawL by t.animateFloat(
+            0f, 0f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 6000
+                0f at 0
+                0f at 4200
+                -3f at 4560 using FastOutSlowInEasing
+                0f at 4920 using FastOutSlowInEasing
+                0f at 6000
+            }), label = "pawL",
+        )
+        val pawR by t.animateFloat(
+            0f, 0f,
+            infiniteRepeatable(keyframes {
+                durationMillis = 7000
+                0f at 0
+                0f at 4900
+                -3f at 5320 using FastOutSlowInEasing
+                0f at 5740 using FastOutSlowInEasing
+                0f at 7000
+            }), label = "pawR",
+        )
+        MascotIdle(tilt, breathe, blink, gazeX, gazeY, whisker, pawL, pawR)
+    } else {
+        MascotIdle(0f, 1f, 1f, 0f, 0f, 0f, 0f, 0f)
+    }
+    val (tilt, breathe, blink, gazeX, gazeY, whisker, pawL, pawR) = idle
 
     Canvas(modifier = modifier) {
         val s = size.minDimension / 400f
@@ -319,8 +341,8 @@ fun FlatPeekingCat(
 
             // ---- HEAD ----
             translate(top = peek.value) {
-                rotate(if (animate) tilt else 0f, pivot = pivot) {
-                    scale(1f, if (animate) breathe else 1f, pivot = pivot) {
+                rotate(if (effectiveAnimate) tilt else 0f, pivot = pivot) {
+                    scale(1f, if (effectiveAnimate) breathe else 1f, pivot = pivot) {
                         drawPath(HeadPath, Fur)
 
                         sideMarks()
@@ -328,9 +350,9 @@ fun FlatPeekingCat(
                         drawPath(CenterStripe, Ink)
                         drawPath(MuzzlePath, Muzzle)
 
-                        val b = if (animate) blink else 1f
-                        val gx = if (animate) gazeX else 0f
-                        val gy = if (animate) gazeY else 0f
+                        val b = if (effectiveAnimate) blink else 1f
+                        val gx = if (effectiveAnimate) gazeX else 0f
+                        val gy = if (effectiveAnimate) gazeY else 0f
                         eye(143f, 3f, b, gx, gy)
                         eye(257f, -3f, b, gx, gy)
 
@@ -341,8 +363,8 @@ fun FlatPeekingCat(
                         // outline terakhir: telinga + kepala terbaca sebagai satu bentuk
                         drawPath(HeadPath, Ink, style = Stroke(LINE, join = StrokeJoin.Round))
 
-                        whiskers(if (animate) whisker else 0f)
-                        mirrored { whiskers(if (animate) -whisker else 0f) }
+                        whiskers(if (effectiveAnimate) whisker else 0f)
+                        mirrored { whiskers(if (effectiveAnimate) -whisker else 0f) }
                     }
                 }
             }
@@ -353,8 +375,8 @@ fun FlatPeekingCat(
             drawPath(LedgeGrain, Grain, style = Stroke(2.4f, cap = Round))
 
             // ---- PAWS ----
-            paw(if (animate) pawL else 0f)
-            mirrored { paw(if (animate) pawR else 0f) }
+            paw(if (effectiveAnimate) pawL else 0f)
+            mirrored { paw(if (effectiveAnimate) pawR else 0f) }
         }
     }
 }

@@ -332,12 +332,12 @@ fun ProgressScreen(
             }
             val pillVPad by animateDpAsState(
                 targetValue = if (stripSlim) 3.dp else 6.dp,
-                animationSpec = tween(220, easing = SerieeMotion.StandardEasing),
+                animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing)),
                 label = "progressStripPillPad"
             )
             val searchPad by animateDpAsState(
                 targetValue = if (stripSlim) 7.dp else 10.dp,
-                animationSpec = tween(220, easing = SerieeMotion.StandardEasing),
+                animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing)),
                 label = "progressStripSearchPad"
             )
             Column(
@@ -358,7 +358,7 @@ fun ProgressScreen(
                         shape = RoundedCornerShape(24.dp),
                         tint = p.surface
                     )
-                    .animateContentSize(tween(220, easing = SerieeMotion.StandardEasing))
+                    .animateContentSize(motionSpec(tween(220, easing = SerieeMotion.StandardEasing)))
                     .padding(horizontal = 8.dp, vertical = pillVPad)
             ) {
                 if (searchExpanded) {
@@ -447,10 +447,10 @@ fun ProgressScreen(
                             // as the active-filter indicator.
                             AnimatedVisibility(
                                 visible = !stripSlim || query.isNotBlank(),
-                                enter = expandHorizontally(tween(200, easing = SerieeMotion.StandardEasing)) +
-                                    fadeIn(tween(160, easing = SerieeMotion.StandardEasing)),
-                                exit = shrinkHorizontally(tween(180, easing = SerieeMotion.StandardEasing)) +
-                                    fadeOut(tween(120, easing = SerieeMotion.StandardEasing))
+                                enter = expandHorizontally(motionSpec(tween(200, easing = SerieeMotion.StandardEasing))) +
+                                    fadeIn(motionSpec(tween(160, easing = SerieeMotion.StandardEasing))),
+                                exit = shrinkHorizontally(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                                    fadeOut(motionSpec(tween(120, easing = SerieeMotion.StandardEasing)))
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Spacer(Modifier.width(8.dp))
@@ -541,9 +541,9 @@ fun ProgressScreen(
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
                     modifier = Modifier.animateItem(
-                        fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                        fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                     )
                 )
             }
@@ -563,10 +563,10 @@ fun ProgressScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillTop),
-            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
-                scaleIn(initialScale = 0.9f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
-            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
-                scaleOut(targetScale = 0.9f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.9f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.9f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
         ) {
             Column(
                 Modifier
@@ -622,10 +622,10 @@ fun ProgressScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillTop),
-            enter = fadeIn(tween(180, easing = SerieeMotion.StandardEasing)) +
-                scaleIn(initialScale = 0.85f, animationSpec = tween(220, easing = SerieeMotion.StandardEasing)),
-            exit = fadeOut(tween(140, easing = SerieeMotion.StandardEasing)) +
-                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = SerieeMotion.StandardEasing))
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.85f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.85f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
         ) {
             Row(
                 modifier = Modifier
@@ -1046,7 +1046,7 @@ private fun ProgressCard(
                     val incPressed by incInteraction.collectIsPressedAsState()
                     val incScale by animateFloatAsState(
                         targetValue = if (incPressed) 0.88f else 1f,
-                        animationSpec = SerieeMotion.PressSpring,
+                        animationSpec = motionSpec(SerieeMotion.PressSpring),
                         label = "incBtnScale"
                     )
                     val incEnabled = !progressLocked && EpisodeProgressRules.canIncrement(item)
@@ -1104,7 +1104,7 @@ private fun ProgressCard(
         val cardPressed by cardInteraction.collectIsPressedAsState()
         val cardScale by animateFloatAsState(
             targetValue = if (cardPressed) 0.985f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "progressCardScale"
         )
         Box(
@@ -1172,7 +1172,7 @@ private fun StepperMinusButton(
         val decPressed by decInteraction.collectIsPressedAsState()
         val decScale by animateFloatAsState(
             targetValue = if (decPressed) 0.88f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "decBtnScale"
         )
         Box(

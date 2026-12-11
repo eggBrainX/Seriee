@@ -4,6 +4,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -540,7 +545,7 @@ private fun ActionChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accent)
+            SerieeCircularProgress(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accent)
         } else {
             Icon(icon, null, tint = if (enabled) p.accent else p.muted, modifier = Modifier.size(15.dp))
         }
@@ -705,7 +710,11 @@ private fun ColorRow(
                 }
             }
         }
-        AnimatedVisibility(visible = open) {
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(motionSpec(tween(300))) + expandVertically(motionSpec(tween(300))),
+            exit = fadeOut(motionSpec(tween(300))) + shrinkVertically(motionSpec(tween(300)))
+        ) {
             Column(Modifier.padding(top = 6.dp, bottom = 8.dp)) {
                 ColorPickerPanel(color = color, onColorChange = onChange)
                 HorizontalDivider(

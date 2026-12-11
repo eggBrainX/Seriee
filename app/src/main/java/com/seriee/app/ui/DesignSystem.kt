@@ -2,6 +2,8 @@ package com.seriee.app.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -34,7 +36,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -194,6 +198,65 @@ object SerieeMotion {
 }
 
 /**
+ * Reduce Motion gate for animation specs (#183): with the setting on, every
+ * spec routed through here collapses to [snap], so state changes land
+ * instantly instead of animating. The pure form exists for non-composable
+ * lambdas (e.g. AnimatedContent transitionSpec) that capture the flag first;
+ * [motionSpec] is the composable convenience used at call sites.
+ */
+internal fun <T> motionSpecOrSnap(
+    reduceMotion: Boolean,
+    spec: FiniteAnimationSpec<T>
+): FiniteAnimationSpec<T> = if (reduceMotion) snap() else spec
+
+@Composable
+internal fun <T> motionSpec(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    motionSpecOrSnap(LocalReduceMotion.current, spec)
+
+/**
+ * Indeterminate progress that stops moving under Reduce Motion: the Material
+ * indicators spin/sweep forever, so the reduced form is the same indicator
+ * frozen as a static determinate arc/bar (mirroring Cyber's static variant).
+ */
+@Composable
+internal fun SerieeCircularProgress(
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    strokeWidth: Dp? = null
+) {
+    if (LocalReduceMotion.current) {
+        CircularProgressIndicator(
+            progress = { 0.75f },
+            modifier = modifier,
+            color = color ?: androidx.compose.material3.MaterialTheme.colorScheme.primary,
+            strokeWidth = strokeWidth ?: 4.dp
+        )
+    } else if (color != null && strokeWidth != null) {
+        CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = strokeWidth)
+    } else {
+        CircularProgressIndicator(modifier = modifier)
+    }
+}
+
+@Composable
+internal fun SerieeLinearProgress(
+    modifier: Modifier = Modifier,
+    color: Color,
+    trackColor: Color
+) {
+    if (LocalReduceMotion.current) {
+        LinearProgressIndicator(
+            progress = { 0.5f },
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor
+        )
+    } else {
+        LinearProgressIndicator(modifier = modifier, color = color, trackColor = trackColor)
+    }
+}
+
+/**
  * Uniform tactile press feedback: a slight scale-down while pressed, released
  * with the shared press spring. Draw-phase only (graphicsLayer), so it never
  * costs a re-layout.
@@ -206,7 +269,7 @@ fun Modifier.pressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = SerieeMotion.PressSpring,
+        animationSpec = motionSpec(SerieeMotion.PressSpring),
         label = "pressScale"
     )
     return this.graphicsLayer {
@@ -228,14 +291,15 @@ fun Modifier.staggeredEntrance(index: Int): Modifier {
         delayMillis = index.coerceAtMost(8) * 30,
         easing = SerieeMotion.EaseOutExpo
     )
+    val reduceMotion = LocalReduceMotion.current
     val alpha by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = spec,
+        targetValue = if (shown || reduceMotion) 1f else 0f,
+        animationSpec = motionSpec(spec),
         label = "entranceAlpha"
     )
     val rise by animateFloatAsState(
-        targetValue = if (shown) 0f else 1f,
-        animationSpec = spec,
+        targetValue = if (shown || reduceMotion) 0f else 1f,
+        animationSpec = motionSpec(spec),
         label = "entranceRise"
     )
     return this.graphicsLayer {
@@ -652,7 +716,7 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
             ThemeBackdropImage()
         }
 
-        if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass) {
+        if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass && !LocalReduceMotion.current) {
             // The glow drifts once when the palette appears, then settles:
             // an endless transition keeps the frame clock (and the GPU)
             // busy for as long as the app is open, for a slow +/-8% shift of
@@ -894,7 +958,7 @@ fun IconPillButton(
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "iconPillScale"
     )
     Box(
@@ -1029,7 +1093,7 @@ fun RadioCard(
         } else {
             p.chip
         },
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "radioTint"
     )
     val cardShape = SerieeShape.field
@@ -1072,7 +1136,7 @@ fun SegmentedTabs(
     if (labels.isEmpty()) return
     val animatedIndex by animateFloatAsState(
         targetValue = selected.coerceIn(0, labels.lastIndex).toFloat(),
-        animationSpec = SerieeMotion.SleekSpring,
+        animationSpec = motionSpec(SerieeMotion.SleekSpring),
         label = "segmentedTabIndex"
     )
 
@@ -1183,7 +1247,7 @@ fun SegmentedTabs(
                 val active = index == selected
                 val textColor by animateColorAsState(
                     targetValue = if (active) p.onAccent else p.muted,
-                    animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                    animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                     label = "segText_$index"
                 )
                 Box(
@@ -1233,7 +1297,7 @@ fun SegmentedIconTabs(
     if (icons.isEmpty()) return
     val animatedIndex by animateFloatAsState(
         targetValue = selected.coerceIn(0, icons.lastIndex).toFloat(),
-        animationSpec = SerieeMotion.SleekSpring,
+        animationSpec = motionSpec(SerieeMotion.SleekSpring),
         label = "segmentedIconTabIndex"
     )
 
@@ -1339,7 +1403,7 @@ fun SegmentedIconTabs(
                 val active = index == selected
                 val iconTint by animateColorAsState(
                     targetValue = if (active) p.onAccent else p.muted,
-                    animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                    animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                     label = "segIcon_$index"
                 )
                 Box(
@@ -1409,7 +1473,7 @@ fun PrimaryButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "primaryBtnScale"
     )
     val tintColor = if (enabled) {
@@ -1507,7 +1571,7 @@ fun SecondaryButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "secondaryBtnScale"
     )
     Box(
@@ -1741,7 +1805,7 @@ fun GradientProgressBar(
     val clamped = fraction.coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = motionSpec(SerieeMotion.SmoothSpring),
         label = "progressFill"
     )
     val resolvedTrack = track ?: if (p.isGlass) {

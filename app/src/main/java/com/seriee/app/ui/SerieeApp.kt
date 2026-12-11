@@ -473,13 +473,13 @@ fun SerieeApp(
     // band behind.
     val topBarHideProgress by animateFloatAsState(
         targetValue = if (topBarVisible) 0f else 1f,
-        animationSpec = MotionTokens.standard<Float>(),
+        animationSpec = motionSpec(MotionTokens.standard<Float>()),
         label = "topBarHide"
     )
     // Bottom chrome shrink: full size at rest, ~88% while scrolling.
     val chromeScale by animateFloatAsState(
         targetValue = if (chromeScrolling) 0.88f else 1f,
-        animationSpec = MotionTokens.standard<Float>(),
+        animationSpec = motionSpec(MotionTokens.standard<Float>()),
         label = "chromeScale"
     )
     // The page inset is constant. Folding topBarHideProgress into it made
@@ -767,9 +767,11 @@ fun SerieeApp(
 
         val navBarEndReserve by animateDpAsState(
             targetValue = if (tab != 2) 72.dp else 0.dp,
-            animationSpec = tween(
-                durationMillis = SerieeMotion.standard,
-                easing = SerieeMotion.EaseOutExpo
+            animationSpec = motionSpec(
+                tween(
+                    durationMillis = SerieeMotion.standard,
+                    easing = SerieeMotion.EaseOutExpo
+                )
             ),
             label = "navBarEndReserve"
         )
@@ -805,18 +807,18 @@ fun SerieeApp(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 enter = scaleIn(
                     initialScale = 0.78f,
-                    animationSpec = MotionTokens.DialogPop
+                    animationSpec = motionSpec(MotionTokens.DialogPop)
                 ) + slideInVertically(
                     initialOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.sheetPresent()
-                ) + fadeIn(MotionTokens.DialogPop),
+                    animationSpec = motionSpec(MotionTokens.sheetPresent())
+                ) + fadeIn(motionSpec(MotionTokens.DialogPop)),
                 exit = scaleOut(
                     targetScale = 0.78f,
-                    animationSpec = MotionTokens.standard()
+                    animationSpec = motionSpec(MotionTokens.standard())
                 ) + slideOutVertically(
                     targetOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.standard()
-                ) + fadeOut(MotionTokens.standard())
+                    animationSpec = motionSpec(MotionTokens.standard())
+                ) + fadeOut(motionSpec(MotionTokens.standard()))
             ) {
                 val addLabel = stringResource(R.string.add)
                 SerieeAddButton(
@@ -843,11 +845,11 @@ fun SerieeApp(
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 58.dp),
-            enter = fadeIn(MotionTokens.DialogPop) + scaleIn(
+            enter = fadeIn(motionSpec(MotionTokens.DialogPop)) + scaleIn(
                 initialScale = 0.94f,
-                animationSpec = MotionTokens.DialogPop
+                animationSpec = motionSpec(MotionTokens.DialogPop)
             ),
-            exit = fadeOut(MotionTokens.standard())
+            exit = fadeOut(motionSpec(MotionTokens.standard()))
         ) {
             DebugOverlay(onDismiss = { showDebugOverlay = false })
         }
@@ -1633,9 +1635,11 @@ private fun SerieeNavBar(
                     // drift out of sync with them.
                     val iconScale by animateFloatAsState(
                         targetValue = if (selected) 1.15f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
+                        animationSpec = motionSpec(
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
                         ),
                         label = "navIconScale"
                     )
