@@ -1,0 +1,302 @@
+package com.seriee.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.MutablePreferences
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Synchronous [SharedPreferences] over an in-memory snapshot, persisted
+ * through the given callbacks. Reads come from the snapshot (type-checked
+ * exactly like the framework implementation, so wrong-typed values throw
+ * [ClassCastException] and the repository's `safeGet*` helpers degrade to
+ * defaults). Writes update the snapshot synchronously — read-your-writes
+ * like `apply()` — and persist asynchronously, or synchronously for
+ * `commit()`. Change listeners are not fired: nothing in the app
+ * registers one (verified by grep), and the snapshot is only ever mutated
+ * through editors created here.
+ */
+internal class SnapshotSharedPreferences(
+    initial: Map<String, Any?>,
+    private val persistAsync: (Map<String, Any?>) -> Unit,
+    private val persistSync: (Map<String, Any?>) -> Boolean,
+) : SharedPreferences {
+
+    private val lock = Any()
+    private val values: MutableMap<String, Any> =
+        LinkedHashMap(initial.filterValues { it != null }.mapValues { it.value!! })
+
+    private fun snapshotCopy(): Map<String, Any?> = synchronized(lock) { LinkedHashMap(values) }
+
+    override fun getAll(): MutableMap<String, *> = synchronized(lock) { LinkedHashMap(values) }
+
+    override fun getString(key: String, defValue: String?): String? = synchronized(lock) {
+        val v = values[key] ?: return defValue
+        v as? String ?: throw ClassCastException("Key $key expected String but was ${v.javaClass.name}")
+    }
+
+    override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? = synchronized(lock) {
+        val v = values[key] ?: return defValues
+        @Suppress("UNCHECKED_CAST")
+        val set = v as? Set<String> ?: throw ClassCastException("Key $key expected Set<String> but was ${v.javaClass.name}")
+        HashSet(set)
+    }
+
+    override fun getInt(key: String, defValue: Int): Int = synchronized(lock) {
+        val v = values[key] ?: return defValue
+        v as? Int ?: throw ClassCastException("Key $key expected Int but was ${v.javaClass.name}")
+    }
+
+    override fun getLong(key: String, defValue: Long): Long = synchronized(lock) {
+        val v = values[key] ?: return defValue
+        v as? Long ?: throw ClassCastException("Key $key expected Long but was ${v.javaClass.name}")
+    }
+
+    override fun getFloat(key: String, defValue: Float): Float = synchronized(lock) {
+        val v = values[key] ?: return defValue
+        v as? Float ?: throw ClassCastException("Key $key expected Float but was ${v.javaClass.name}")
+    }
+
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = synchronized(lock) {
+        val v = values[key] ?: return defValue
+        v as? Boolean ?: throw ClassCastException("Key $key expected Boolean but was ${v.javaClass.name}")
+    }
+
+    override fun contains(key: String): Boolean = synchronized(lock) { values.containsKey(key) }
+
+    override fun edit(): SharedPreferences.Editor = EditorImpl()
+
+    override fun registerOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?
+    ) = Unit
+
+    override fun unregisterOnSharedPreferenceChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener?
+    ) = Unit
+
+    private inner class EditorImpl : SharedPreferences.Editor {
+        private val puts = LinkedHashMap<String, Any>()
+        private val removals = HashSet<String>()
+        private var clearAll = false
+
+        override fun putString(key: String, value: String?): SharedPreferences.Editor =
+            apply { if (value == null) removals.add(key) else { puts[key] = value; removals.remove(key) } }
+
+        override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor =
+            apply { if (values == null) removals.add(key) else { puts[key] = HashSet(values); removals.remove(key) } }
+
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor =
+            apply { puts[key] = value; removals.remove(key) }
+
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor =
+            apply { puts[key] = value; removals.remove(key) }
+
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor =
+            apply { puts[key] = value; removals.remove(key) }
+
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor =
+            apply { puts[key] = value; removals.remove(key) }
+
+        override fun remove(key: String): SharedPreferences.Editor =
+            apply { puts.remove(key); removals.add(key) }
+
+        override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+
+        private fun flushToMemory() = synchronized(lock) {
+            if (clearAll) values.clear()
+            values.keys.removeAll(removals)
+            values.putAll(puts)
+        }
+
+        override fun apply() {
+            flushToMemory()
+            persistAsync(snapshotCopy())
+        }
+
+        override fun commit(): Boolean {
+            flushToMemory()
+            return persistSync(snapshotCopy())
+        }
+    }
+}
+
+/** Writes one snapshot entry into a Preferences edit, preserving its type. Unsupported types are dropped. */
+internal fun MutablePreferences.putTyped(key: String, value: Any?) {
+    @Suppress("UNCHECKED_CAST")
+    when (value) {
+        is Boolean -> this[booleanPreferencesKey(key)] = value
+        is Int -> this[intPreferencesKey(key)] = value
+        is Long -> this[longPreferencesKey(key)] = value
+        is Float -> this[floatPreferencesKey(key)] = value
+        is String -> this[stringPreferencesKey(key)] = value
+        is Set<*> -> this[stringSetPreferencesKey(key)] = value as Set<String>
+        else -> Unit
+    }
+}
+
+private fun settingsFile(context: Context): File =
+    File(context.filesDir, "datastore/settings.preferences_pb").apply { parentFile?.mkdirs() }
+
+/**
+ * Settings storage backed by Preferences DataStore (tech-stack Task 5),
+ * exposed to the repository as a synchronous [SharedPreferences] snapshot
+ * so every existing load/save signature keeps working unchanged (widgets
+ * and the ViewModel read settings synchronously, as they did with the
+ * framework prefs). One instance per DataStore file per process, keyed by
+ * file path so fresh test sandboxes (new temp dirs) get a fresh store.
+ *
+ * One-time migration from the legacy `seriee` SharedPreferences file: all
+ * entries (including the pre-Room library/history payloads the repository
+ * still reads through the same facade) are copied into DataStore with a
+ * migrated flag in the same edit, and only then is the legacy file
+ * cleared — a crash mid-migration re-runs idempotently. A corrupted
+ * DataStore file recovers to empty preferences instead of crash-looping.
+ */
+internal class SettingsStore private constructor(val prefs: SharedPreferences) {
+
+    /**
+     * Merges entries written directly to the legacy file (only possible
+     * before migration, or by tests seeding it) into the snapshot and
+     * persists synchronously. Legacy entries win: after a crash between
+     * the DataStore write and the legacy clear they hold the same values
+     * as the snapshot, so re-merging is idempotent.
+     */
+    internal fun mergeExternalEntries(entries: Map<String, Any?>) {
+        if (entries.isEmpty()) return
+        val editor = prefs.edit()
+        for ((key, value) in entries) {
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                else -> Unit
+            }
+        }
+        editor.commit()
+    }
+
+    internal companion object {
+        private const val MIGRATED_KEY = "__settings_migrated_v1"
+
+        @Volatile
+        private var instance: SettingsStore? = null
+
+        @Volatile
+        private var instancePath: String? = null
+
+        fun get(context: Context): SettingsStore {
+            val appContext = context.applicationContext
+            val path = settingsFile(appContext).absolutePath
+            return synchronized(this) {
+                instance?.let { existing ->
+                    if (instancePath == path) {
+                        // The legacy file is normally empty after the first
+                        // migration. If anything is still there (crash
+                        // between the DataStore write and the legacy clear,
+                        // or a first migration that found nothing to copy),
+                        // merge it in and clear it, exactly once per write.
+                        val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+                        val pending = legacy.all.filterValues { it != null }
+                        if (pending.isNotEmpty()) {
+                            existing.mergeExternalEntries(pending)
+                            legacy.edit().clear().commit()
+                        }
+                        return existing
+                    }
+                }
+                val dataStore = PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                ) { settingsFile(appContext) }
+                val created = createInternal(
+                    dataStore,
+                    appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE),
+                )
+                instance = created
+                instancePath = path
+                created
+            }
+        }
+
+        internal fun createForTest(
+            dataStore: DataStore<Preferences>,
+            legacy: SharedPreferences?,
+        ): SettingsStore = createInternal(dataStore, legacy)
+
+        private fun createInternal(
+            dataStore: DataStore<Preferences>,
+            legacy: SharedPreferences?,
+        ): SettingsStore {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val current = runBlocking { dataStore.data.first() }
+            val snapshot: MutableMap<String, Any?>
+            if (current[booleanPreferencesKey(MIGRATED_KEY)] == true) {
+                snapshot = current.asMap().entries
+                    .filter { it.key.name != MIGRATED_KEY }
+                    .associate { it.key.name to it.value }
+                    .toMutableMap()
+            } else {
+                snapshot = legacy?.all.orEmpty()
+                    .filterValues { it != null }
+                    .mapValues { it.value!! }
+                    .toMutableMap()
+                // Durable copy first (with the flag), legacy cleared after.
+                runBlocking {
+                    dataStore.edit { edited ->
+                        edited.clear()
+                        snapshot.forEach { (key, value) -> edited.putTyped(key, value) }
+                        edited[booleanPreferencesKey(MIGRATED_KEY)] = true
+                    }
+                }
+                legacy?.edit()?.clear()?.commit()
+            }
+            val prefs = SnapshotSharedPreferences(
+                initial = snapshot,
+                persistAsync = { snap ->
+                    scope.launch {
+                        runCatching {
+                            dataStore.edit { edited ->
+                                edited.clear()
+                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
+                                edited[booleanPreferencesKey(MIGRATED_KEY)] = true
+                            }
+                        }
+                    }
+                },
+                persistSync = { snap ->
+                    runCatching {
+                        runBlocking {
+                            dataStore.edit { edited ->
+                                edited.clear()
+                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
+                                edited[booleanPreferencesKey(MIGRATED_KEY)] = true
+                            }
+                        }
+                        true
+                    }.getOrDefault(false)
+                },
+            )
+            return SettingsStore(prefs)
+        }
+    }
+}

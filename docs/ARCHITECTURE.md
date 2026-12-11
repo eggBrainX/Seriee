@@ -89,9 +89,9 @@ Seriee/
 | Data | Location |
 |---|---|
 | Library and watch history | Room database `seriee.db` (`media_items` + `watch_history` tables; each title's full JSON payload plus indexed status/type/pinned/updated columns) |
-| Theme settings (mode/style, accent, gradient, per-token colours, Neo/Metro/Cyber accents), background tuning, view mode, language, onboarding flag, streak, display size, start tab, immersion switches | `SharedPreferences` file `seriee` (JSON values) |
+| Theme settings (mode/style, accent, gradient, per-token colours, Neo/Metro/Cyber accents), background tuning, view mode, language, onboarding flag, streak, display size, start tab, immersion switches | DataStore file `datastore/settings.preferences_pb` (typed preferences; migrated once from the legacy `seriee` SharedPreferences file, still read through the same synchronous facade) |
 | Theme background image | `filesDir/theme/background-<timestamp>.jpg` (downscaled copy) |
-| TMDB / OMDb keys, AniList token | EncryptedSharedPreferences file `seriee_secrets` (Android Keystore-wrapped; excluded from system backup) |
+| TMDB / OMDb keys, AniList token | DataStore file `datastore/secrets.preferences_pb`, AES-GCM encrypted under a Keystore-held key (plaintext fallback with in-app warning if the Keystore is unavailable; excluded from system backup) |
 | Uploaded posters | `filesDir/posters/` (`posters/<id>_<timestamp>.<ext>`), EXIF-stripped and downscaled at import |
 | Remote posters | URLs loaded and cached by Coil, only from known metadata CDNs or hosts you entered yourself |
 | Logs, bug reports, shared exports, restore staging | App cache directory (never backed up, system-purgeable) |
