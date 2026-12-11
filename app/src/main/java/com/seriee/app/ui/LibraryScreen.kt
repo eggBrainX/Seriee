@@ -691,10 +691,6 @@ fun LibraryScreen(
                 1 -> LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Adaptive(minSize = 120.dp),
-                    // Compose the next rows before they enter the viewport so
-                    // a fling does not pay item composition + poster request
-                    // setup inside the frame that first shows them.
-                    beyondBoundsItemCount = 8,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -725,7 +721,6 @@ fun LibraryScreen(
                 }
                 else -> LazyColumn(
                     state = listState,
-                    beyondBoundsItemCount = 4,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
