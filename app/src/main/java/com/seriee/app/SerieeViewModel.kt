@@ -844,8 +844,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Mirror of a forward jump in [setCurrentEpisode]: un-logs [count] watches. */
     private fun unlogWatchJump(itemId: String, season: Int, count: Int) {
-        history = WatchHistoryRules.removeForJump(history, itemId, season, count)
-        repo.saveHistoryAsync(history)
+        saveHistoryMerged(WatchHistoryRules.removeForJump(history, itemId, season, count))
     }
 
     fun togglePin(id: String) {
