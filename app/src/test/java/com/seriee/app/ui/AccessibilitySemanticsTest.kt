@@ -93,7 +93,13 @@ class AccessibilitySemanticsTest {
         )
 
         field.performClick()
+        // Current Compose test semantics only observe the recomposed state
+        // after frames settle on both sides of the clock advance; without
+        // these waits the fetch below reads the pre-click tree and reports
+        // Collapsed even though the menu opened.
+        composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
 
         assertEquals(
             "Expanded",

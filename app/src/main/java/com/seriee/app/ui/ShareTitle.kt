@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.text.Layout
+import android.graphics.text.LineBreaker
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
@@ -244,7 +245,7 @@ private fun staticLayout(
         if (hyphenate) {
             // Narrow columns (Magazine) can otherwise split a long title
             // mid-word, e.g. "Apothecar / y"; hyphenation breaks it cleanly.
-            setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+            setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
             setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
         }
     }
