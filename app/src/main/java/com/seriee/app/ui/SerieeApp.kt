@@ -185,29 +185,14 @@ fun SerieeApp(
     val nextTabLabel = stringResource(R.string.nav_next_tab)
     val previousTabLabel = stringResource(R.string.nav_previous_tab)
 
-    var tab by rememberSaveable { mutableIntStateOf(vm.initialTabIndex()) }
-    var showForm by rememberSaveable { mutableStateOf(false) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showBackupRestore by rememberSaveable { mutableStateOf(false) }
-    var showApiKeys by rememberSaveable { mutableStateOf(false) }
-    var showAbout by rememberSaveable { mutableStateOf(false) }
-    var showThemeStudio by rememberSaveable { mutableStateOf(false) }
-    var showImport by rememberSaveable { mutableStateOf(false) }
-    var showNotifications by rememberSaveable { mutableStateOf(false) }
-    var showLibraryRecovery by rememberSaveable { mutableStateOf(false) }
-    var showDebugOverlay by rememberSaveable { mutableStateOf(false) }
-    var fabVisible by remember { mutableStateOf(true) }
-    // Scroll-aware chrome: the top bar hides on scroll down (and returns on
-    // any scroll up); the bottom bar shrinks while scrolling and springs
-    // back at rest. Both are driven by scrollConnection below.
-    var topBarVisible by remember { mutableStateOf(true) }
-    var chromeScrolling by remember { mutableStateOf(false) }
-    // Scroll deltas are emitted here instead of bumping a state counter that
-    // the composition reads: the old `LaunchedEffect(scrollPulse)` made the
-    // whole app recompose on every scroll pixel, which is exactly the kind
-    // of jank this chrome is supposed to avoid.
-    val scrollPulse = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val pagerState = rememberPagerState(initialPage = vm.initialTabIndex()) { 5 }
+    val scope = rememberCoroutineScope()
+    val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
+    val shell = rememberSaveable(
+        saver = remember(pagerState, scope, uiExceptionHandler) {
+            SerieeShellCoordinator.saver(pagerState, scope, uiExceptionHandler)
+        },
+    ) { SerieeShellCoordinator(pagerState, scope, uiExceptionHandler, vm.initialTabIndex()) }
 
     // A widget row tap deep-links straight to that title's detail sheet.
     // While locked the request stays pending (not consumed) so it lands
@@ -215,7 +200,7 @@ fun SerieeApp(
     LaunchedEffect(openItemId, vm.appLockEnabled, vm.appUnlocked) {
         if (vm.appLockEnabled && !vm.appUnlocked) return@LaunchedEffect
         val id = openItemId ?: return@LaunchedEffect
-        if (vm.items.any { it.id == id }) detailId = id
+        if (vm.items.any { it.id == id }) shell.detailId = id
         onOpenItemHandled()
     }
 
@@ -240,15 +225,15 @@ fun SerieeApp(
     // Clear transient UI state whenever the gate is (re)engaged.
     LaunchedEffect(appLocked) {
         if (appLocked) {
-            showForm = false
-            detailId = null
-            showBackupRestore = false
-            showApiKeys = false
-            showAbout = false
-            showThemeStudio = false
-            showImport = false
-            showNotifications = false
-            showLibraryRecovery = false
+            shell.showForm = false
+            shell.detailId = null
+            shell.showBackupRestore = false
+            shell.showApiKeys = false
+            shell.showAbout = false
+            shell.showThemeStudio = false
+            shell.showImport = false
+            shell.showNotifications = false
+            shell.showLibraryRecovery = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -290,60 +275,53 @@ fun SerieeApp(
     }
 
     // Quick-action triggers handed down to the active screen.
-    var comingSoonTick by remember { mutableIntStateOf(0) }
 
-    val pagerState = rememberPagerState(initialPage = tab) { 5 }
-    // Issue #110: after process death, rememberSaveable revives `tab` (and
+    // Issue #110: after process death, rememberSaveable revives `shell.tab` (and
     // the pager's own saved page) from the moment the process died, so the
     // vm.initialTabIndex() initializer above never runs and a configured
-    // fixed start tab loses to the restored page. The ViewModel survives
+    // fixed start shell.tab loses to the restored page. The ViewModel survives
     // configuration changes but not process death, so its one-shot override
     // fires exactly here — once per process start — and jumps the pager to
-    // the fixed start tab before the restored page settles. LastUsed consumes
+    // the fixed start shell.tab before the restored page settles. LastUsed consumes
     // the shot too and keeps the restored page, as before.
     LaunchedEffect(Unit) {
-        vm.consumeColdStartPage(tab)?.let { page ->
-            tab = page
+        vm.consumeColdStartPage(shell.tab)?.let { page ->
+            shell.tab = page
             pagerState.scrollToPage(page)
         }
     }
-    // Keep the "last used" start-tab target current.
-    LaunchedEffect(tab) { vm.noteTabVisited(tab) }
-    val scope = rememberCoroutineScope()
-    val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
+    // Keep the "last used" start-shell.tab target current.
+    LaunchedEffect(shell.tab) { vm.noteTabVisited(shell.tab) }
 
     // Pre-compose the rest of the pager once the first screen has settled, so
     // a swipe never has to compose a whole screen mid-gesture. The window is
     // widened one page at a time and pauses while the pager is moving, so the
     // work is spread into small stalls instead of one long freeze.
-    var pagerPrefetch by remember { mutableIntStateOf(1) }
     LaunchedEffect(pagerState) {
-        while (pagerPrefetch < 4) {
+        while (shell.pagerPrefetch < 4) {
             delay(900)
             while (pagerState.isScrollInProgress) delay(120)
-            pagerPrefetch++
+            shell.pagerPrefetch++
         }
     }
 
-    // Tab haptics: exactly ONE light tick per tab change, fired at the moment
+    // Tab haptics: exactly ONE light tick per shell.tab change, fired at the moment
     // of interaction — never after the pager settles.
     //
     // Root cause of the previous double tick: the old dedupe only remembered
     // the LAST ticked page, but LaunchedEffect(currentPage) fires for EVERY
-    // page an animated scroll passes through. Tapping a non-adjacent tab
+    // page an animated scroll passes through. Tapping a non-adjacent shell.tab
     // ticked at press time (target page), ticked again for the intermediate
-    // page the spring crossed (overwriting lastTickPage), and then ticked
+    // page the spring crossed (overwriting shell.lastTickPage), and then ticked
     // AGAIN when the target page finally became current — a late buzz at the
     // end of the animation. The fix: a tap records its target in
-    // tapTargetPage, and while a tap-initiated scroll is in flight the
+    // shell.tapTargetPage, and while a tap-initiated scroll is in flight the
     // currentPage effect never ticks at all. The effect only ticks for
     // genuine user swipes (no tap target), at the moment the incoming page
     // first becomes current mid-gesture.
-    val lastTickPage = remember { mutableIntStateOf(tab) }
-    var tapTargetPage by remember { mutableStateOf<Int?>(null) }
     val tickForPage: (Int) -> Unit = { page ->
-        if (lastTickPage.intValue != page) {
-            lastTickPage.intValue = page
+        if (shell.lastTickPage.intValue != page) {
+            shell.lastTickPage.intValue = page
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
@@ -351,20 +329,20 @@ fun SerieeApp(
     LaunchedEffect(pagerState.currentPage) {
         // A far tap teleports beside the target before animating, so
         // currentPage briefly passes through a page the user did not pick.
-        // Follow the tap target instead; otherwise `tab` (which gates FAB
+        // Follow the tap target instead; otherwise `shell.tab` (which gates FAB
         // visibility) would flash on/off for the intermediate page — e.g.
         // jumping to Insights from Discover would pop the FAB in and out.
-        val wasSwipe = tapTargetPage == null
+        val wasSwipe = shell.tapTargetPage == null
         val (newTab, newTarget) =
-            pagerTabOnPageChanged(tapTargetPage, pagerState.currentPage)
-        tab = newTab
-        tapTargetPage = newTarget
+            pagerTabOnPageChanged(shell.tapTargetPage, pagerState.currentPage)
+        shell.tab = newTab
+        shell.tapTargetPage = newTarget
         if (wasSwipe) tickForPage(pagerState.currentPage)
     }
 
     // When scrolling fully stops, any tap target is stale (arrived, or the
     // user grabbed the pager mid-flight); clear it so later swipes tick
-    // normally again, and resync `tab` to the settled page — after an
+    // normally again, and resync `shell.tab` to the settled page — after an
     // interrupted tap it still holds the abandoned target, which would
     // leave FAB visibility gated on a page that is not on screen. This
     // effect never ticks itself.
@@ -372,44 +350,15 @@ fun SerieeApp(
         if (!pagerState.isScrollInProgress) {
             val (newTab, newTarget) =
                 pagerTabOnScrollStopped(pagerState.settledPage)
-            tab = newTab
-            tapTargetPage = newTarget
+            shell.tab = newTab
+            shell.tapTargetPage = newTarget
         }
     }
 
-    val goToTab: (Int) -> Unit = { index ->
-        tab = index
-        tapTargetPage = index
-        fabVisible = true
-        topBarVisible = true
-        scope.launch(uiExceptionHandler) {
-            if (reduceMotion) {
-                // Reduce motion: land on the tab instantly, no teleport
-                // or spring.
-                pagerState.scrollToPage(index)
-                return@launch
-            }
-            // Seriee.2 tab motion: teleport beside far targets so heavy
-            // intermediate pages are never scrolled through, then spring
-            // the last step (and adjacent taps) with the old app's spring
-            // (damping 0.85, StiffnessMediumLow) — the recipe that made
-            // the 2-tab version feel lag-free.
-            val from = pagerState.currentPage
-            if (abs(index - from) > 1) {
-                pagerState.scrollToPage(if (index > from) index - 1 else index + 1)
-            }
-            pagerState.animateScrollToPage(
-                page = index,
-                animationSpec = spring(
-                    dampingRatio = 0.85f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-    }
+    val goToTab: (Int) -> Unit = { index -> shell.goToTab(index, reduceMotion) }
 
-    // Quick Actions widget destinations: search lands on the Library tab
-    // (which hosts the library search field), stats is the Insights tab.
+    // Quick Actions widget destinations: search lands on the Library shell.tab
+    // (which hosts the library search field), stats is the Insights shell.tab.
     LaunchedEffect(widgetDest, appLocked) {
         // Defer Quick Actions destinations until after unlock (issue #172):
         // consuming "add" while locked would arm the form behind the gate.
@@ -418,8 +367,8 @@ fun SerieeApp(
         when (dest) {
             "search" -> goToTab(1)
             "add" -> {
-                editingId = null
-                showForm = true
+                shell.editingId = null
+                shell.showForm = true
             }
             "stats" -> goToTab(2)
             "calendar" -> goToTab(3)
@@ -438,16 +387,16 @@ fun SerieeApp(
             var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < -6f) fabVisible = false
-                    else if (available.y > 6f) fabVisible = true
+                    if (available.y < -6f) shell.fabVisible = false
+                    else if (available.y > 6f) shell.fabVisible = true
                     if (available.y != 0f) {
-                        scrollPulse.tryEmit(Unit)
+                        shell.scrollPulse.tryEmit(Unit)
                         if (available.y < 0f) {
                             downAccumPx += -available.y
-                            if (downAccumPx >= topBarHideThresholdPx) topBarVisible = false
+                            if (downAccumPx >= topBarHideThresholdPx) shell.topBarVisible = false
                         } else {
                             downAccumPx = 0f
-                            topBarVisible = true
+                            shell.topBarVisible = true
                         }
                     }
                 }
@@ -460,10 +409,10 @@ fun SerieeApp(
     // collectLatest cancels the pending delay on every new delta, so this
     // debounces without being restarted or read during composition.
     LaunchedEffect(Unit) {
-        scrollPulse.collectLatest {
-            chromeScrolling = true
+        shell.scrollPulse.collectLatest {
+            shell.chromeScrolling = true
             delay(300)
-            chromeScrolling = false
+            shell.chromeScrolling = false
         }
     }
 
@@ -484,13 +433,13 @@ fun SerieeApp(
     // glides into the freed space instead of jumping or leaving an empty
     // band behind.
     val topBarHideProgress by animateFloatAsState(
-        targetValue = if (topBarVisible) 0f else 1f,
+        targetValue = if (shell.topBarVisible) 0f else 1f,
         animationSpec = motionSpec(MotionTokens.standard<Float>()),
         label = "topBarHide"
     )
     // Bottom chrome shrink: full size at rest, ~88% while scrolling.
     val chromeScale by animateFloatAsState(
-        targetValue = if (chromeScrolling) 0.88f else 1f,
+        targetValue = if (shell.chromeScrolling) 0.88f else 1f,
         animationSpec = motionSpec(MotionTokens.standard<Float>()),
         label = "chromeScale"
     )
@@ -507,10 +456,9 @@ fun SerieeApp(
     // height changes only when the banner appears, swaps or is
     // dismissed, so this does not reintroduce per-frame recomposition.
     val bannerVisible = vm.libraryLoadIssue != null || vm.showBackupReminder
-    var bannerHeightPx by remember { mutableIntStateOf(0) }
     val bannerReserve = bannerReserveHeight(
         visible = bannerVisible,
-        measuredHeight = with(LocalDensity.current) { bannerHeightPx.toDp() }
+        measuredHeight = with(LocalDensity.current) { shell.bannerHeightPx.toDp() }
     )
     val contentInsets = PaddingValues(
         top = statusBarTop + topChromeHeight + bannerReserve,
@@ -555,7 +503,7 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = pagerPrefetch,
+                    beyondViewportPageCount = shell.pagerPrefetch,
                     modifier = Modifier
                         .fillMaxSize()
                         // Sliding up `topChromePx` would otherwise pull the
@@ -596,7 +544,7 @@ fun SerieeApp(
                             0 -> ProgressScreen(
                                 list = vm.items,
                                 padding = contentInsets,
-                                onOpen = { detailId = it.id },
+                                onOpen = { shell.detailId = it.id },
                                 onIncrement = vm::incrementEpisode,
                                 onDecrement = vm::decrementEpisode,
                                 progressLocked = vm.progressLocked,
@@ -606,18 +554,18 @@ fun SerieeApp(
                                 watchDays = vm.watchDays,
                                 history = vm.history,
                                 onAdd = {
-                                    editingId = null
-                                    showForm = true
+                                    shell.editingId = null
+                                    shell.showForm = true
                                 },
-                                comingSoonTick = comingSoonTick,
-                                onComingSoonHandled = { comingSoonTick = 0 }
+                                comingSoonTick = shell.comingSoonTick,
+                                onComingSoonHandled = { shell.comingSoonTick = 0 }
                             )
                             1 -> LibraryScreen(
                                 list = vm.items,
                                 gridView = vm.gridView,
                                 padding = contentInsets,
                                 onSetGrid = vm::setGridView,
-                                onOpen = { detailId = it.id },
+                                onOpen = { shell.detailId = it.id },
                                 onPin = vm::togglePin,
                                 onUpdateRating = { item, rating ->
                                     vm.upsert(item.copy(rating = rating))
@@ -626,8 +574,8 @@ fun SerieeApp(
                                     vm.updateStatus(item.id, status)
                                 },
                                 onAdd = {
-                                    editingId = null
-                                    showForm = true
+                                    shell.editingId = null
+                                    shell.showForm = true
                                 }
                             )
                             2 -> InsightsScreen(
@@ -635,17 +583,17 @@ fun SerieeApp(
                                 history = vm.history,
                                 watchDays = vm.watchDays,
                                 padding = contentInsets,
-                                onOpen = { detailId = it.id },
+                                onOpen = { shell.detailId = it.id },
                                 onAdd = {
-                                    editingId = null
-                                    showForm = true
+                                    shell.editingId = null
+                                    shell.showForm = true
                                 },
                                 onClearHistory = vm::clearHistory
                             )
                             3 -> CalendarScreen(
                                 list = vm.items,
                                 padding = contentInsets,
-                                onOpen = { detailId = it.id }
+                                onOpen = { shell.detailId = it.id }
                             )
                             else -> DiscoverScreen(
                                 list = vm.items,
@@ -703,20 +651,20 @@ fun SerieeApp(
             )
             SerieeTopBar(
                 vm = vm,
-                onOpenNotifications = { showNotifications = true },
-                onOpenBackupRestore = { showBackupRestore = true },
-                onOpenApiKeys = { showApiKeys = true },
+                onOpenNotifications = { shell.showNotifications = true },
+                onOpenBackupRestore = { shell.showBackupRestore = true },
+                onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
                     vm.beginImport()
-                    showImport = true
+                    shell.showImport = true
                 },
                 onOpenChangelog = { vm.openChangelog() },
-                onOpenAbout = { showAbout = true },
+                onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
-                onOpenThemeStudio = { showThemeStudio = true },
+                onOpenThemeStudio = { shell.showThemeStudio = true },
                 onSchedule = {
                     goToTab(0)
-                    comingSoonTick++
+                    shell.comingSoonTick++
                 }
             )
         }
@@ -744,15 +692,15 @@ fun SerieeApp(
                 if (loadIssue != null) {
                     LibraryIssueBanner(
                         issue = loadIssue,
-                        modifier = Modifier.onSizeChanged { bannerHeightPx = it.height },
-                        onRecover = { showLibraryRecovery = true }
+                        modifier = Modifier.onSizeChanged { shell.bannerHeightPx = it.height },
+                        onRecover = { shell.showLibraryRecovery = true }
                     )
                 } else if (vm.showBackupReminder) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
-                            .onSizeChanged { bannerHeightPx = it.height }
+                            .onSizeChanged { shell.bannerHeightPx = it.height }
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
                             .background(p.card)
@@ -786,7 +734,7 @@ fun SerieeApp(
                         Button(
                             onClick = {
                                 vm.dismissBackupReminder()
-                                showBackupRestore = true
+                                shell.showBackupRestore = true
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
                             shape = RoundedCornerShape(8.dp),
@@ -819,7 +767,7 @@ fun SerieeApp(
         }
 
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (tab != 2) 72.dp else 0.dp,
+            targetValue = if (shell.tab != 2) 72.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -851,7 +799,7 @@ fun SerieeApp(
                 },
                 onSelect = goToTab,
                 onTabPressed = { page ->
-                    tapTargetPage = page
+                    shell.tapTargetPage = page
                     tickForPage(page)
                 },
                 modifier = Modifier
@@ -861,7 +809,7 @@ fun SerieeApp(
             )
 
             AnimatedVisibility(
-                visible = fabVisible && tab != 2,
+                visible = shell.fabVisible && shell.tab != 2,
                 modifier = Modifier.align(Alignment.CenterEnd),
                 enter = scaleIn(
                     initialScale = 0.78f,
@@ -890,15 +838,15 @@ fun SerieeApp(
                         },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        editingId = null
-                        showForm = true
+                        shell.editingId = null
+                        shell.showForm = true
                     }
                 )
             }
         }
 
         AnimatedVisibility(
-            visible = showDebugOverlay,
+            visible = shell.showDebugOverlay,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = statusBarTop, start = cutoutStart, end = cutoutEnd)
@@ -909,38 +857,38 @@ fun SerieeApp(
             ),
             exit = fadeOut(motionSpec(MotionTokens.standard()))
         ) {
-            DebugOverlay(onDismiss = { showDebugOverlay = false })
+            DebugOverlay(onDismiss = { shell.showDebugOverlay = false })
         }
         // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
     }
 
-    if (showForm && !appLocked) {
+    if (shell.showForm && !appLocked) {
         MediaFormDialog(
-            initial = editingId?.let { id -> vm.items.find { it.id == id } },
+            initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
             existing = vm.items,
-            onDismiss = { showForm = false },
+            onDismiss = { shell.showForm = false },
             onSave = {
                 vm.upsert(it)
-                showForm = false
+                shell.showForm = false
             }
         )
     }
 
-    detailId?.let { id ->
+    shell.detailId?.let { id ->
         val item = vm.items.find { it.id == id }
         if (item != null && !appLocked) {
             DetailDialog(
                 item = item,
-                onDismiss = { detailId = null },
+                onDismiss = { shell.detailId = null },
                 onEdit = {
-                    detailId = null
-                    editingId = item.id
-                    showForm = true
+                    shell.detailId = null
+                    shell.editingId = item.id
+                    shell.showForm = true
                 },
                 onDelete = {
-                    detailId = null
+                    shell.detailId = null
                     vm.delete(item.id)
                 },
                 onToggleReminder = { vm.toggleReminder(item.id) },
@@ -973,45 +921,45 @@ fun SerieeApp(
         }
     }
 
-    if (showNotifications && !appLocked) {
+    if (shell.showNotifications && !appLocked) {
         NotificationCentreDialog(
             items = vm.items,
-            onDismiss = { showNotifications = false },
+            onDismiss = { shell.showNotifications = false },
             onOpen = { id ->
-                showNotifications = false
-                detailId = id
+                shell.showNotifications = false
+                shell.detailId = id
             }
         )
     }
 
-    if (showBackupRestore && !appLocked) {
+    if (shell.showBackupRestore && !appLocked) {
         BackupRestoreDialog(
             vm = vm,
-            onDismiss = { showBackupRestore = false }
+            onDismiss = { shell.showBackupRestore = false }
         )
     }
 
-    if (showLibraryRecovery && !appLocked) {
+    if (shell.showLibraryRecovery && !appLocked) {
         LibraryRecoveryDialog(
             vm = vm,
-            onDismiss = { showLibraryRecovery = false },
+            onDismiss = { shell.showLibraryRecovery = false },
             onExport = { corruptExportLauncher.launch("seriee-damaged-library.json") }
         )
     }
 
-    if (showApiKeys && !appLocked) {
+    if (shell.showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
-            onDismiss = { showApiKeys = false }
+            onDismiss = { shell.showApiKeys = false }
         )
     }
 
-    if (showImport && !appLocked) {
+    if (shell.showImport && !appLocked) {
         ImportSheet(
             vm = vm,
-            onDismiss = { showImport = false },
+            onDismiss = { shell.showImport = false },
             onViewLibrary = {
-                showImport = false
+                shell.showImport = false
                 goToTab(1)
             }
         )
@@ -1024,18 +972,18 @@ fun SerieeApp(
         )
     }
 
-    if (showThemeStudio && !appLocked) {
+    if (shell.showThemeStudio && !appLocked) {
         ThemeStudioDialog(
             vm = vm,
             artworkPoster = vm.items.firstOrNull { !it.poster.isNullOrBlank() }?.poster,
-            onDismiss = { showThemeStudio = false }
+            onDismiss = { shell.showThemeStudio = false }
         )
     }
 
-    if (showAbout && !appLocked) {
+    if (shell.showAbout && !appLocked) {
         AboutDialog(
             versionName = vm.currentVersionName,
-            onDismiss = { showAbout = false }
+            onDismiss = { shell.showAbout = false }
         )
     }
 
@@ -1050,7 +998,7 @@ fun SerieeApp(
                 onDismiss = { AppLogger.dismissPendingCrash() },
                 onOpenOverlay = {
                     AppLogger.dismissPendingCrash()
-                    showDebugOverlay = true
+                    shell.showDebugOverlay = true
                 },
                 onResetTheme = { vm.resetThemeToDefault() },
                 onExportBackup = {

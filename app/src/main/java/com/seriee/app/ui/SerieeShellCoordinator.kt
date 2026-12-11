@@ -1,0 +1,131 @@
+package com.seriee.app.ui
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * Shell state for [SerieeApp] extracted from the composable (tech-stack
+ * Task 4): selected tab, dialog hosting flags, scroll-chrome state, and
+ * pager navigation. The saveable group (tab + dialog flags) round-trips
+ * through a Saver exactly as the former `rememberSaveable` delegates did;
+ * transient chrome state resets on process death just as `remember` did.
+ * Effects (pager settle sync, haptics, deep links, lock clearing) stay in
+ * the composable and read/write these fields.
+ */
+internal class SerieeShellCoordinator(
+    val pagerState: PagerState,
+    private val scope: CoroutineScope,
+    private val exceptionHandler: CoroutineExceptionHandler,
+    initialTab: Int,
+) {
+    var tab by mutableIntStateOf(initialTab)
+    var showForm by mutableStateOf(false)
+    var editingId by mutableStateOf<String?>(null)
+    var detailId by mutableStateOf<String?>(null)
+    var showBackupRestore by mutableStateOf(false)
+    var showApiKeys by mutableStateOf(false)
+    var showAbout by mutableStateOf(false)
+    var showThemeStudio by mutableStateOf(false)
+    var showImport by mutableStateOf(false)
+    var showNotifications by mutableStateOf(false)
+    var showLibraryRecovery by mutableStateOf(false)
+    var showDebugOverlay by mutableStateOf(false)
+
+    var fabVisible by mutableStateOf(true)
+    var topBarVisible by mutableStateOf(true)
+    var chromeScrolling by mutableStateOf(false)
+    val scrollPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    var comingSoonTick by mutableIntStateOf(0)
+    var pagerPrefetch by mutableIntStateOf(1)
+    var tapTargetPage by mutableStateOf<Int?>(null)
+    val lastTickPage = mutableIntStateOf(initialTab)
+    var bannerHeightPx by mutableIntStateOf(0)
+
+    fun goToTab(index: Int, reduceMotion: Boolean) {
+        tab = index
+        tapTargetPage = index
+        fabVisible = true
+        topBarVisible = true
+        scope.launch(exceptionHandler) {
+            if (reduceMotion) {
+                // Reduce motion: land on the tab instantly, no teleport
+                // or spring.
+                pagerState.scrollToPage(index)
+                return@launch
+            }
+            // Seriee.2 tab motion: teleport beside far targets so heavy
+            // intermediate pages are never scrolled through, then spring
+            // the last step (and adjacent taps) with the old app's spring
+            // (damping 0.85, StiffnessMediumLow) — the recipe that made
+            // the 2-tab version feel lag-free.
+            val from = pagerState.currentPage
+            if (abs(index - from) > 1) {
+                pagerState.scrollToPage(if (index > from) index - 1 else index + 1)
+            }
+            pagerState.animateScrollToPage(
+                page = index,
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    companion object {
+        /**
+         * Builds the Saver for the saveable group. The pager/scope/handler
+         * are composition-owned, so the saver captures them at creation.
+         * Null ids encode as "" (real ids are UUIDs, never empty) to keep
+         * every saved element non-null.
+         */
+        fun saver(
+            pagerState: PagerState,
+            scope: CoroutineScope,
+            exceptionHandler: CoroutineExceptionHandler,
+        ): Saver<SerieeShellCoordinator, List<Any>> = Saver(
+            save = { shell ->
+                listOf(
+                    shell.tab,
+                    shell.showForm,
+                    shell.editingId.orEmpty(),
+                    shell.detailId.orEmpty(),
+                    shell.showBackupRestore,
+                    shell.showApiKeys,
+                    shell.showAbout,
+                    shell.showThemeStudio,
+                    shell.showImport,
+                    shell.showNotifications,
+                    shell.showLibraryRecovery,
+                    shell.showDebugOverlay,
+                )
+            },
+            restore = { saved ->
+                SerieeShellCoordinator(pagerState, scope, exceptionHandler, saved[0] as Int).apply {
+                    showForm = saved[1] as Boolean
+                    editingId = (saved[2] as String).ifEmpty { null }
+                    detailId = (saved[3] as String).ifEmpty { null }
+                    showBackupRestore = saved[4] as Boolean
+                    showApiKeys = saved[5] as Boolean
+                    showAbout = saved[6] as Boolean
+                    showThemeStudio = saved[7] as Boolean
+                    showImport = saved[8] as Boolean
+                    showNotifications = saved[9] as Boolean
+                    showLibraryRecovery = saved[10] as Boolean
+                    showDebugOverlay = saved[11] as Boolean
+                }
+            },
+        )
+    }
+}
