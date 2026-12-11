@@ -482,6 +482,15 @@ dialog is generated from the `changelog_*` strings in
   notification-centre titles ellipsize instead of clipping or wrapping
   without bound; and the detail description More/Less toggle is a proper
   button with a full-size touch target.
+- **Rotation no longer resets scroll positions and drafts**: Library
+  (grid and list), Insights, Calendar and the full watch-history list
+  keep their scroll position across rotation, tab switches and
+  grid/list toggles; the detail sheet keeps its selected season, an
+  open episode rating/note editor with its draft, the share-comment
+  draft and a half-typed new-list name; the backup sheet keeps its
+  Merge/Replace choice and the API-key sheet keeps unsaved input.
+  The episode editor and new-list dialogs also follow the active
+  theme's surface colours like the other detail dialogs.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

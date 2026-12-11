@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +57,8 @@ fun CalendarScreen(
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
     LazyColumn(
+        // Saveable holder: scroll survives rotation/pager disposal (#187).
+        state = rememberLazyListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(4.dp)

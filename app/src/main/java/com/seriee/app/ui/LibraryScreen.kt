@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -197,6 +199,12 @@ fun LibraryScreen(
     var yearMax by rememberSaveable { mutableFloatStateOf(0f) }
     // Vetro P3c: title whose rating is being edited in place from its card.
     var ratingEditItem by remember { mutableStateOf<MediaItem?>(null) }
+    // Scroll positions hoisted above the view-mode AnimatedContent so
+    // grid<->list switches and filter-to-empty-and-back keep them; the
+    // rememberLazy*State holders are saveable, so rotation, process
+    // death and pager disposal restore them too (issue #187).
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
 
     val yearDataBounds = remember(list) {
         val years = list.mapNotNull { it.releaseDate?.let { ts -> releaseYearOf(ts) } }
@@ -682,6 +690,7 @@ fun LibraryScreen(
                     }
                 }
                 1 -> LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 120.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
@@ -705,6 +714,7 @@ fun LibraryScreen(
                     }
                 }
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

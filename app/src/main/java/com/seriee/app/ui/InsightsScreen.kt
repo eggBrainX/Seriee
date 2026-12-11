@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Star
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,13 +85,21 @@ fun InsightsScreen(
     val insights = remember(list, history, watchDays) {
         InsightsCalculator.calculate(list, history, watchDays)
     }
-    var confirmClear by remember { mutableStateOf(false) }
-    var showAllHistory by remember { mutableStateOf(false) }
+    // Saveable so rotation/process death keep the full-history view (and
+    // a pending clear confirmation) instead of dropping back to the
+    // Insights list (issue #187).
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    // Hoisted above the history/list switch: both scroll positions
+    // survive toggling, rotation and pager disposal (issue #187).
+    val insightsListState = rememberLazyListState()
+    val historyListState = rememberLazyListState()
 
     BackHandler(enabled = showAllHistory) { showAllHistory = false }
 
     if (showAllHistory) {
         WatchHistoryView(
+            listState = historyListState,
             history = history,
             items = list,
             padding = padding,
@@ -99,6 +109,7 @@ fun InsightsScreen(
         )
     } else {
     LazyColumn(
+        state = insightsListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
