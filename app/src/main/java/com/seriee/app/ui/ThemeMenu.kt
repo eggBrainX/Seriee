@@ -241,7 +241,16 @@ fun SerieeThemeMenu(
 
     DropdownMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            // Accessibility/keyboard slider adjustment may change the value
+            // without ever firing onValueChangeFinished; committing a
+            // differing preview on dismiss keeps that path from silently
+            // discarding the change.
+            if (previewPercent != vm.uiScalePercent) {
+                vm.setUiScalePercent(previewPercent)
+            }
+            onDismiss()
+        },
         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(24.dp),
         containerColor = p.popupContainerColor(),
         tonalElevation = 0.dp,
@@ -846,7 +855,8 @@ private fun ThemePage(
                                     mode = vm.themeMode,
                                     style = style,
                                     systemDark = systemDark,
-                                    custom = custom
+                                    custom = custom,
+                                    reduceTransparency = vm.reduceTransparency
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -1218,7 +1228,9 @@ private fun FabPreviewCell(
     )
     Box(
         Modifier
-            .size(52.dp)
+            // 48dp: six cells must fit the 336dp popup minus row padding
+            // (304dp); at 52dp they totalled 312dp and the last cell squeezed.
+            .size(48.dp)
             .semantics(mergeDescendants = true) { contentDescription = styleLabel }
             .selectable(
                 selected = selected,
@@ -1449,12 +1461,18 @@ internal fun SwitchRow(
     }
 }
 
+/** Preview shapes are built explicitly so a swatch shows its own style's
+ * corners, not the active Metro-square / Cyber-chamfer shim. */
+private fun PreviewShape(radius: androidx.compose.ui.unit.Dp) =
+    androidx.compose.foundation.shape.RoundedCornerShape(radius)
+
 @Composable
 private fun ThemeSwatch(
     mode: AppThemeMode,
     style: AppThemeStyle,
     systemDark: Boolean,
-    custom: CustomThemeColors
+    custom: CustomThemeColors,
+    reduceTransparency: Boolean = false
 ) {
     val dark = when (mode) {
         AppThemeMode.System -> systemDark
@@ -1462,7 +1480,9 @@ private fun ThemeSwatch(
         AppThemeMode.Dark -> true
     }
     val dynamicScheme = rememberMaterialYouScheme(style == AppThemeStyle.MaterialYou, dark)
-    val palette = previewPalette(mode, style, systemDark, custom, dynamicScheme)
+    val palette = previewPalette(
+        mode, style, systemDark, custom, dynamicScheme, reduceTransparency
+    )
     if (style == AppThemeStyle.NeoBrutalism) {
         Box(
             modifier = Modifier
@@ -1481,36 +1501,38 @@ private fun ThemeSwatch(
                     .align(Alignment.BottomEnd)
                     .padding(3.dp)
                     .size(11.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(PreviewShape(3.dp))
                     .background(NeoBrutalistColors.Yellow)
-                    .border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(3.dp))
+                    .border(1.5.dp, NeoBrutalistColors.Black, PreviewShape(3.dp))
             )
         }
         return
     }
     if (style == AppThemeStyle.Cyber) {
-        // A void tile with a chamfered neon edge, an accent rail and a duotone corner chip.
+        // A chamfered tile with an accent rail and a duotone corner chip,
+        // coloured from the preview palette so Light mode shows the pale
+        // blueprint variant (paper + ink accent), not the dark void.
         val tile = CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp)
         Box(
             modifier = Modifier
                 .size(32.dp)
                 .clip(tile)
-                .background(CyberColors.Void)
-                .border(1.dp, CyberColors.accent.copy(alpha = 0.9f), tile)
+                .background(palette.bg)
+                .border(1.dp, palette.accent.copy(alpha = 0.9f), tile)
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 7.dp, top = 6.dp)
                     .size(width = 12.dp, height = 2.dp)
-                    .background(CyberColors.accent)
+                    .background(palette.accent)
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 4.dp, bottom = 4.dp)
                     .size(7.dp)
-                    .background(CyberColors.pair)
+                    .background(cyberPair(palette))
             )
         }
         return
@@ -1590,15 +1612,19 @@ private fun ThemeSwatch(
     val brush = when {
         mode == AppThemeMode.System -> Brush.linearGradient(
             listOf(
-                previewPalette(AppThemeMode.Light, style, false, custom, dynamicScheme).bg,
-                previewPalette(AppThemeMode.Dark, style, true, custom, dynamicScheme).bg
+                previewPalette(
+                    AppThemeMode.Light, style, false, custom, dynamicScheme, reduceTransparency
+                ).bg,
+                previewPalette(
+                    AppThemeMode.Dark, style, true, custom, dynamicScheme, reduceTransparency
+                ).bg
             )
         )
         palette.gradient != null -> Brush.linearGradient(palette.gradient)
         else -> Brush.linearGradient(listOf(palette.bg, palette.card))
     }
     val outline = if (palette.isLight) palette.text.copy(alpha = 0.28f) else palette.border
-    val swatchShape = RoundedCornerShape(9.dp)
+    val swatchShape = PreviewShape(9.dp)
     Box(
         modifier = Modifier
             .size(32.dp)
@@ -1628,13 +1654,13 @@ private fun ThemeSwatch(
             Box(
                 Modifier
                     .size(width = 13.dp, height = 3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(PreviewShape(2.dp))
                     .background(palette.text.copy(alpha = 0.30f))
             )
             Box(
                 Modifier
                     .size(width = 9.dp, height = 3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(PreviewShape(2.dp))
                     .background(palette.text.copy(alpha = 0.30f))
             )
         }
@@ -1643,9 +1669,12 @@ private fun ThemeSwatch(
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)
                 .size(9.dp)
-                .clip(CircleShape)
+                .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(palette.accent)
-                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .border(
+                    1.dp, Color.White.copy(alpha = 0.35f),
+                    androidx.compose.foundation.shape.CircleShape
+                )
         )
     }
 }
@@ -1721,7 +1750,9 @@ internal fun HexColorField(
                     text = clean
                     if (clean.length == 6) {
                         clean.toLongOrNull(16)?.let { value ->
-                            onColorChange(Color(0xFF000000L or value))
+                            // Keep the token's alpha: hex edits the hue, not
+                            // the translucency of card/border surfaces.
+                            onColorChange(Color(0xFF000000L or value).copy(alpha = color.alpha))
                         }
                     }
                 },

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -101,13 +102,17 @@ data class LensStyle(
 }
 
 /**
- * Real SDF lens glass. [fallback] runs when the lens cannot be used
- * (API < 33, backdrop not laid out yet, or a non-rounded Outline.Generic shape).
+ * Real SDF lens glass. [fallback] runs when the lens cannot be used at all
+ * (API < 33). When the lens is available but cannot sample right now —
+ * backdrop not laid out yet, or a non-rounded Outline.Generic shape the SDF
+ * cannot describe — [fallbackSurface] is painted in the draw phase instead,
+ * so the surface never renders transparent.
  */
 fun Modifier.liquidLens(
     backdrop: LensBackdrop,
     shape: Shape,
     style: LensStyle = LensStyle.Card,
+    fallbackSurface: Color = Color.Unspecified,
     fallback: Modifier.() -> Modifier = { this }
 ): Modifier {
     if (!LensSupported) return fallback()
@@ -115,17 +120,26 @@ fun Modifier.liquidLens(
         val density = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current
         val lensLayer = rememberGraphicsLayer()
-        var glassPos by remember { mutableStateOf(Offset.Zero) }
+        var glassCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val runtime = remember { LensRuntime() }
 
         this
-            .onGloballyPositioned { glassPos = it.positionInRoot() }
+            .onGloballyPositioned { glassCoords = it }
             .drawWithContent {
-                val radii = shape.createOutline(size, layoutDirection, this).cornerRadii(size)
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val radii = outline.cornerRadii(size)
                 val bSize = backdrop.size
                 if (radii == null || bSize == IntSize.Zero || size.width <= 0f || size.height <= 0f) {
+                    if (fallbackSurface != Color.Unspecified) {
+                        drawFallbackSurface(outline, fallbackSurface)
+                    }
                     drawContent(); return@drawWithContent
                 }
+                // Resolve the position in the draw phase so ancestor
+                // graphics-layer transforms (press scale, entrance rise)
+                // are reflected whenever this node redraws, instead of the
+                // stale layout position captured at placement time.
+                val glassPos = glassCoords?.localToRoot(Offset.Zero) ?: Offset.Zero
 
                 val w = size.width
                 val h = size.height
@@ -167,6 +181,27 @@ fun Modifier.liquidLens(
 
                 drawContent()
             }
+    }
+}
+
+/** Paints [color] clipped to [outline] — the translucent surface the lens
+ * replaces, used when sampling is impossible this frame. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFallbackSurface(
+    outline: Outline,
+    color: Color
+) {
+    when (outline) {
+        is Outline.Rectangle -> drawRect(color)
+        is Outline.Rounded -> {
+            val r = outline.roundRect
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(r.left, r.top),
+                size = androidx.compose.ui.geometry.Size(r.width, r.height),
+                cornerRadius = r.topLeftCornerRadius
+            )
+        }
+        is Outline.Generic -> drawPath(outline.path, color)
     }
 }
 

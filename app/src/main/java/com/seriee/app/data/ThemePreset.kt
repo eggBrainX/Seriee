@@ -27,7 +27,15 @@ data class CustomThemeExtras(
     /** Opacity of cards and surfaces while an image is the background. */
     val surfaceOpacity: Float = 0.72f
 ) {
-    val hasImage: Boolean get() = imageEnabled && !imagePath.isNullOrBlank()
+    /**
+     * True only when the backdrop file is actually there. Prefs can outlive
+     * the file (device transfer, prefs-only restore, manual deletion); a
+     * dead path must not keep surfaces translucent over a picture that
+     * never renders.
+     */
+    val hasImage: Boolean
+        get() = imageEnabled && !imagePath.isNullOrBlank() &&
+            java.io.File(imagePath).isFile
 
     /**
      * This extras copy as a backup restore may keep it. [imagePath] names a

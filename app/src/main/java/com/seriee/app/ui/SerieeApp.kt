@@ -584,7 +584,13 @@ fun SerieeApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier)
+                            .then(
+                                if (p.isMetro) {
+                                    Modifier.metroTurnstile(
+                                        pagerState, page, LocalLayoutDirection.current
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         when (page) {
                             0 -> ProgressScreen(

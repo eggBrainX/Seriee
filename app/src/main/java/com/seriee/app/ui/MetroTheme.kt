@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -397,13 +398,20 @@ internal fun Modifier.metroTilt(interactionSource: MutableInteractionSource): Mo
  * enters or leaves, the signature Metro navigation motion.
  */
 @Composable
-fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier {
+fun Modifier.metroTurnstile(
+    pagerState: PagerState,
+    page: Int,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr
+): Modifier {
     // Reduce Motion (#183): pages sit flat, no turnstile swing.
     if (LocalReduceMotion.current) return this
     return graphicsLayer {
-        // 0 for the settled page, -1/+1 for the neighbours.
+        // 0 for the settled page, -1/+1 for the neighbours. In RTL the
+        // pager lays pages right-to-left, so the hinge edge and swing
+        // direction mirror: negate the offset before deriving both.
         val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-        val clamped = offset.coerceIn(-1f, 1f)
+        val directed = if (layoutDirection == LayoutDirection.Rtl) -offset else offset
+        val clamped = directed.coerceIn(-1f, 1f)
         transformOrigin = TransformOrigin(if (clamped > 0f) 1f else 0f, 0.5f)
         // Keep the turnstile subtle: heavy rotation + alpha on full-screen
         // layers competes with pager scrolling and drops frames.

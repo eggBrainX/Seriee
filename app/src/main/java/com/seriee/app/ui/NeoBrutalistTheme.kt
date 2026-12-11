@@ -51,6 +51,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -347,12 +349,15 @@ fun Modifier.neoBrutalist(
     return this
         .padding(end = shadowOffset, bottom = shadowOffset)
         .drawBehind {
+            // Shadow falls toward the end edge, matching the reserved
+            // padding(end) space in both layout directions.
             val offsetPx = shadowOffset.toPx()
             val radiusPx = cornerRadius.toPx()
             if (offsetPx > 0f) {
+                val dx = if (layoutDirection == LayoutDirection.Rtl) -offsetPx else offsetPx
                 drawRoundRect(
                     color = shadowColor,
-                    topLeft = Offset(offsetPx, offsetPx),
+                    topLeft = Offset(dx, offsetPx),
                     size = size,
                     cornerRadius = CornerRadius(radiusPx, radiusPx)
                 )
@@ -398,13 +403,16 @@ fun NeoBrutalistBox(
         label = "neoPressProgress"
     )
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
+    // Press travel and shadow fall toward the end edge (left in RTL),
+    // matching the reserved padding(end) space.
+    val endSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
 
     Box(
         modifier = modifier
             .padding(end = shadowOffset, bottom = shadowOffset)
             .graphicsLayer {
                 val shiftPx = shadowOffset.toPx() * pressProgress
-                translationX = shiftPx
+                translationX = shiftPx * endSign
                 translationY = shiftPx
             }
             .drawBehind {
@@ -413,7 +421,7 @@ fun NeoBrutalistBox(
                 if (remainingPx > 0.25f) {
                     drawRoundRect(
                         color = shadowColor,
-                        topLeft = Offset(remainingPx, remainingPx),
+                        topLeft = Offset(remainingPx * endSign, remainingPx),
                         size = size,
                         cornerRadius = CornerRadius(radiusPx, radiusPx)
                     )
@@ -616,9 +624,10 @@ fun NeoBrutalistProgressBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
+                        val dx = if (layoutDirection == LayoutDirection.Rtl) -shadowPx else shadowPx
                         drawRoundRect(
                             color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
+                            topLeft = Offset(dx, shadowPx),
                             size = size,
                             cornerRadius = CornerRadius(radiusPx, radiusPx)
                         )
@@ -627,15 +636,20 @@ fun NeoBrutalistProgressBar(
                 .clip(shape)
                 .background(resolvedTrack)
                 .drawBehind {
+                    // Fill grows from the start edge (right in RTL).
+                    val rtl = layoutDirection == LayoutDirection.Rtl
                     val fillWidth = (size.width * animatedFraction).coerceIn(0f, size.width)
                     if (fillWidth > 0f) {
+                        val fillX = if (rtl) size.width - fillWidth else 0f
                         drawRect(
                             color = resolvedFill,
+                            topLeft = Offset(fillX, 0f),
                             size = Size(fillWidth, size.height)
                         )
                         if (showLeadingDivider && animatedFraction > 0.02f && animatedFraction < 0.99f) {
                             val dividerW = borderWidth.toPx()
-                            val dividerX = (fillWidth - dividerW / 2f)
+                            val edgeX = if (rtl) fillX else fillWidth
+                            val dividerX = (edgeX - dividerW / 2f)
                                 .coerceIn(0f, (size.width - dividerW).coerceAtLeast(0f))
                             drawRect(
                                 color = resolvedBorder,
@@ -727,9 +741,10 @@ private fun NeoIndeterminateBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
+                        val dx = if (layoutDirection == LayoutDirection.Rtl) -shadowPx else shadowPx
                         drawRoundRect(
                             color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
+                            topLeft = Offset(dx, shadowPx),
                             size = size,
                             cornerRadius = CornerRadius(radiusPx, radiusPx)
                         )
@@ -739,7 +754,11 @@ private fun NeoIndeterminateBar(
                 .background(resolvedTrack)
                 .drawBehind {
                     val blockWidth = size.width * 0.34f
-                    val startX = (size.width - blockWidth) * travel
+                    // Sweep travels start-to-end (right-to-left in RTL).
+                    val travelX = (size.width - blockWidth) * travel
+                    val startX = if (layoutDirection == LayoutDirection.Rtl) {
+                        size.width - blockWidth - travelX
+                    } else travelX
                     val dividerW = borderWidth.toPx()
                     drawRect(
                         color = resolvedFill,

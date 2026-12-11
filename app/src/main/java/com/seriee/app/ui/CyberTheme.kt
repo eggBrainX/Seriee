@@ -51,6 +51,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -432,10 +433,20 @@ internal fun Modifier.cyberPanel(
                 val len = 9.dp.toPx()
                 val sw = 2.dp.toPx()
                 val inset = sw / 2f
-                drawLine(neon, Offset(size.width - len, inset), Offset(size.width, inset), sw)
-                drawLine(neon, Offset(size.width - inset, 0f), Offset(size.width - inset, len), sw)
-                drawLine(neon, Offset(0f, size.height - inset), Offset(len, size.height - inset), sw)
-                drawLine(neon, Offset(inset, size.height - len), Offset(inset, size.height), sw)
+                // The chamfer cuts topStart/bottomEnd, which swap physical
+                // sides in RTL; ticks belong on the two square corners
+                // (topEnd + bottomStart), wherever they physically are.
+                if (layoutDirection == LayoutDirection.Rtl) {
+                    drawLine(neon, Offset(0f, inset), Offset(len, inset), sw)
+                    drawLine(neon, Offset(inset, 0f), Offset(inset, len), sw)
+                    drawLine(neon, Offset(size.width - len, size.height - inset), Offset(size.width, size.height - inset), sw)
+                    drawLine(neon, Offset(size.width - inset, size.height - len), Offset(size.width - inset, size.height), sw)
+                } else {
+                    drawLine(neon, Offset(size.width - len, inset), Offset(size.width, inset), sw)
+                    drawLine(neon, Offset(size.width - inset, 0f), Offset(size.width - inset, len), sw)
+                    drawLine(neon, Offset(0f, size.height - inset), Offset(len, size.height - inset), sw)
+                    drawLine(neon, Offset(inset, size.height - len), Offset(inset, size.height), sw)
+                }
             }
         }
 }
@@ -646,10 +657,19 @@ internal fun CyberProgressBar(
             .clip(RectangleShape)
             .background(trackColor)
             .drawBehind {
+                // Fill grows from the start edge (right in RTL); the head
+                // sits on the leading edge and the gradient runs with it.
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 val w = size.width * animated
                 if (w > 0f) {
+                    val fillX = if (rtl) size.width - w else 0f
                     drawRect(
-                        brush = Brush.horizontalGradient(fillColors),
+                        brush = Brush.horizontalGradient(
+                            if (rtl) fillColors.reversed() else fillColors,
+                            startX = fillX,
+                            endX = fillX + w
+                        ),
+                        topLeft = Offset(fillX, 0f),
                         size = Size(w, size.height)
                     )
                     // Cell gaps, painted in the track colour over the fill.
@@ -657,20 +677,24 @@ internal fun CyberProgressBar(
                     val gap = 1.5.dp.toPx()
                     var x = seg
                     while (x < w) {
-                        drawRect(trackColor, Offset(x - gap, 0f), Size(gap, size.height))
+                        val gapX = if (rtl) size.width - x else x - gap
+                        drawRect(trackColor, Offset(gapX, 0f), Size(gap, size.height))
                         x += seg
                     }
                     // Bright head with a short bloom behind it.
+                    val headX = if (rtl) fillX else (w - 2.dp.toPx()).coerceAtLeast(0f)
                     if (glow) {
+                        val bloomW = 7.dp.toPx().coerceAtMost(w)
+                        val bloomX = if (rtl) fillX else (w - 7.dp.toPx()).coerceAtLeast(0f)
                         drawRect(
                             fillColors.last().copy(alpha = 0.30f),
-                            Offset((w - 7.dp.toPx()).coerceAtLeast(0f), 0f),
-                            Size(7.dp.toPx().coerceAtMost(w), size.height)
+                            Offset(bloomX, 0f),
+                            Size(bloomW, size.height)
                         )
                     }
                     drawRect(
                         Color.White.copy(alpha = 0.92f),
-                        Offset((w - 2.dp.toPx()).coerceAtLeast(0f), 0f),
+                        Offset(headX, 0f),
                         Size(2.dp.toPx().coerceAtMost(w), size.height)
                     )
                 }
@@ -721,6 +745,7 @@ private fun CyberIndeterminateProgressBarStatic(
                 val gap = 1.5.dp.toPx()
                 val cellW = size.width / cells
                 val head = cells / 2
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 for (i in 0 until cells) {
                     val behind = (head - i).toFloat()
                     val lit = when {
@@ -728,9 +753,11 @@ private fun CyberIndeterminateProgressBarStatic(
                         behind <= 4f -> 1f - (behind / 4f) * 0.78f
                         else -> 0.22f
                     }
+                    // Cell 0 is the start edge (right in RTL).
+                    val cell = if (rtl) cells - 1 - i else i
                     drawRect(
                         color = resolvedFill.copy(alpha = lit),
-                        topLeft = Offset(i * cellW + gap / 2f, 0f),
+                        topLeft = Offset(cell * cellW + gap / 2f, 0f),
                         size = Size((cellW - gap).coerceAtLeast(0f), size.height)
                     )
                 }
@@ -769,6 +796,7 @@ private fun CyberIndeterminateProgressBarAnimated(
             .drawBehind {
                 val gap = 1.5.dp.toPx()
                 val cellW = size.width / cells
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 for (i in 0 until cells) {
                     // Distance behind the sweep head: 0 at the head, growing along the trail.
                     val behind = sweep - i
@@ -777,16 +805,18 @@ private fun CyberIndeterminateProgressBarAnimated(
                         behind <= 4f -> 1f - (behind / 4f) * 0.78f
                         else -> 0.22f
                     }
+                    // Sweep travels start-to-end (right-to-left in RTL).
+                    val cell = if (rtl) cells - 1 - i else i
                     drawRect(
                         color = resolvedFill.copy(alpha = lit),
-                        topLeft = Offset(i * cellW + gap / 2f, 0f),
+                        topLeft = Offset(cell * cellW + gap / 2f, 0f),
                         size = Size((cellW - gap).coerceAtLeast(0f), size.height)
                     )
                     // Bright core on the head cell, like CyberProgressBar's leading edge.
                     if (glow && behind >= 0f && behind < 1f) {
                         drawRect(
                             color = Color.White.copy(alpha = 0.55f * (1f - behind)),
-                            topLeft = Offset(i * cellW + gap / 2f, 0f),
+                            topLeft = Offset(cell * cellW + gap / 2f, 0f),
                             size = Size((cellW - gap).coerceAtLeast(0f), size.height)
                         )
                     }
