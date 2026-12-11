@@ -20,6 +20,7 @@ class SerieeRepositoryMalformedSeasonTest {
     @Before
     fun clearPrefs() {
         prefs.edit().clear().commit()
+        SettingsStore.get(context).prefs.edit().clear().commit()
     }
 
     private fun writeStored(raw: String) {
@@ -78,7 +79,7 @@ class SerieeRepositoryMalformedSeasonTest {
 
         assertEquals(listOf("healthy"), items.map { it.id })
         assertEquals(1, repo.loadIssue()?.skippedEntries)
-        assertEquals(raw, prefs.getString("seriee_data_corrupt_backup", null))
+        assertEquals(raw, SettingsStore.get(context).prefs.getString("seriee_data_corrupt_backup", null))
         assertNotNull(repo.quarantinedData())
     }
 
@@ -170,6 +171,6 @@ class SerieeRepositoryMalformedSeasonTest {
 
         assertEquals(listOf("First", "Other"), items.map { it.title })
         assertEquals(1, repo.loadIssue()?.skippedEntries)
-        assertEquals(raw, prefs.getString("seriee_data_corrupt_backup", null))
+        assertEquals(raw, SettingsStore.get(context).prefs.getString("seriee_data_corrupt_backup", null))
     }
 }

@@ -59,7 +59,7 @@ The app has five tabs: **Progress · Library · Insights · Calendar · Discover
 | UI | Jetpack Compose + Material 3 (BOM `2024.09.00`), Lottie `6.7.1` |
 | Architecture | Single-Activity, `AndroidViewModel` + unidirectional state (`lifecycle-viewmodel-compose` `2.8.6`) |
 | Images | [Coil](https://coil-kt.github.io/coil/) `2.7.0` (HTTPS-only, known-host poster policy) |
-| Storage | Room `2.8.5` via KSP (library + watch history, `seriee.db`); `SharedPreferences` (settings); EncryptedSharedPreferences (secrets) |
+| Storage | Room `2.8.5` via KSP (library + watch history, `seriee.db`); DataStore Preferences (settings; secrets AES-GCM encrypted in a separate DataStore file) |
 | Auth | AndroidX Biometric `1.4.0` (optional app lock) |
 | Networking | `HttpURLConnection` + `org.json`, size/depth-bounded parsing |
 | Performance | Baseline Profile (`:macrobenchmark` module, profile installer `1.4.1`) |
@@ -137,7 +137,7 @@ Maintainer guides: [Releasing](docs/RELEASING.md) · [Git workflow](docs/GIT-WOR
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and scope.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — libraries, data sources, and attribution.
 
-Cleartext HTTP is disabled app-wide (`res/xml/network_security_config.xml`); posters load HTTPS-only and only auto-fetch from known metadata CDNs (AniList, TMDB, TVmaze, MyAnimeList, OMDb/IMDb) or hosts you explicitly entered. Picked posters have EXIF metadata stripped at import. TMDB/OMDb keys and the AniList token live in an EncryptedSharedPreferences store (Keystore-wrapped), excluded from cloud backup and device transfer; imported episode-file URIs and AniList linkage from backups are distrusted until re-confirmed in-app. The exported components are the launcher activity and the widget providers (for `APPWIDGET_UPDATE` only) — reminder, boot, and widget-action receivers are not exported and use immutable `PendingIntent`s, while AndroidX's `ProfileInstallReceiver` is protected by the system-only `DUMP` permission. Release keystores are git-ignored and supplied to CI through encrypted secrets; release builds are minified with R8 and published with SHA-256 checksums and the signing certificate.
+Cleartext HTTP is disabled app-wide (`res/xml/network_security_config.xml`); posters load HTTPS-only and only auto-fetch from known metadata CDNs (AniList, TMDB, TVmaze, MyAnimeList, OMDb/IMDb) or hosts you explicitly entered. Picked posters have EXIF metadata stripped at import. TMDB/OMDb keys and the AniList token live in a separate DataStore file, AES-GCM-encrypted with a Keystore-held key (with a warned plaintext fallback if the Keystore is unavailable), excluded from cloud backup and device transfer; imported episode-file URIs and AniList linkage from backups are distrusted until re-confirmed in-app. The exported components are the launcher activity and the widget providers (for `APPWIDGET_UPDATE` only) — reminder, boot, and widget-action receivers are not exported and use immutable `PendingIntent`s, while AndroidX's `ProfileInstallReceiver` is protected by the system-only `DUMP` permission. Release keystores are git-ignored and supplied to CI through encrypted secrets; release builds are minified with R8 and published with SHA-256 checksums and the signing certificate.
 
 ---
 

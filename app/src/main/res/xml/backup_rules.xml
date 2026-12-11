@@ -7,6 +7,9 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="seriee_secrets.xml" />
+    <!-- Secrets now live in a DataStore file (AES-GCM ciphertext, or plaintext
+         in the recorded fallback): same never-back-up rule as the legacy file. -->
+    <exclude domain="file" path="datastore/secrets.preferences_pb" />
     <!-- Debug/crash logs stay on-device: the prefs copy and any shareable
          log/bug-report files left under filesDir/logs by older versions. -->
     <exclude domain="sharedpref" path="seriee_debug_logs.xml" />

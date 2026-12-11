@@ -165,7 +165,7 @@ class ThemeCodeResetSchemeTest {
     fun `appearance reset clears the complete appearance key set and image file`() {
         val app: Application = ApplicationProvider.getApplicationContext()
         val repo = SerieeRepository(app)
-        val prefs = app.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+        val prefs = com.seriee.app.data.SettingsStore.get(app).prefs
 
         repo.saveTheme(AppThemeMode.Dark, AppThemeStyle.Custom)
         prefs.edit().putString("seriee_theme", "Glass").apply()

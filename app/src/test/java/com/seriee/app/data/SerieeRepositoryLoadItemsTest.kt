@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,6 +32,15 @@ class SerieeRepositoryLoadItemsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val prefs = context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
 
+    @Before
+    fun clearPrefs() {
+        // Settings now live behind the SettingsStore facade (DataStore),
+        // which Robolectric does not reset between methods like the
+        // framework prefs shadow — clear both seams.
+        prefs.edit().clear().commit()
+        SettingsStore.get(context).prefs.edit().clear().commit()
+    }
+
     private fun item(id: String) = MediaItem(
         id = id, title = "T$id", type = MediaType.Series,
         status = WatchStatus.Watching, poster = "", currentEp = 1, totalEp = 20,
@@ -45,7 +55,8 @@ class SerieeRepositoryLoadItemsTest {
         .put("currentEp", 1)
         .put("totalEp", 20)
 
-    private fun quarantined(): String? = prefs.getString("seriee_data_corrupt_backup", null)
+    private fun quarantined(): String? =
+        SettingsStore.get(context).prefs.getString("seriee_data_corrupt_backup", null)
 
     private fun writeRaw(raw: String) {
         prefs.edit().putString("seriee_data_v2", raw).commit()
