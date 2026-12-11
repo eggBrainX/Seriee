@@ -135,9 +135,6 @@ internal data class AniListExternalLinkDto(
 )
 
 @Serializable
-internal data class AniListIdsVariables(val ids: List<Int>)
-
-@Serializable
 internal data class AniListSearchVariables(val search: String)
 
 @Serializable
@@ -518,8 +515,13 @@ class MetadataRepository {
         if (sourceIds.isEmpty()) return@withContext emptyMap()
         val ids = sourceIds.mapNotNull { it.trim().toIntOrNull() }.distinct()
         if (ids.isEmpty()) return@withContext emptyMap()
-        val body = encodeGraphQlRequest("""
-                query (${'$'}ids: [Int]) {
+        // The id list is interpolated as a GraphQL literal; declaring an
+        // `($ids: [Int])` variable here made AniList reject the request with
+        // "Variable $ids is never used" (400), silently breaking refresh.
+        val body = NetworkJson.instance.encodeToString(
+            AniListQueryOnlyDto.serializer(),
+            AniListQueryOnlyDto("""
+                query {
                   Page(page: 1, perPage: 50) {
                     media(id_in: $ids, type: ANIME) {
                       id status
@@ -527,7 +529,8 @@ class MetadataRepository {
                     }
                   }
                 }
-            """.trimIndent(), AniListIdsVariables(ids))
+            """.trimIndent()),
+        )
         val media = postJson<AniListPageResponseDto>("https://graphql.anilist.co", body)
             .data?.Page?.media.orEmpty()
         val out = LinkedHashMap<String, AiringInfo>()
