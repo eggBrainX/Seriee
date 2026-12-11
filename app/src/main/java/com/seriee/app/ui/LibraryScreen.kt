@@ -16,7 +16,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -692,12 +691,19 @@ fun LibraryScreen(
                 1 -> LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Adaptive(minSize = 120.dp),
+                    // Compose the next rows before they enter the viewport so
+                    // a fling does not pay item composition + poster request
+                    // setup inside the frame that first shows them.
+                    beyondBoundsItemCount = 8,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(filtered, key = { it.id }, contentType = { it.status }) { item ->
+                    // One content type for every card: the card structure is
+                    // the same whatever the status, so a single reuse pool
+                    // recycles compositions instead of partitioning by status.
+                    items(filtered, key = { it.id }, contentType = { "grid" }) { item ->
                         GridItem(
                             item = item,
                             now = now,
@@ -705,21 +711,26 @@ fun LibraryScreen(
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
+                            // Placement only: a fade-in spec runs for every
+                            // card a fling composes, putting an alpha layer
+                            // animation on each entering row. Placement still
+                            // animates genuine data changes (pin/filter/sort).
                             modifier = Modifier.animateItem(
-                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                                fadeOutSpec = null
                             )
                         )
                     }
                 }
                 else -> LazyColumn(
                     state = listState,
+                    beyondBoundsItemCount = 4,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(filtered, key = { it.id }, contentType = { it.status }) { item ->
+                    items(filtered, key = { it.id }, contentType = { "list" }) { item ->
                         ListItem(
                             item = item,
                             now = now,
@@ -728,9 +739,9 @@ fun LibraryScreen(
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                                fadeOutSpec = null
                             )
                         )
                     }
@@ -1181,15 +1192,19 @@ private fun GridItem(
             Column {
                 posterOverlay()
                 Spacer(Modifier.size(8.dp))
-                val reduceMotion = LocalReduceMotion.current
+                // No marquee on grid titles: at cell width most titles
+                // overflow, so nearly every visible card ran a perpetual
+                // marquee (extra measure pass + layer) while scrolling.
+                // Ellipsis keeps the row static; full title is in detail.
                 Text(
                     item.title,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = p.text,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
                 )
                 if (item.tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -1238,15 +1253,15 @@ private fun GridItem(
     ) {
         posterOverlay()
         Spacer(Modifier.size(6.dp))
-        val reduceMotion = LocalReduceMotion.current
         Text(
             item.title,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = p.text,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
         )
         if (item.tags.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
