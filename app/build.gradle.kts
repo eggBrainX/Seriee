@@ -143,6 +143,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    // Declared explicitly: ~25 files import kotlinx.coroutines directly, so
+    // this must not rely on the version arriving transitively via lifecycle.
+    // Matches the version lifecycle 2.8.6 already resolves today (1.8.1).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Pinned to the last BOM whose Compose runtime works on AGP 8.x.
     // Compose 1.10+ (BOM 2025.xx and later) requires AGP 9.1 and compileSdk 37.
