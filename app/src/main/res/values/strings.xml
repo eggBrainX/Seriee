@@ -978,6 +978,9 @@
     <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
     <string name="detail_episode_your_rating">Your rating</string>
     <string name="detail_episode_edit_action">Rate or add a note</string>
+    <string name="detail_episode_desc">Episode %1$d</string>
+    <string name="detail_episode_rated_desc">rated %1$d of 5</string>
+    <string name="detail_episode_noted_desc">has a note</string>
     <string name="detail_new_list_title">New List</string>
     <string name="detail_list_name_label">List name</string>
     <string name="detail_create">Create</string>

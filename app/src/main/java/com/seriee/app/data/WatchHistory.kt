@@ -43,14 +43,25 @@ object WatchHistoryRules {
      */
     const val MAX_FUTURE_SKEW_MS = 7L * 86_400_000L
 
+    /**
+     * Drops duplicate (item, season, episode, watchedAt) tuples, keeping the
+     * first occurrence. [trim] has always distinct-ed on append, but stored
+     * history from an older version or an edited backup can still carry
+     * duplicates into the UI, where the tuple doubles as the LazyColumn key
+     * — a duplicate key crashes the full history view (#199). Every entry
+     * point that does not pass through [trim] applies this instead.
+     */
+    fun dedupe(events: List<WatchEvent>): List<WatchEvent> =
+        events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> {
         val cutoff = now - RETENTION_DAYS * 86_400_000L
         val latest = now + MAX_FUTURE_SKEW_MS
-        return events
-            .filter { it.watchedAt in cutoff..latest }
-            .sortedByDescending { it.watchedAt }
-            .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
-            .take(MAX_EVENTS)
+        return dedupe(
+            events
+                .filter { it.watchedAt in cutoff..latest }
+                .sortedByDescending { it.watchedAt }
+        ).take(MAX_EVENTS)
     }
 
     /**
@@ -88,7 +99,7 @@ object WatchHistoryRules {
     fun groupByDay(
         events: List<WatchEvent>,
         zone: ZoneId = ZoneId.systemDefault()
-    ): List<WatchDayGroup> = events
+    ): List<WatchDayGroup> = dedupe(events)
         .sortedByDescending { it.watchedAt }
         // Defence in depth (issue #195): parse bounds watchedAt, but an
         // event already in memory with an absurd timestamp (Long.MAX_VALUE

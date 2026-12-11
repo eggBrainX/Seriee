@@ -452,6 +452,24 @@ dialog is generated from the `changelog_*` strings in
   without a body no longer mask the status behind a null-stream crash;
   and the airing refresh backs off across app opens instead of hitting
   AniList/TVmaze for every title every time.
+- **Detail-dialog polish**: episode grid buttons now announce their rating
+  and note state to TalkBack ("Episode 12, rated 4 of 5, has a note")
+  instead of leaving the star/dot markers visual-only, and the circles
+  grow with the system font scale so the number and markers cannot clip
+  at large fonts. Saving the episode editor without changes no longer
+  rewrites the whole library. Stored watch history with duplicate
+  entries (from an older version or an edited backup) is de-duplicated
+  on load and restore instead of crashing the full history view, whose
+  relative-time labels also keep ticking while it stays open.
+- **Small security hardening**: API-key fields now use a password
+  keyboard with autocorrect off, so secrets stay out of the keyboard's
+  learned suggestions; if the encrypted key store is unavailable on a
+  device, the API-key settings now say keys are stored unencrypted
+  instead of falling back silently; the Random Pick widget's dice
+  button moved to a non-exported receiver so other apps cannot spoof
+  re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
+  reports) use unique file names pruned after a day, so a previous
+  recipient can never re-read a newer export through an old grant.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
