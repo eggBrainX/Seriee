@@ -266,6 +266,14 @@ dialog is generated from the `changelog_*` strings in
   activated instead of sitting dormant under Classic. Older backups
   without the entry restore as before, and older app versions skip the
   unknown entry when restoring new backups.
+- **Deleting a title can no longer break another title's poster**:
+  poster cleanup now happens only through the reference-counted prune
+  after a save, so a poster file shared by several titles (possible
+  after restore/import duplicates) survives until the last title using
+  it is gone. Posters belonging to quarantined, still-recoverable
+  entries are kept too, and a poster just picked in the add/edit form
+  can no longer be pruned by a background save before the form itself
+  is saved.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

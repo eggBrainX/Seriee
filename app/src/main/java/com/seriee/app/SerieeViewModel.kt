@@ -399,7 +399,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         maintenanceJob = viewModelScope.launch(Dispatchers.IO) {
             delay(200)
-            PosterStore.pruneUnused(app, latestActivePosters)
+            // Posters referenced only by quarantined entries stay: the
+            // user may still recover those entries, and recovery must not
+            // come back posterless. Parsing is skipped entirely when no
+            // quarantine exists (the common case).
+            val quarantinedPosters = if (repo.quarantinedData() != null) {
+                repo.recoverQuarantinedItems()
+                    .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            PosterStore.pruneUnused(app, latestActivePosters + quarantinedPosters)
             SerieeWidgetProvider.notifyChanged(app)
         }
     }
@@ -968,9 +979,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(id: String) {
         com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
-        items.find { it.id == id }?.poster?.let {
-            PosterStore.deleteIfLocal(getApplication(), it)
-        }
+        // No immediate poster delete: another item may share the same
+        // posters/… path (restore/import duplicates), and process death
+        // between a file delete and the async save would leave the item
+        // present but posterless. commit()'s prune deletes the file once
+        // no remaining (or quarantined) entry references it.
         commit(items.filterNot { it.id == id })
     }
 
