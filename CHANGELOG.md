@@ -252,6 +252,11 @@ dialog is generated from the `changelog_*` strings in
   `logs/` and `.restore-staging/` folders, the restore extraction cap
   dropped from 500 MB to a poster-library-shaped 200 MB, and staging
   refuses to eat into the last 32 MB of free space.
+- **Library "Clear filters" now clears the custom-list filter too**: the
+  empty-state button reset search, type, status, tag, rating and year but
+  left an active custom-list filter in place, so the empty state stayed
+  stuck. A selected tag or list that no longer exists in the library is
+  also dropped automatically instead of silently hiding every title.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
