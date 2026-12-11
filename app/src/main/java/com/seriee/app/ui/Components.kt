@@ -508,7 +508,7 @@ fun <T> DropdownField(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
-                containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+                containerColor = p.popupContainerColor(),
                 tonalElevation = 0.dp,
                 shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null

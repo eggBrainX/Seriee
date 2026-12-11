@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.ThemePreset
 import com.seriee.app.data.ThemePresetCodec
 import org.junit.Assert.assertEquals
@@ -117,5 +118,51 @@ class CustomThemePaletteTest {
 
         assertFalse(decoded!!.glass)
         assertFalse(decoded.highContrast)
+    }
+
+    @Test
+    fun `popup container keeps an alpha floor over a custom background image`() {
+        // Worst case from #184: Custom glass + image at minimum surface
+        // opacity drops elevated to ~0.31 alpha; popups float over
+        // arbitrary content with no blur/dim, so their container must not.
+        val p = palette(
+            CustomThemeColors(
+                accent = accent,
+                backgroundStart = darkBackground,
+                glass = true,
+                extras = CustomThemeExtras(
+                    imagePath = "/x/bg.jpg",
+                    imageEnabled = true,
+                    surfaceOpacity = 0.25f
+                )
+            )
+        )
+        assertTrue(p.elevated.alpha < 0.35f)
+        assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
+    }
+
+    @Test
+    fun `popup container is opaque for built-in glass and unchanged elsewhere`() {
+        for (style in listOf(AppThemeStyle.Frost, AppThemeStyle.Liquid)) {
+            val p = resolvePalette(AppThemeMode.Dark, style)
+            assertTrue(p.isGlass)
+            assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
+        }
+        // Non-glass styles keep their solid surface exactly.
+        val classic = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Classic)
+        assertEquals(classic.surface, classic.popupContainerColor())
+        val neo = resolvePalette(AppThemeMode.Dark, AppThemeStyle.NeoBrutalism)
+        assertEquals(neo.surface, neo.popupContainerColor())
+    }
+
+    @Test
+    fun `reduce transparency popup container stays the flattened surface`() {
+        val p = palette(
+            CustomThemeColors(accent = accent, backgroundStart = darkBackground, glass = true),
+            reduceTransparency = true
+        )
+        assertFalse(p.isGlass)
+        assertEquals(p.surface, p.popupContainerColor())
+        assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
     }
 }

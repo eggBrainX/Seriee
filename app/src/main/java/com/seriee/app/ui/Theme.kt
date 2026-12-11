@@ -550,6 +550,25 @@ fun SeriePalette.opaque(): SeriePalette {
     )
 }
 
+/**
+ * Container colour for popup windows (Look & Feel, dropdown fields) that
+ * float over arbitrary content with no blur/dim behind them.
+ *
+ * Glass palettes keep their elevated tint, but with an alpha floor
+ * composited over [SeriePalette.bg]: a Custom glass theme with a
+ * background image at minimum surface opacity drops `elevated` to ~0.31
+ * alpha, which left switch-row/menu text floating over the photo or
+ * poster grid underneath. The overflow menu is the one exception — it
+ * has a real blur/dim backdrop, so it keeps the translucent card.
+ * Non-glass styles (and Reduce Transparency, which clears `isGlass`)
+ * keep their solid surface exactly as before.
+ */
+fun SeriePalette.popupContainerColor(): Color = when {
+    isNeoBrutalist -> surface
+    isGlass -> elevated.copy(alpha = maxOf(elevated.alpha, 0.92f)).compositeOver(bg)
+    else -> surface
+}
+
 /** WCAG relative-contrast text colour for a filled surface. */
 fun contrastOn(background: Color): Color =
     if (background.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
