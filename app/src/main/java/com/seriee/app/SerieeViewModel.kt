@@ -1728,17 +1728,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                                 dataCommitted = true
                                 resolvedExtras
-
-                                finalItems.forEach { item ->
-                                    if (item.reminderEnabled) {
-                                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
-                                    }
-                                }
-                                maybeTriggerBackupReminder(finalItems.size, importedDelta = imported.size)
-                            } catch (error: Throwable) {
-                                staged.rollbackFiles()
-                                throw error
->>>>>>> 6eba153 (fix(backup): embed theme snapshot in full backup and apply it on restore)
                             }
                         } catch (error: Throwable) {
                             if (!dataCommitted) {
