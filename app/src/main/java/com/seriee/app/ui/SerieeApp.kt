@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -87,6 +88,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
@@ -134,6 +136,7 @@ import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -469,10 +472,12 @@ fun SerieeApp(
     // bar could slide up into the punch-hole zone and sit under the
     // camera (seen on a Redmi Note 15, where it covered the top-bar
     // buttons). The cutout's top inset is the floor on every device.
-    val statusBarTop = maxOf(
-        WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-        WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    )
+    val statusBarTop = cutoutAwareTopPadding()
+    // Landscape punch-holes sit on a side edge: the floating chrome and
+    // page content inset horizontally by the cutout so nothing slides
+    // under the camera when rotated (issue #189). Zero in portrait.
+    val cutoutStart = displayCutoutStartPadding()
+    val cutoutEnd = displayCutoutEndPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // One progress value drives the whole top-chrome hide: the bar slides
     // up and fades while the pages slide up by the same amount, so content
@@ -496,9 +501,22 @@ fun SerieeApp(
     // draw phase, which never recomposes.
     val topChromeHeight = if (p.isNeoBrutalist) 78.dp else 74.dp
     val topChromePx = with(LocalDensity.current) { topChromeHeight.toPx() }
+    // The library-issue / backup-reminder banner lives in its own slot
+    // below the top bar (issue #189). Its measured height is reserved in
+    // the page inset so it never covers the first content rows; the
+    // height changes only when the banner appears, swaps or is
+    // dismissed, so this does not reintroduce per-frame recomposition.
+    val bannerVisible = vm.libraryLoadIssue != null || vm.showBackupReminder
+    var bannerHeightPx by remember { mutableIntStateOf(0) }
+    val bannerReserve = bannerReserveHeight(
+        visible = bannerVisible,
+        measuredHeight = with(LocalDensity.current) { bannerHeightPx.toDp() }
+    )
     val contentInsets = PaddingValues(
-        top = statusBarTop + topChromeHeight,
-        bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
+        top = statusBarTop + topChromeHeight + bannerReserve,
+        bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp,
+        start = cutoutStart,
+        end = cutoutEnd
     )
 
     // Issue #172: while locked, compose ONLY the gate. Composing the main
@@ -695,79 +713,100 @@ fun SerieeApp(
                     comingSoonTick++
                 }
             )
+        }
 
-            val loadIssue = vm.libraryLoadIssue
-            if (loadIssue != null) {
-                LibraryIssueBanner(
-                    issue = loadIssue,
-                    topPadding = statusBarTop + 76.dp,
-                    onRecover = { showLibraryRecovery = true }
-                )
-            } else if (vm.showBackupReminder) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = statusBarTop + 76.dp, start = 16.dp, end = 16.dp)
-                        .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-                        .background(p.card)
-                        .then(
-                            if (p.isNeoBrutalist) {
-                                Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                            } else Modifier
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Backup,
-                        contentDescription = null,
-                        tint = p.accent,
-                        modifier = Modifier.size(20.dp)
+        // Banner slot (issue #189): outside the hiding chrome, so the
+        // persistent library warning stays visible while scrolling
+        // instead of fading away with the top bar. It slides up by the
+        // top-chrome height as the bar hides — the same draw-phase shift
+        // the pager gets — and contentInsets reserves its height.
+        if (bannerVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = -topChromePx * topBarHideProgress
+                    }
+                    .padding(
+                        top = statusBarTop + topChromeHeight + 2.dp,
+                        start = 16.dp + cutoutStart,
+                        end = 16.dp + cutoutEnd
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.backup_reminder_title),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = p.text
-                        )
-                        Text(
-                            stringResource(R.string.backup_reminder_desc),
-                            fontSize = 11.sp,
-                            color = p.muted,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            vm.dismissBackupReminder()
-                            showBackupRestore = true
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.accent,
-                            contentColor = p.onAccent
-                        )
-                    ) {
-                        Text(
-                            stringResource(R.string.backup_now),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    IconButton(
-                        onClick = { vm.dismissBackupReminder() },
-                        modifier = Modifier.size(48.dp)
+            ) {
+                val loadIssue = vm.libraryLoadIssue
+                if (loadIssue != null) {
+                    LibraryIssueBanner(
+                        issue = loadIssue,
+                        modifier = Modifier.onSizeChanged { bannerHeightPx = it.height },
+                        onRecover = { showLibraryRecovery = true }
+                    )
+                } else if (vm.showBackupReminder) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .onSizeChanged { bannerHeightPx = it.height }
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+                            .background(p.card)
+                            .then(
+                                if (p.isNeoBrutalist) {
+                                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                                } else Modifier
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = p.muted,
-                            modifier = Modifier.size(16.dp)
+                            Icons.Rounded.Backup,
+                            contentDescription = null,
+                            tint = p.accent,
+                            modifier = Modifier.size(20.dp)
                         )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.backup_reminder_title),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            Text(
+                                stringResource(R.string.backup_reminder_desc),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                vm.dismissBackupReminder()
+                                showBackupRestore = true
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = p.accent,
+                                contentColor = p.onAccent
+                            )
+                        ) {
+                            Text(
+                                stringResource(R.string.backup_now),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        IconButton(
+                            onClick = { vm.dismissBackupReminder() },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = p.muted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -788,7 +827,12 @@ fun SerieeApp(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(
+                    start = 16.dp + cutoutStart,
+                    end = 16.dp + cutoutEnd,
+                    top = 10.dp,
+                    bottom = 10.dp
+                )
                 .graphicsLayer {
                     scaleX = chromeScale
                     scaleY = chromeScale
@@ -851,7 +895,7 @@ fun SerieeApp(
             visible = showDebugOverlay,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .padding(top = statusBarTop, start = cutoutStart, end = cutoutEnd)
                 .padding(horizontal = 12.dp, vertical = 58.dp),
             enter = fadeIn(motionSpec(MotionTokens.DialogPop)) + scaleIn(
                 initialScale = 0.94f,
@@ -1033,16 +1077,15 @@ private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
 @Composable
 private fun LibraryIssueBanner(
     issue: LibraryLoadIssue,
-    topPadding: Dp,
+    modifier: Modifier = Modifier,
     onRecover: () -> Unit
 ) {
     val p = LocalPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = topPadding, start = 16.dp, end = 16.dp)
             .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
             .background(p.card)
             .then(
@@ -1074,6 +1117,7 @@ private fun LibraryIssueBanner(
         }
         Button(
             onClick = onRecover,
+            modifier = Modifier.heightIn(min = 40.dp),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
@@ -1205,6 +1249,39 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     )
 }
 
+/**
+ * Top inset clearing both the status bar and a taller punch-hole cutout
+ * (issue #189). Pure so the max() contract is unit-testable.
+ */
+internal fun cutoutAwareTop(statusBar: Dp, cutout: Dp): Dp = maxOf(statusBar, cutout)
+
+@Composable
+internal fun cutoutAwareTopPadding(): Dp = cutoutAwareTop(
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+    WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+)
+
+/** Landscape side-cutout insets (punch-hole on the left/right edge). */
+@Composable
+internal fun displayCutoutStartPadding(): Dp =
+    WindowInsets.displayCutout.asPaddingValues()
+        .calculateStartPadding(LocalLayoutDirection.current)
+
+@Composable
+internal fun displayCutoutEndPadding(): Dp =
+    WindowInsets.displayCutout.asPaddingValues()
+        .calculateEndPadding(LocalLayoutDirection.current)
+
+/**
+ * Height the page inset reserves for the banner slot (issue #189): the
+ * 2.dp gap under the top bar, the banner itself, and an 8.dp gap above
+ * the first content row. Before the first measurement lands an estimate
+ * is reserved so content does not jump under the banner for a frame.
+ */
+internal fun bannerReserveHeight(visible: Boolean, measuredHeight: Dp): Dp =
+    if (!visible) 0.dp
+    else (if (measuredHeight > 0.dp) measuredHeight else 64.dp) + 10.dp
+
 @Composable
 private fun SerieeTopBar(
     vm: SerieeViewModel,
@@ -1231,8 +1308,16 @@ private fun SerieeTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = 6.dp)
+            // Cutout-aware (issue #189): with the status bar hidden its
+            // inset is 0, but a taller punch-hole must still clear the
+            // bar; in landscape the side cutout insets it horizontally.
+            // Narrow widths keep the tightened horizontal padding (#166).
+            .padding(
+                top = cutoutAwareTopPadding(),
+                start = (if (compact) 8.dp else 14.dp) + displayCutoutStartPadding(),
+                end = (if (compact) 8.dp else 14.dp) + displayCutoutEndPadding()
+            )
+            .padding(vertical = 6.dp)
             // Metro has no chrome: the header sits straight on the canvas.
             .then(if (p.isMetro) Modifier else Modifier.glassChrome(p, RoundedCornerShape(28.dp)))
             .height(if (p.isMetro) 60.dp else 58.dp)

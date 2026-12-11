@@ -491,6 +491,16 @@ dialog is generated from the `changelog_*` strings in
   Merge/Replace choice and the API-key sheet keeps unsaved input.
   The episode editor and new-list dialogs also follow the active
   theme's surface colours like the other detail dialogs.
+- **Cutout and banner placement**: the top bar, debug overlay and
+  welcome screen now clear a taller punch-hole cutout when the status
+  bar is hidden (previously only the page content did, so the bar could
+  sit under the camera), and the top bar, page content, bottom chrome
+  and import sheet inset horizontally for landscape side cutouts. The
+  library warning / backup-reminder banner moved out of the auto-hiding
+  top chrome — it stays visible while scrolling, slides up as the bar
+  hides, and its measured height is reserved in the page inset so it no
+  longer covers the first content rows. Its action/close targets grew
+  to 40dp.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

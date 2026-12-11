@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -142,7 +141,14 @@ fun WelcomeScreen(onFinish: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                // Cutout-aware (issue #189): clear a taller punch-hole
+                // with the status bar hidden, and the side cutout in
+                // landscape.
+                .padding(
+                    top = cutoutAwareTopPadding(),
+                    start = displayCutoutStartPadding(),
+                    end = displayCutoutEndPadding()
+                )
                 .navigationBarsPadding()
         ) {
             // Skip (kept in layout on the last page so nothing jumps).

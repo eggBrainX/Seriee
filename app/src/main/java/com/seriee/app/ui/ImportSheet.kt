@@ -155,7 +155,11 @@ fun ImportSheet(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp)
+                    // Landscape side cutout (issue #189).
+                    .padding(
+                        start = 20.dp + displayCutoutStartPadding(),
+                        end = 20.dp + displayCutoutEndPadding()
+                    )
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
