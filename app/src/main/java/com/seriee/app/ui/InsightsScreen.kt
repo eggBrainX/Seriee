@@ -247,8 +247,9 @@ private fun HeroCard(insights: Insights) {
     val p = LocalPalette.current
     val seriesHours = insights.seriesEstimatedMinutes / 60f
     val movieHours = insights.movieEstimatedMinutes / 60f
-    val seriesHoursLabel = String.format(Locale.getDefault(), "%.1f", seriesHours)
-    val movieHoursLabel = String.format(Locale.getDefault(), "%.1f", movieHours)
+    val locale = LocalConfiguration.current.primaryLocale()
+    val seriesHoursLabel = String.format(locale, "%.1f", seriesHours)
+    val movieHoursLabel = String.format(locale, "%.1f", movieHours)
     val seriesPart = pluralStringResource(
         R.plurals.insights_a11y_hero_series,
         insights.watchedEpisodes,

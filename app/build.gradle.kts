@@ -4,7 +4,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("androidx.baselineprofile")
     id("com.google.devtools.ksp")
@@ -24,13 +23,14 @@ val hasReleaseSigning = releasePropsFile.exists() &&
 
 android {
     namespace = "com.seriee.app"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 2
 
     lint {
-        // The Compose BOM is pinned to 2024.09.00 (see dependencies), which has no
-        // LocalResources. The Toast/getString calls flagged by this check run in
-        // click callbacks, so it is disabled until the BOM is upgraded.
-        disable += "LocalContextGetResourceValueCall"
+        // Captures the pre-existing LocalContextGetResourceValueCall errors
+        // (context.getString calls in click callbacks) so new occurrences
+        // still fail lint. Regenerate with: ./gradlew updateLintBaseline
+        baseline = file("lint-baseline.xml")
     }
 
     signingConfigs {
@@ -148,9 +148,7 @@ dependencies {
     // Matches the version lifecycle 2.8.6 already resolves today (1.8.1).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Pinned to the last BOM whose Compose runtime works on AGP 8.x.
-    // Compose 1.10+ (BOM 2025.xx and later) requires AGP 9.1 and compileSdk 37.
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
