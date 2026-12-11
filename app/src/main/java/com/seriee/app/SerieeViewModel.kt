@@ -85,6 +85,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Composition root over the feature state holders (tech-stack Task 4):
+ * SettingsStateHolder, BackupImportHolder, DiscoverStateHolder,
+ * ProgressHolder, DetailHolder, and LibraryHolder own their feature
+ * state and operations; this class owns the shared library core
+ * (items/history snapshots, load lifecycle, commit/merge saves, streak
+ * fields, maintenance, quarantine recovery, update check) and delegates
+ * every feature member to its holder with the original signatures, so
+ * screens keep taking a single SerieeViewModel. It stays a delegating
+ * facade by design — deleting it would only churn screen signatures.
+ */
 class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = SerieeRepository(app)
