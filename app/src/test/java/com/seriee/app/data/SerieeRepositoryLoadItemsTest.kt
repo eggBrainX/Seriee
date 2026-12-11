@@ -298,7 +298,7 @@ class SerieeRepositoryLoadItemsTest {
     // --- Quarantine lifecycle (issue #155) -------------------------------------
 
     @Test
-    fun `discard repairs the stored payload so the next save cannot resurrect the quarantine`() {
+    fun `discard clears the quarantine so the next save cannot resurrect it`() {
         val raw = JSONArray()
             .put(validEntry("1")).put(42).put(validEntry("2"))
             .toString()
@@ -310,12 +310,12 @@ class SerieeRepositoryLoadItemsTest {
         repo.discardQuarantinedData()
         assertNull(quarantined())
         assertNull(repo.loadIssue())
-        // The stored payload is now the salvaged subset, cleanly decodable.
+        // Room already holds the salvaged subset from the one-time import.
         val fresh = SerieeRepository(context)
         assertEquals(listOf("1", "2"), fresh.loadItems().map { it.id })
         assertNull(fresh.loadIssue())
 
-        // The next save's overwrite boundary must not re-quarantine anything.
+        // A later save only touches Room; it must not re-quarantine anything.
         fresh.saveItems(listOf(item("1"), item("2"), item("3")))
         assertNull(quarantined())
         assertNull(SerieeRepository(context).loadIssue())
@@ -336,12 +336,10 @@ class SerieeRepositoryLoadItemsTest {
     }
 
     @Test
-    fun `discard lands a queued snapshot synchronously and clears the quarantine`() {
-        // The successful-backup-restore path (#155): commit() queues the
-        // restored library via saveItemsAsync, then the quarantine is
-        // discarded. The queued snapshot must land before/with the discard,
-        // or the async flush's overwrite boundary re-quarantines the damaged
-        // stored payload into the just-cleared slot.
+    fun `discard keeps a queued snapshot and clears the quarantine`() {
+        // The successful-backup-restore path (#155): a write may be queued
+        // while the quarantine is discarded. Discard must not drop that
+        // snapshot, and once it lands nothing may re-quarantine the slot.
         writeRaw("this is not json")
         val repo = SerieeRepository(context)
         repo.loadItems()
@@ -351,10 +349,11 @@ class SerieeRepositoryLoadItemsTest {
         repo.discardQuarantinedData()
         assertNull(quarantined())
         assertNull(repo.loadIssue())
+        // The queued snapshot is still readable (read-your-writes).
         assertEquals(listOf("9"), SerieeRepository(context).loadItems().map { it.id })
 
-        // Let the writer thread run its (now no-op) flush, then save again:
-        // nothing may come back.
+        // Let the writer thread land the snapshot, then save again: nothing
+        // may come back.
         repo.flushPendingWrites()
         repo.saveItems(listOf(item("9"), item("10")))
         assertNull(quarantined())

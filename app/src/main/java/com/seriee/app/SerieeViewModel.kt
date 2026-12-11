@@ -1749,16 +1749,6 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                                 dataCommitted = true
                                 resolvedExtras
-
-                                // The restore succeeded, so any quarantined
-                                // damaged payload is resolved: clear it and
-                                // the recovery banner instead of leaving the
-                                // old payload restorable over the restored
-                                // library (#155). Room is authoritative here,
-                                // so removing the quarantine slot is enough —
-                                // no later write can re-quarantine it.
-                                repo.discardQuarantinedData()
-                                _libraryLoadIssue.value = null
                             }
                         } catch (error: Throwable) {
                             if (!dataCommitted) {
@@ -1776,6 +1766,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
                             .toSet()
                         scheduleMaintenance()
+                        // The restore succeeded, so any quarantined damaged
+                        // payload is resolved: clear it and the recovery
+                        // banner instead of leaving the old payload
+                        // restorable over the restored library (#155). Room
+                        // is authoritative now, so removing the quarantine
+                        // slot is enough — no later write re-quarantines it.
+                        repo.discardQuarantinedData()
+                        _libraryLoadIssue.value = null
                         _streakDays.value = repo.loadStreakDays()
                         _bestStreak.value = repo.loadBestStreak()
                         _watchDays.value = repo.loadWatchDays()
