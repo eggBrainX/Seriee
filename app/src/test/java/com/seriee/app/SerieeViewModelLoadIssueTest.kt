@@ -65,6 +65,28 @@ class SerieeViewModelLoadIssueTest {
     }
 
     @Test
+    fun `discard does not resurrect the banner after a restart`() {
+        // Issue #155: discarding only removed the quarantine slot while the
+        // damaged stored payload stayed, so the next save re-quarantined it
+        // and the recovery banner returned.
+        val raw = JSONArray().put(validEntry("1")).put(42).toString()
+        prefs.edit().putString("seriee_data_v2", raw).commit()
+        val vm = SerieeViewModel(app)
+        awaitCondition("initial load") { vm.isLoaded }
+        assertEquals(1, vm.libraryLoadIssue?.skippedEntries)
+
+        vm.discardQuarantinedData()
+        assertNull(vm.libraryLoadIssue)
+
+        // A fresh ViewModel (process restart) sees a clean library, no issue.
+        val restarted = SerieeViewModel(app)
+        awaitCondition("restart load") { restarted.isLoaded }
+        assertEquals(listOf("1"), restarted.items.map { it.id })
+        assertNull(restarted.libraryLoadIssue)
+        assertNull(prefs.getString("seriee_data_corrupt_backup", null))
+    }
+
+    @Test
     fun `restore merges the skipped entries back and clears the issue`() {
         val salvaged = validEntry("1").put("type", "Banana")
         val raw = JSONArray().put(salvaged).put(validEntry("2")).toString()
