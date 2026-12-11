@@ -55,14 +55,45 @@ object UpdateChecker {
         )
     }.getOrNull()
 
-    /** Positive when [candidate] is newer than [current], 0 when equal, negative when older. */
+    /**
+     * Positive when [candidate] is newer than [current], 0 when equal,
+     * negative when older. Semver-shaped: build metadata (`+…`) is ignored,
+     * and a prerelease (`0.6.1-beta`) is older than the release with the
+     * same core (`0.6.1`) — the old split-and-compare treated them equal.
+     * Prerelease identifiers compare dot by dot, numeric ones numerically
+     * and before alphanumeric ones; a shorter list is older when it is a
+     * prefix of the longer.
+     */
     fun compareVersions(candidate: String, current: String): Int {
-        fun parts(v: String): List<Int> =
-            v.split('.', '-', '+').map { it.toIntOrNull() ?: 0 }
-        val a = parts(candidate)
-        val b = parts(current)
+        fun core(v: String): List<Int> =
+            v.substringBefore('-').substringBefore('+')
+                .split('.').map { it.toIntOrNull() ?: 0 }
+        fun prerelease(v: String): List<String>? {
+            val tail = v.substringAfter('-', "").substringBefore('+')
+            return if (tail.isEmpty()) null else tail.split('.')
+        }
+        val a = core(candidate)
+        val b = core(current)
         for (i in 0 until maxOf(a.size, b.size)) {
             val d = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            if (d != 0) return d
+        }
+        val preA = prerelease(candidate)
+        val preB = prerelease(current)
+        if (preA == null && preB == null) return 0
+        if (preA == null) return 1 // release > prerelease
+        if (preB == null) return -1
+        for (i in 0 until maxOf(preA.size, preB.size)) {
+            val x = preA.getOrNull(i) ?: return -1
+            val y = preB.getOrNull(i) ?: return 1
+            val xn = x.toIntOrNull()
+            val yn = y.toIntOrNull()
+            val d = when {
+                xn != null && yn != null -> xn - yn
+                xn != null -> -1 // numeric < alphanumeric
+                yn != null -> 1
+                else -> x.compareTo(y)
+            }
             if (d != 0) return d
         }
         return 0

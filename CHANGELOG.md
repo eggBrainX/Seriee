@@ -434,6 +434,24 @@ dialog is generated from the `changelog_*` strings in
   likewise refuse payloads over the restore read limit. Backup, CSV, PDF
   and stats-card exports also serialize and write off the main thread, so
   large libraries and slow storage providers no longer freeze the UI.
+- **Widget/background polish bundle**: the daily widget refresh is now a
+  one-shot alarm to the next local midnight (re-armed when it fires and
+  on clock/timezone changes) instead of a fixed 24 h repeat that drifted
+  after DST changes; the main widget's subtitle counts every Watching
+  title instead of capping at the three shown rows; the notification
+  permission is requested only once ever (the asked flag is persisted,
+  so a denial is not re-asked on every cold start); the Liquid Glass
+  lens self-test verdict is keyed by app version and OS build
+  fingerprint and a dark first frame no longer caches a false "broken"
+  verdict; Discover results expire after six hours instead of living
+  for the whole process; a failed update check no longer starts the
+  24 h quiet period, and prerelease versions compare older than the
+  matching release; picked posters are size-capped, copied atomically,
+  and heic/gif/bmp/avif posters are shrunk and re-encoded like other
+  formats; widget posters honour EXIF orientation; metadata HTTP errors
+  without a body no longer mask the status behind a null-stream crash;
+  and the airing refresh backs off across app opens instead of hitting
+  AniList/TVmaze for every title every time.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

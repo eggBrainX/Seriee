@@ -55,9 +55,17 @@
             android:name=".widget.WidgetIncrementReceiver"
             android:exported="false" />
 
+        <!-- Daily widget refresh alarm target. Not exported: only our own
+             PendingIntent and the protected system clock/timezone broadcasts
+             (which re-anchor the next-midnight alarm) can reach it. -->
         <receiver
             android:name=".widget.WidgetRefreshReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
 
         <!-- Feature widgets. Same shape as the main widget: exported only for
              APPWIDGET_UPDATE, refreshed through SerieeWidgetProvider.notifyChanged. -->

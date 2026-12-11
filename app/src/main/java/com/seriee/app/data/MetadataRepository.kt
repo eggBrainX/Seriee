@@ -804,6 +804,11 @@ class MetadataRepository {
         }
     }
 
+    /**
+     * Reads the response body. [HttpURLConnection.getErrorStream] is null
+     * when the server sent no error body, so error responses must not
+     * dereference it blindly (that NPE masked the real HTTP status).
+     */
     private fun getJson(urlStr: String): JSONObject {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"

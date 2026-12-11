@@ -334,10 +334,14 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     while (bounds.outWidth / (sample * 2) >= widthPx && bounds.outHeight / (sample * 2) >= heightPx) {
         sample *= 2
     }
-    val decoded = BitmapFactory.decodeFile(
+    val raw = BitmapFactory.decodeFile(
         file.absolutePath,
         BitmapFactory.Options().apply { inSampleSize = sample },
     ) ?: throw IllegalStateException("Poster decode failed")
+    // BitmapFactory ignores EXIF orientation (Coil applies it in-app), so a
+    // gallery poster that skipped the import downscale would show sideways
+    // here. Bake the tag into the pixels before cropping.
+    val decoded = PosterStore.applyExifOrientation(file, raw)
     // Centre-crop to the target aspect, then clip to rounded corners.
     val scale = maxOf(widthPx.toFloat() / decoded.width, heightPx.toFloat() / decoded.height)
     val srcW = (widthPx / scale).toInt().coerceIn(1, decoded.width)
@@ -356,7 +360,8 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     }
     canvas.clipPath(clip)
     canvas.drawBitmap(decoded, src, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-    if (decoded !== out) decoded.recycle()
+    if (decoded !== raw) decoded.recycle()
+    if (raw !== out) raw.recycle()
     return out
 }
 

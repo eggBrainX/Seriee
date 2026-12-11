@@ -303,4 +303,16 @@ class PosterStoreTest {
         )
         assertFalse(marked)
     }
+
+    @Test
+    fun `bounded copy refuses oversized posters`() {
+        val source = ByteArray(1000) { 7 }
+        val okOut = java.io.ByteArrayOutputStream()
+        assertTrue(PosterStore.copyBounded(source.inputStream(), okOut, 1000))
+        assertEquals(1000, okOut.size())
+
+        val cappedOut = java.io.ByteArrayOutputStream()
+        assertFalse(PosterStore.copyBounded(source.inputStream(), cappedOut, 999))
+        assertTrue(cappedOut.size() <= 999)
+    }
 }

@@ -6,11 +6,12 @@ import kotlinx.coroutines.withContext
 /**
  * One "refresh one library's airing state" pass per app open.
  *
- * Selection:
- * - AniList: every item whose `sourceId` is numeric, chunked by 50.
- * - TVmaze: items where `airingCheckedAt == 0` (never checked), the stored
- *   next airtime is overdue, or the check is older than 12 h; at most 10,
- *   soonest `nextAirAt` first (nulls last).
+ * Selection (both sources): items where `airingCheckedAt == 0` (never
+ * checked), the stored next airtime is overdue, or the check is older
+ * than 12 h — AniList is rate-limited, so freshly checked titles are not
+ * re-hit on every app open.
+ * - AniList: selected items whose `sourceId` is numeric, chunked by 50.
+ * - TVmaze: at most 10, soonest `nextAirAt` first (nulls last).
  *
  * The result's updates are keyed by `MediaItem.id` and contain **only ids the
  * source answered with** — a failed or partial fetch is silent and retries
@@ -23,7 +24,7 @@ internal class AiringRefresher(
 ) {
     private companion object {
         private const val ANILIST_CHUNK = 50
-        private const val TVMAZE_STALE_MS = 12 * 60 * 60 * 1000L
+        private const val STALE_MS = 12 * 60 * 60 * 1000L
         private const val TVMAZE_CAP = 10
     }
 
@@ -31,8 +32,13 @@ internal class AiringRefresher(
         val checkedAt = now()
         val updates = LinkedHashMap<String, AiringInfo>()
 
+        fun isStale(item: MediaItem): Boolean =
+            item.airingCheckedAt == 0L ||
+                checkedAt - item.airingCheckedAt > STALE_MS ||
+                (item.nextAirAt != null && item.nextAirAt <= checkedAt)
+
         val aniListIds = items.asSequence()
-            .filter { it.source.equals("AniList", ignoreCase = true) }
+            .filter { it.source.equals("AniList", ignoreCase = true) && isStale(it) }
             .mapNotNull { it.sourceId.toIntOrNull()?.toString() }
             .distinct()
             .toList()
@@ -45,11 +51,7 @@ internal class AiringRefresher(
 
         val tvmaze = items.asSequence()
             .filter { it.source.equals("TVMaze", ignoreCase = true) && it.sourceId.isNotBlank() }
-            .filter {
-                it.airingCheckedAt == 0L ||
-                    checkedAt - it.airingCheckedAt > TVMAZE_STALE_MS ||
-                    (it.nextAirAt != null && it.nextAirAt <= checkedAt)
-            }
+            .filter { isStale(it) }
             .sortedWith(compareBy({ it.nextAirAt ?: Long.MAX_VALUE }, { it.id }))
             .take(TVMAZE_CAP)
             .toList()
