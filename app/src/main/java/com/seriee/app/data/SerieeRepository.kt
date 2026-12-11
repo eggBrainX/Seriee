@@ -407,7 +407,7 @@ class SerieeRepository(context: Context) {
      */
     fun saveItems(items: List<MediaItem>): Long {
         ensureLegacyImported()
-        synchronized(writeLock) {
+        return synchronized(writeLock) {
             pendingItems = null
             writeItems(items)
             ++ws.itemsVersion
@@ -569,7 +569,7 @@ class SerieeRepository(context: Context) {
     /** Returns the new history version. */
     fun saveHistory(events: List<WatchEvent>): Long {
         ensureLegacyImported()
-        synchronized(writeLock) {
+        return synchronized(writeLock) {
             pendingHistory = null
             writeHistory(events)
             ++ws.historyVersion
@@ -666,7 +666,7 @@ class SerieeRepository(context: Context) {
     /** Returns the new history version. */
     fun clearHistory(): Long {
         ensureLegacyImported()
-        synchronized(writeLock) {
+        return synchronized(writeLock) {
             pendingHistory = null
             dao.clearHistory()
             ws.historyCache = emptyList()
