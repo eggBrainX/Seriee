@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
     id("androidx.baselineprofile")
     id("com.google.devtools.ksp")
 }
@@ -147,6 +148,9 @@ dependencies {
     // this must not rely on the version arriving transitively via lifecycle.
     // Matches the version lifecycle 2.8.6 already resolves today (1.8.1).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Typed decoding for network responses (Phase 3 of the tech-stack upgrade).
+    // Persistence/backup JSON deliberately stays on org.json for byte-compatible formats.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
