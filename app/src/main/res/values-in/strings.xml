@@ -541,6 +541,7 @@
     <string name="error_open_output">Tidak bisa membuka output stream</string>
     <string name="error_read_backup">Tidak bisa membaca file backup</string>
     <string name="error_empty_backup">File cadangan kosong atau format tidak sesuai</string>
+    <string name="error_backup_too_large">File cadangan memiliki terlalu banyak entri untuk dipulihkan dengan aman</string>
     <string name="error_import_in_progress">Pemulihan lain masih berjalan</string>
     <string name="restore_in_progress">Memulihkan cadangan…</string>
 

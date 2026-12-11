@@ -115,4 +115,13 @@ class CsvExportTest {
         assertEquals(3, csv.split("\r\n").size - 1) // header + 2 rows, trailing CRLF
         assertTrue(csv.endsWith("\r\n"))
     }
+
+    @Test
+    fun `giant release date exports a blank year instead of an absurd one`() {
+        val csv = buildCollectionCsv(
+            listOf(series(title = "Far Future", releaseDate = Long.MAX_VALUE))
+        )
+        val lines = csv.split("\r\n")
+        assertEquals("Far Future,Series,Watching,1,3,12,25,,,", lines[1])
+    }
 }

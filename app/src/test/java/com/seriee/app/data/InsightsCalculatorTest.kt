@@ -211,4 +211,17 @@ class InsightsCalculatorTest {
         assertEquals(0, result.recent.first().episode)
         assertEquals(9, result.recent.last().episode)
     }
+
+    @Test
+    fun giantTimestampsAndCountsDoNotCrashOrOverflow() {
+        val history = listOf(
+            event(count = Int.MAX_VALUE, watchedAt = Long.MAX_VALUE),
+            event(count = Int.MAX_VALUE, watchedAt = now),
+            event(count = Int.MAX_VALUE, watchedAt = now - day)
+        )
+        val result = InsightsCalculator.calculate(emptyList(), history, now = now, zone = zone)
+        assertEquals(Int.MAX_VALUE, result.episodesAllTime)
+        assertEquals(Int.MAX_VALUE, result.episodesLast90Days)
+        assertEquals(Int.MAX_VALUE, result.dailyCounts[today])
+    }
 }

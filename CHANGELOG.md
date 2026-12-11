@@ -369,6 +369,17 @@ dialog is generated from the `changelog_*` strings in
   with EXIF rotation baked into the pixels), a poster whose metadata
   cannot be removed is refused instead of stored, and a one-time pass
   cleans posters imported by older versions.
+- **Oversized or absurd backup data can no longer break the app**: restores
+  now enforce generous sanity caps (20,000 titles, 5,000 history events,
+  bounded per-title tags/lists/seasons/episode files/ratings/notes) —
+  a backup past the title/history caps is refused with a clear message
+  instead of restoring into a giant payload that is re-serialized on every
+  save. Giant or far-future timestamps in a backup are dropped or clamped
+  at parse, so they can no longer head the full watch history with absurd
+  dates or leak into Insights/CSV export, and future-dated events cannot
+  crowd real ones out of
+  the history cap. Sharing the collection CSV now reports failures with
+  a toast instead of crashing.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

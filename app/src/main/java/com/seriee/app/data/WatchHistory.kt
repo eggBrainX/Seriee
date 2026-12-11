@@ -33,10 +33,21 @@ object WatchHistoryRules {
     const val MAX_EVENTS = 500
     const val RETENTION_DAYS = 365
 
+    /**
+     * How far ahead of the device clock a watch event may be dated before it
+     * counts as corrupt/crafted rather than clock skew (issue #195). A
+     * backup made on a device whose clock ran fast still restores; anything
+     * further out is dropped at parse and by [trim], so future-dated events
+     * cannot occupy the [MAX_EVENTS] cap or reach date formatters that throw
+     * on absurd epoch values.
+     */
+    const val MAX_FUTURE_SKEW_MS = 7L * 86_400_000L
+
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> {
         val cutoff = now - RETENTION_DAYS * 86_400_000L
+        val latest = now + MAX_FUTURE_SKEW_MS
         return events
-            .filter { it.watchedAt >= cutoff }
+            .filter { it.watchedAt in cutoff..latest }
             .sortedByDescending { it.watchedAt }
             .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
             .take(MAX_EVENTS)
@@ -79,7 +90,18 @@ object WatchHistoryRules {
         zone: ZoneId = ZoneId.systemDefault()
     ): List<WatchDayGroup> = events
         .sortedByDescending { it.watchedAt }
-        .groupBy { Instant.ofEpochMilli(it.watchedAt).atZone(zone).toLocalDate() }
+        // Defence in depth (issue #195): parse bounds watchedAt, but an
+        // event already in memory with an absurd timestamp (Long.MAX_VALUE
+        // lands in year 292278994 — no throw, just nonsense) degrades to
+        // "not shown" instead of heading the history list.
+        .mapNotNull { event ->
+            runCatching {
+                Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            }.getOrNull()
+                ?.takeIf { date -> date.year in 1..9999 }
+                ?.let { date -> date to event }
+        }
+        .groupBy({ it.first }, { it.second })
         .entries
         .sortedByDescending { it.key }
         .map { (date, dayEvents) -> WatchDayGroup(date, dayEvents) }

@@ -275,4 +275,27 @@ class WatchHistoryRulesTest {
         assertEquals(java.time.LocalDate.of(2027, 1, 15), utc.single().date)
         assertEquals(java.time.LocalDate.of(2027, 1, 16), jakarta.single().date)
     }
+
+    @Test
+    fun trim_futureEventsBeyondSkewDoNotOccupyTheCap() {
+        val future = (0 until 600).map { index ->
+            event(episode = index, watchedAt = now + 30 * day + index)
+        }
+        val real = event(episode = 999, watchedAt = now)
+        val trimmed = WatchHistoryRules.trim(future + real, now)
+        assertEquals(listOf(999), trimmed.map { it.episode })
+        // Within clock skew the event is kept.
+        val skewed = event(episode = 5, watchedAt = now + day)
+        assertEquals(1, WatchHistoryRules.trim(listOf(skewed), now).size)
+    }
+
+    @Test
+    fun groupByDay_giantTimestampIsSkippedInsteadOfHeadingTheList() {
+        val events = listOf(
+            event(episode = 1, watchedAt = Long.MAX_VALUE),
+            event(episode = 2, watchedAt = now)
+        )
+        val groups = WatchHistoryRules.groupByDay(events, java.time.ZoneId.of("UTC"))
+        assertEquals(listOf(2), groups.flatMap { it.events }.map { it.episode })
+    }
 }
