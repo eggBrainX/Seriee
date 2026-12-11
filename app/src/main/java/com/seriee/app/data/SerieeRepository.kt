@@ -106,8 +106,10 @@ class SerieeRepository(context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs = appContext
-        .getSharedPreferences("seriee", Context.MODE_PRIVATE)
+    // Settings live in DataStore behind this synchronous facade (Task 5);
+    // the legacy "seriee" SharedPreferences file is migrated once, on
+    // first construction, and still read through this same interface.
+    private val prefs: SharedPreferences = SettingsStore.get(appContext).prefs
 
 
     // API keys are kept in a separate preferences file that is excluded from

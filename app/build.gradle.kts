@@ -151,6 +151,9 @@ dependencies {
     // Typed decoding for network responses (Phase 3 of the tech-stack upgrade).
     // Persistence/backup JSON deliberately stays on org.json for byte-compatible formats.
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // Settings persistence (Task 5): Preferences DataStore behind a
+    // synchronous SharedPreferences facade (see SettingsStore).
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")

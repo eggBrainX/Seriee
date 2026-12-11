@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private val pendingWidgetDest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).safeGetString("seriee_lang", "") ?: ""
+        val savedTag = com.seriee.app.data.SettingsStore.get(this).prefs.safeGetString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
         if (savedTag.isNotBlank() && currentTags != savedTag) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(savedTag))
