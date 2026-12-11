@@ -336,6 +336,14 @@ dialog is generated from the `changelog_*` strings in
   it merges per title instead of overwriting it — so tapping +1 on the home
   screen while the app is open (split-screen, overlay) keeps both changes.
 
+- **Reduce transparency now actually flattens**: borders used to turn
+  solid white (Frost/Liquid) or near-black (Custom glass) because their
+  alpha was forced opaque before compositing, and the background
+  gradient, accent tint, custom photo and overflow-menu window blur all
+  stayed active. Borders and tints now composite over the background
+  with their own alpha, the gradient and photo hide, and the overflow
+  menu opens with an opaque card and no blur. Cyber is unchanged (glow
+  and scanlines off, character kept).
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
