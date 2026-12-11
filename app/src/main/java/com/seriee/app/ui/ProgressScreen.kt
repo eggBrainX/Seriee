@@ -1251,7 +1251,7 @@ private fun StreakCard(
                     bestStreak = bestStreak,
                     modifier = Modifier.fillMaxWidth()
                 )
-                StreakDays(watchDays = watchDays)
+                StreakDays(watchDays = watchDays, now = now)
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1260,7 +1260,7 @@ private fun StreakCard(
                     bestStreak = bestStreak,
                     modifier = Modifier.weight(1f)
                 )
-                StreakDays(watchDays = watchDays)
+                StreakDays(watchDays = watchDays, now = now)
             }
         }
 
@@ -1447,10 +1447,13 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
 }
 
 @Composable
-private fun StreakDays(watchDays: Set<String>) {
+private fun StreakDays(watchDays: Set<String>, now: Long) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
-    val today = remember { java.time.LocalDate.now() }
+    // Derive from the screen's ticking clock (zone re-read each tick) so
+    // the highlighted day rolls over at midnight / follows timezone
+    // changes instead of freezing at first composition (issue #188).
+    val today = remember(now) { todayAt(now, java.time.ZoneId.systemDefault()) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (offset in 6 downTo 0) {
             val date = today.minusDays(offset.toLong())
