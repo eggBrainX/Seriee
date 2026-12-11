@@ -409,6 +409,13 @@ dialog is generated from the `changelog_*` strings in
   the secret store in a crash-safe order without overwriting a newer
   saved key; and flushing pending writes on backgrounding serializes on
   the writer thread instead of the main thread.
+- **TalkBack can now tell what is selected**: the cat add button (and
+  every other add-button style) announces "Add" as a button instead of
+  an unlabeled clickable; filter chips, bottom-nav tabs, the Library
+  grid/list toggle and the add-button style picker expose their
+  selected state; dropdowns announce expanded/collapsed and mark the
+  current option; long-pressing a Library card is labelled "Change
+  status" for accessibility services.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -131,8 +134,10 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
             onClick = onClick,
             role = Role.Tab,
+            selected = selected,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -201,7 +206,9 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                     Modifier.border(if (p.isGlass) 0.75.dp else 1.dp, borderColor, shape)
                 } else Modifier
             )
-            .clickable(
+            .semantics(mergeDescendants = true) {}
+            .selectable(
+                selected = selected,
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
@@ -420,6 +427,7 @@ fun <T> DropdownField(
     valueLabel: String,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
+    selectedValue: T? = null,
     modifier: Modifier = Modifier,
     accessibleLabel: String? = null,
     dense: Boolean = false
@@ -432,6 +440,9 @@ fun <T> DropdownField(
         RoundedCornerShape(if (dense) 14.dp else 16.dp)
     }
     val spokenLabel = if (accessibleLabel.isNullOrBlank()) valueLabel else "$accessibleLabel: $valueLabel"
+    val expandedState = stringResource(
+        if (expanded) R.string.dropdown_expanded else R.string.dropdown_collapsed
+    )
     val densePadding = PaddingValues(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
     Column(modifier) {
         if (label.isNotEmpty()) FieldLabel(label)
@@ -440,7 +451,10 @@ fun <T> DropdownField(
                 NeoBrutalistBox(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = spokenLabel },
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = spokenLabel
+                            stateDescription = expandedState
+                        },
                     onClick = { expanded = true },
                     role = Role.DropdownList,
                     backgroundColor = p.surface,
@@ -483,8 +497,11 @@ fun <T> DropdownField(
                             refractionAmount = 12.dp,
                             chromaticAberration = false
                         )
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = spokenLabel
+                            stateDescription = expandedState
+                        }
                         .clickable(role = Role.DropdownList) { expanded = true }
-                        .semantics { contentDescription = spokenLabel }
                         .padding(if (dense) densePadding else PaddingValues(horizontal = 14.dp, vertical = 13.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -514,7 +531,11 @@ fun <T> DropdownField(
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
             ) {
                 options.forEach { option ->
+                    val isSelected = selectedValue != null && option.first == selectedValue
                     DropdownMenuItem(
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            selected = isSelected
+                        },
                         text = {
                             Text(
                                 option.second,

@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
@@ -93,6 +94,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -377,6 +381,7 @@ fun LibraryScreen(
                     valueLabel = typeLabels.getOrElse(typeFilter) { typeLabels.first() },
                     options = typeLabels.mapIndexed { i, s -> i to s },
                     onSelect = { typeFilter = it },
+                    selectedValue = typeFilter,
                     accessibleLabel = stringResource(R.string.type_label),
                     dense = true,
                     modifier = Modifier
@@ -389,6 +394,7 @@ fun LibraryScreen(
                     valueLabel = statusValueLabel,
                     options = statusOptions.map { (filter, label) -> filter to "$label (${statusCounts[filter] ?: 0})" },
                     onSelect = { statusFilter = it },
+                    selectedValue = statusFilter,
                     accessibleLabel = stringResource(R.string.filter_status_label),
                     dense = true,
                     modifier = Modifier
@@ -401,6 +407,7 @@ fun LibraryScreen(
                     valueLabel = stringResource(sortBy.labelRes),
                     options = sortOptions,
                     onSelect = { sortBy = it },
+                    selectedValue = sortBy,
                     accessibleLabel = stringResource(R.string.sort_label),
                     dense = true,
                     modifier = Modifier
@@ -434,11 +441,19 @@ fun LibraryScreen(
                     },
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ViewToggle(selected = gridView, onClick = { onSetGrid(true) }) {
-                        Icon(Icons.Filled.GridView, contentDescription = stringResource(R.string.grid), modifier = Modifier.size(18.dp), tint = it)
+                    ViewToggle(
+                        label = stringResource(R.string.grid),
+                        selected = gridView,
+                        onClick = { onSetGrid(true) }
+                    ) {
+                        Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
-                    ViewToggle(selected = !gridView, onClick = { onSetGrid(false) }) {
-                        Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = stringResource(R.string.list), modifier = Modifier.size(18.dp), tint = it)
+                    ViewToggle(
+                        label = stringResource(R.string.list),
+                        selected = !gridView,
+                        onClick = { onSetGrid(false) }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
                 }
             }
@@ -766,7 +781,12 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+private fun ViewToggle(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit
+) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         val toggleShape = RoundedCornerShape(6.dp)
@@ -783,7 +803,12 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
                     if (selected) Modifier.border(2.dp, NeoBrutalistColors.Black, toggleShape)
                     else Modifier
                 )
-                .clickable(onClick = onClick)
+                .semantics(mergeDescendants = true) { contentDescription = label }
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = onClick
+                )
                 .padding(8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -805,7 +830,12 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(toggleBg)
-            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
             .padding(8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -825,6 +855,9 @@ private fun QuickStatusMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         WatchStatus.entries.forEach { status ->
             DropdownMenuItem(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    selected = status == item.status
+                },
                 text = { Text(stringResource(status.labelRes)) },
                 onClick = {
                     onQuickStatus(item, status)
@@ -870,6 +903,7 @@ private fun GridItem(
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
         if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
 
     val posterOverlay: @Composable () -> Unit = {
         val posterShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 18.dp)
@@ -1062,7 +1096,12 @@ private fun GridItem(
         // in its modifier instead (its own onClick stays null then).
         NeoBrutalistBox(
             modifier = if (onQuickStatus != null) {
-                Modifier.combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+                Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
+                )
             } else {
                 Modifier
             },
@@ -1128,7 +1167,9 @@ private fun GridItem(
                 interactionSource = gridInteraction,
                 indication = null,
                 onClick = onClick,
-                onLongClick = statusLongClick
+                onLongClick = statusLongClick,
+                onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                role = Role.Button
             )
     ) {
         posterOverlay()
@@ -1186,6 +1227,7 @@ private fun ListItem(
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
         if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
 
     val rowContent: @Composable () -> Unit = {
         Row(
@@ -1370,7 +1412,12 @@ private fun ListItem(
         NeoBrutalistBox(
             modifier = if (onQuickStatus != null) {
                 Modifier.fillMaxWidth()
-                    .combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = statusLongClick,
+                        onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                        role = Role.Button
+                    )
             } else {
                 Modifier.fillMaxWidth()
             },
@@ -1416,7 +1463,9 @@ private fun ListItem(
                     interactionSource = listInteraction,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = statusLongClick
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
                 )
                 .padding(12.dp)
         ) {

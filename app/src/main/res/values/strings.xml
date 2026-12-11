@@ -661,6 +661,9 @@
     <string name="fab_style_spin">Spinning plus</string>
     <string name="fab_style_neon">Neon</string>
     <string name="fab_style_coin">Coin</string>
+    <string name="fab_style_content_desc">%1$s add button</string>
+    <string name="dropdown_expanded">Expanded</string>
+    <string name="dropdown_collapsed">Collapsed</string>
     <string name="start_tab_title">Start tab</string>
     <string name="start_tab_last_used">Last used</string>
     <string name="settings_haptics">Haptic feedback</string>

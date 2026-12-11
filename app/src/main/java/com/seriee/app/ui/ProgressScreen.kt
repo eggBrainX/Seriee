@@ -469,6 +469,7 @@ fun ProgressScreen(
                             valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
                             options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
                             onSelect = { filter = it },
+                            selectedValue = filter,
                             accessibleLabel = stringResource(R.string.filter_status_label),
                             dense = stripSlim,
                             modifier = Modifier
