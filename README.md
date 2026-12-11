@@ -87,8 +87,6 @@ sha256sum -c SHA256SUMS.txt
 
 Debug APKs are contributor build artifacts only — they use the public AOSP debug key and are not an install channel.
 
-> **Upgrading from 0.2.x:** 0.3.0 changed the application ID from `com.aistudio.seriee.twvpmz` to `com.seriee.app`, so Android treats it as a new app. Export a backup first, install, then **Backup & Restore → Merge**. Upgrades from 0.3.0 onward install in place; the pre-Room library is migrated automatically on first launch.
-
 ---
 
 ## 🔨 Build
