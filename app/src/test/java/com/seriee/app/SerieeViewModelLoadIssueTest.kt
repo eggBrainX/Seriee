@@ -98,10 +98,13 @@ class SerieeViewModelLoadIssueTest {
         assertEquals(1, vm.libraryLoadIssue?.skippedEntries)
 
         vm.restoreFromQuarantine { }
-        awaitCondition("quarantine cleared by restore") {
-            prefs.getString("seriee_data_corrupt_backup", null) == null
+        // The ViewModel swaps its in-memory library after the background save
+        // returns, so wait for the merged state itself instead of the prefs
+        // write that happens first.
+        awaitCondition("restore merged into the library") {
+            vm.items.map { it.id }.toSet() == setOf("1", "2") &&
+                prefs.getString("seriee_data_corrupt_backup", null) == null
         }
-        assertEquals(setOf("1", "2"), vm.items.map { it.id }.toSet())
         assertNull(vm.libraryLoadIssue)
     }
 }
