@@ -10,6 +10,7 @@ import java.net.URL
 @Serializable
 private data class AniListListResponseDto(
     val data: AniListListDataDto? = null,
+    @Serializable(with = LenientListSerializer::class)
     val errors: List<AniListErrorDto>? = null,
 )
 
@@ -19,6 +20,7 @@ private data class AniListListDataDto(val Page: AniListListPageDto? = null)
 @Serializable
 private data class AniListListPageDto(
     val pageInfo: AniListPageInfoDto? = null,
+    @Serializable(with = LenientListSerializer::class)
     val mediaList: List<AniListListRowDto> = emptyList(),
 )
 
@@ -28,6 +30,7 @@ private data class AniListPageInfoDto(val hasNextPage: Boolean? = null)
 @Serializable
 private data class AniListListRowDto(
     val status: String? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val progress: Int? = null,
     val score: Double? = null,
     val notes: String? = null,
@@ -36,9 +39,12 @@ private data class AniListListRowDto(
 
 @Serializable
 private data class AniListListMediaDto(
+    @Serializable(with = LenientLongSerializer::class)
     val id: Long? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val episodes: Int? = null,
     val format: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String> = emptyList(),
     val description: String? = null,
     val title: AniListTitleDto? = null,

@@ -85,22 +85,31 @@ internal data class AniListPageResponseDto(val data: AniListDataDto? = null)
 internal data class AniListDataDto(val Page: AniListPageDto? = null)
 
 @Serializable
-internal data class AniListPageDto(val media: List<AniListMediaDto> = emptyList())
+internal data class AniListPageDto(
+    @Serializable(with = LenientListSerializer::class)
+    val media: List<AniListMediaDto> = emptyList()
+)
 
 @Serializable
 internal data class AniListMediaDto(
+    @Serializable(with = LenientLongSerializer::class)
     val id: Long? = null,
     val title: AniListTitleDto? = null,
+    @Serializable(with = LenientListSerializer::class)
     val synonyms: List<String> = emptyList(),
     val coverImage: AniListCoverDto? = null,
     val description: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String> = emptyList(),
+    @Serializable(with = LenientIntSerializer::class)
     val episodes: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val duration: Int? = null,
     val format: String? = null,
     val status: String? = null,
     val startDate: AniListDateDto? = null,
     val nextAiringEpisode: AniListNextAiringDto? = null,
+    @Serializable(with = LenientListSerializer::class)
     val externalLinks: List<AniListExternalLinkDto> = emptyList(),
 )
 
@@ -116,14 +125,19 @@ internal data class AniListCoverDto(val large: String? = null)
 
 @Serializable
 internal data class AniListDateDto(
+    @Serializable(with = LenientIntSerializer::class)
     val year: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val month: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val day: Int? = null,
 )
 
 @Serializable
 internal data class AniListNextAiringDto(
+    @Serializable(with = LenientIntSerializer::class)
     val episode: Int? = null,
+    @Serializable(with = LenientLongSerializer::class)
     val airingAt: Long? = null,
 )
 
@@ -264,7 +278,9 @@ internal fun validTvmazeShowId(showId: String): String? {
 
 @Serializable
 internal data class TvmazeEpisodeDto(
+    @Serializable(with = LenientIntSerializer::class)
     val season: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val number: Int? = null,
     val airstamp: String? = null,
 )
@@ -277,10 +293,12 @@ internal data class TvmazeImageDto(
 
 @Serializable
 internal data class TvmazeShowDto(
+    @Serializable(with = LenientIntSerializer::class)
     val id: Int? = null,
     val name: String? = null,
     val image: TvmazeImageDto? = null,
     val summary: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String> = emptyList(),
     val status: String? = null,
     val premiered: String? = null,
@@ -290,10 +308,12 @@ internal data class TvmazeShowDto(
 @Serializable
 internal data class TvmazeSearchEntryDto(
     val show: TvmazeShowDto? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val id: Int? = null,
     val name: String? = null,
     val image: TvmazeImageDto? = null,
     val summary: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String> = emptyList(),
     val status: String? = null,
     val premiered: String? = null,
@@ -435,10 +455,14 @@ private fun stripHtml(html: String): String {
 }
 
 @Serializable
-internal data class TmdbSearchDto(val results: List<TmdbItemDto> = emptyList())
+internal data class TmdbSearchDto(
+    @Serializable(with = LenientListSerializer::class)
+    val results: List<TmdbItemDto> = emptyList()
+)
 
 @Serializable
 internal data class TmdbItemDto(
+    @Serializable(with = LenientIntSerializer::class)
     val id: Int? = null,
     val title: String? = null,
     val original_title: String? = null,
@@ -451,11 +475,16 @@ internal data class TmdbItemDto(
 )
 
 @Serializable
-internal data class TmdbSeasonsDto(val seasons: List<TmdbSeasonDto> = emptyList())
+internal data class TmdbSeasonsDto(
+    @Serializable(with = LenientListSerializer::class)
+    val seasons: List<TmdbSeasonDto> = emptyList()
+)
 
 @Serializable
 internal data class TmdbSeasonDto(
+    @Serializable(with = LenientIntSerializer::class)
     val season_number: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
     val episode_count: Int? = null,
 )
 
@@ -463,7 +492,10 @@ internal data class TmdbSeasonDto(
 internal data class TmdbProvidersDto(val results: Map<String, TmdbRegionDto> = emptyMap())
 
 @Serializable
-internal data class TmdbRegionDto(val flatrate: List<TmdbProviderDto> = emptyList())
+internal data class TmdbRegionDto(
+    @Serializable(with = LenientListSerializer::class)
+    val flatrate: List<TmdbProviderDto> = emptyList()
+)
 
 @Serializable
 internal data class TmdbProviderDto(
@@ -474,6 +506,7 @@ internal data class TmdbProviderDto(
 @Serializable
 internal data class OmdbSearchDto(
     val Response: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val Search: List<OmdbSearchItemDto> = emptyList(),
 )
 
@@ -558,7 +591,7 @@ class MetadataRepository {
         try {
             val show = getJson<TvmazeShowDto>("https://api.tvmaze.com/shows/$safeShowId")
             val schedule = parseTvmazeSchedule(
-                getJson<List<TvmazeEpisodeDto>>("https://api.tvmaze.com/shows/$safeShowId/episodes"),
+                decodeNetworkJsonList<TvmazeEpisodeDto>(getJsonText("https://api.tvmaze.com/shows/$safeShowId/episodes")),
                 System.currentTimeMillis(),
             )
             tvmazeAiring(show.status.orEmpty(), schedule)
@@ -669,7 +702,7 @@ class MetadataRepository {
      */
     private fun searchTVMaze(query: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val entries = getJson<List<TvmazeSearchEntryDto>>("https://api.tvmaze.com/search/shows?q=$encoded")
+        val entries = decodeNetworkJsonList<TvmazeSearchEntryDto>(getJsonText("https://api.tvmaze.com/search/shows?q=$encoded"))
         val list = mutableListOf<MetadataResult>()
         for (entry in entries.take(3)) {
             val show = entry.asShow()
@@ -722,7 +755,7 @@ class MetadataRepository {
         val safeShowId = validTvmazeShowId(showId)
             ?: return TvmazeSchedule(emptyList(), 0, null, null, null)
         return parseTvmazeSchedule(
-            getJson<List<TvmazeEpisodeDto>>("https://api.tvmaze.com/shows/$safeShowId/episodes"),
+            decodeNetworkJsonList<TvmazeEpisodeDto>(getJsonText("https://api.tvmaze.com/shows/$safeShowId/episodes")),
             System.currentTimeMillis(),
         )
     }

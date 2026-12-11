@@ -21,6 +21,7 @@ private data class GithubReleaseDto(
     val tag_name: String? = null,
     val body: String? = null,
     val html_url: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val assets: List<GithubAssetDto> = emptyList(),
 )
 
