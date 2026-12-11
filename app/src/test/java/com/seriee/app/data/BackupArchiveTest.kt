@@ -8,6 +8,7 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -523,7 +524,88 @@ class BackupArchiveTest {
         staged.discard()
         assertNotNull(staged.backupJson)
         assertEquals("{}", staged.backupJson)
+        assertNull(staged.themePresetCode)
         assertFalse(staged.isCommitted)
+    }
+
+    @Test
+    fun `theme preset entry is staged and decodes to the exported theme`() {
+        val f = fixture()
+        val code = ThemePresetCodec.encode(
+            ThemePreset(
+                mode = AppThemeMode.Dark,
+                style = AppThemeStyle.Cyber,
+                reduceTransparency = true,
+                neoTone = "Pink",
+                metroAccent = "Crimson",
+                cyberAccent = "Magenta"
+            )
+        )
+        val staged = stage(
+            f,
+            validBackup(
+                THEME_EXTRAS_ENTRY_NAME to "{}".toByteArray(),
+                THEME_PRESET_ENTRY_NAME to code.toByteArray()
+            )
+        )
+
+        assertEquals(code, staged.themePresetCode)
+        val preset = ThemePresetCodec.decode(staged.themePresetCode)
+        assertNotNull(preset)
+        assertEquals(AppThemeMode.Dark, preset!!.mode)
+        assertEquals(AppThemeStyle.Cyber, preset.style)
+        assertTrue(preset.reduceTransparency)
+        assertEquals("Pink", preset.neoTone)
+        assertEquals("Crimson", preset.metroAccent)
+        assertEquals("Magenta", preset.cyberAccent)
+        staged.discard()
+    }
+
+    @Test
+    fun `backup without a theme preset entry stages a null theme`() {
+        // Backups written before theme_preset.txt existed (and plain .json
+        // backups) must keep restoring, just without changing the theme.
+        val f = fixture()
+        val staged = stage(f, validBackup(THEME_EXTRAS_ENTRY_NAME to "{}".toByteArray()))
+
+        assertNull(staged.themePresetCode)
+        staged.discard()
+    }
+
+    @Test
+    fun `duplicate theme preset entries are rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry(THEME_PRESET_ENTRY_NAME.toByteArray(), "seriee-theme:1".toByteArray()),
+                RawEntry(THEME_PRESET_ENTRY_NAME.toByteArray(), "seriee-theme:1".toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected duplicate theme_preset.txt to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `oversized theme preset entry is rejected`() {
+        val f = fixture()
+        val archive = validBackup(
+            THEME_PRESET_ENTRY_NAME to "seriee-theme:1;mode=Dark".toByteArray()
+        )
+
+        try {
+            stage(f, archive, BackupArchiveLimits(maxThemePresetBytes = 8))
+            fail("Expected oversized theme_preset.txt to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
     }
 
     private data class RawEntry(

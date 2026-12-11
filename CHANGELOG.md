@@ -257,6 +257,15 @@ dialog is generated from the `changelog_*` strings in
   left an active custom-list filter in place, so the empty state stayed
   stuck. A selected tag or list that no longer exists in the library is
   also dropped automatically instead of silently hiding every title.
+- **Full backup now restores the theme itself, not just its extras**: the
+  .zip gains a `theme_preset.txt` entry holding the theme snapshot (mode,
+  style, Custom accent/background/gradient/glass/high-contrast, Reduce
+  Transparency, and the Neo/Metro/Cyber accent choices) as a theme code,
+  applied on restore through the same path as a pasted code — so on a
+  fresh install the restored background image and extras are actually
+  activated instead of sitting dormant under Classic. Older backups
+  without the entry restore as before, and older app versions skip the
+  unknown entry when restoring new backups.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
