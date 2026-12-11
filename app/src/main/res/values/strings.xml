@@ -983,6 +983,7 @@
     <string name="auto_backup_folder_set">Folder: selected</string>
     <string name="auto_backup_folder_unset">Folder: not selected</string>
     <string name="auto_backup_pick_folder">Choose backup folder</string>
+    <string name="auto_backup_failing">Automatic backup keeps failing. The folder permission may have been revoked — choose the folder again.</string>
 
     <string name="calendar_title">Airing Calendar</string>
     <string name="calendar_empty">No airing schedule yet. Titles that are currently airing or Coming Soon will appear here.</string>

@@ -22,6 +22,7 @@ import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AutoBackupInterval
+import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
@@ -552,6 +553,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // F2: automatic backup state. Declared before `init` on purpose: the
+    // load coroutine below can complete and reach onDataLoaded ->
+    // maybeAutoBackup before the constructor has run initializers that
+    // sit after the init block, and reading a not-yet-initialized
+    // delegate there crashes the process (#154 follow-up).
+    var autoBackupEnabled by mutableStateOf(repo.loadAutoBackupEnabled())
+        private set
+    var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
+        private set
+    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
+        private set
+
+    /** Consecutive failed runs; the backup sheet warns once this repeats. */
+    var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
+        private set
+
+    private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
         viewModelScope.launch {
@@ -587,6 +606,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
         startAiringRefresh()
         downscaleOldPostersOnce(app)
+        // Auto-backup runs only once the library is actually in memory
+        // (#154): firing at first composition raced this async load and
+        // could export an empty library, then stamp the interval.
+        maybeAutoBackup(app)
     }
 
     /** Shrinks oversized posters imported by older versions, once, in the background. */
@@ -1495,22 +1518,23 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _importState.value = ImportUiState(source = _importState.value.source, mode = _importState.value.mode)
     }
 
-    // F2: automatic backup settings + runner (called once on app start).
-    var autoBackupEnabled by mutableStateOf(repo.loadAutoBackupEnabled())
-        private set
-    var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
-        private set
-    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
-        private set
-
+    // F2: automatic backup settings + runner (state declared above `init`).
+    // The runner is triggered from onDataLoaded (never before the library
+    // is in memory, #154) and again when the user switches it on, so
+    // re-picking a folder after a permission loss retries immediately
+    // instead of next start.
     fun updateAutoBackupEnabled(value: Boolean) {
         autoBackupEnabled = value
         repo.saveAutoBackupEnabled(value)
+        if (value) maybeAutoBackup(getApplication())
     }
 
     fun setAutoBackupFolder(uriString: String) {
         autoBackupFolderUri = uriString
         repo.saveAutoBackupFolderUri(uriString)
+        // A fresh folder grant is a fresh start for the failure warning.
+        autoBackupFailureCount = 0
+        repo.saveAutoBackupFailureCount(0)
     }
 
     fun updateAutoBackupInterval(value: AutoBackupInterval) {
@@ -1519,27 +1543,83 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutoBackupInterval(value)
     }
 
-    /** Writes a backup into the picked folder when the last one is older than the chosen interval. */
+    /**
+     * Writes a backup into the picked folder when the last one is older
+     * than the chosen interval. Never runs before the library has loaded
+     * or while a load issue is present (#154): the in-memory library could
+     * be empty or a salvaged subset, and stamping the interval would lock
+     * out the real backup. Skipped runs do not stamp, so the next start
+     * retries.
+     */
     fun maybeAutoBackup(context: Context) {
-        if (!autoBackupEnabled || autoBackupFolderUri.isBlank()) return
         val nowMs = System.currentTimeMillis()
-        if (nowMs - repo.loadLastAutoBackupAt() < autoBackupInterval.millis) return
+        val due = AutoBackupRules.shouldRun(
+            enabled = autoBackupEnabled,
+            folderUri = autoBackupFolderUri,
+            isLoaded = isLoaded,
+            hasLoadIssue = libraryLoadIssue != null,
+            nowMs = nowMs,
+            lastAutoBackupAtMs = repo.loadLastAutoBackupAt(),
+            intervalMillis = autoBackupInterval.millis
+        )
+        if (!due) return
+        if (!autoBackupRunning.compareAndSet(false, true)) return
+        // Snapshot after the load guard so the export is one consistent
+        // library even if the user edits while the write is in flight.
+        val snapshotItems = items
+        val snapshotHistory = history
+        val folderUri = autoBackupFolderUri
         viewModelScope.launch {
-            runCatching {
+            try {
                 withContext(Dispatchers.IO) {
-                    val treeUri = Uri.parse(autoBackupFolderUri)
+                    val treeUri = Uri.parse(folderUri)
                     val parentDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
                         ?: error("folder")
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
                         .format(java.util.Date(nowMs))
                     val file = parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
                         ?: error("file")
-                    context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                        out.write(repo.exportBackupJson(items, history).toByteArray(Charsets.UTF_8))
-                    } ?: error("stream")
+                    try {
+                        context.contentResolver.openOutputStream(file.uri)?.use { out ->
+                            out.write(
+                                repo.exportBackupJson(snapshotItems, snapshotHistory)
+                                    .toByteArray(Charsets.UTF_8)
+                            )
+                        } ?: error("stream")
+                    } catch (e: Exception) {
+                        // Don't leave a corrupt partial file behind to
+                        // accumulate in the folder.
+                        runCatching { file.delete() }
+                        throw e
+                    }
+                    // Stamp only after the loaded library is fully written.
                     repo.saveLastAutoBackupAt(nowMs)
+                    pruneAutoBackups(parentDoc)
                 }
+                autoBackupFailureCount = 0
+                repo.saveAutoBackupFailureCount(0)
+            } catch (e: Exception) {
+                // Counted, not swallowed: a revoked folder permission used
+                // to disable auto-backup silently forever. The backup
+                // sheet surfaces the warning after repeated failures.
+                val failures = repo.loadAutoBackupFailureCount() + 1
+                autoBackupFailureCount = failures
+                repo.saveAutoBackupFailureCount(failures)
+            } finally {
+                autoBackupRunning.set(false)
             }
+        }
+    }
+
+    /** Best-effort: keep only the newest few auto-backups in the folder. */
+    private fun pruneAutoBackups(
+        parentDoc: androidx.documentfile.provider.DocumentFile
+    ) {
+        runCatching {
+            val files = parentDoc.listFiles()
+            val byName = files.mapNotNull { doc -> doc.name?.let { it to doc } }.toMap()
+            AutoBackupRules.fileNamesToPrune(byName.keys.toList())
+                .forEach { name -> runCatching { byName[name]?.delete() } }
         }
     }
 

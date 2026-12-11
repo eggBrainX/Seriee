@@ -247,8 +247,9 @@ fun SerieeApp(
             showLibraryRecovery = false
         }
     }
-    // F2: run the daily automatic backup check once per app start.
-    LaunchedEffect(Unit) { vm.maybeAutoBackup(context) }
+    // F2: the automatic backup check runs from the ViewModel's
+    // onDataLoaded, not here — at first composition the library may not
+    // have loaded yet, and exporting then wrote an empty backup (#154).
     // In-app update check: automatic, at most once a day, silent unless newer.
     LaunchedEffect(Unit) { vm.checkForUpdates(context, manual = false) }
     val pendingCrash by AppLogger.pendingCrash.collectAsState()

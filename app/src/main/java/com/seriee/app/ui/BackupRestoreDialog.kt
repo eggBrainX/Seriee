@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.AutoBackupInterval
+import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -603,6 +604,15 @@ fun BackupRestoreDialog(
                         fontSize = 12.sp,
                         color = p.muted
                     )
+                    if (AutoBackupRules.shouldSurfaceFailure(vm.autoBackupFailureCount)) {
+                        Text(
+                            stringResource(R.string.auto_backup_failing),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.danger,
+                            lineHeight = 17.sp
+                        )
+                    }
                     BackupActionButton(
                         text = stringResource(R.string.auto_backup_pick_folder),
                         modifier = Modifier.fillMaxWidth()

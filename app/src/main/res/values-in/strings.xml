@@ -951,6 +951,7 @@
     <string name="auto_backup_folder_set">Folder: sudah dipilih</string>
     <string name="auto_backup_folder_unset">Folder: belum dipilih</string>
     <string name="auto_backup_pick_folder">Pilih Folder Backup</string>
+    <string name="auto_backup_failing">Backup otomatis terus gagal. Izin folder mungkin telah dicabut — pilih foldernya lagi.</string>
 
     <string name="calendar_title">Kalender Tayang</string>
     <string name="calendar_empty">Belum ada jadwal tayang. Judul yang sedang tayang (airing) atau Coming Soon akan muncul di sini.</string>
