@@ -48,6 +48,76 @@ class SerieeRepositoryWriteBehindTest {
     }
 
     @Test
+    fun `widget update applies on top of a queued ViewModel snapshot`() {
+        // #169: the ViewModel queued an edit (item 2 pinned) that has not
+        // flushed yet; the widget's atomic update must see that snapshot and
+        // preserve it instead of overwriting it with a stale-based list.
+        val vmRepo = SerieeRepository(context)
+        val widgetRepo = SerieeRepository(context)
+        vmRepo.saveItems(listOf(item("1", 3), item("2", 5)))
+        vmRepo.saveItemsAsync(listOf(item("1", 3), item("2", 5).copy(pinned = true)))
+        widgetRepo.updateItems { items ->
+            items.map { if (it.id == "1") it.copy(currentEp = 4) else it }
+        }
+        vmRepo.flushPendingWrites()
+        val stored = SerieeRepository(context).loadItems()
+        assertEquals(4, stored.first { it.id == "1" }.currentEp)
+        assertEquals(true, stored.first { it.id == "2" }.pinned)
+    }
+
+    @Test
+    fun `conditional save fails after an external save and merge preserves both`() {
+        // #169 sequence: ViewModel snapshot at version V, widget saves, the
+        // ViewModel's version-checked save must refuse, then the three-way
+        // merge keeps the widget increment and the ViewModel edit.
+        val vmRepo = SerieeRepository(context)
+        val widgetRepo = SerieeRepository(context)
+        val base = listOf(item("1", 3), item("2", 5))
+        vmRepo.saveItems(base)
+        val (_, knownVersion) = vmRepo.loadItemsWithVersion()
+        widgetRepo.updateItems { items ->
+            items.map { if (it.id == "1") it.copy(currentEp = 4) else it }
+        }
+        val local = base.map { if (it.id == "2") it.copy(pinned = true) else it }
+        assertEquals(null, vmRepo.saveItemsAsyncIfVersion(knownVersion, local))
+        val (merged, _) = vmRepo.updateItemsAsync { remote ->
+            LibraryMerge.mergeItems(base, local, remote)
+        }
+        assertEquals(4, merged.first { it.id == "1" }.currentEp)
+        assertEquals(true, merged.first { it.id == "2" }.pinned)
+        vmRepo.flushPendingWrites()
+        val stored = SerieeRepository(context).loadItems()
+        assertEquals(4, stored.first { it.id == "1" }.currentEp)
+        assertEquals(true, stored.first { it.id == "2" }.pinned)
+    }
+
+    @Test
+    fun `widget history append applies on top of a queued snapshot`() {
+        val vmRepo = SerieeRepository(context)
+        val widgetRepo = SerieeRepository(context)
+        val queued = listOf(WatchEvent("2", "T2", MediaType.Series, 1, 1, 1, 2_000L))
+        vmRepo.saveHistoryAsync(queued)
+        widgetRepo.updateHistory { events ->
+            events + WatchEvent("1", "T1", MediaType.Series, 1, 4, 1, 3_000L)
+        }
+        vmRepo.flushPendingWrites()
+        assertEquals(2, SerieeRepository(context).loadHistory().size)
+    }
+
+    @Test
+    fun `recordWatchToday from two instances does not double-count the day`() {
+        val a = SerieeRepository(context)
+        val b = SerieeRepository(context)
+        val today = java.time.LocalDate.of(2026, 12, 10)
+        a.recordWatchToday(today.minusDays(1))
+        val afterWidget = b.recordWatchToday(today)
+        val afterVm = a.recordWatchToday(today)
+        assertEquals(2, afterWidget.streakDays)
+        assertEquals(2, afterVm.streakDays)
+        assertEquals(2, SerieeRepository(context).loadStreakDays())
+    }
+
+    @Test
     fun `history async save round-trips`() {
         val repo = SerieeRepository(context)
         val events = listOf(WatchEvent("1", "T", MediaType.Series, 1, 4, 1, 1_000L))
