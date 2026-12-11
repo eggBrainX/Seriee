@@ -31,7 +31,7 @@
 
 ---
 
-## Phase 1: Explicit coroutines dependency
+## Task 1: Explicit coroutines dependency
 
 **Files:**
 - Modify: `app/build.gradle.kts` (dependencies block, near line 144)
@@ -61,7 +61,7 @@ git add app/build.gradle.kts
 git commit -s -m "chore(build): declare coroutines dependency explicitly"
 ```
 
-## Phase 2: Toolchain — AGP 9.1+, compileSdk 37, current Compose BOM
+## Task 2: Toolchain — AGP 9.1+, compileSdk 37, current Compose BOM
 
 **Files:**
 - Modify: `build.gradle.kts` (plugin versions), `app/build.gradle.kts` (compileSdk, BOM, lint block, baselineprofile), `macrobenchmark/build.gradle.kts` (compileSdk, plugin versions), `gradle/wrapper/gradle-wrapper.properties` (only if AGP 9 requires newer Gradle than 9.5.1)
@@ -105,7 +105,7 @@ git add build.gradle.kts app/build.gradle.kts macrobenchmark/build.gradle.kts gr
 git commit -s -m "chore(build): upgrade AGP 9.1, compileSdk 37, current Compose BOM"
 ```
 
-## Phase 3: Typed serialization for network JSON
+## Task 3: Typed serialization for network JSON
 
 **Files:**
 - Modify: `build.gradle.kts` (serialization plugin), `app/build.gradle.kts` (serialization dependency)
@@ -144,7 +144,7 @@ Manual check with network: metadata search, Discover load, AniList import previe
 git commit -s -m "refactor(data): parse network JSON with kotlinx.serialization"
 ```
 
-## Phase 4: Split the god files by feature
+## Task 4: Split the god files by feature
 
 **Files:**
 - Modify: `app/src/main/java/com/seriee/app/SerieeViewModel.kt` (2,171 lines today)
@@ -186,7 +186,7 @@ On device: episode +/− with Undo and progress lock; interrupted tab tap resync
 git commit -s -m "refactor(ui): split SerieeViewModel and SerieeApp by feature"
 ```
 
-## Phase 5: DataStore settings + Keystore secrets
+## Task 5: DataStore settings + Keystore secrets
 
 **Files:**
 - Modify: `app/src/main/java/com/seriee/app/data/SerieeRepository.kt` (117 load/save functions over the `seriee` SharedPreferences file today)
