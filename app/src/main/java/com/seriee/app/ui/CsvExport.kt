@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -126,8 +127,9 @@ fun buildCollectionCsv(
 /**
  * Writes the collection CSV into [uri] (e.g. from a CreateDocument
  * picker). A UTF-8 BOM is prepended so Excel detects the encoding.
- * Building the document and writing it run on [Dispatchers.IO] — a very
- * large collection must not jank or ANR the main thread (issue #196).
+ * Building the document and writing it run on [Dispatchers.IO] so a very
+ * large collection or a slow SAF provider never janks or ANRs the main
+ * thread (issues #194, #196).
  */
 suspend fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
     withContext(Dispatchers.IO) {
@@ -137,7 +139,7 @@ suspend fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem
                 out.write(bytes)
             } ?: error(context.getString(R.string.error_open_output))
             items.size
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
 /**
@@ -163,4 +165,4 @@ suspend fun shareCollectionCsv(context: Context, items: List<MediaItem>): Result
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))
-    }
+    }.onFailure { if (it is CancellationException) throw it }

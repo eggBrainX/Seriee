@@ -227,6 +227,10 @@
     <string name="backup_full_desc">Or back up everything — the same data plus images (custom posters and your theme background) — in a single ZIP file.</string>
     <string name="backup_all_button">Back up everything (.zip)</string>
     <string name="backup_success_zip">✅ Successfully backed up %1$d items to ZIP!</string>
+    <string name="backup_export_file_too_large">%1$s is too large for a backup Seriee could restore. Remove or shrink it, then try again.</string>
+    <string name="backup_export_total_too_large">This backup would exceed the 200 MB restore limit. Remove some custom posters or theme images, then try again.</string>
+    <string name="backup_export_too_many_files">Too many poster/theme files for one backup (limit %1$d). Remove some, then try again.</string>
+    <string name="backup_export_unsafe_name">The file name %1$s cannot be stored in a backup Seriee could restore. Rename or remove it, then try again.</string>
     <string name="check_for_updates">Check for updates</string>
     <string name="update_available_title">Update available — v%1$s</string>
     <string name="update_notes_empty">No release notes.</string>

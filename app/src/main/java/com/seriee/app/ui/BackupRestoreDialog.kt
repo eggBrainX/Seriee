@@ -135,11 +135,13 @@ fun BackupRestoreDialog(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            vm.exportBackup(context, uri).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                vm.exportBackup(context, uri).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
+                    onDismiss()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -149,11 +151,13 @@ fun BackupRestoreDialog(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            vm.exportFullBackup(context, uri).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                vm.exportFullBackup(context, uri).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
+                    onDismiss()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -163,10 +167,12 @@ fun BackupRestoreDialog(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) {
-            writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -227,7 +233,7 @@ fun BackupRestoreDialog(
                     }.onFailure { err ->
                         Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                     }
-                }
+                    }
             }
         }
     }
@@ -550,7 +556,7 @@ fun BackupRestoreDialog(
                             text = stringResource(R.string.share_pdf_button),
                             modifier = Modifier.weight(1f)
                         ) {
-                            shareCollectionPdf(context, vm.items)
+                            coroutineScope.launch { shareCollectionPdf(context, vm.items) }
                         }
                     }
                     // Issue #118: CSV export of the collection, beside the PDF export.

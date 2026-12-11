@@ -7,6 +7,7 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.io.path.Path
 
 internal const val BACKUP_ENTRY_NAME = "backup.json"
@@ -23,7 +24,12 @@ internal const val THEME_PRESET_ENTRY_NAME = "theme_preset.txt"
 /** Thrown for any archive that violates the backup format or extraction limits. */
 internal class BackupArchiveException(message: String) : Exception(message)
 
-/** Limits applied while reading a full (.zip) backup. */
+/**
+ * Limits applied while reading a full (.zip) backup. Export validates against
+ * the same limits (see [planFullBackupExport]) so a backup Seriee writes is
+ * always one its own restore accepts. The 200 MB total matches the restore
+ * staging budget.
+ */
 internal data class BackupArchiveLimits(
     val maxEntries: Int = 1000,
     // Poster-library-shaped ceiling: bundled posters/theme images are
@@ -36,6 +42,208 @@ internal data class BackupArchiveLimits(
     val maxRestoredFileBytes: Long = 50L * 1024 * 1024,
     val maxUnknownEntryBytes: Long = 1024L * 1024
 )
+
+/** Why a full-backup export was refused before anything was written. */
+internal enum class BackupExportRefusal {
+    BACKUP_JSON_TOO_LARGE,
+    EXTRAS_TOO_LARGE,
+    FILE_TOO_LARGE,
+    TOTAL_TOO_LARGE,
+    TOO_MANY_FILES,
+    UNSAFE_FILE_NAME
+}
+
+/**
+ * Thrown when an export would produce an archive restore would reject.
+ * [detail] is a language-neutral identifier (file name or limit) the UI can
+ * interpolate into a localized message.
+ */
+internal class BackupExportException(
+    val refusal: BackupExportRefusal,
+    val detail: String
+) : Exception("Backup export refused: $refusal ($detail)")
+
+internal data class PlannedBackupFile(
+    val entryName: String,
+    val file: File,
+    val sizeBytes: Long
+)
+
+/**
+ * Entries reserved for the JSON payloads beside the bundled files:
+ * backup.json, theme_extras.json and the theme preset entry.
+ */
+private const val RESERVED_BACKUP_ENTRIES = 3
+
+private val BACKUP_FILE_DIRS = listOf("posters", "theme")
+
+/** Refuses a plain .json backup larger than restore would read back. */
+internal fun validatePlainBackupExportSize(
+    backupJsonBytes: Long,
+    limits: BackupArchiveLimits = BackupArchiveLimits()
+) {
+    if (backupJsonBytes > limits.maxBackupJsonBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.BACKUP_JSON_TOO_LARGE,
+            BACKUP_ENTRY_NAME
+        )
+    }
+}
+
+/**
+ * Validates a full-backup export against the restore limits before any bytes
+ * reach the destination: entry count, per-file size, total decompressed size
+ * (JSON payloads included) and the filename shape restore accepts. Returns
+ * the bundled files to write, in deterministic order.
+ */
+internal fun planFullBackupExport(
+    filesDir: File,
+    backupJsonBytes: Long,
+    extrasJsonBytes: Long,
+    limits: BackupArchiveLimits = BackupArchiveLimits()
+): List<PlannedBackupFile> {
+    validatePlainBackupExportSize(backupJsonBytes, limits)
+    if (extrasJsonBytes > limits.maxExtrasJsonBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.EXTRAS_TOO_LARGE,
+            THEME_EXTRAS_ENTRY_NAME
+        )
+    }
+    var totalBytes = backupJsonBytes + extrasJsonBytes
+    if (totalBytes > limits.maxTotalBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.TOTAL_TOO_LARGE,
+            limits.maxTotalBytes.toString()
+        )
+    }
+    val maxFiles = limits.maxEntries - RESERVED_BACKUP_ENTRIES
+    val planned = mutableListOf<PlannedBackupFile>()
+    val seenEntryNames = mutableSetOf<String>()
+    for (dirName in BACKUP_FILE_DIRS) {
+        val dir = File(filesDir, dirName)
+        val files = dir.listFiles()
+            ?.filter { it.isFile || Files.isSymbolicLink(it.toPath()) }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+        for (file in files) {
+            val entryName = "files/$dirName/${file.name}"
+            // Restore rejects names outside this shape, symlink destinations
+            // and case-insensitive duplicates; refuse them here instead of
+            // writing an archive that fails wholesale on restore.
+            if (Files.isSymbolicLink(file.toPath()) ||
+                !SAFE_BACKUP_FILE_NAME.matches(file.name) ||
+                !seenEntryNames.add(entryName.lowercase(java.util.Locale.ROOT))
+            ) {
+                throw BackupExportException(
+                    BackupExportRefusal.UNSAFE_FILE_NAME,
+                    file.name
+                )
+            }
+            if (planned.size >= maxFiles) {
+                throw BackupExportException(
+                    BackupExportRefusal.TOO_MANY_FILES,
+                    maxFiles.toString()
+                )
+            }
+            val sizeBytes = file.length()
+            if (sizeBytes > limits.maxRestoredFileBytes) {
+                throw BackupExportException(
+                    BackupExportRefusal.FILE_TOO_LARGE,
+                    file.name
+                )
+            }
+            totalBytes += sizeBytes
+            if (totalBytes > limits.maxTotalBytes) {
+                throw BackupExportException(
+                    BackupExportRefusal.TOTAL_TOO_LARGE,
+                    limits.maxTotalBytes.toString()
+                )
+            }
+            planned += PlannedBackupFile(entryName, file, sizeBytes)
+        }
+    }
+    return planned
+}
+
+/**
+ * Writes a planned full backup. Sizes are re-checked while streaming, so a
+ * file that grows between planning and writing still cannot push the archive
+ * past the restore limits.
+ */
+internal fun writeFullBackupArchive(
+    out: OutputStream,
+    backupJson: ByteArray,
+    extrasJson: ByteArray,
+    themePreset: ByteArray,
+    planned: List<PlannedBackupFile>,
+    limits: BackupArchiveLimits = BackupArchiveLimits()
+) {
+    validatePlainBackupExportSize(backupJson.size.toLong(), limits)
+    if (extrasJson.size > limits.maxExtrasJsonBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.EXTRAS_TOO_LARGE,
+            THEME_EXTRAS_ENTRY_NAME
+        )
+    }
+    if (themePreset.size > limits.maxThemePresetBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.EXTRAS_TOO_LARGE,
+            THEME_PRESET_ENTRY_NAME
+        )
+    }
+    var totalBytes =
+        backupJson.size.toLong() + extrasJson.size.toLong() + themePreset.size.toLong()
+    if (totalBytes > limits.maxTotalBytes) {
+        throw BackupExportException(
+            BackupExportRefusal.TOTAL_TOO_LARGE,
+            limits.maxTotalBytes.toString()
+        )
+    }
+    if (planned.size > limits.maxEntries - RESERVED_BACKUP_ENTRIES) {
+        throw BackupExportException(
+            BackupExportRefusal.TOO_MANY_FILES,
+            (limits.maxEntries - RESERVED_BACKUP_ENTRIES).toString()
+        )
+    }
+    ZipOutputStream(out.buffered()).use { zip ->
+        zip.putNextEntry(ZipEntry(BACKUP_ENTRY_NAME))
+        zip.write(backupJson)
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry(THEME_EXTRAS_ENTRY_NAME))
+        zip.write(extrasJson)
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry(THEME_PRESET_ENTRY_NAME))
+        zip.write(themePreset)
+        zip.closeEntry()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        for (entry in planned) {
+            zip.putNextEntry(ZipEntry(entry.entryName))
+            var fileBytes = 0L
+            entry.file.inputStream().use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    fileBytes += count
+                    totalBytes += count
+                    if (fileBytes > limits.maxRestoredFileBytes) {
+                        throw BackupExportException(
+                            BackupExportRefusal.FILE_TOO_LARGE,
+                            entry.file.name
+                        )
+                    }
+                    if (totalBytes > limits.maxTotalBytes) {
+                        throw BackupExportException(
+                            BackupExportRefusal.TOTAL_TOO_LARGE,
+                            limits.maxTotalBytes.toString()
+                        )
+                    }
+                    zip.write(buffer, 0, count)
+                }
+            }
+            zip.closeEntry()
+        }
+    }
+}
 
 internal data class StagedFile(val entryName: String, val stagedFile: File)
 
