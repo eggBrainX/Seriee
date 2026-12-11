@@ -245,6 +245,13 @@ dialog is generated from the `changelog_*` strings in
   already preserved. A backup without a history field now keeps the
   current history; only a backup that explicitly carries a history
   (including an empty one) replaces or merges it.
+- **Debug logs and restore staging stay off cloud backup**: shareable
+  log/bug-report files and the backup-restore staging area now live in
+  the cache directory (never backed up, system-purgeable), the Auto
+  Backup and device-transfer rules explicitly exclude the old
+  `logs/` and `.restore-staging/` folders, the restore extraction cap
+  dropped from 500 MB to a poster-library-shaped 200 MB, and staging
+  refuses to eat into the last 32 MB of free space.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

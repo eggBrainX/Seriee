@@ -149,6 +149,56 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `default total cap is poster-library shaped`() {
+        assertEquals(200L * 1024 * 1024, BackupArchiveLimits().maxTotalBytes)
+    }
+
+    @Test
+    fun `staging refuses to eat into the free-space headroom`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                availableBytes = { 0L }
+            )
+            fail("Expected staging to refuse when no free space remains")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+    }
+
+    @Test
+    fun `free space is rechecked while staging a file`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+        // Entry sizes are unknown while streaming (data descriptor), so the
+        // pre-write check passes; free space then drops below the headroom
+        // as bytes land, which the in-copy re-check must catch.
+        var calls = 0
+        val shrinkingFreeSpace = {
+            calls++
+            if (calls == 1) MIN_FREE_BYTES_AFTER_STAGING + 3L
+            else MIN_FREE_BYTES_AFTER_STAGING - 1L
+        }
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                availableBytes = shrinkingFreeSpace
+            )
+            fail("Expected staging to abort when free space drops below the headroom")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+    }
+
+    @Test
     fun `oversized unknown entry is rejected even when the global budget allows it`() {
         val f = fixture()
         val archive = validBackup("bad.bin" to "x".repeat(200).toByteArray())

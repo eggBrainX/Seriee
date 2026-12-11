@@ -18,7 +18,10 @@ internal class BackupArchiveException(message: String) : Exception(message)
 /** Limits applied while reading a full (.zip) backup. */
 internal data class BackupArchiveLimits(
     val maxEntries: Int = 1000,
-    val maxTotalBytes: Long = 500L * 1024 * 1024,
+    // Poster-library-shaped ceiling: bundled posters/theme images are
+    // downscaled on import, so a legitimate full backup stays far below
+    // this; the cap bounds how much a crafted archive can stage to disk.
+    val maxTotalBytes: Long = 200L * 1024 * 1024,
     val maxBackupJsonBytes: Long = 64L * 1024 * 1024,
     val maxExtrasJsonBytes: Long = 1024L * 1024,
     val maxRestoredFileBytes: Long = 50L * 1024 * 1024,
@@ -147,11 +150,18 @@ internal class StagedBackup internal constructor(
  * modify app storage. Bundled files are written to [stagingDir] and only moved
  * into [filesDir] by [StagedBackup.commitFiles].
  */
+/**
+ * Free space that must remain after staging each bundled file, so a crafted
+ * archive cannot fill the device even within the byte caps above.
+ */
+internal const val MIN_FREE_BYTES_AFTER_STAGING: Long = 32L * 1024 * 1024
+
 internal fun stageBackupArchive(
     input: InputStream,
     filesDir: File,
     stagingDir: File,
-    limits: BackupArchiveLimits = BackupArchiveLimits()
+    limits: BackupArchiveLimits = BackupArchiveLimits(),
+    availableBytes: () -> Long = { stagingDir.usableSpace }
 ): StagedBackup {
     stagingDir.deleteRecursively()
     if (!stagingDir.mkdirs()) throw BackupArchiveException("Cannot create backup staging directory")
@@ -166,6 +176,12 @@ internal fun stageBackupArchive(
     val seenNormalizedEntryNames = mutableSetOf<String>()
     val seenDirectories = mutableSetOf<String>()
     val seenDestinations = mutableSetOf<String>()
+
+    fun requireFreeSpace(additionalBytes: Long = 0L) {
+        if (availableBytes() < MIN_FREE_BYTES_AFTER_STAGING + additionalBytes) {
+            throw BackupArchiveException("Not enough free space to restore this backup")
+        }
+    }
 
     try {
         ZipInputStream(input.buffered()).use { zip ->
@@ -237,12 +253,22 @@ internal fun stageBackupArchive(
                             )
                         } else {
                             checkDeclaredSize(entry, limits.maxRestoredFileBytes)
+                            // Fail before writing when the declared size would
+                            // eat into the headroom; unknown sizes (data
+                            // descriptor) are caught by the post-write check
+                            // and the per-entry cap.
+                            requireFreeSpace(entry.size.coerceAtLeast(0L))
                             val stagedFile = File(stagingDir, "staged_${stagedFiles.size}")
                             stagedFile.outputStream().use { out ->
                                 totalBytes += zip.copyLimitedTo(
-                                    out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes
+                                    out, limits.maxRestoredFileBytes, limits.maxTotalBytes - totalBytes,
+                                    // Entry sizes are usually unknown while
+                                    // streaming (data descriptor), so re-check
+                                    // the headroom as bytes land on disk.
+                                    onBytesCopied = { requireFreeSpace() }
                                 )
                             }
+                            requireFreeSpace()
                             stagedFiles += StagedFile(name, stagedFile)
                         }
                     }
@@ -328,7 +354,12 @@ private fun InputStream.readLimitedBytes(perEntryLimit: Long, globalRemaining: L
     return output.toByteArray() to used
 }
 
-private fun InputStream.copyLimitedTo(out: OutputStream, perEntryLimit: Long, globalRemaining: Long): Long {
+private fun InputStream.copyLimitedTo(
+    out: OutputStream,
+    perEntryLimit: Long,
+    globalRemaining: Long,
+    onBytesCopied: ((Long) -> Unit)? = null
+): Long {
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var copied = 0L
     while (true) {
@@ -339,6 +370,7 @@ private fun InputStream.copyLimitedTo(out: OutputStream, perEntryLimit: Long, gl
             throw BackupArchiveException("Backup entry exceeds extraction limits")
         }
         out.write(buffer, 0, count)
+        onBytesCopied?.invoke(copied)
     }
     return copied
 }

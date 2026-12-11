@@ -203,10 +203,22 @@ object AppLogger {
         }
     }
 
+    /**
+     * Share artifacts (log file, bug-report zip) are written under cacheDir so
+     * Auto Backup / device transfer can never copy them off the device and the
+     * system may purge them. Copies left under filesDir/logs by older versions
+     * are removed; the log entries themselves live in excluded prefs.
+     */
+    private fun shareDir(context: Context): File {
+        File(context.filesDir, "logs").deleteRecursively()
+        return File(context.cacheDir, "logs").apply { mkdirs() }
+    }
+
     fun writeShareableLogFile(context: Context): File? = runCatching {
-        val dir = File(context.filesDir, "logs").apply { mkdirs() }
-        // Remove the pre-unique-names fixed file so old logs don't linger.
-        File(dir, "seriee-debug-logs.txt").delete()
+        // cacheDir logs are never backed up; unique names keep an old grant
+        // from re-reading a newer export (legacy filesDir/logs is removed by
+        // shareDir, which also drops the pre-unique-names fixed file).
+        val dir = shareDir(context)
         val file = ShareFiles.uniqueFile(dir, "seriee-debug-logs", "txt")
         val content = formatAllLogs().ifBlank { "No log entries recorded." }
         file.writeText(content, Charsets.UTF_8)
@@ -250,10 +262,10 @@ object AppLogger {
 
     /** Bundles the logs and device info into a single zip inside the share folder. */
     fun writeBugReportZip(context: Context): File? = runCatching {
-        val dir = File(context.filesDir, "logs").apply { mkdirs() }
         // Unique name (timestamp + random suffix) instead of deleting the
-        // previous report: a recipient may still be reading it through
-        // the earlier grant. ShareFiles prunes reports older than a day.
+        // previous report: a recipient may still be reading it through the
+        // earlier grant. ShareFiles prunes reports older than a day.
+        val dir = shareDir(context)
         val file = ShareFiles.uniqueFile(dir, "seriee-bug-report", "zip")
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("device-info.txt"))
