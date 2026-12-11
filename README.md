@@ -131,23 +131,9 @@ Maintainer guides: [Releasing](docs/RELEASING.md) · [Git workflow](docs/GIT-WOR
 
 ---
 
-## 🛡️ Permissions
-
-| Permission | Purpose |
-|---|---|
-| `INTERNET` | Posters, metadata, Discover, AniList import/sync, update check, streaming links |
-| `POST_NOTIFICATIONS` | Release reminders (Android 13+) |
-| `SCHEDULE_EXACT_ALARM` | Exact reminder timing |
-| `VIBRATE`, `WAKE_LOCK` | Vibration and wake-up for reminders |
-| `RECEIVE_BOOT_COMPLETED` | Re-arm reminders and widget refresh after reboot or app update |
-
-`POST_NOTIFICATIONS` is asked once, after the splash, welcome slides, and What's New dialog finish; a denial is not re-asked on every launch. Exact alarms cannot be forced; without them `ReminderScheduler` falls back to `setAndAllowWhileIdle`, which may deliver slightly late. The optional app lock uses the system biometric prompt (fingerprint/face or device credential) — no separate runtime permission. Seriee requests no location, contacts, camera, microphone, or broad storage access — files come through Android's system picker.
-
----
-
 ## 🔒 Security & Privacy
 
-- [PRIVACY.md](PRIVACY.md) — what stays on-device, what a query sends, and how to delete your data.
+- [PRIVACY.md](PRIVACY.md) — what stays on-device, what a query sends, the permissions the app requests, and how to delete your data.
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and scope.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — libraries, data sources, and attribution.
 

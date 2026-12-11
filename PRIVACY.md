@@ -49,10 +49,18 @@ video player hands the URL to the app you choose.
 
 | Permission | Why |
 |---|---|
-| `INTERNET` | Load posters, fetch metadata, and import an AniList collection |
-| `POST_NOTIFICATIONS` | Show release reminders (Android 13+) |
-| `SCHEDULE_EXACT_ALARM` | Deliver reminders on time |
-| `VIBRATE`, `WAKE_LOCK` | Vibrate and wake for reminders |
+| `INTERNET` | Posters, metadata, Discover, AniList import/sync, update check, streaming links |
+| `POST_NOTIFICATIONS` | Release reminders (Android 13+) |
+| `SCHEDULE_EXACT_ALARM` | Exact reminder timing |
+| `VIBRATE`, `WAKE_LOCK` | Vibration and wake-up for reminders |
+| `RECEIVE_BOOT_COMPLETED` | Re-arm reminders and widget refresh after reboot or app update |
+
+`POST_NOTIFICATIONS` is asked once, after the splash, welcome slides, and
+What's New dialog finish; a denial is not re-asked on every launch. Exact
+alarms cannot be forced; without them reminders fall back to inexact
+delivery, which may arrive slightly late. The optional app lock uses the
+system biometric prompt (fingerprint/face or device credential) — no
+separate runtime permission.
 
 The app does not request location, contacts, camera, microphone, or broad
 storage access. Files you pick are accessed through Android's system picker.
