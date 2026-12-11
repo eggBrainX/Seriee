@@ -163,7 +163,12 @@ class MainActivity : AppCompatActivity() {
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
                 reduceMotion = vm.reduceMotion,
-                batterySaverAmoled = vm.batterySaverAmoled
+                batterySaverAmoled = vm.batterySaverAmoled,
+                // No snapshot cross-fade before the library loads or while
+                // the app lock gate is up: a frozen frame must never show
+                // library content above the gate.
+                themeTransitionEnabled = vm.isLoaded &&
+                    !(vm.appLockEnabled && !vm.appUnlocked)
             ) {
                 // One lens backdrop for the whole window: SerieeBackground
                 // records into it and Liquid-style surfaces refract it.
