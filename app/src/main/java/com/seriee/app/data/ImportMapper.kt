@@ -156,7 +156,7 @@ object ImportMapper {
         uniqueById(imported).forEach { row ->
             val local = lookup.find(row)
             if (local == null) {
-                additions.add(row)
+                additions.add(row.copy(seasons = normalizeSeasons(row.seasons)))
             } else {
                 // AniList/MyAnimeList list one entry per season, and several
                 // entries can legitimately target the same local item ("X"
@@ -169,12 +169,14 @@ object ImportMapper {
             }
         }
 
-        val items = existing.map { replaced[it.id] ?: it } + additions
+        val items = existing.map {
+            (replaced[it.id] ?: it).let { item -> item.copy(seasons = normalizeSeasons(item.seasons)) }
+        } + additions
         return items to ImportResult(added = additions.size, updated = updated, skipped = skipped)
     }
 
     fun replace(imported: List<MediaItem>): Pair<List<MediaItem>, ImportResult> {
-        val items = uniqueById(imported)
+        val items = uniqueById(imported).map { it.copy(seasons = normalizeSeasons(it.seasons)) }
         return items to ImportResult(added = items.size, updated = 0, skipped = 0)
     }
 
@@ -243,13 +245,15 @@ object ImportMapper {
         if (imported.type != MediaType.Series) return null
 
         val contributions = if (imported.seasons.isNotEmpty()) {
-            imported.seasons.map { Triple(it.number, it.currentEp, it.totalEp) }
+            normalizeSeasons(imported.seasons).map { Triple(it.number, it.currentEp, it.totalEp) }
         } else {
             listOf(Triple(imported.season, imported.currentEp, imported.totalEp))
         }
 
-        val merged = local.seasons.toMutableList()
-        var addedSeason = false
+        // Normalize first (issue #193): duplicate local seasons must merge
+        // before contributions are applied, or only the first duplicate
+        // would be raised and the counters would double-count the rest.
+        val merged = normalizeSeasons(local.seasons).toMutableList()
         var settledPlaceholder = false
         contributions.forEach { (number, importedCurrent, importedTotal) ->
             val seasonNumber = number.coerceAtLeast(1)
@@ -281,10 +285,9 @@ object ImportMapper {
                     current > 0 && current >= total
                 ) total + 1 else total
                 merged.add(Season(number = seasonNumber, currentEp = current, totalEp = newTotal))
-                addedSeason = true
             }
         }
-        val seasons = if (addedSeason) merged.sortedBy { it.number } else merged.toList()
+        val seasons = normalizeSeasons(merged)
         val watched = seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
         val total = seasons.sumOf { it.totalEp.coerceAtLeast(1) }
         val active = seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
