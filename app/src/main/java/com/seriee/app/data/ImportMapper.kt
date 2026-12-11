@@ -25,7 +25,7 @@ object ImportMapper {
             } else {
                 row.progress.coerceAtLeast(0)
             }
-            val total = if (movie) 1 else row.totalEpisodes.takeIf { it > 0 } ?: progress.coerceAtLeast(1)
+            val total = if (movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, anilistStatus(row.status))
             val tags = row.genres.cleanTags()
             val description = stripHtml(row.description).ifBlank { row.notes.trim() }
             MediaItem(
@@ -56,7 +56,7 @@ object ImportMapper {
             } else {
                 row.watchedEpisodes.coerceAtLeast(0)
             }
-            val total = if (movie) 1 else row.totalEpisodes.takeIf { it > 0 } ?: progress.coerceAtLeast(1)
+            val total = if (movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, malStatus(row.status))
             MediaItem(
                 id = stableId(SOURCE_MAL, row.id, title),
                 title = title,
@@ -96,6 +96,20 @@ object ImportMapper {
         }
     }
 
+    /**
+     * Episode total for a mapped entry. AniList/MyAnimeList report 0 when the
+     * total is unknown; falling back to the progress alone would make an
+     * in-progress season look finished (5/5, 100%, nothing left to advance).
+     * An unknown total therefore stays open-ended — one episode beyond the
+     * progress — unless the entry is Completed, where the progress is the
+     * final count for this user. A later import that knows the real total
+     * (or a Completed entry) corrects the placeholder; see [mergeSeasons].
+     */
+    private fun knownOrOpenTotal(reportedTotal: Int, progress: Int, status: WatchStatus): Int =
+        reportedTotal.takeIf { it > 0 }
+            ?: if (status == WatchStatus.Completed) progress.coerceAtLeast(1)
+               else progress.coerceAtLeast(1) + if (progress > 0) 1 else 0
+
     // ------------------------------------------------------------------ merge
 
     /** Computes counts without writing anything; used by the preview step. */
@@ -128,7 +142,8 @@ object ImportMapper {
 
     /**
      * Non-destructive merge: progress and totals only grow, status only
-     * upgrades, ratings/descriptions fill blanks, local-only fields survive.
+     * upgrades (but Completed is reconciled against the merged progress),
+     * ratings/descriptions fill blanks, local-only fields survive.
      */
     fun merge(imported: List<MediaItem>, existing: List<MediaItem>): Pair<List<MediaItem>, ImportResult> {
         val lookup = Lookup(existing)
@@ -142,12 +157,15 @@ object ImportMapper {
             val local = lookup.find(row)
             if (local == null) {
                 additions.add(row)
-            } else if (replaced.containsKey(local.id)) {
-                skipped++
             } else {
-                val merged = mergeOne(local, row, now)
+                // AniList/MyAnimeList list one entry per season, and several
+                // entries can legitimately target the same local item ("X"
+                // and "X Season 2"). Merge each into the accumulated result
+                // instead of skipping everything after the first.
+                val base = replaced[local.id] ?: local
+                val merged = mergeOne(base, row, now)
                 replaced[local.id] = merged
-                if (merged.copy(updatedAt = local.updatedAt) == local) skipped++ else updated++
+                if (merged.copy(updatedAt = base.updatedAt) == base) skipped++ else updated++
             }
         }
 
@@ -162,12 +180,22 @@ object ImportMapper {
 
     private fun mergeOne(local: MediaItem, imported: MediaItem, now: Long): MediaItem {
         val seasonMerge = mergeSeasons(local, imported)
+        val mergedCurrent = seasonMerge?.currentEp ?: maxOf(local.currentEp, imported.currentEp)
+        var mergedTotal = seasonMerge?.totalEp ?: maxOf(local.totalEp, imported.totalEp)
+        if (seasonMerge == null && isPlaceholderTotal(local.totalEp, imported)) {
+            // The local total was the open-ended placeholder for an unknown
+            // total (progress + 1); a Completed entry settles it.
+            mergedTotal = maxOf(mergedCurrent, imported.totalEp)
+        }
+        val mergedSeasons = seasonMerge?.seasons ?: local.seasons
+        val progressChanged = mergedCurrent != local.currentEp ||
+            mergedTotal != local.totalEp || mergedSeasons != local.seasons
         return local.copy(
             season = seasonMerge?.activeSeason ?: local.season,
-            currentEp = seasonMerge?.currentEp ?: maxOf(local.currentEp, imported.currentEp),
-            totalEp = seasonMerge?.totalEp ?: maxOf(local.totalEp, imported.totalEp),
-            seasons = seasonMerge?.seasons ?: local.seasons,
-            status = upgradeStatus(local.status, imported.status),
+            currentEp = mergedCurrent,
+            totalEp = mergedTotal,
+            seasons = mergedSeasons,
+            status = reconcileStatus(local, imported, mergedSeasons, mergedCurrent, mergedTotal, progressChanged),
             rating = if (local.rating > 0) local.rating else imported.rating,
             description = local.description.ifBlank { imported.description },
             tags = (local.tags + imported.tags).cleanTags(),
@@ -222,6 +250,7 @@ object ImportMapper {
 
         val merged = local.seasons.toMutableList()
         var addedSeason = false
+        var settledPlaceholder = false
         contributions.forEach { (number, importedCurrent, importedTotal) ->
             val seasonNumber = number.coerceAtLeast(1)
             val total = importedTotal.coerceAtLeast(1)
@@ -229,13 +258,29 @@ object ImportMapper {
             val index = merged.indexOfFirst { it.number == seasonNumber }
             if (index >= 0) {
                 val season = merged[index]
-                val newTotal = maxOf(season.totalEp, total).coerceAtLeast(1)
+                val newTotal = if (isPlaceholderTotal(season.totalEp, imported) &&
+                    imported.seasons.isEmpty() && seasonNumber == imported.season
+                ) {
+                    // Retire the unknown-total placeholder; see
+                    // knownOrOpenTotal. Only the flat per-season entry this
+                    // contribution came from can settle it.
+                    settledPlaceholder = true
+                    maxOf(current, season.currentEp).coerceAtLeast(1)
+                } else {
+                    maxOf(season.totalEp, total).coerceAtLeast(1)
+                }
                 merged[index] = season.copy(
                     currentEp = maxOf(season.currentEp, current).coerceIn(0, newTotal),
                     totalEp = newTotal
                 )
             } else {
-                merged.add(Season(number = seasonNumber, currentEp = current, totalEp = total))
+                // A season born from an in-progress entry whose total was
+                // unknown arrives as current == total; keep it open-ended
+                // so it is not born finished (see knownOrOpenTotal).
+                val newTotal = if (imported.status != WatchStatus.Completed &&
+                    current > 0 && current >= total
+                ) total + 1 else total
+                merged.add(Season(number = seasonNumber, currentEp = current, totalEp = newTotal))
                 addedSeason = true
             }
         }
@@ -243,16 +288,67 @@ object ImportMapper {
         val watched = seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
         val total = seasons.sumOf { it.totalEp.coerceAtLeast(1) }
         val active = seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
+        val flatTotal = maxOf(maxOf(local.totalEp, imported.totalEp), total)
         return SeasonMerge(
             seasons = seasons,
             currentEp = maxOf(maxOf(local.currentEp, imported.currentEp), watched),
-            totalEp = maxOf(maxOf(local.totalEp, imported.totalEp), total),
+            // Settling the placeholder also retires it from the flat total
+            // when the flat total was just the season sum plus that episode.
+            totalEp = if (settledPlaceholder && flatTotal == total + 1) total else flatTotal,
             activeSeason = active.number
         )
     }
 
     private fun upgradeStatus(local: WatchStatus, imported: WatchStatus): WatchStatus =
         if (statusRank(imported) > statusRank(local)) imported else local
+
+    /**
+     * Status after a merge. Upgrades still only move up, but Completed must
+     * agree with the merged progress: when the merge grows the total (or
+     * adds a season) past what was watched, or a Completed single-season
+     * entry lands on an item whose other seasons are unfinished, the item
+     * goes back to Watching instead of dropping out of the continue-watching
+     * flow with unwatched episodes. A Completed item the merge does not
+     * touch keeps its status even if its counters were never tracked.
+     */
+    private fun reconcileStatus(
+        local: MediaItem,
+        imported: MediaItem,
+        mergedSeasons: List<Season>,
+        mergedCurrent: Int,
+        mergedTotal: Int,
+        progressChanged: Boolean
+    ): WatchStatus {
+        val upgraded = upgradeStatus(local.status, imported.status)
+        if (upgraded != WatchStatus.Completed) return upgraded
+        val watched: Int
+        val total: Int
+        if (mergedSeasons.isNotEmpty() && local.type == MediaType.Series) {
+            watched = mergedSeasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
+            total = mergedSeasons.sumOf { it.totalEp.coerceAtLeast(1) }
+        } else {
+            watched = mergedCurrent
+            total = mergedTotal
+        }
+        val newlyCompleted = local.status != WatchStatus.Completed
+        return if (watched < total && (progressChanged || newlyCompleted)) {
+            WatchStatus.Watching
+        } else {
+            upgraded
+        }
+    }
+
+    /**
+     * True when [localTotal] is exactly the open-ended placeholder
+     * [knownOrOpenTotal] writes for an unknown total and the imported entry
+     * now reports the season Completed at that progress, so the placeholder
+     * episode can be retired instead of keeping the item unfinished forever.
+     */
+    private fun isPlaceholderTotal(localTotal: Int, imported: MediaItem): Boolean =
+        imported.status == WatchStatus.Completed &&
+            imported.currentEp > 0 &&
+            imported.currentEp >= imported.totalEp &&
+            localTotal == imported.currentEp + 1
 
     private fun statusRank(status: WatchStatus): Int = when (status) {
         WatchStatus.PlanToWatch -> 0
@@ -275,7 +371,28 @@ object ImportMapper {
             }
             val titleKey = normalize(imported.title)
             if (titleKey.isEmpty()) return null
-            return byTitle[titleKey to imported.type]?.singleOrNull()
+            byTitle[titleKey to imported.type]?.singleOrNull()?.let { return it }
+            return findByBaseTitle(imported, titleKey)
+        }
+
+        /**
+         * AniList/MyAnimeList model one season per entry, titled e.g.
+         * "X Season 2", while the local multi-season item is usually just
+         * "X". Without this fallback the per-season entry never matches and
+         * is added as a duplicate, so the season-aware merge never runs.
+         * The fallback is deliberately narrow: the imported title must carry
+         * a parsed season marker, exactly one local item may carry the base
+         * title (the #141 ambiguity guard), and that item must already track
+         * the imported season.
+         */
+        private fun findByBaseTitle(imported: MediaItem, titleKey: String): MediaItem? {
+            if (imported.type != MediaType.Series) return null
+            val seasonNumber = parseSeasonNumberFromText(imported.title) ?: return null
+            val baseKey = baseTitleKey(imported.title)
+            if (baseKey.isEmpty() || baseKey == titleKey) return null
+            val candidate = byTitle[baseKey to imported.type]?.singleOrNull() ?: return null
+            val tracksSeason = candidate.effectiveSeasons.any { it.number == seasonNumber }
+            return candidate.takeIf { tracksSeason }
         }
     }
 
@@ -283,6 +400,22 @@ object ImportMapper {
 
     fun normalize(title: String): String =
         title.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), " ").trim()
+
+    // Season markers parseSeasonNumberFromText recognises; stripped to get
+    // the base title of a per-season entry ("X Season 2" -> "x").
+    private val SEASON_MARKERS = listOf(
+        Regex("""\b0*\d{1,2}(?:st|nd|rd|th)\s*season\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bseason\s*[-:=]?\s*0*\d{1,2}\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bseason\s*[-:=]?\s*(?:viii|vii|vi|iv|ix|iii|ii|x|v|i)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bpart\s*[-:=]?\s*0*\d{1,2}\b""", RegexOption.IGNORE_CASE),
+        Regex("""(?:^|[\s\-:])S0*\d{1,2}(?=$|[\s\-:.])""", RegexOption.IGNORE_CASE)
+    )
+
+    private fun baseTitleKey(title: String): String {
+        var stripped = title
+        SEASON_MARKERS.forEach { stripped = it.replace(stripped, " ") }
+        return normalize(stripped)
+    }
 
     private fun stableId(source: String, sourceId: String, title: String): String {
         val prefix = if (source == SOURCE_ANILIST) "anilist" else "mal"

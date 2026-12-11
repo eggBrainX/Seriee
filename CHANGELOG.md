@@ -303,6 +303,14 @@ dialog is generated from the `changelog_*` strings in
   preserved copy also repairs the stored library — previously the next
   save re-preserved the still-damaged stored data and the banner came
   back despite the confirmed discard.
+- **Per-season AniList/MyAnimeList entries merge into the right show**:
+  an imported "X Season 2" now matches the local multi-season "X" that
+  tracks season 2 (instead of becoming a duplicate), and several season
+  entries for the same show accumulate into it. Import merges also keep
+  Completed honest — growing the episode total past what was watched, or
+  completing one season of an unfinished show, returns the item to
+  Watching — and a season whose total the source doesn't know yet is no
+  longer born looking finished.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
