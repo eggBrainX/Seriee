@@ -669,8 +669,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private fun downscaleOldPostersOnce(app: Application) {
         if (repo.loadPostersDownscaled()) return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { com.seriee.app.data.PosterStore.downscaleExisting(app) }
-            repo.savePostersDownscaled(true)
+            // Only mark the pass done when it actually completed: a failure
+            // (I/O error, OOM while decoding) leaves the flag unset so the
+            // pass is retried on the next launch instead of being skipped
+            // forever with oversized posters still on disk.
+            com.seriee.app.data.PosterStore.runDownscaleOnce(
+                pass = { com.seriee.app.data.PosterStore.downscaleExisting(app) },
+                markDone = { repo.savePostersDownscaled(true) }
+            )
         }
     }
 
@@ -849,7 +855,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun togglePin(id: String) {
-        commit(items.map { if (it.id == id) it.copy(pinned = !it.pinned) else it })
+        commit(items.map {
+            if (it.id == id) it.copy(pinned = !it.pinned, updatedAt = System.currentTimeMillis()) else it
+        })
     }
 
     /** F5 (Discover): add a metadata result straight to the library as Plan to Watch / Coming Soon. */
@@ -892,7 +900,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.map { m ->
             if (m.id != id) m else {
                 val next = if (rating in 1..5) m.episodeRatings + (key to rating) else m.episodeRatings - key
-                m.copy(episodeRatings = next)
+                if (next == m.episodeRatings) m
+                else m.copy(episodeRatings = next, updatedAt = System.currentTimeMillis())
             }
         })
     }
@@ -904,7 +913,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.map { m ->
             if (m.id != id) m else {
                 val next = if (trimmed.isNotEmpty()) m.episodeNotes + (key to trimmed) else m.episodeNotes - key
-                m.copy(episodeNotes = next)
+                if (next == m.episodeNotes) m
+                else m.copy(episodeNotes = next, updatedAt = System.currentTimeMillis())
             }
         })
     }
@@ -915,7 +925,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.map { m ->
             if (m.id != id) m else {
                 val next = if (rating in 1..5) m.seasonRatings + (key to rating) else m.seasonRatings - key
-                m.copy(seasonRatings = next)
+                if (next == m.seasonRatings) m
+                else m.copy(seasonRatings = next, updatedAt = System.currentTimeMillis())
             }
         })
     }
@@ -937,14 +948,20 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Vetro P1a: set the share-card thought-bubble comment (trimmed, max 52 chars). */
     fun setShareComment(id: String, comment: String) {
         val trimmed = comment.trim().take(52)
-        commit(items.map { m -> if (m.id == id) m.copy(shareComment = trimmed) else m })
+        commit(items.map { m ->
+            if (m.id != id || m.shareComment == trimmed) m
+            else m.copy(shareComment = trimmed, updatedAt = System.currentTimeMillis())
+        })
     }
 
     /** Vetro P2a: mute/unmute a title's notifications; muting also cancels its alarm. */
     fun toggleNotificationsMuted(id: String) {
         commit(items.map { m ->
             if (m.id != id) m else {
-                val updated = m.copy(notificationsMuted = !m.notificationsMuted)
+                val updated = m.copy(
+                    notificationsMuted = !m.notificationsMuted,
+                    updatedAt = System.currentTimeMillis()
+                )
                 if (updated.notificationsMuted) {
                     com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
                 } else if (updated.reminderEnabled) {
@@ -957,7 +974,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** F1: count one more rewatch of a completed title. */
     fun addRewatch(id: String) {
-        commit(items.map { if (it.id == id) it.copy(rewatchCount = it.rewatchCount + 1) else it })
+        commit(items.map {
+            if (it.id == id) {
+                it.copy(rewatchCount = it.rewatchCount + 1, updatedAt = System.currentTimeMillis())
+            } else it
+        })
     }
 
     /** F6: add or remove a title from a user-defined custom list. */
@@ -971,7 +992,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     (m.lists + name).distinctBy { it.lowercase() }
                 }
-                m.copy(lists = next)
+                if (next == m.lists) m
+                else m.copy(lists = next, updatedAt = System.currentTimeMillis())
             }
         })
     }

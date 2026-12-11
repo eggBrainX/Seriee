@@ -363,14 +363,22 @@ object ImportMapper {
     }
 
     private class Lookup(existing: List<MediaItem>) {
-        private val bySource = existing
+        // Ambiguity-guarded like the title lookup below: when two local
+        // items carry the same (source, sourceId) — e.g. a duplicated entry
+        // from a restored backup — the source key maps to null instead of
+        // silently last-winning, so the import falls through to the title
+        // lookup (which may still disambiguate) or is added as new rather
+        // than merging into an arbitrary one of the duplicates.
+        private val bySource: Map<Pair<String, String>, MediaItem?> = existing
             .filter { it.sourceId.isNotBlank() }
-            .associateBy { it.source.trim().lowercase() to it.sourceId.trim() }
+            .groupBy { it.source.trim().lowercase() to it.sourceId.trim() }
+            .mapValues { (_, matches) -> matches.singleOrNull() }
         private val byTitle = existing.groupBy { normalize(it.title) to it.type }
 
         fun find(imported: MediaItem): MediaItem? {
             if (imported.sourceId.isNotBlank()) {
-                bySource[imported.source.lowercase() to imported.sourceId]?.let { return it }
+                val key = imported.source.trim().lowercase() to imported.sourceId.trim()
+                bySource[key]?.let { return it }
             }
             val titleKey = normalize(imported.title)
             if (titleKey.isEmpty()) return null

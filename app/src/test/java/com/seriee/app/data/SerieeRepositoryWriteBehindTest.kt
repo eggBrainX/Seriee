@@ -118,6 +118,20 @@ class SerieeRepositoryWriteBehindTest {
     }
 
     @Test
+    fun `concurrent flushes land the newest snapshot and return`() {
+        val repo = SerieeRepository(context)
+        repeat(50) { repo.saveItemsAsync(listOf(item("1", it))) }
+        // Flush serializes on the writer thread; concurrent callers only
+        // wait, so none of them may deadlock or lose the newest snapshot.
+        val flushers = (1..4).map { Thread { repo.flushPendingWrites() } }
+        flushers.forEach { it.start() }
+        flushers.forEach { it.join(10_000) }
+        assertEquals(49, SerieeRepository(context).loadItems().single().currentEp)
+        // Flushing with nothing pending is a no-op that returns promptly.
+        repo.flushPendingWrites()
+    }
+
+    @Test
     fun `history async save round-trips`() {
         val repo = SerieeRepository(context)
         val events = listOf(WatchEvent("1", "T", MediaType.Series, 1, 4, 1, 1_000L))

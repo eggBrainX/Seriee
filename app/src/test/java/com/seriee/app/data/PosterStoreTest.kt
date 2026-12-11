@@ -287,4 +287,20 @@ class PosterStoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `downscale pass marks done only when it completes`() {
+        var marked = false
+        assertTrue(PosterStore.runDownscaleOnce(pass = { 3 }, markDone = { marked = true }))
+        assertTrue(marked)
+
+        marked = false
+        assertFalse(
+            PosterStore.runDownscaleOnce(
+                pass = { throw IllegalStateException("disk gone") },
+                markDone = { marked = true }
+            )
+        )
+        assertFalse(marked)
+    }
 }

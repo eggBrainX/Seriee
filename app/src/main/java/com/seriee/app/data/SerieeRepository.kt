@@ -165,16 +165,34 @@ class SerieeRepository(context: Context) {
         migrateLegacyKeys()
     }
 
-    /** Moves keys saved by versions <= 0.2.7 out of the backed-up prefs file. */
+    /**
+     * Moves keys saved by versions <= 0.2.7 out of the backed-up prefs file.
+     *
+     * Ordered like [SecretStore.migratePlaintextSecrets]: the copy into the
+     * secret store is committed synchronously first, and only then are the
+     * legacy entries removed (also synchronously), so a kill mid-migration
+     * can never persist the removal without the copy. A value already in
+     * the secret store wins — the legacy copy never overwrites a secret
+     * that was migrated earlier or saved since; it is simply cleaned up.
+     * If the secret commit fails, the legacy entries stay for a later retry.
+     */
     private fun migrateLegacyKeys() {
-        val legacyTmdb = prefs.safeGetString(KEY_TMDB, null)
-        val legacyOmdb = prefs.safeGetString(KEY_OMDB, null)
-        if (legacyTmdb == null && legacyOmdb == null) return
+        val pending = listOf(KEY_TMDB, KEY_OMDB).mapNotNull { key ->
+            prefs.safeGetString(key, null)?.let { key to it }
+        }
+        if (pending.isEmpty()) return
         val editor = secretPrefs.edit()
-        if (legacyTmdb != null) editor.putString(KEY_TMDB, legacyTmdb)
-        if (legacyOmdb != null) editor.putString(KEY_OMDB, legacyOmdb)
-        editor.apply()
-        prefs.edit().remove(KEY_TMDB).remove(KEY_OMDB).apply()
+        var wrote = false
+        for ((key, value) in pending) {
+            if (secretPrefs.getString(key, null).isNullOrEmpty()) {
+                editor.putString(key, value)
+                wrote = true
+            }
+        }
+        if (wrote && !editor.commit()) return
+        val removal = prefs.edit()
+        for ((key, _) in pending) removal.remove(key)
+        removal.commit()
     }
 
     /** The stored library payload as found on disk. */
@@ -587,10 +605,28 @@ class SerieeRepository(context: Context) {
     /**
      * Blocks until queued writes reach Room. Call when the UI goes to the
      * background so a process kill cannot lose the last edit.
+     *
+     * The serialization itself runs on the writer thread, not the caller's:
+     * the flush is enqueued behind any already-queued writes (so ordering is
+     * preserved) and the caller only waits for it to finish. Called from the
+     * writer thread itself it flushes inline instead of deadlocking.
      */
     fun flushPendingWrites() {
-        flushItems()
-        flushHistory()
+        if (Thread.currentThread().name == WRITER_THREAD_NAME) {
+            flushItems()
+            flushHistory()
+            return
+        }
+        try {
+            writer.submit {
+                flushItems()
+                flushHistory()
+            }.get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
     }
 
     /** Watch events, newest first. */
@@ -1770,9 +1806,11 @@ class SerieeRepository(context: Context) {
     fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
     private companion object {
+        const val WRITER_THREAD_NAME = "seriee-writer"
+
         /** One daemon thread serializes and writes queued snapshots in order. */
         val writer = Executors.newSingleThreadExecutor { r ->
-            Thread(r, "seriee-writer").apply { isDaemon = true }
+            Thread(r, WRITER_THREAD_NAME).apply { isDaemon = true }
         }
         val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
