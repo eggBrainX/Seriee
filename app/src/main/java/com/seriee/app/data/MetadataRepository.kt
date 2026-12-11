@@ -2,8 +2,8 @@ package com.seriee.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
@@ -77,49 +77,102 @@ data class MetadataResult(
     val episodeDurationMin: Int = 0,
 )
 
+/** AniList GraphQL `Page` envelope for search/Discover/fetchAiring. All fields nullable with defaults to mirror the old `opt*` tolerance. */
+@Serializable
+internal data class AniListPageResponseDto(val data: AniListDataDto? = null)
+
+@Serializable
+internal data class AniListDataDto(val Page: AniListPageDto? = null)
+
+@Serializable
+internal data class AniListPageDto(val media: List<AniListMediaDto> = emptyList())
+
+@Serializable
+internal data class AniListMediaDto(
+    val id: Long? = null,
+    val title: AniListTitleDto? = null,
+    val synonyms: List<String> = emptyList(),
+    val coverImage: AniListCoverDto? = null,
+    val description: String? = null,
+    val genres: List<String> = emptyList(),
+    val episodes: Int? = null,
+    val duration: Int? = null,
+    val format: String? = null,
+    val status: String? = null,
+    val startDate: AniListDateDto? = null,
+    val nextAiringEpisode: AniListNextAiringDto? = null,
+    val externalLinks: List<AniListExternalLinkDto> = emptyList(),
+)
+
+@Serializable
+internal data class AniListTitleDto(
+    val english: String? = null,
+    val romaji: String? = null,
+    val native: String? = null,
+)
+
+@Serializable
+internal data class AniListCoverDto(val large: String? = null)
+
+@Serializable
+internal data class AniListDateDto(
+    val year: Int? = null,
+    val month: Int? = null,
+    val day: Int? = null,
+)
+
+@Serializable
+internal data class AniListNextAiringDto(
+    val episode: Int? = null,
+    val airingAt: Long? = null,
+)
+
+@Serializable
+internal data class AniListExternalLinkDto(
+    val site: String? = null,
+    val url: String? = null,
+    val type: String? = null,
+)
+
+@Serializable
+internal data class AniListIdsVariables(val ids: List<Int>)
+
+@Serializable
+internal data class AniListSearchVariables(val search: String)
+
+@Serializable
+internal data class AniListQueryOnlyDto(val query: String)
+
 /**
  * AniList publishes each season as a separate entry, so search must return
  * every match instead of the single `Media(search:)` hit.
  */
-internal fun parseAniListPage(json: JSONObject, query: String): List<MetadataResult> {
-    val out = mutableListOf<MetadataResult>()
-    val mediaArr = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media")
-    if (mediaArr != null) {
-        for (i in 0 until mediaArr.length()) {
-            val r = mapAniListMedia(mediaArr.optJSONObject(i) ?: continue, query)
-            if (r != null) out.add(r)
-        }
-    }
-    return out
+internal fun parseAniListPage(json: String, query: String): List<MetadataResult> {
+    val media = decodeNetworkJson<AniListPageResponseDto>(json).data?.Page?.media.orEmpty()
+    return media.mapNotNull { mapAniListMedia(it, query) }
 }
 
-internal fun mapAniListMedia(media: JSONObject, query: String): MetadataResult? {
-    val id = media.stringOrEmpty("id").takeIf { it.isNotEmpty() } ?: return null
-    val titleObj = media.optJSONObject("title")
-    val english = titleObj?.stringOrEmpty("english").orEmpty()
-    val romaji = titleObj?.stringOrEmpty("romaji").orEmpty()
-    val native = titleObj?.stringOrEmpty("native").orEmpty()
+internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataResult? {
+    val id = media.id?.toString()?.takeIf { it.isNotEmpty() } ?: return null
+    val english = media.title?.english.stringOrEmpty()
+    val romaji = media.title?.romaji.stringOrEmpty()
+    val native = media.title?.native.stringOrEmpty()
     val title = english.ifBlank { romaji.ifBlank { native } }
     if (title.isBlank()) return null
     val altTitles = mutableListOf<String>()
     listOf(english, romaji, native).forEach { addAltTitle(altTitles, it) }
-    media.optJSONArray("synonyms")?.let { arr ->
-        for (i in 0 until arr.length()) addAltTitle(altTitles, arr.optString(i))
-    }
-    val poster = media.optJSONObject("coverImage")?.optString("large") ?: ""
-    val descRaw = media.optString("description")
-    val desc = stripHtml(descRaw)
-    val tags = mutableListOf<String>()
-    val genres = media.optJSONArray("genres")
-    if (genres != null) for (i in 0 until genres.length()) tags.add(genres.optString(i))
-    val totalFromSource = media.optInt("episodes", 0).takeIf { it > 0 }
-    val nextEpisodeRaw = media.optJSONObject("nextAiringEpisode")?.optInt("episode", 0)?.takeIf { it > 0 }
+    media.synonyms.forEach { addAltTitle(altTitles, it) }
+    val poster = media.coverImage?.large.orEmpty()
+    val desc = stripHtml(media.description.orEmpty())
+    val tags = media.genres
+    val totalFromSource = media.episodes?.takeIf { it > 0 }
+    val nextEpisodeRaw = media.nextAiringEpisode?.episode?.takeIf { it > 0 }
     // Long-running ongoing shows (e.g. ONE PIECE) leave `episodes` null. Their
     // next-airing episode is still a usable lower bound for the season count,
     // so the form gets that number instead of falling back to its 12-episode
     // default.
     val inferredTotal = totalFromSource ?: nextEpisodeRaw?.takeIf { it > 1 }
-    val isMovie = media.optString("format").equals("MOVIE", ignoreCase = true)
+    val isMovie = media.format.equals("MOVIE", ignoreCase = true)
     val mediaType = if (isMovie) MediaType.Movie else MediaType.Series
     // AniList models each season as its own entry ("…Season 4"). Its `season`
     // field is the release season (WINTER/SPRING…), not the sequel number,
@@ -137,24 +190,21 @@ internal fun mapAniListMedia(media: JSONObject, query: String): MetadataResult? 
         else -> emptyList()
     }
     val streams = mutableListOf<StreamCandidate>()
-    val links = media.optJSONArray("externalLinks")
-    if (links != null) for (i in 0 until links.length()) {
-        val link = links.optJSONObject(i) ?: continue
-        val site = link.optString("site")
-        val url = link.optString("url")
+    for (link in media.externalLinks) {
+        val site = link.site.orEmpty()
+        val url = link.url.orEmpty()
         // AniList ExternalLinkType: INFO | STREAMING | SOCIAL.
         // Only STREAMING links are playback candidates — INFO (wiki/official sites)
         // or SOCIAL links must not become the item's streamUrl via applyFetch.
-        val linkType = link.optString("type")
-        if (!linkType.equals("STREAMING", ignoreCase = true)) continue
+        if (!link.type.equals("STREAMING", ignoreCase = true)) continue
         if (url.isNotBlank()) streams.add(StreamCandidate(site.ifBlank { "Official" }, url))
     }
-    val year = media.optJSONObject("startDate")?.optInt("year", 0)?.takeIf { it > 0 }?.toString() ?: ""
-    val startAt = startDateMillis(media.optJSONObject("startDate"))
+    val year = media.startDate?.year?.takeIf { it > 0 }?.toString() ?: ""
+    val startAt = startDateMillis(media.startDate)
     val info = airingFromAniList(
-        status = media.optString("status"),
+        status = media.status.orEmpty(),
         nextEpisode = nextEpisodeRaw,
-        nextAiringAtMillis = media.optJSONObject("nextAiringEpisode")?.optLong("airingAt", 0L)?.takeIf { it > 0 }?.times(1000L),
+        nextAiringAtMillis = media.nextAiringEpisode?.airingAt?.takeIf { it > 0 }?.times(1000L),
         startAtMillis = startAt,
         nextEpisodeSeason = detectedSeason,
     )
@@ -178,14 +228,13 @@ internal fun mapAniListMedia(media: JSONObject, query: String): MetadataResult? 
         nextEpisode = info.nextEpisode,
         nextEpisodeSeason = info.nextEpisodeSeason ?: 1,
         nextAirAt = info.nextAirAt,
-        episodeDurationMin = media.optInt("duration", 0).coerceAtLeast(0),
+        episodeDurationMin = media.duration?.coerceAtLeast(0) ?: 0,
     )
 }
 
-private fun JSONObject.stringOrEmpty(key: String): String {
-    if (!has(key) || isNull(key)) return ""
-    return optString(key).trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
-}
+/** DTO twin of the old `JSONObject.stringOrEmpty(key)`: null/missing and the literal string "null" become "", everything else is trimmed. */
+private fun String?.stringOrEmpty(): String =
+    this?.trim()?.takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
 
 /**
  * AniList status → airing facts:
@@ -216,6 +265,46 @@ internal fun validTvmazeShowId(showId: String): String? {
     return trimmed.takeIf { (it.toLongOrNull() ?: 0L) > 0L }
 }
 
+@Serializable
+internal data class TvmazeEpisodeDto(
+    val season: Int? = null,
+    val number: Int? = null,
+    val airstamp: String? = null,
+)
+
+@Serializable
+internal data class TvmazeImageDto(
+    val original: String? = null,
+    val medium: String? = null,
+)
+
+@Serializable
+internal data class TvmazeShowDto(
+    val id: Int? = null,
+    val name: String? = null,
+    val image: TvmazeImageDto? = null,
+    val summary: String? = null,
+    val genres: List<String> = emptyList(),
+    val status: String? = null,
+    val premiered: String? = null,
+)
+
+/** One `/search/shows` hit: normally `{show: {...}}`, but the show fields are duplicated at top level so a bare show object also decodes (mirrors the old `entry.optJSONObject("show") ?: entry` fallback). */
+@Serializable
+internal data class TvmazeSearchEntryDto(
+    val show: TvmazeShowDto? = null,
+    val id: Int? = null,
+    val name: String? = null,
+    val image: TvmazeImageDto? = null,
+    val summary: String? = null,
+    val genres: List<String> = emptyList(),
+    val status: String? = null,
+    val premiered: String? = null,
+) {
+    fun asShow(): TvmazeShowDto =
+        show ?: TvmazeShowDto(id, name, image, summary, genres, status, premiered)
+}
+
 /**
  * Pure schedule parsing of a TVMaze `GET /shows/{id}/episodes` payload.
  * - Episodes with `season <= 0` (specials) do not count toward season counts.
@@ -224,7 +313,7 @@ internal fun validTvmazeShowId(showId: String): String? {
  * - `lastAired*` is the latest aired numbered episode, so consumers (e.g.
  *   catch-up) can see an episode that aired even after `nextAirAt` advances.
  */
-internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule {
+internal fun parseTvmazeSchedule(episodes: List<TvmazeEpisodeDto>, now: Long): TvmazeSchedule {
     val bySeason = mutableMapOf<Int, Int>()
     var nextAirAt: Long? = null
     var nextEpisode: Int? = null
@@ -233,15 +322,14 @@ internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule
     var lastAiredAt: Long? = null
     var lastAiredEpisode: Int? = null
     var lastAiredSeason: Int? = null
-    for (i in 0 until episodes.length()) {
-        val ep = episodes.optJSONObject(i) ?: continue
-        val season = ep.optInt("season", 0)
+    for (ep in episodes) {
+        val season = ep.season ?: 0
         if (season > 0) bySeason[season] = (bySeason[season] ?: 0) + 1
-        val air = parseAirstampMillis(ep.optString("airstamp"))
+        val air = parseAirstampMillis(ep.airstamp.orEmpty())
         if (air == null) continue
         if (air <= now) {
             airedCount++
-            val number = ep.optInt("number", 0)
+            val number = ep.number ?: 0
             if (season > 0 && number > 0 && (lastAiredAt == null || air >= lastAiredAt!!)) {
                 lastAiredAt = air
                 lastAiredEpisode = number
@@ -249,7 +337,7 @@ internal fun parseTvmazeSchedule(episodes: JSONArray, now: Long): TvmazeSchedule
             }
         } else if (nextAirAt == null || air < nextAirAt!!) {
             nextAirAt = air
-            nextEpisode = ep.optInt("number", 0).takeIf { it > 0 }
+            nextEpisode = (ep.number ?: 0).takeIf { it > 0 }
             nextSeason = season
         }
     }
@@ -323,11 +411,11 @@ private fun parseAirstampMillis(text: String): Long? {
     }.getOrNull()
 }
 
-private fun startDateMillis(date: JSONObject?): Long? {
+private fun startDateMillis(date: AniListDateDto?): Long? {
     if (date == null) return null
-    val year = date.optInt("year", 0)
-    val month = date.optInt("month", 0)
-    val day = date.optInt("day", 0)
+    val year = date.year ?: 0
+    val month = date.month ?: 0
+    val day = date.day ?: 0
     if (year <= 0 || month !in 1..12 || day !in 1..31) return null
     return runCatching {
         java.time.LocalDate.of(year, month, day)
@@ -349,6 +437,77 @@ private fun stripHtml(html: String): String {
         .trim()
 }
 
+@Serializable
+internal data class TmdbSearchDto(val results: List<TmdbItemDto> = emptyList())
+
+@Serializable
+internal data class TmdbItemDto(
+    val id: Int? = null,
+    val title: String? = null,
+    val original_title: String? = null,
+    val name: String? = null,
+    val original_name: String? = null,
+    val poster_path: String? = null,
+    val overview: String? = null,
+    val release_date: String? = null,
+    val first_air_date: String? = null,
+)
+
+@Serializable
+internal data class TmdbSeasonsDto(val seasons: List<TmdbSeasonDto> = emptyList())
+
+@Serializable
+internal data class TmdbSeasonDto(
+    val season_number: Int? = null,
+    val episode_count: Int? = null,
+)
+
+@Serializable
+internal data class TmdbProvidersDto(val results: Map<String, TmdbRegionDto> = emptyMap())
+
+@Serializable
+internal data class TmdbRegionDto(val flatrate: List<TmdbProviderDto> = emptyList())
+
+@Serializable
+internal data class TmdbProviderDto(
+    val provider_name: String? = null,
+    val link: String? = null,
+)
+
+@Serializable
+internal data class OmdbSearchDto(
+    val Response: String? = null,
+    val Search: List<OmdbSearchItemDto> = emptyList(),
+)
+
+@Serializable
+internal data class OmdbSearchItemDto(
+    val imdbID: String? = null,
+    val Title: String? = null,
+    val Year: String? = null,
+    val Poster: String? = null,
+    val Type: String? = null,
+)
+
+@Serializable
+internal data class OmdbDetailDto(
+    val Response: String? = null,
+    val Title: String? = null,
+    val Year: String? = null,
+    val Poster: String? = null,
+    val Type: String? = null,
+    val Plot: String? = null,
+    val Genre: String? = null,
+    val Released: String? = null,
+    val totalSeasons: String? = null,
+)
+
+@Serializable
+internal data class OmdbSeasonDto(
+    val Response: String? = null,
+    val Episodes: List<JsonElement> = emptyList(),
+)
+
 class MetadataRepository {
 
     /**
@@ -359,8 +518,7 @@ class MetadataRepository {
         if (sourceIds.isEmpty()) return@withContext emptyMap()
         val ids = sourceIds.mapNotNull { it.trim().toIntOrNull() }.distinct()
         if (ids.isEmpty()) return@withContext emptyMap()
-        val body = JSONObject().apply {
-            put("query", """
+        val body = encodeGraphQlRequest("""
                 query (${'$'}ids: [Int]) {
                   Page(page: 1, perPage: 50) {
                     media(id_in: $ids, type: ANIME) {
@@ -369,21 +527,16 @@ class MetadataRepository {
                     }
                   }
                 }
-            """.trimIndent())
-            put("variables", JSONObject().put("ids", JSONArray(ids)))
-        }
-        val json = postJson("https://graphql.anilist.co", body)
-        val mediaArr = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media")
-        if (mediaArr == null) return@withContext emptyMap()
+            """.trimIndent(), AniListIdsVariables(ids))
+        val media = postJson<AniListPageResponseDto>("https://graphql.anilist.co", body)
+            .data?.Page?.media.orEmpty()
         val out = LinkedHashMap<String, AiringInfo>()
-        for (i in 0 until mediaArr.length()) {
-            val m = mediaArr.optJSONObject(i) ?: continue
-            val id = m.optString("id").trim().takeIf { it.isNotEmpty() } ?: continue
-            val nextEp = m.optJSONObject("nextAiringEpisode")
+        for (m in media) {
+            val id = m.id?.toString()?.takeIf { it.isNotEmpty() } ?: continue
             out[id] = airingFromAniList(
-                status = m.optString("status"),
-                nextEpisode = nextEp?.optInt("episode", 0)?.takeIf { it > 0 },
-                nextAiringAtMillis = nextEp?.optLong("airingAt", 0L)?.takeIf { it > 0 }?.times(1000L),
+                status = m.status.orEmpty(),
+                nextEpisode = m.nextAiringEpisode?.episode?.takeIf { it > 0 },
+                nextAiringAtMillis = m.nextAiringEpisode?.airingAt?.takeIf { it > 0 }?.times(1000L),
                 startAtMillis = null,
             )
         }
@@ -400,12 +553,12 @@ class MetadataRepository {
         // numeric ID may be interpolated into the URL path.
         val safeShowId = validTvmazeShowId(showId) ?: return@withContext null
         try {
-            val show = getJson("https://api.tvmaze.com/shows/$safeShowId")
+            val show = getJson<TvmazeShowDto>("https://api.tvmaze.com/shows/$safeShowId")
             val schedule = parseTvmazeSchedule(
-                getJsonArray("https://api.tvmaze.com/shows/$safeShowId/episodes"),
+                getJson<List<TvmazeEpisodeDto>>("https://api.tvmaze.com/shows/$safeShowId/episodes"),
                 System.currentTimeMillis(),
             )
-            tvmazeAiring(show.optString("status"), schedule)
+            tvmazeAiring(show.status.orEmpty(), schedule)
         } catch (_: Exception) {
             null
         }
@@ -458,8 +611,9 @@ class MetadataRepository {
     }
 
     private fun anilistPage(args: String): List<MetadataResult> {
-        val body = JSONObject().apply {
-            put("query", """
+        val body = NetworkJson.instance.encodeToString(
+            AniListQueryOnlyDto.serializer(),
+            AniListQueryOnlyDto("""
                 query {
                   Page(page: 1, perPage: 20) {
                     media(type: ANIME, $args) {
@@ -471,14 +625,13 @@ class MetadataRepository {
                     }
                   }
                 }
-            """.trimIndent())
-        }
-        return parseAniListPage(postJson("https://graphql.anilist.co", body), "")
+            """.trimIndent()),
+        )
+        return parseAniListPage(postJsonText("https://graphql.anilist.co", body), "")
     }
 
     private fun searchAniList(query: String): List<MetadataResult> {
-        val body = JSONObject().apply {
-            put("query", """
+        val body = encodeGraphQlRequest("""
                 query (${'$'}search: String) {
                   Page(page: 1, perPage: 10) {
                     media(search: ${'$'}search, type: ANIME, sort: SEARCH_MATCH) {
@@ -490,10 +643,8 @@ class MetadataRepository {
                     }
                   }
                 }
-            """.trimIndent())
-            put("variables", JSONObject().put("search", query))
-        }
-        return parseAniListPage(postJson("https://graphql.anilist.co", body), query)
+            """.trimIndent(), AniListSearchVariables(query))
+        return parseAniListPage(postJsonText("https://graphql.anilist.co", body), query)
     }
 
     private fun parseIsoDateMillis(text: String?): Long? {
@@ -515,28 +666,19 @@ class MetadataRepository {
      */
     private fun searchTVMaze(query: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val array = getJsonArray("https://api.tvmaze.com/search/shows?q=$encoded")
+        val entries = getJson<List<TvmazeSearchEntryDto>>("https://api.tvmaze.com/search/shows?q=$encoded")
         val list = mutableListOf<MetadataResult>()
-        for (i in 0 until minOf(3, array.length())) {
-            val entry = array.optJSONObject(i) ?: continue
-            val show = entry.optJSONObject("show") ?: entry
-            val id = show.optString("id")
+        for (entry in entries.take(3)) {
+            val show = entry.asShow()
+            val id = show.id?.toString().orEmpty()
             if (id.isBlank()) continue
-            val title = show.optString("name")
+            val title = show.name.orEmpty()
             if (title.isBlank()) continue
-            val image = show.optJSONObject("image")
-            val poster = image?.optString("original")
-                ?: image?.optString("medium") ?: ""
-            val description = stripHtml(show.optString("summary"))
-            val tags = mutableListOf<String>()
-            val genres = show.optJSONArray("genres")
-            if (genres != null) {
-                for (g in 0 until genres.length()) {
-                    genres.optString(g).trim().takeIf { it.isNotEmpty() }?.let { tags.add(it) }
-                }
-            }
-            val status = show.optString("status")
-            val premiered = show.optString("premiered")
+            val poster = show.image?.original ?: show.image?.medium ?: ""
+            val description = stripHtml(show.summary.orEmpty())
+            val tags = show.genres.map { it.trim() }.filter { it.isNotEmpty() }
+            val status = show.status.orEmpty()
+            val premiered = show.premiered.orEmpty()
             val year = if (premiered.length >= 4) premiered.take(4) else ""
 
             // Episodes give season structure and the schedule (next future episode).
@@ -577,7 +719,7 @@ class MetadataRepository {
         val safeShowId = validTvmazeShowId(showId)
             ?: return TvmazeSchedule(emptyList(), 0, null, null, null)
         return parseTvmazeSchedule(
-            getJsonArray("https://api.tvmaze.com/shows/$safeShowId/episodes"),
+            getJson<List<TvmazeEpisodeDto>>("https://api.tvmaze.com/shows/$safeShowId/episodes"),
             System.currentTimeMillis(),
         )
     }
@@ -586,55 +728,50 @@ class MetadataRepository {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val list = mutableListOf<MetadataResult>()
         // search movie
-        val movieJson = getJson("https://api.themoviedb.org/3/search/movie?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
-        movieJson.optJSONArray("results")?.let { arr ->
-            for (i in 0 until minOf(5, arr.length())) {
-                val item = arr.optJSONObject(i) ?: continue
-                val id = item.optString("id")
-                val title = item.optString("title") ?: item.optString("original_title") ?: ""
-                val posterPath = item.optString("poster_path")
-                val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
-                val desc = item.optString("overview")
-                val tags = mutableListOf<String>()
-                // TMDB search does not include genre names, only ids — skip.
-                val releaseAt = parseIsoDateMillis(item.optString("release_date"))
-                val year = (item.optString("release_date").take(4))
-                val providers = fetchTmdbProviders(key, "movie", id, region)
-                val altTitles = mutableListOf<String>()
-                addAltTitle(altTitles, item.optString("original_title"))
-                list.add(
-                    MetadataResult(
-                        source = "TMDB",
-                        sourceId = id,
-                        title = title,
-                        posterUrl = poster,
-                        description = desc,
-                        tags = tags,
-                        seasonEpisodeCounts = listOf(1),
-                        streamCandidates = providers,
-                        year = year,
-                        type = MediaType.Movie,
-                        seasonNumbers = listOf(1),
-                        releaseAt = releaseAt,
-                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
-                        altTitles = altTitles
-                    )
+        val movieJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/movie?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
+        movieJson.results.take(5).forEach { item ->
+            val id = item.id?.toString().orEmpty()
+            val title = item.title.orEmpty().ifBlank { item.original_title.orEmpty() }
+            val posterPath = item.poster_path.orEmpty()
+            val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+            val desc = item.overview.orEmpty()
+            val tags = mutableListOf<String>()
+            // TMDB search does not include genre names, only ids — skip.
+            val releaseAt = parseIsoDateMillis(item.release_date)
+            val year = item.release_date.orEmpty().take(4)
+            val providers = fetchTmdbProviders(key, "movie", id, region)
+            val altTitles = mutableListOf<String>()
+            addAltTitle(altTitles, item.original_title)
+            list.add(
+                MetadataResult(
+                    source = "TMDB",
+                    sourceId = id,
+                    title = title,
+                    posterUrl = poster,
+                    description = desc,
+                    tags = tags,
+                    seasonEpisodeCounts = listOf(1),
+                    streamCandidates = providers,
+                    year = year,
+                    type = MediaType.Movie,
+                    seasonNumbers = listOf(1),
+                    releaseAt = releaseAt,
+                    upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                    altTitles = altTitles
                 )
-            }
+            )
         }
         // search tv
-        val tvJson = getJson("https://api.themoviedb.org/3/search/tv?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
-        tvJson.optJSONArray("results")?.let { arr ->
-            for (i in 0 until minOf(5, arr.length())) {
-                val item = arr.optJSONObject(i) ?: continue
-                val id = item.optString("id")
-                val title = item.optString("name") ?: item.optString("original_name") ?: ""
-                val posterPath = item.optString("poster_path")
-                val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
-                val desc = item.optString("overview")
-                val firstAir = item.optString("first_air_date")
-                val releaseAt = parseIsoDateMillis(firstAir)
-                val year = (firstAir.take(4))
+        val tvJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/tv?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
+        tvJson.results.take(5).forEach { item ->
+            val id = item.id?.toString().orEmpty()
+            val title = item.name.orEmpty().ifBlank { item.original_name.orEmpty() }
+            val posterPath = item.poster_path.orEmpty()
+            val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+            val desc = item.overview.orEmpty()
+            val firstAir = item.first_air_date.orEmpty()
+            val releaseAt = parseIsoDateMillis(firstAir)
+            val year = firstAir.take(4)
                 // episode count requires detail call — keep (season_number, episode_count)
                 val allSeasons = fetchTmdbSeasons(key, id)
                 // TMDB returns the whole show; if the query/title names one season
@@ -646,26 +783,25 @@ class MetadataRepository {
                 } else allSeasons
                 val providers = fetchTmdbProviders(key, "tv", id, region)
                 val altTitles = mutableListOf<String>()
-                addAltTitle(altTitles, item.optString("original_name"))
-                list.add(
-                    MetadataResult(
-                        source = "TMDB",
-                        sourceId = id,
-                        title = title,
-                        posterUrl = poster,
-                        description = desc,
-                        tags = emptyList(),
-                        seasonEpisodeCounts = pickedSeasons.map { it.second },
-                        streamCandidates = providers,
-                        year = year,
-                        type = MediaType.Series,
-                        seasonNumbers = pickedSeasons.map { it.first },
-                        releaseAt = releaseAt,
-                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
-                        altTitles = altTitles
-                    )
+            addAltTitle(altTitles, item.original_name)
+            list.add(
+                MetadataResult(
+                    source = "TMDB",
+                    sourceId = id,
+                    title = title,
+                    posterUrl = poster,
+                    description = desc,
+                    tags = emptyList(),
+                    seasonEpisodeCounts = pickedSeasons.map { it.second },
+                    streamCandidates = providers,
+                    year = year,
+                    type = MediaType.Series,
+                    seasonNumbers = pickedSeasons.map { it.first },
+                    releaseAt = releaseAt,
+                    upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                    altTitles = altTitles
                 )
-            }
+            )
         }
         return list
     }
@@ -680,38 +816,36 @@ class MetadataRepository {
     private fun searchOmdb(query: String, key: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val encodedKey = URLEncoder.encode(key, "UTF-8")
-        val searchJson = getJson("https://www.omdbapi.com/?apikey=$encodedKey&s=$encoded")
-        if (!searchJson.optString("Response").equals("True", ignoreCase = true)) return emptyList()
-        val searchArr = searchJson.optJSONArray("Search") ?: return emptyList()
+        val searchJson = getJson<OmdbSearchDto>("https://www.omdbapi.com/?apikey=$encodedKey&s=$encoded")
+        if (!searchJson.Response.equals("True", ignoreCase = true)) return emptyList()
         val list = mutableListOf<MetadataResult>()
-        for (i in 0 until minOf(5, searchArr.length())) {
-            val item = searchArr.optJSONObject(i) ?: continue
-            val imdbId = item.optString("imdbID").trim()
-            if (imdbId.isBlank()) continue
+        searchJson.Search.take(5).forEach { item ->
+            val imdbId = item.imdbID.orEmpty().trim()
+            if (imdbId.isBlank()) return@forEach
             val detail = runCatching {
-                getJson("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&plot=short")
-            }.getOrNull() ?: continue
-            if (!detail.optString("Response").equals("True", ignoreCase = true)) continue
+                getJson<OmdbDetailDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&plot=short")
+            }.getOrNull() ?: return@forEach
+            if (!detail.Response.equals("True", ignoreCase = true)) return@forEach
 
-            val title = detail.optString("Title").ifBlank { item.optString("Title") }
-            if (title.isBlank()) continue
-            val typeStr = detail.optString("Type").ifBlank { item.optString("Type") }
+            val title = detail.Title.orEmpty().ifBlank { item.Title.orEmpty() }
+            if (title.isBlank()) return@forEach
+            val typeStr = detail.Type.orEmpty().ifBlank { item.Type.orEmpty() }
             val mediaType = if (typeStr.equals("movie", ignoreCase = true)) MediaType.Movie else MediaType.Series
-            val yearRaw = detail.optString("Year").ifBlank { item.optString("Year") }
+            val yearRaw = detail.Year.orEmpty().ifBlank { item.Year.orEmpty() }
             val year = yearRaw.take(4).takeIf { it.all(Char::isDigit) } ?: ""
-            val posterRaw = detail.optString("Poster").ifBlank { item.optString("Poster") }
+            val posterRaw = detail.Poster.orEmpty().ifBlank { item.Poster.orEmpty() }
             val poster = if (posterRaw.equals("N/A", ignoreCase = true)) "" else posterRaw
-            val description = detail.optString("Plot").takeUnless { it.equals("N/A", ignoreCase = true) } ?: ""
-            val genreRaw = detail.optString("Genre")
+            val description = detail.Plot?.takeUnless { it.equals("N/A", ignoreCase = true) }.orEmpty()
+            val genreRaw = detail.Genre.orEmpty()
             val tags = if (genreRaw.equals("N/A", ignoreCase = true)) emptyList()
                 else genreRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals("N/A", ignoreCase = true) }
-            val releaseAt = parseOmdbDateMillis(detail.optString("Released"))
+            val releaseAt = parseOmdbDateMillis(detail.Released)
             val upcoming = releaseAt != null && releaseAt > System.currentTimeMillis()
 
             val (counts, numbers) = when {
                 mediaType == MediaType.Movie -> Pair(listOf(1), listOf(1))
                 else -> {
-                    val totalSeasons = detail.optString("totalSeasons").toIntOrNull()
+                    val totalSeasons = detail.totalSeasons.orEmpty().toIntOrNull()
                     if (totalSeasons == 1) {
                         val count = fetchOmdbSeasonEpisodeCount(encodedKey, imdbId, 1)
                         if (count != null) Pair(listOf(count), listOf(1)) else Pair(listOf(1), listOf(1))
@@ -743,9 +877,9 @@ class MetadataRepository {
     /** Episode count of one season via ?i=&Season=n (Episodes array length), or null. */
     private fun fetchOmdbSeasonEpisodeCount(encodedKey: String, imdbId: String, season: Int): Int? {
         return runCatching {
-            val json = getJson("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&Season=$season")
-            if (!json.optString("Response").equals("True", ignoreCase = true)) return@runCatching null
-            json.optJSONArray("Episodes")?.length()?.takeIf { it > 0 }
+            val json = getJson<OmdbSeasonDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&Season=$season")
+            if (!json.Response.equals("True", ignoreCase = true)) return@runCatching null
+            json.Episodes.size.takeIf { it > 0 }
         }.getOrNull()
     }
 
@@ -764,14 +898,12 @@ class MetadataRepository {
     /** (season_number, episode_count) pairs, e.g. (4, 19) for Season 4. */
     private fun fetchTmdbSeasons(key: String, tvId: String): List<Pair<Int, Int>> {
         return try {
-            val detail = getJson("https://api.themoviedb.org/3/tv/${URLEncoder.encode(tvId, "UTF-8")}?api_key=${URLEncoder.encode(key, "UTF-8")}")
-            val seasonsArr = detail.optJSONArray("seasons") ?: return emptyList()
+            val detail = getJson<TmdbSeasonsDto>("https://api.themoviedb.org/3/tv/${URLEncoder.encode(tvId, "UTF-8")}?api_key=${URLEncoder.encode(key, "UTF-8")}")
             val out = mutableListOf<Pair<Int, Int>>()
-            for (i in 0 until seasonsArr.length()) {
-                val s = seasonsArr.optJSONObject(i) ?: continue
-                val seasonNumber = s.optInt("season_number", 0)
+            for (s in detail.seasons) {
+                val seasonNumber = s.season_number ?: 0
                 if (seasonNumber <= 0) continue
-                val epCount = s.optInt("episode_count", 0)
+                val epCount = s.episode_count ?: 0
                 if (epCount > 0) out.add(seasonNumber to epCount)
             }
             out.sortedBy { it.first }
@@ -782,20 +914,16 @@ class MetadataRepository {
 
     private fun fetchTmdbProviders(key: String, type: String, id: String, region: String): List<StreamCandidate> {
         return try {
-            val json = getJson(
+            val json = getJson<TmdbProvidersDto>(
                 "https://api.themoviedb.org/3/$type/${URLEncoder.encode(id, "UTF-8")}/watch/providers?api_key=${URLEncoder.encode(key, "UTF-8")}&region=${URLEncoder.encode(region, "UTF-8")}"
             )
-            val results = json.optJSONObject("results") ?: return emptyList()
-            val regionObj = results.optJSONObject(region.uppercase())
-                ?: results.optJSONObject(region) ?: return emptyList()
-            val flat = regionObj.optJSONArray("flatrate") ?: JSONArray()
+            val regionObj = json.results[region.uppercase()] ?: json.results[region] ?: return emptyList()
             val out = mutableListOf<StreamCandidate>()
             val fallbackUrl = "https://www.themoviedb.org/$type/$id"
-            for (i in 0 until flat.length()) {
-                val p = flat.optJSONObject(i) ?: continue
-                val name = p.optString("provider_name")
+            for (p in regionObj.flatrate) {
+                val name = p.provider_name.orEmpty()
                 // TMDB flatrate has no direct watch URL; point to TMDB title page where providers are listed.
-                val url = p.optString("link").ifBlank { fallbackUrl }
+                val url = p.link.orEmpty().ifBlank { fallbackUrl }
                 if (name.isNotBlank() && url.isNotBlank()) out.add(StreamCandidate(name, url))
             }
             out
@@ -808,8 +936,10 @@ class MetadataRepository {
      * Reads the response body. [HttpURLConnection.getErrorStream] is null
      * when the server sent no error body, so error responses must not
      * dereference it blindly (that NPE masked the real HTTP status).
+     * Size-bounded while reading; [decodeNetworkJson] applies the depth cap
+     * before the typed parser sees the text.
      */
-    private fun getJson(urlStr: String): JSONObject {
+    private fun getJsonText(urlStr: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
@@ -819,23 +949,13 @@ class MetadataRepository {
         val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
-        return parseUntrustedJsonObject(text)
+        return text
     }
 
-    private fun getJsonArray(urlStr: String): JSONArray {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 15000
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.use { it.readBoundedText() }.orEmpty()
-        conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
-        return parseUntrustedJsonArray(text)
-    }
+    private inline fun <reified T> getJson(urlStr: String): T =
+        decodeNetworkJson(getJsonText(urlStr))
 
-    private fun postJson(urlStr: String, body: JSONObject): JSONObject {
+    private fun postJsonText(urlStr: String, body: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 15000
@@ -843,12 +963,15 @@ class MetadataRepository {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("Accept", "application/json")
-        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
-        return parseUntrustedJsonObject(text)
+        return text
     }
+
+    private inline fun <reified T> postJson(urlStr: String, body: String): T =
+        decodeNetworkJson(postJsonText(urlStr, body))
 }
