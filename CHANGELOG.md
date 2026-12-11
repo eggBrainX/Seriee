@@ -8,6 +8,14 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Library scroll smoothness**: scrolling the poster grid no longer
+  runs a marquee animation on nearly every card title (titles now
+  ellipsize), posters no longer crossfade in one by one during a
+  fling, entering cards no longer fade in, and the Cyber grid backdrop
+  and CRT overlay are cached as static layers instead of being
+  re-composited over every scroll frame. The grid also pre-composes
+  the next rows ahead of the viewport.
+
 - **Touch targets**: small controls across the app now have at least a
   48dp touch target — Progress episode +/-, Library pin and rating
   badge, search clear icons, filter/tag/genre chips, top-bar pills,
