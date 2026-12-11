@@ -4,6 +4,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,6 +182,7 @@ fun ThemeStudioDialog(
                 Column(
                     Modifier
                         .weight(1f)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -269,6 +276,16 @@ fun ThemeStudioDialog(
                                     val selected = start.value == vm.customBackgroundStart.value &&
                                         end.value == vm.customBackgroundEnd.value
                                     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 9.dp)
+                                  Box(
+                                    modifier = Modifier
+                                        .size(width = 52.dp, height = 48.dp)
+                                        .semantics { contentDescription = label }
+                                        .selectable(selected = selected, role = Role.RadioButton) {
+                                            vm.setCustomGradient(true)
+                                            vm.setCustomBackground(start, end)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                  ) {
                                     Box(
                                         modifier = Modifier
                                             .size(width = 52.dp, height = 30.dp)
@@ -279,12 +296,8 @@ fun ThemeStudioDialog(
                                                 if (selected) p.text else p.border,
                                                 shape
                                             )
-                                            .semantics { contentDescription = label }
-                                            .selectable(selected = selected, role = Role.RadioButton) {
-                                                vm.setCustomGradient(true)
-                                                vm.setCustomBackground(start, end)
-                                            }
                                     )
+                                  }
                                 }
                             }
                         }
@@ -300,6 +313,15 @@ fun ThemeStudioDialog(
                                 val label = stringResource(preset.labelRes)
                                 val selected = preset.color.value == vm.customAccent.value
                                 val shape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = label }
+                                    .selectable(selected = selected, role = Role.RadioButton) {
+                                        vm.setCustomAccent(preset.color)
+                                    },
+                                contentAlignment = Alignment.Center
+                              ) {
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
@@ -313,11 +335,7 @@ fun ThemeStudioDialog(
                                                 else -> Color.Transparent
                                             },
                                             shape
-                                        )
-                                        .semantics { contentDescription = label }
-                                        .selectable(selected = selected, role = Role.RadioButton) {
-                                            vm.setCustomAccent(preset.color)
-                                        },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (selected) {
@@ -329,6 +347,7 @@ fun ThemeStudioDialog(
                                         )
                                     }
                                 }
+                              }
                             }
                         }
                         ColorRow(
@@ -359,14 +378,14 @@ fun ThemeStudioDialog(
                                 Icon(
                                     Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    tint = p.warning,
+                                    tint = p.warningForeground,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     stringResource(R.string.theme_accent_low_contrast),
                                     fontSize = 10.sp,
-                                    color = p.warning
+                                    color = p.warningForeground
                                 )
                             }
                         }
@@ -390,7 +409,7 @@ fun ThemeStudioDialog(
                                 id = token.key,
                                 label = stringResource(token.labelRes),
                                 color = override?.let { Color(it.toInt()) }
-                                    ?: token.current(live).copy(alpha = 1f),
+                                    ?: token.current(live),
                                 overridden = override != null,
                                 expandedKey = expandedKey,
                                 onExpand = { expandedKey = it },
@@ -467,12 +486,12 @@ private fun StudioHeader(onClose: () -> Unit) {
             modifier = Modifier.weight(1f).padding(start = 4.dp),
             fontSize = 20.sp,
             fontWeight = FontWeight.ExtraBold,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             color = p.text
         )
         Box(
             Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(p.chip)
                 .clickable(role = Role.Button, onClick = onClose),
@@ -511,7 +530,7 @@ private fun StudioCard(
                 modifier = Modifier.weight(1f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 color = if (p.isNeoBrutalist) p.text else p.muted
             )
             action?.invoke()
@@ -540,9 +559,9 @@ private fun ActionChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accent)
+            SerieeCircularProgress(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accentForeground)
         } else {
-            Icon(icon, null, tint = if (enabled) p.accent else p.muted, modifier = Modifier.size(15.dp))
+            Icon(icon, null, tint = if (enabled) p.accentForeground else p.muted, modifier = Modifier.size(15.dp))
         }
         Spacer(Modifier.width(6.dp))
         Text(
@@ -631,8 +650,8 @@ private fun StudioSlider(
             onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = p.accent,
-                activeTrackColor = p.accent,
+                thumbColor = p.accentForeground,
+                activeTrackColor = p.accentForeground,
                 inactiveTrackColor = p.chip
             )
         )
@@ -663,6 +682,7 @@ private fun ColorRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(role = Role.Button) { onExpand(if (open) null else id) }
+                .heightIn(min = 48.dp)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -691,7 +711,7 @@ private fun ColorRow(
             if (overridden && onReset != null) {
                 Box(
                     Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button) { onReset() },
                     contentAlignment = Alignment.Center
@@ -705,7 +725,11 @@ private fun ColorRow(
                 }
             }
         }
-        AnimatedVisibility(visible = open) {
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(motionSpec(tween(300))) + expandVertically(motionSpec(tween(300))),
+            exit = fadeOut(motionSpec(tween(300))) + shrinkVertically(motionSpec(tween(300)))
+        ) {
             Column(Modifier.padding(top = 6.dp, bottom = 8.dp)) {
                 ColorPickerPanel(color = color, onColorChange = onChange)
                 HorizontalDivider(
@@ -747,8 +771,11 @@ internal fun ColorPickerPanel(
 
     fun emit() {
         val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
-        lastEmitted = argb
-        currentOnChange(Color(argb))
+        // Preserve the token's alpha: picking a hue for a translucent
+        // card/border token must not silently make it opaque.
+        val withAlpha = Color(argb).copy(alpha = color.alpha)
+        lastEmitted = withAlpha.toArgb()
+        currentOnChange(withAlpha)
     }
 
     val p = LocalPalette.current
@@ -770,7 +797,9 @@ internal fun ColorPickerPanel(
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown()
+                        // Consume the down so the parent scroll column does
+                        // not steal the drag halfway through picking.
+                        val down = awaitFirstDown().also { it.consume() }
                         fun update(pos: Offset) {
                             sat = (pos.x / size.width).coerceIn(0f, 1f)
                             value = 1f - (pos.y / size.height).coerceIn(0f, 1f)
@@ -802,7 +831,7 @@ internal fun ColorPickerPanel(
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown()
+                        val down = awaitFirstDown().also { it.consume() }
                         fun update(pos: Offset) {
                             hue = (pos.x / size.width).coerceIn(0f, 1f) * 360f
                             emit()

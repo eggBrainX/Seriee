@@ -50,6 +50,9 @@ class AppLoggerTest {
         assertNotNull(shareFile)
         assertTrue(shareFile!!.exists())
         assertTrue(shareFile.readText().contains("Boom 2"))
+        // Share artifacts live in cache so Auto Backup / device transfer can
+        // never copy debug logs off the device.
+        assertTrue(shareFile.absolutePath.startsWith(app.cacheDir.absolutePath))
 
         AppLogger.dismissPendingCrash()
         assertNull(AppLogger.pendingCrash.value)
@@ -87,10 +90,27 @@ class AppLoggerTest {
     }
 
     @Test
+    fun shareArtifacts_useCacheAndRemoveLegacyFilesDirLogs() {
+        val legacy = File(app.filesDir, "logs").apply { mkdirs() }
+        File(legacy, "seriee-debug-logs.txt").writeText("old")
+
+        val zip = AppLogger.writeBugReportZip(app)
+
+        assertNotNull(zip)
+        assertTrue(zip!!.absolutePath.startsWith(app.cacheDir.absolutePath))
+        assertFalse(legacy.exists())
+    }
+
+    @Test
     fun posterStorePruneUnused_removesOrphanedFiles() {
         val dir = File(app.filesDir, "posters").apply { mkdirs() }
         val active = File(dir, "keep.jpg").apply { writeText("ok") }
         val stale = File(dir, "orphan.jpg").apply { writeText("old") }
+        // Prune never touches freshly copied files (issue #158 age gate),
+        // so backdate both past it: these are long-settled posters.
+        val settled = System.currentTimeMillis() - PosterStore.PRUNE_MIN_AGE_MS - 60_000
+        active.setLastModified(settled)
+        stale.setLastModified(settled)
 
         PosterStore.pruneUnused(app, setOf("posters/${active.name}"))
 

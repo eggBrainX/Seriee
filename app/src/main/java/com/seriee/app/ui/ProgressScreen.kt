@@ -1,12 +1,23 @@
 package com.seriee.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +26,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,11 +38,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
@@ -37,6 +54,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
@@ -57,10 +76,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -76,12 +102,15 @@ import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
 import com.seriee.app.widget.SerieeWidgetProvider
 import com.seriee.app.widget.WeeklyGoalWidgetProvider
+import com.seriee.app.widget.WidgetData
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProgressScreen(
     list: List<MediaItem>,
@@ -94,13 +123,69 @@ fun ProgressScreen(
     streakDays: Int = 0,
     bestStreak: Int = 0,
     watchDays: Set<String> = emptySet(),
+    history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
     comingSoonTick: Int = 0,
     onComingSoonHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
+    // One clock for the whole screen. Each card used to own a produceState +
+    // lifecycle observer, so a long list kept dozens of tickers alive and
+    // every card recomposed independently on resume.
+    val now = rememberNow()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // Light version of the Library filter collapse: while the list scrolls
+    // down, the sticky control strip slims down (the search pill drops its
+    // label, the dropdown goes dense, the pill's padding tightens) and it
+    // expands again on the way back up. The controls themselves never
+    // disappear — search, filter and the lock stay one tap away. While the
+    // search field is open the strip never slims.
+    var stripSlim by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val stripScrollConnection = remember(density) {
+        val slimThreshold = with(density) { 56.dp.toPx() }
+        val expandThreshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            val accumulator = DirectionalScrollAccumulator()
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // Match the pager-level chrome connection: only react to
+                // NestedScrollSource.UserInput; flings, animations and
+                // layout adjustments (NestedScrollSource.SideEffect) must
+                // not slim or restore the strip. Nothing is consumed either
+                // way.
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                when {
+                    consumed.y < 0f -> {
+                        // A reversal restarts accumulation (see
+                        // DirectionalScrollAccumulator) so partial movement
+                        // can't count across an intervening opposite gesture.
+                        if (accumulator.add(consumed.y) < -slimThreshold && !searchExpanded) {
+                            stripSlim = true
+                            accumulator.reset()
+                        }
+                    }
+                    consumed.y > 0f -> {
+                        if (accumulator.add(consumed.y) > expandThreshold) {
+                            stripSlim = false
+                            accumulator.reset()
+                        }
+                    }
+                    else -> accumulator.reset()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) stripSlim = false
+    }
 
     // Every +/− tap confirms with a snackbar whose Undo runs the opposite step.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -146,13 +231,57 @@ fun ProgressScreen(
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
 
+    // Hoisted so the floating controls pill below can watch the scroll
+    // position and scroll back to the strip on tap.
+    val listState = rememberLazyListState()
+    val controlsScrolledAway by remember {
+        derivedStateOf {
+            // The header (title, subtitle, streak card) is item 0. The pill
+            // takes over only once that header has fully scrolled past the
+            // viewport start and the sticky controls strip is pinned under
+            // the floating chrome.
+            listState.firstVisibleItemIndex > 0
+        }
+    }
+    // Same cutout-aware drop as the Library pill: centred at the top is
+    // where a punch-hole front camera lives, and the page inset does not
+    // include the display cutout.
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+
+    // The floating pill works in place: its search button expands the pill
+    // into a search field and its filter button opens the status menu,
+    // both right where the pill floats — no scroll back to the top. When
+    // the strip itself comes back into view the pill hands over to it.
+    var pillSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var pillFilterOpen by remember { mutableStateOf(false) }
+    val pillSearchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(controlsScrolledAway, pillSearchOpen) {
+        // Only while the field is actually composed: the pill is removed as
+        // soon as the strip returns, and requesting focus for a missing field
+        // would throw.
+        if (controlsScrolledAway && pillSearchOpen) pillSearchFocusRequester.requestFocus()
+    }
+    LaunchedEffect(controlsScrolledAway) {
+        if (!controlsScrolledAway) {
+            pillSearchOpen = false
+            pillFilterOpen = false
+        }
+    }
+
     // One scroll container for the whole screen. On short/narrow devices the
     // header alone can be taller than the viewport; keeping it fixed would push
     // the empty state (and its CTA) off-screen and underneath the floating nav
     // bar. The bottom content padding reserves that chrome so the last element
     // can always be scrolled above it.
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(stripScrollConnection)
+    ) {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("progress_list"),
@@ -182,52 +311,201 @@ fun ProgressScreen(
                     color = p.muted
                 )
 
-                StreakCard(streakDays = streakDays, bestStreak = bestStreak, watchDays = watchDays)
+                StreakCard(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    watchDays = watchDays,
+                    history = history,
+                    now = now
+                )
+            }
+        }
 
-                WeeklyGoalRow()
-
-                SField(
-                    value = query,
-                    onChange = { query = it },
-                    placeholder = stringResource(R.string.search_progress_placeholder),
-                    filled = true,
-                    leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailing = if (query.isNotBlank()) {
-                        {
+        // Search, the status filter and the progress lock share one sticky
+        // row so the controls stay reachable while the list scrolls. The
+        // opaque background matches the screen, so cards slide cleanly
+        // underneath instead of showing through.
+        stickyHeader(key = "progress-controls") {
+            val searchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(searchExpanded) {
+                if (searchExpanded) searchFocusRequester.requestFocus()
+            }
+            val pillVPad by animateDpAsState(
+                targetValue = if (stripSlim) 3.dp else 6.dp,
+                animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing)),
+                label = "progressStripPillPad"
+            )
+            val searchPad by animateDpAsState(
+                targetValue = if (stripSlim) 7.dp else 10.dp,
+                animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing)),
+                label = "progressStripSearchPad"
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    // The sticky controls float as one rounded pill on
+                    // every theme — the arrangement the glass themes got
+                    // first (the real lens on Liquid, API 33+) — aligned
+                    // with the page content like the floating top bar, no
+                    // full-width band behind the buttons. liquidGlass
+                    // renders the pill per theme: a lens/translucent
+                    // surface on glass styles (still covering the content
+                    // scrolling underneath), a solid surface with the
+                    // theme border elsewhere, the offset-shadow box on
+                    // Neo-Brutalism, square corners on Metro.
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = p.surface
+                    )
+                    .animateContentSize(motionSpec(tween(220, easing = SerieeMotion.StandardEasing)))
+                    .padding(horizontal = 8.dp, vertical = pillVPad)
+            ) {
+                if (searchExpanded) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SField(
+                            value = query,
+                            onChange = { query = it },
+                            placeholder = stringResource(R.string.search_progress_placeholder),
+                            filled = true,
+                            leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailing = if (query.isNotBlank()) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" },
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear_search),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
+                                }
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(searchFocusRequester)
+                        )
+                        IconButton(onClick = {
+                            searchExpanded = false
+                            query = ""
+                        }) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.clear_search),
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable { query = "" },
-                                tint = if (p.isNeoBrutalist) p.text else p.muted
+                                contentDescription = stringResource(R.string.close),
+                                tint = p.muted
                             )
                         }
-                    } else null
-                )
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DropdownField(
-                        label = "",
-                        valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
-                        options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
-                        onSelect = { filter = it },
-                        accessibleLabel = stringResource(R.string.filter_status_label),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("progress-filter-status")
-                    )
-                    IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
-                        Icon(
-                            imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            contentDescription = stringResource(
-                                if (progressLocked) R.string.unlock_progress else R.string.lock_progress
-                            ),
-                            tint = if (progressLocked) p.primary else p.muted
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val pillShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 50.dp)
+                        val pillStyle = if (p.isNeoBrutalist) {
+                            Modifier.neoBrutalist(
+                                backgroundColor = p.card,
+                                borderColor = p.border,
+                                shadowColor = NeoBrutalistColors.Black,
+                                borderWidth = 2.dp,
+                                shadowOffset = 3.dp,
+                                cornerRadius = 8.dp
+                            )
+                        } else {
+                            Modifier
+                                .clip(pillShape)
+                                .background(p.card)
+                                .border(1.dp, p.border, pillShape)
+                        }
+                        val searchDescription = if (query.isNotBlank()) {
+                            query
+                        } else {
+                            stringResource(R.string.progress_search_button)
+                        }
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .then(pillStyle)
+                                .clickable(role = Role.Button) { searchExpanded = true }
+                                .semantics { contentDescription = searchDescription }
+                                .padding(horizontal = 14.dp, vertical = searchPad),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            // In the slim state the label folds away and the
+                            // pill is just the icon — unless a query is
+                            // active, in which case the term stays visible
+                            // as the active-filter indicator.
+                            AnimatedVisibility(
+                                visible = !stripSlim || query.isNotBlank(),
+                                enter = expandHorizontally(motionSpec(tween(200, easing = SerieeMotion.StandardEasing))) +
+                                    fadeIn(motionSpec(tween(160, easing = SerieeMotion.StandardEasing))),
+                                exit = shrinkHorizontally(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                                    fadeOut(motionSpec(tween(120, easing = SerieeMotion.StandardEasing)))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (query.isNotBlank()) query else stringResource(R.string.progress_search_button),
+                                        fontSize = 13.sp,
+                                        color = p.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        DropdownField(
+                            label = "",
+                            valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
+                            options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
+                            onSelect = { filter = it },
+                            selectedValue = filter,
+                            accessibleLabel = stringResource(R.string.filter_status_label),
+                            dense = stripSlim,
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .testTag("progress-filter-status")
                         )
+                        val lockDescription = stringResource(
+                            if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                        )
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clickable(role = Role.Button) { onToggleProgressLock(!progressLocked) }
+                                .semantics { contentDescription = lockDescription },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (progressLocked) p.primary else p.chip),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    contentDescription = null,
+                                    tint = if (progressLocked) p.onPrimary else p.muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -253,7 +531,13 @@ fun ProgressScreen(
                         } else {
                             stringResource(R.string.no_shows)
                         },
-                        hint = stringResource(R.string.empty_progress_hint),
+                        hint = stringResource(R.string.empty_library_filters_hint),
+                        ctaLabel = stringResource(R.string.clear_filters),
+                        onCta = {
+                            query = ""
+                            filter = LibraryFilter.All
+                        },
+                        notFound = true,
                         modifier = Modifier.padding(top = 20.dp)
                     )
                 }
@@ -262,19 +546,178 @@ fun ProgressScreen(
             items(filtered, key = { it.id }, contentType = { it.type }) { item ->
                 ProgressCard(
                     item = item,
+                    now = now,
                     onClick = { onOpen(item) },
                     onIncrement = { onStep(item, true) },
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
                     modifier = Modifier.animateItem(
-                        fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                        fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                     )
                 )
             }
         }
     }
+
+        // Floating controls pill. The sticky strip sticks to the very top
+        // edge of the list — underneath the floating chrome — so once the
+        // header scrolls away the controls are effectively gone until the
+        // user scrolls all the way back. Like the Library pill, this
+        // overlay keeps search, filter and the lock one tap away while
+        // scrolling, and it works in place: search expands the pill into
+        // a search field, filter opens the status menu anchored to the
+        // pill, and the lock toggles where it sits.
+        AnimatedVisibility(
+            visible = controlsScrolledAway && pillSearchOpen,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop),
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.9f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.9f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = p.surface
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SField(
+                        value = query,
+                        onChange = { query = it },
+                        placeholder = stringResource(R.string.search_progress_placeholder),
+                        filled = true,
+                        leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailing = if (query.isNotBlank()) {
+                            {
+                                Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" },
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear_search),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
+                            }
+                        } else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(pillSearchFocusRequester)
+                    )
+                    IconButton(onClick = {
+                        pillSearchOpen = false
+                        query = ""
+                    }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = p.muted
+                        )
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = controlsScrolledAway && !searchExpanded && !pillSearchOpen,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop),
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.85f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.85f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(50.dp),
+                        tint = p.surface
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(onClick = { pillSearchOpen = true }) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.progress_search_button),
+                        tint = p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Box {
+                    IconButton(onClick = { pillFilterOpen = true }) {
+                        Icon(
+                            Icons.Filled.FilterList,
+                            contentDescription = stringResource(R.string.filter_status_label),
+                            tint = p.text,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = pillFilterOpen,
+                        onDismissRequest = { pillFilterOpen = false },
+                        shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
+                        containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+                        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
+                    ) {
+                        filterOptions.forEach { (option, label) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "$label (${filterCounts[option] ?: 0})",
+                                        color = p.text,
+                                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    filter = option
+                                    pillFilterOpen = false
+                                },
+                                leadingIcon = if (option == filter) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = p.text,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
+                    Icon(
+                        imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        contentDescription = stringResource(
+                            if (progressLocked) R.string.unlock_progress else R.string.lock_progress
+                        ),
+                        tint = if (progressLocked) p.primaryForeground else p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -288,6 +731,7 @@ fun ProgressScreen(
 @Composable
 private fun ProgressCard(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
@@ -297,7 +741,6 @@ private fun ProgressCard(
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
-    val now = rememberNow()
     // Memoize date-derived strings (they call SimpleDateFormat etc.)
     val badgeText = remember(item.releaseDate, item.status, now) {
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownShortBadge(context, item.releaseDate, now) else ""
@@ -309,7 +752,7 @@ private fun ProgressCard(
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownDetailedText(context, item.releaseDate, now) else ""
     }
     // Airing episodes get the short pill; premieres keep their countdown badge.
-    val airingBadge = progressBadgeLabel(context, item, now)
+    val airingBadge = remember(item, now) { progressBadgeLabel(context, item, now) }
     val premiereBadge = badgeText.takeIf { it.isNotBlank() }
     val relTime = remember(item.updatedAt) { relativeTime(context, item.updatedAt) }
     val visualProgress = remember(item.releaseDate, now) {
@@ -348,7 +791,7 @@ private fun ProgressCard(
                     ) {
                         Text(
                             badgeLabel,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
@@ -401,12 +844,12 @@ private fun ProgressCard(
                             else stringResource(R.string.movie),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = statusColor(item.status)
+                            color = statusForegroundColor(item.status)
                         )
                     }
                     Text(
                         relTime,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 10.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
@@ -447,16 +890,16 @@ private fun ProgressCard(
                             Icon(
                                 Icons.Filled.HourglassTop,
                                 contentDescription = null,
-                                tint = if (p.isNeoBrutalist) p.text else p.reminder,
+                                tint = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 badgeLong,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) p.text else p.reminder
+                                color = if (p.isNeoBrutalist) p.text else p.reminderForeground
                             )
                         }
                         Box(
@@ -471,10 +914,10 @@ private fun ProgressCard(
                         ) {
                             Text(
                                 badgeText,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder
+                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminderForeground
                             )
                         }
                     }
@@ -489,7 +932,7 @@ private fun ProgressCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         detailedText,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted
@@ -506,14 +949,14 @@ private fun ProgressCard(
                             } else {
                                 stringResource(R.string.episode_progress, item.watchedEpisodes, item.totalEpisodes)
                             },
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                             color = p.muted
                         )
                         Text(
                             "${item.percent}%",
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
@@ -559,11 +1002,18 @@ private fun ProgressCard(
                         }
                     }
                     item.watchedEpisodes < item.totalEpisodes -> {
+                      Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                enabled = !progressLocked && EpisodeProgressRules.canIncrement(item),
+                                onClick = onIncrement
+                            ),
+                        contentAlignment = Alignment.Center
+                      ) {
                         NeoBrutalistBox(
                             modifier = Modifier.size(44.dp),
-                            onClick = onIncrement,
-                            enabled = !progressLocked && EpisodeProgressRules.canIncrement(item),
-                            role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -579,6 +1029,7 @@ private fun ProgressCard(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+                      }
                     }
                     else -> {
                         Box(
@@ -610,7 +1061,7 @@ private fun ProgressCard(
                         Icon(
                             imageVector = if (item.reminderEnabled) Icons.Filled.NotificationsActive else Icons.Filled.Alarm,
                             contentDescription = stringResource(R.string.reminder),
-                            tint = if (item.reminderEnabled) p.warning else p.muted,
+                            tint = if (item.reminderEnabled) p.warningForeground else p.muted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -619,19 +1070,13 @@ private fun ProgressCard(
                     val incPressed by incInteraction.collectIsPressedAsState()
                     val incScale by animateFloatAsState(
                         targetValue = if (incPressed) 0.88f else 1f,
-                        animationSpec = SerieeMotion.PressSpring,
+                        animationSpec = motionSpec(SerieeMotion.PressSpring),
                         label = "incBtnScale"
                     )
                     val incEnabled = !progressLocked && EpisodeProgressRules.canIncrement(item)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .graphicsLayer {
-                                scaleX = incScale
-                                scaleY = incScale
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip)
+                            .size(48.dp)
                             .clickable(
                                 interactionSource = incInteraction,
                                 indication = null,
@@ -641,7 +1086,19 @@ private fun ProgressCard(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primary else p.muted, modifier = Modifier.size(18.dp))
+                      Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .graphicsLayer {
+                                scaleX = incScale
+                                scaleY = incScale
+                            }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primaryForeground else p.muted, modifier = Modifier.size(18.dp))
+                      }
                     }
                 } else {
                     Box(
@@ -651,7 +1108,7 @@ private fun ProgressCard(
                             .background(p.success.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.success, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.successForeground, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -677,7 +1134,7 @@ private fun ProgressCard(
         val cardPressed by cardInteraction.collectIsPressedAsState()
         val cardScale by animateFloatAsState(
             targetValue = if (cardPressed) 0.985f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "progressCardScale"
         )
         Box(
@@ -720,11 +1177,14 @@ private fun StepperMinusButton(
 ) {
     val p = LocalPalette.current
     if (neoBrutalist) {
+      Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
             modifier = Modifier.size(44.dp),
-            onClick = onClick,
-            enabled = enabled,
-            role = Role.Button,
             backgroundColor = p.chip,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -740,23 +1200,18 @@ private fun StepperMinusButton(
                 modifier = Modifier.size(20.dp)
             )
         }
+      }
     } else {
         val decInteraction = remember { MutableInteractionSource() }
         val decPressed by decInteraction.collectIsPressedAsState()
         val decScale by animateFloatAsState(
             targetValue = if (decPressed) 0.88f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "decBtnScale"
         )
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .graphicsLayer {
-                    scaleX = decScale
-                    scaleY = decScale
-                }
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip)
+                .size(48.dp)
                 .clickable(
                     interactionSource = decInteraction,
                     indication = null,
@@ -766,18 +1221,36 @@ private fun StepperMinusButton(
                 ),
             contentAlignment = Alignment.Center
         ) {
+          Box(
+            modifier = Modifier
+                .size(36.dp)
+                .graphicsLayer {
+                    scaleX = decScale
+                    scaleY = decScale
+                }
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
+            contentAlignment = Alignment.Center
+          ) {
             Icon(
                 Icons.Filled.Remove,
                 contentDescription = stringResource(R.string.remove_one_episode),
-                tint = if (enabled) p.primary else p.muted,
+                tint = if (enabled) p.primaryForeground else p.muted,
                 modifier = Modifier.size(18.dp)
             )
+          }
         }
     }
 }
 
 @Composable
-private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>) {
+private fun StreakCard(
+    streakDays: Int,
+    bestStreak: Int,
+    watchDays: Set<String>,
+    history: List<WatchEvent>,
+    now: Long
+) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
     val shape = RoundedCornerShape(22.dp)
@@ -810,58 +1283,54 @@ private fun StreakCard(streakDays: Int, bestStreak: Int, watchDays: Set<String>)
             .padding(horizontal = 14.dp, vertical = 11.dp)
     }
 
-    if (stacked) {
-        Column(cardModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StreakSummary(
-                streakDays = streakDays,
-                bestStreak = bestStreak,
-                modifier = Modifier.fillMaxWidth()
-            )
-            StreakDays(watchDays = watchDays)
+    Column(cardModifier) {
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StreakSummary(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                StreakDays(watchDays = watchDays, now = now)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StreakSummary(
+                    streakDays = streakDays,
+                    bestStreak = bestStreak,
+                    modifier = Modifier.weight(1f)
+                )
+                StreakDays(watchDays = watchDays, now = now)
+            }
         }
-    } else {
-        Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
-            StreakSummary(
-                streakDays = streakDays,
-                bestStreak = bestStreak,
-                modifier = Modifier.weight(1f)
-            )
-            StreakDays(watchDays = watchDays)
-        }
+
+        // The weekly goal lives inside the streak card now; its old
+        // standalone card cost the list a full row of height.
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(p.border)
+        )
+        Spacer(Modifier.height(12.dp))
+
+        WeeklyGoalBlock(history = history, now = now)
     }
 }
 
 /**
- * Compact stepper for the weekly episode goal. The value lives in
- * [SerieeRepository] so the Weekly Goal home-screen widget reads the same
- * number; changing it refreshes the placed widgets.
+ * The weekly episode goal block inside the streak card: the stepper plus a
+ * caption and slim bar tracking this week's logged episodes against the
+ * goal. The value lives in [SerieeRepository] so the Weekly Goal
+ * home-screen widget reads the same number; changing it refreshes the
+ * placed widgets.
  */
 @Composable
-private fun WeeklyGoalRow() {
+private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
     val p = LocalPalette.current
     val context = LocalContext.current
     var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 22.dp)
-    val rowModifier = if (p.isNeoBrutalist) {
-        Modifier
-            .fillMaxWidth()
-            .neoBrutalist(
-                backgroundColor = p.card,
-                borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
-                borderWidth = 2.5.dp,
-                shadowOffset = 4.dp,
-                cornerRadius = 8.dp
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(p.card)
-            .border(1.dp, p.border, shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    }
     fun update(next: Int) {
         val clamped = next.coerceIn(1, 99)
         if (clamped == goal) return
@@ -869,23 +1338,49 @@ private fun WeeklyGoalRow() {
         SerieeRepository(context).saveWeeklyGoal(clamped)
         WeeklyGoalWidgetProvider().notifyChanged(context)
     }
-    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+    // Read the in-memory history passed down from the ViewModel, not
+    // SerieeRepository.loadHistory(): that parsed the persisted JSON on the
+    // main thread during composition. vm.history is a snapshot state, so
+    // logging an episode recomposes this block and the caption/bar update at
+    // once.
+    // O(history) scan: memoize it instead of rerunning on every recomposition
+    // of the surrounding streak card (which animates while chrome changes).
+    val watched = remember(history, now) {
+        WidgetData.episodesThisWeek(history, now).sum()
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.weekly_goal_label),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
+            Text(
+                stringResource(R.string.weekly_goal_value, goal),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+            GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
-            stringResource(R.string.weekly_goal_label),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = p.text,
-            modifier = Modifier.weight(1f)
+            stringResource(R.string.weekly_goal_progress, watched, goal),
+            fontSize = 11.sp,
+            color = p.muted
         )
-        GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
-        Text(
-            stringResource(R.string.weekly_goal_value, goal),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            modifier = Modifier.padding(horizontal = 10.dp)
+        Spacer(Modifier.height(4.dp))
+        GradientProgressBar(
+            fraction = if (goal > 0) (watched.toFloat() / goal).coerceIn(0f, 1f) else 0f,
+            modifier = Modifier.fillMaxWidth(),
+            colors = listOf(p.primary),
+            track = p.primary.copy(alpha = 0.15f),
+            height = 6.dp
         )
-        GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
     }
 }
 
@@ -895,19 +1390,44 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 12.dp)
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(shape)
-            .background(p.primary)
-            .clickable(onClick = onClick),
+            .size(48.dp)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.onAccent,
-            modifier = Modifier.semantics { contentDescription = description }
-        )
+        // Under Liquid the steppers join the floating glass chrome around
+        // them: the same liquidGlass() treatment as the Progress pill and
+        // the StreakCard itself, tinted with the accent so they still read
+        // as the primary action (a real AGSL lens on API 33+, sheened
+        // translucent glass below that). Every other style keeps the solid
+        // fill — and so does Liquid with Reduce transparency, which clears
+        // isLiquidGlass when the palette is flattened. The 48dp hit area
+        // above is untouched either way.
+        val face = if (p.isLiquidGlass) {
+            Modifier.liquidGlass(
+                shape = shape,
+                tint = p.primaryForeground,
+                blurRadius = 10.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 12.dp,
+                chromaticAberration = false
+            )
+        } else {
+            Modifier.clip(shape).background(p.primary)
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .then(face),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.onPrimary
+            )
+        }
     }
 }
 
@@ -930,7 +1450,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             Icon(
                 Icons.Filled.Whatshot,
                 contentDescription = stringResource(R.string.streak_label),
-                tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder,
+                tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminderForeground,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -938,7 +1458,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
         Column {
             Text(
                 stringResource(R.string.streak_label).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -947,7 +1467,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             )
             Text(
                 if (streakDays > 0) stringResource(R.string.streak_days, streakDays) else "—",
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = p.text,
@@ -955,7 +1475,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             )
             Text(
                 stringResource(R.string.best_streak, bestStreak),
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -967,10 +1487,13 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
 }
 
 @Composable
-private fun StreakDays(watchDays: Set<String>) {
+private fun StreakDays(watchDays: Set<String>, now: Long) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
-    val today = remember { java.time.LocalDate.now() }
+    // Derive from the screen's ticking clock (zone re-read each tick) so
+    // the highlighted day rolls over at midnight / follows timezone
+    // changes instead of freezing at first composition (issue #188).
+    val today = remember(now) { todayAt(now, java.time.ZoneId.systemDefault()) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (offset in 6 downTo 0) {
             val date = today.minusDays(offset.toLong())
@@ -997,7 +1520,7 @@ private fun StreakDays(watchDays: Set<String>) {
                         width = if (p.isNeoBrutalist) (if (date == today) 2.5.dp else 2.dp) else 1.dp,
                         color = when {
                             p.isNeoBrutalist -> p.border
-                            date == today -> p.reminder
+                            date == today -> p.reminderForeground
                             else -> Color.Transparent
                         },
                         shape = dayShape
@@ -1006,7 +1529,7 @@ private fun StreakDays(watchDays: Set<String>) {
             ) {
                 Text(
                     letter,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = when {

@@ -91,9 +91,9 @@ fun ChangelogDialog(
                                 Text(
                                     stringResource(R.string.changelog_version, versionName),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
                                 )
                             }
                         }
@@ -107,7 +107,7 @@ fun ChangelogDialog(
                                 borderWidth = 2.dp,
                                 shadowOffset = 2.dp,
                                 cornerRadius = 6.dp,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -120,7 +120,7 @@ fun ChangelogDialog(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(p.chip)
                                     .clickable(onClick = onDismiss),
@@ -182,7 +182,7 @@ fun ChangelogDialog(
                                 Icon(
                                     Icons.Filled.Star,
                                     null,
-                                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star,
+                                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.starForeground,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }

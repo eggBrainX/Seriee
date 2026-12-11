@@ -12,16 +12,44 @@ import java.util.zip.GZIPInputStream
  * data never leaves the device.
  *
  * A small tag scanner is used instead of `XmlPullParser` so this stays a pure
- * JVM class that unit tests can exercise without Robolectric.
+ * JVM class that unit tests can exercise without Robolectric. The scanner is
+ * index-based and linear: every cursor only moves forward, so a crafted file
+ * full of unclosed `<anime>` tags cannot make it rescan to EOF per candidate
+ * the way the previous DOTALL regexes did (issue #176).
  */
 object MalXmlParser {
 
-    fun parse(input: InputStream): List<MalEntry> = parseBytes(input.readBytes())
+    /**
+     * Cap on the size of a MAL export, applied to the raw stream and again to
+     * the gzip expansion. A real export is a few MB at most, so 64 MB is far
+     * above any legitimate file (and matches the plain-backup cap), but a
+     * crafted archive can no longer expand without bound and exhaust memory
+     * while it is being read.
+     */
+    const val MAX_BYTES: Long = 64L * 1024 * 1024
+
+    /**
+     * Cap on `<entry>` blocks in one export. Real MAL lists run to a few
+     * thousand entries at most, so 20,000 is generous headroom, while a
+     * crafted file of a million tiny entries can no longer exhaust memory
+     * in the import preview/merge. Blocks are counted whether or not they
+     * carry a title, so blank entries cannot be used to bypass the cap.
+     */
+    const val MAX_ENTRIES: Int = 20_000
+
+    fun parse(input: InputStream): List<MalEntry> {
+        val bytes = try {
+            input.readPlainBackup(MAX_BYTES)
+        } catch (e: Exception) {
+            throw ImportException(ImportError.FileInvalid, e)
+        }
+        return parseBytes(bytes)
+    }
 
     fun parseBytes(bytes: ByteArray): List<MalEntry> {
         val decoded = try {
             if (isGzip(bytes)) {
-                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
+                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readPlainBackup(MAX_BYTES) }
             } else {
                 bytes
             }
@@ -46,32 +74,34 @@ object MalXmlParser {
             throw ImportException(ImportError.FileInvalid)
         }
 
-        val animeRegex = Regex("<anime(?:\\s[^>]*)?>(.*?)</anime>", RegexOption.DOT_MATCHES_ALL)
-        val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
         val entries = ArrayList<MalEntry>()
-
-        animeRegex.findAll(text).forEach { anime ->
-            entryRegex.findAll(anime.groupValues[1]).forEach { match ->
-                val block = match.groupValues[1]
+        var entryBlocks = 0
+        forEachBlock(text, "anime") { animeBlock ->
+            forEachBlock(animeBlock, "entry") { block ->
+                entryBlocks++
+                if (entryBlocks > MAX_ENTRIES) {
+                    throw ImportException(ImportError.FileInvalid)
+                }
                 val title = tag(block, "series_title")
-                if (title.isBlank()) return@forEach
-                entries.add(
-                    MalEntry(
-                        id = tag(block, "series_animedb_id"),
-                        title = title,
-                        type = tag(block, "series_type"),
-                        totalEpisodes = tag(block, "series_episodes").toIntOrNull() ?: 0,
-                        watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
-                        score = tag(block, "my_score").toIntOrNull() ?: 0,
-                        status = tag(block, "my_status"),
-                        image = tag(block, "series_image"),
-                        tags = tag(block, "my_tags")
-                            .split(',')
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() },
-                        comments = tag(block, "my_comments")
+                if (title.isNotBlank()) {
+                    entries.add(
+                        MalEntry(
+                            id = tag(block, "series_animedb_id"),
+                            title = title,
+                            type = tag(block, "series_type"),
+                            totalEpisodes = tag(block, "series_episodes").toIntOrNull() ?: 0,
+                            watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
+                            score = tag(block, "my_score").toIntOrNull() ?: 0,
+                            status = tag(block, "my_status"),
+                            image = tag(block, "series_image"),
+                            tags = tag(block, "my_tags")
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() },
+                            comments = tag(block, "my_comments")
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -81,10 +111,58 @@ object MalXmlParser {
     fun isGzip(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
 
+    /**
+     * Calls [action] with the inner content of every `<name …>…</name>`
+     * block in [text], in order. Matching mirrors the regex this replaced
+     * (`<name(?:\s[^>]*)?>(.*?)</name>`, case-sensitive, non-greedy): the
+     * first closing tag ends the block, and scanning resumes after it.
+     * An opening tag with no closing tag ends the scan — no later block
+     * can close either, since its close would have been this one's — so
+     * unclosed-tag floods stay linear instead of quadratic.
+     */
+    private inline fun forEachBlock(text: String, name: String, action: (String) -> Unit) {
+        val open = "<$name"
+        val close = "</$name>"
+        var cursor = 0
+        while (true) {
+            val contentStart = openTagContentStart(text, open, cursor) ?: return
+            val contentEnd = text.indexOf(close, contentStart)
+            if (contentEnd < 0) return
+            action(text.substring(contentStart, contentEnd))
+            cursor = contentEnd + close.length
+        }
+    }
+
+    /**
+     * Index just past the `>` of the first `<name>` / `<name …>` opening
+     * tag at or after [from], or null when there is none. A `<name` prefix
+     * followed by anything other than `>` or whitespace (e.g.
+     * `<series_title_extra>`, `<anime/>`) is not this tag and is skipped.
+     */
+    private fun openTagContentStart(text: String, open: String, from: Int): Int? {
+        var searchFrom = from
+        while (true) {
+            val start = text.indexOf(open, searchFrom)
+            if (start < 0) return null
+            val afterName = start + open.length
+            if (afterName >= text.length) return null
+            val boundary = text[afterName]
+            if (boundary == '>') return afterName + 1
+            if (boundary.isWhitespace()) {
+                val tagEnd = text.indexOf('>', afterName)
+                if (tagEnd < 0) return null
+                return tagEnd + 1
+            }
+            searchFrom = afterName
+        }
+    }
+
+    /** Inner text of the first `<name>…</name>` in [block], or "" when absent. */
     private fun tag(block: String, name: String): String {
-        val match = Regex("<$name(?:\\s[^>]*)?>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL)
-            .find(block) ?: return ""
-        var value = match.groupValues[1].trim()
+        val contentStart = openTagContentStart(block, "<$name", 0) ?: return ""
+        val contentEnd = block.indexOf("</$name>", contentStart)
+        if (contentEnd < 0) return ""
+        var value = block.substring(contentStart, contentEnd).trim()
         if (value.startsWith("<![CDATA[")) {
             value = value.removePrefix("<![CDATA[")
             val end = value.indexOf("]]>")
@@ -93,6 +171,9 @@ object MalXmlParser {
         return decodeEntities(value).trim()
     }
 
+    private val hexEntity = Regex("&#x([0-9a-fA-F]+);")
+    private val decimalEntity = Regex("&#(\\d+);")
+
     private fun decodeEntities(value: String): String {
         var out = value
             .replace("&lt;", "<")
@@ -100,10 +181,10 @@ object MalXmlParser {
             .replace("&quot;", "\"")
             .replace("&apos;", "'")
             .replace("&amp;", "&")
-        out = Regex("&#x([0-9a-fA-F]+);").replace(out) { match ->
+        out = hexEntity.replace(out) { match ->
             match.groupValues[1].toIntOrNull(16)?.let(::codePointOrNull) ?: match.value
         }
-        out = Regex("&#(\\d+);").replace(out) { match ->
+        out = decimalEntity.replace(out) { match ->
             match.groupValues[1].toIntOrNull()?.let(::codePointOrNull) ?: match.value
         }
         return out

@@ -1,0 +1,263 @@
+package com.seriee.app.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Issue #89: one malformed item entry in a backup must not fail the whole
+ * restore — items get the same per-entry skip policy history already had.
+ * The parse also counts every dropped entry (malformed / duplicate) where it
+ * is dropped, so the restore result can report it instead of staying silent.
+ *
+ * Boundary: only entries that are not JSON objects count as malformed.
+ * Object entries with individually invalid fields are repaired by
+ * [SerieeRepository.fromJson] (fresh id when missing/blank, default
+ * type/status, clamped numbers, malformed seasons dropped) and restore
+ * normally — they are not counted as skipped.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SerieeRepositoryBackupRestoreTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val repo = SerieeRepository(context)
+
+    private fun itemJson(id: String) =
+        """{"id":"$id","title":"T$id","type":"Series","status":"Watching","poster":""}"""
+
+    @Test
+    fun `one malformed item entry does not fail the restore`() {
+        val json = """{"version":4,"items":[${itemJson("1")},"oops",${itemJson("2")}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(1, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `malformed entry first is counted and skipped`() {
+        val json = """{"version":4,"items":["oops",${itemJson("1")},${itemJson("2")}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(1, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `malformed entry last is counted and skipped`() {
+        val json = """{"version":4,"items":[${itemJson("1")},${itemJson("2")},"oops"]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(1, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `multiple malformed entries are all counted`() {
+        // null, a nested array and a bare number are all "not a JSON object".
+        val json = """{"version":4,"items":[null,${itemJson("1")},[1,2],42,${itemJson("2")}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(3, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `duplicate ids are counted and the first entry wins`() {
+        val dupe = """{"id":"1","title":"Second copy","type":"Series","status":"Watching","poster":""}"""
+        val json = """{"version":4,"items":[${itemJson("1")},$dupe,${itemJson("2")}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals("T1", parsed.payload.items.first { it.id == "1" }.title)
+        assertEquals(0, parsed.skippedMalformedItems)
+        assertEquals(1, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `legacy array backup skips malformed item entries`() {
+        val json = """[${itemJson("1")},42,${itemJson("2")}]"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertNull(parsed.payload.history)
+        assertEquals(1, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `legacy array backup counts duplicates`() {
+        val json = """[${itemJson("1")},${itemJson("1")},${itemJson("2")}]"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(0, parsed.skippedMalformedItems)
+        assertEquals(1, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `all valid backup restores everything`() {
+        val json = """{"version":4,"items":[${itemJson("1")},${itemJson("2")}],""" +
+            """"history":[{"itemId":"1","title":"T1","type":"Series","season":1,"episode":3,"count":1,"watchedAt":1000}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(listOf("1", "2"), parsed.payload.items.map { it.id })
+        assertEquals(1, parsed.payload.history?.size)
+        assertEquals(3, parsed.payload.history?.single()?.episode)
+        assertEquals(0, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `history still skips malformed entries`() {
+        val json = """{"version":4,"items":[${itemJson("1")}],""" +
+            """"history":["oops",{"itemId":"1","title":"T1","type":"Series","season":1,"episode":3,"count":1,"watchedAt":1000}]}"""
+        val payload = repo.parseBackupJson(json).payload
+        assertEquals(listOf("1"), payload.items.map { it.id })
+        assertEquals(1, payload.history?.size)
+    }
+
+    @Test
+    fun `backup without history field parses history as absent`() {
+        // Issue #157: absent must stay distinguishable from explicitly
+        // empty so restore can keep the current history (like streak).
+        val json = """{"version":2,"items":[${itemJson("1")}]}"""
+        assertNull(repo.parseBackupJson(json).payload.history)
+    }
+
+    @Test
+    fun `backup with explicit empty history parses as empty not absent`() {
+        val json = """{"version":4,"items":[${itemJson("1")}],"history":[]}"""
+        val history = repo.parseBackupJson(json).payload.history
+        assertTrue(history != null && history.isEmpty())
+    }
+
+    @Test
+    fun `object entry with invalid fields is repaired not skipped`() {
+        // Missing id, unknown type/status, out-of-range totalEp, malformed
+        // nested seasons: fromJson repairs all of these, so the entry
+        // restores and neither skip counter moves.
+        val broken = """{"title":"Broken","type":"Bogus","status":"Nope","poster":"","totalEp":-5,"seasons":[42]}"""
+        val json = """{"version":4,"items":[$broken,${itemJson("2")}]}"""
+        val parsed = repo.parseBackupJson(json)
+        assertEquals(2, parsed.payload.items.size)
+        val repaired = parsed.payload.items.first { it.title == "Broken" }
+        assertTrue(repaired.id.isNotBlank())
+        assertEquals(MediaType.Series, repaired.type)
+        assertEquals(WatchStatus.Watching, repaired.status)
+        assertEquals(1, repaired.totalEp)
+        assertTrue(repaired.seasons.isEmpty())
+        assertEquals(0, parsed.skippedMalformedItems)
+        assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `importBackupJson does not apply the backup streak`() {
+        // The streak travels in ParsedBackup for the caller to apply after
+        // the restore commits; parsing alone must not touch stored streak.
+        val json = """{"version":4,"streakDays":9,"bestStreak":12,"lastWatchDay":"2026-12-01",""" +
+            """"watchDays":["2026-12-01"],"items":[${itemJson("1")}]}"""
+        assertEquals(9, repo.parseBackupJson(json).streak?.days)
+        val payload = repo.importBackupJson(json)
+        assertEquals(listOf("1"), payload.items.map { it.id })
+        assertEquals(0, repo.loadStreakDays())
+    }
+
+    @Test
+    fun `restored streak is sanitized`() {
+        // Negative/huge counts, a far-future last day and junk watch days in
+        // a crafted backup must not reach storage as-is.
+        val today = java.time.LocalDate.now()
+        val json = """{"version":4,"streakDays":-5,"bestStreak":2147483647,""" +
+            """"lastWatchDay":"${today.plusDays(365)}",""" +
+            """"watchDays":["${today.minusDays(1)}","${today.plusDays(365)}","2026-13-45","junk"],""" +
+            """"items":[${itemJson("1")}]}"""
+        val streak = repo.parseBackupJson(json).streak
+        assertEquals(0, streak?.days)
+        assertEquals(StreakRules.MAX_STREAK_DAYS, streak?.best)
+        assertEquals(today.toString(), streak?.lastWatchDay)
+        assertEquals(setOf(today.minusDays(1).toString()), streak?.watchDays)
+    }
+
+    @Test
+    fun `saveStreak sanitizes before storing`() {
+        repo.saveStreak(-3, Int.MAX_VALUE, "not-a-date", setOf("junk", "2026-13-45"))
+        assertEquals(0, repo.loadStreakDays())
+        assertEquals(StreakRules.MAX_STREAK_DAYS, repo.loadBestStreak())
+        assertEquals("", repo.loadLastWatchDay())
+        assertTrue(repo.loadWatchDays().isEmpty())
+    }
+
+    // ---- Issue #170: a restore persists as one synchronous commit ----
+
+    private fun mediaItem(id: String, ep: Int) = MediaItem(
+        id = id, title = "T$id", type = MediaType.Series,
+        status = WatchStatus.Watching, poster = "", currentEp = ep, totalEp = 20,
+    )
+
+    @Test
+    fun `saveRestoredData lands items history streak and extras together`() {
+        val items = listOf(mediaItem("1", 3), mediaItem("2", 5))
+        val history = listOf(WatchEvent("1", "T1", MediaType.Series, 1, 3, 1, 1_000L))
+        val streak = BackupStreak(4, 9, "2026-12-09", setOf("2026-12-08", "2026-12-09"))
+        val extras = CustomThemeExtras(text = 0xFF112233L)
+
+        assertTrue(repo.saveRestoredData(items, history, streak, extras))
+
+        // A fresh instance reads what actually reached storage.
+        val fresh = SerieeRepository(context)
+        assertEquals(items.map { it.id }, fresh.loadItems().map { it.id })
+        assertEquals(history, fresh.loadHistory())
+        assertEquals(4, fresh.loadStreakDays())
+        assertEquals(9, fresh.loadBestStreak())
+        assertEquals("2026-12-09", fresh.loadLastWatchDay())
+        assertEquals(setOf("2026-12-08", "2026-12-09"), fresh.loadWatchDays())
+        assertEquals(0xFF112233L, fresh.loadCustomExtras().text)
+    }
+
+    @Test
+    fun `saveRestoredData with null streak and extras leaves stored values`() {
+        repo.saveStreak(7, 11, "2026-12-01", setOf("2026-12-01"))
+        repo.saveCustomExtras(CustomThemeExtras(text = 0xFF445566L))
+
+        assertTrue(
+            repo.saveRestoredData(
+                listOf(mediaItem("1", 1)), emptyList(), streak = null, extras = null
+            )
+        )
+
+        val fresh = SerieeRepository(context)
+        assertEquals(listOf("1"), fresh.loadItems().map { it.id })
+        assertEquals(emptyList<WatchEvent>(), fresh.loadHistory())
+        assertEquals(7, fresh.loadStreakDays())
+        assertEquals(11, fresh.loadBestStreak())
+        assertEquals(0xFF445566L, fresh.loadCustomExtras().text)
+    }
+
+    @Test
+    fun `saveRestoredData supersedes queued async snapshots`() {
+        // A pre-restore edit still sitting in the write-behind queue must not
+        // land after the restore and overwrite it (#170).
+        repo.saveItemsAsync(listOf(mediaItem("old", 1)))
+        repo.saveHistoryAsync(
+            listOf(WatchEvent("old", "Old", MediaType.Series, 1, 1, 1, 500L))
+        )
+
+        assertTrue(
+            repo.saveRestoredData(
+                listOf(mediaItem("new", 2)),
+                listOf(WatchEvent("new", "New", MediaType.Series, 1, 2, 1, 2_000L)),
+                streak = null,
+                extras = null,
+            )
+        )
+        repo.flushPendingWrites()
+
+        val fresh = SerieeRepository(context)
+        assertEquals(listOf("new"), fresh.loadItems().map { it.id })
+        assertEquals(listOf("new"), fresh.loadHistory().map { it.itemId })
+    }
+}

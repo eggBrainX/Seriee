@@ -14,19 +14,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,29 +92,40 @@ fun WelcomeScreen(onFinish: () -> Unit) {
     val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
 
     // Shared gentle float + breathing zoom for every slide's illustration.
-    val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")
-    val bob by floatAnim.animateFloat(
-        initialValue = -7f,
-        targetValue = 7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "welcomeBob"
-    )
-    val breathe by floatAnim.animateFloat(
-        initialValue = 1.03f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "welcomeBreathe"
-    )
+    // Reduce Motion (#183): the illustration rests still and no infinite
+    // transition runs at all.
+    val reduceMotion = LocalReduceMotion.current
+    val (bob, breathe) = if (reduceMotion) {
+        0f to 1.06f
+    } else {
+        val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")
+        val bobAnim by floatAnim.animateFloat(
+            initialValue = -7f,
+            targetValue = 7f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "welcomeBob"
+        )
+        val breatheAnim by floatAnim.animateFloat(
+            initialValue = 1.03f,
+            targetValue = 1.09f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "welcomeBreathe"
+        )
+        bobAnim to breatheAnim
+    }
 
     // Back goes to the previous slide; on the first slide it leaves the app as usual.
     BackHandler(enabled = pagerState.currentPage > 0) {
-        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+        scope.launch {
+            if (reduceMotion) pagerState.scrollToPage(pagerState.currentPage - 1)
+            else pagerState.animateScrollToPage(pagerState.currentPage - 1)
+        }
     }
 
     Box(
@@ -127,7 +141,14 @@ fun WelcomeScreen(onFinish: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                // Cutout-aware (issue #189): clear a taller punch-hole
+                // with the status bar hidden, and the side cutout in
+                // landscape.
+                .padding(
+                    top = cutoutAwareTopPadding(),
+                    start = displayCutoutStartPadding(),
+                    end = displayCutoutEndPadding()
+                )
                 .navigationBarsPadding()
         ) {
             // Skip (kept in layout on the last page so nothing jumps).
@@ -143,12 +164,13 @@ fun WelcomeScreen(onFinish: () -> Unit) {
                     Text(
                         stringResource(R.string.welcome_skip),
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable(role = Role.Button, onClick = onFinish)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         color = p.muted
                     )
                 }
@@ -162,7 +184,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
             ) { index ->
                 WelcomePageContent(
                     page = welcomePages[index],
-                    offset = position - index,
+                    offset = if (reduceMotion) 0f else position - index,
                     bob = bob,
                     breathe = breathe
                 )
@@ -182,7 +204,10 @@ fun WelcomeScreen(onFinish: () -> Unit) {
                 ),
                 onClick = {
                     if (isLast) onFinish()
-                    else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    else scope.launch {
+                        if (reduceMotion) pagerState.scrollToPage(pagerState.currentPage + 1)
+                        else pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    }
                 },
                 gradient = true,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
@@ -195,10 +220,18 @@ fun WelcomeScreen(onFinish: () -> Unit) {
 private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, breathe: Float) {
     val p = LocalPalette.current
     val clamped = abs(offset).coerceIn(0f, 1f)
+    // Scrollable with a capped illustration height so landscape, short
+    // screens and large font scales cannot clip the copy between the
+    // Skip row, dots and button (#200). When everything fits, the
+    // min-height column still centres it exactly as before.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val illustrationHeight = minOf(maxWidth * 0.75f, maxHeight * 0.42f)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .verticalScroll(rememberScrollState())
+            .heightIn(min = maxHeight)
+            .padding(horizontal = 32.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -206,7 +239,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f)
+                .height(illustrationHeight)
                 .graphicsLayer {
                     alpha = 1f - clamped
                     translationX = -offset * 56f
@@ -245,7 +278,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 fontSize = if (p.isMetro) 34.sp else 26.sp,
                 lineHeight = if (p.isMetro) 40.sp else 32.sp,
                 fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 color = p.text,
                 textAlign = TextAlign.Center
             )
@@ -258,6 +291,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 textAlign = TextAlign.Center
             )
         }
+    }
     }
 }
 
@@ -272,7 +306,11 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     ) {
         repeat(count) { i ->
             val selected = i == current
-            val width by animateDpAsState(if (selected) 24.dp else 8.dp, label = "dotWidth")
+            val width by animateDpAsState(
+                if (selected) 24.dp else 8.dp,
+                animationSpec = motionSpec(tween(300)),
+                label = "dotWidth"
+            )
             Box(
                 modifier = Modifier
                     .size(width = width, height = 8.dp)

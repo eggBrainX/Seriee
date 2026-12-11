@@ -118,7 +118,7 @@ class AniListListClient(
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val response = stream?.use { it.readBoundedText() }.orEmpty()
             when {
                 code == 429 -> throw ImportException(ImportError.RateLimited)
                 code == 404 -> throw ImportException(ImportError.UserNotFound)
@@ -133,6 +133,9 @@ class AniListListClient(
             response
         } catch (e: ImportException) {
             throw e
+        } catch (e: ResponseTooLargeException) {
+            // An oversized body is a malformed response, not a network fault.
+            throw ImportException(ImportError.Parse, e)
         } catch (e: IOException) {
             throw ImportException(ImportError.Network, e)
         } finally {
@@ -140,7 +143,7 @@ class AniListListClient(
         }
 
         val json = try {
-            JSONObject(text)
+            parseUntrustedJsonObject(text)
         } catch (e: Exception) {
             throw ImportException(ImportError.Parse, e)
         }

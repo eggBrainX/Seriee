@@ -6,6 +6,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("androidx.baselineprofile")
+    id("com.google.devtools.ksp")
 }
 
 // Release signing credentials live in <root>/keystore.properties (git-ignored).
@@ -55,9 +57,15 @@ android {
         applicationId = "com.seriee.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.6.0-alpha"
+        versionCode = 18
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The app only ships English and Indonesian strings. Drop the dozens of
+        // locales that appcompat/material bring in to shrink the APK.
+        androidResources {
+            localeFilters += listOf("en", "in")
+        }
     }
 
     // AGP only creates androidTest tasks for this build type. Point it at the
@@ -101,6 +109,23 @@ android {
             }
             matchingFallbacks += listOf("debug")
         }
+        // Used by the baseline-profile generator (issue #93): the profile has to
+        // be collected from the release-like code path, not a debuggable build.
+        create("benchmark") {
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    // Writes the generated rules back into src/main so the profile ships with
+    // the app and is reviewed like any other source file.
+    baselineProfile {
+        saveInSrc = true
     }
 
     compileOptions {
@@ -129,10 +154,15 @@ kotlin {
 }
 
 dependencies {
+    baselineProfile(project(":macrobenchmark"))
+
+    implementation("androidx.room:room-runtime:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
@@ -145,13 +175,24 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Installs the baseline/startup profile on first run (faster cold start).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    // EncryptedSharedPreferences for the API-key store (see SecretStore).
+    // 1.1.0 is the minimum: 1.0.0 ships only the legacy MasterKeys helper,
+    // the MasterKey.Builder API the store uses arrived in 1.1.0-alpha01.
+    implementation("androidx.security:security-crypto:1.1.0")
+
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.airbnb.android:lottie-compose:6.6.2")
+    implementation("com.airbnb.android:lottie-compose:6.7.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+
+    // Hosts createComposeRule's ComponentActivity for semantics tests.
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

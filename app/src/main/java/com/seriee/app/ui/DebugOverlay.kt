@@ -323,7 +323,7 @@ fun CrashErrorDialog(
                             .background(p.danger.copy(alpha = 0.16f))
                             .border(1.5.dp, p.danger, RoundedCornerShape(10.dp))
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = p.danger, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = p.dangerForeground, modifier = Modifier.size(22.dp))
                     }
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.crash_dialog_title), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = p.text)
@@ -393,7 +393,7 @@ fun CrashErrorDialog(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(report.exceptionType, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = p.danger)
+                    Text(report.exceptionType, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = p.dangerForeground)
                     Text(report.message, fontSize = 12.sp, color = p.text, lineHeight = 17.sp)
                 }
 
@@ -407,7 +407,7 @@ fun CrashErrorDialog(
                     Icon(
                         if (showTrace) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
-                        tint = p.accent,
+                        tint = p.accentForeground,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -415,7 +415,7 @@ fun CrashErrorDialog(
                         text = stringResource(if (showTrace) R.string.crash_dialog_hide_trace else R.string.crash_dialog_show_trace),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = p.accent,
+                        color = p.accentForeground,
                     )
                 }
 

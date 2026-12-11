@@ -19,18 +19,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,8 +42,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -52,9 +55,11 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,14 +86,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -104,11 +114,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -118,10 +131,45 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * Tab state while the pager reports [currentPage] mid-scroll, as
+ * (tab, tapTargetPage). An in-flight tap target wins: a far tap teleports
+ * beside its target before animating, so currentPage briefly passes
+ * through a page the user did not pick, and following it would flash
+ * tab-gated UI (FAB visibility) on/off for the intermediate page.
+ * Reaching the target clears it; with no tap in flight the tab simply
+ * follows the pager (genuine user swipe).
+ */
+internal fun pagerTabOnPageChanged(tapTargetPage: Int?, currentPage: Int): Pair<Int, Int?> =
+    if (tapTargetPage == null) {
+        currentPage to null
+    } else {
+        tapTargetPage to tapTargetPage.takeIf { it != currentPage }
+    }
+
+/**
+ * Tab state once scrolling fully stops, as (tab, tapTargetPage): wherever
+ * the pager actually settled, with any tap target dropped. If the user
+ * grabbed the pager mid tap-animation and settled on a different page,
+ * [pagerTabOnPageChanged] kept `tab` pinned to the tap target the whole
+ * way; resyncing here keeps tab-gated UI (FAB visibility) on the visible
+ * page instead of the abandoned target.
+ */
+internal fun pagerTabOnScrollStopped(settledPage: Int): Pair<Int, Int?> =
+    settledPage to null
 
 @Composable
 fun SerieeApp(
@@ -133,10 +181,11 @@ fun SerieeApp(
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val nextTabLabel = stringResource(R.string.nav_next_tab)
     val previousTabLabel = stringResource(R.string.nav_previous_tab)
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(vm.initialTabIndex()) }
     var showForm by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -146,18 +195,32 @@ fun SerieeApp(
     var showThemeStudio by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showLibraryRecovery by rememberSaveable { mutableStateOf(false) }
     var showDebugOverlay by rememberSaveable { mutableStateOf(false) }
     var fabVisible by remember { mutableStateOf(true) }
+    // Scroll-aware chrome: the top bar hides on scroll down (and returns on
+    // any scroll up); the bottom bar shrinks while scrolling and springs
+    // back at rest. Both are driven by scrollConnection below.
+    var topBarVisible by remember { mutableStateOf(true) }
+    var chromeScrolling by remember { mutableStateOf(false) }
+    // Scroll deltas are emitted here instead of bumping a state counter that
+    // the composition reads: the old `LaunchedEffect(scrollPulse)` made the
+    // whole app recompose on every scroll pixel, which is exactly the kind
+    // of jank this chrome is supposed to avoid.
+    val scrollPulse = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
     // A widget row tap deep-links straight to that title's detail sheet.
-    LaunchedEffect(openItemId) {
+    // While locked the request stays pending (not consumed) so it lands
+    // after unlock instead of opening state behind the gate (issue #172).
+    LaunchedEffect(openItemId, vm.appLockEnabled, vm.appUnlocked) {
+        if (vm.appLockEnabled && !vm.appUnlocked) return@LaunchedEffect
         val id = openItemId ?: return@LaunchedEffect
         if (vm.items.any { it.id == id }) detailId = id
         onOpenItemHandled()
     }
 
     val context = LocalContext.current
-    // Biometric app lock: starts locked, re-locks after >30 s in the background.
+    // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
     val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
@@ -185,24 +248,44 @@ fun SerieeApp(
             showThemeStudio = false
             showImport = false
             showNotifications = false
+            showLibraryRecovery = false
         }
     }
-    // F2: run the daily automatic backup check once per app start.
-    LaunchedEffect(Unit) { vm.maybeAutoBackup(context) }
+    // F2: the automatic backup check runs from the ViewModel's
+    // onDataLoaded, not here — at first composition the library may not
+    // have loaded yet, and exporting then wrote an empty backup (#154).
     // In-app update check: automatic, at most once a day, silent unless newer.
     LaunchedEffect(Unit) { vm.checkForUpdates(context, manual = false) }
     val pendingCrash by AppLogger.pendingCrash.collectAsState()
+    val crashBackupScope = rememberCoroutineScope()
     val crashBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            val msg = vm.exportBackup(context, uri).fold(
-                onSuccess = { count -> context.getString(R.string.backup_success, count) },
-                onFailure = { err ->
-                    context.getString(R.string.backup_failed, err.localizedMessage ?: "error")
-                }
-            )
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            crashBackupScope.launch {
+                val msg = vm.exportBackup(context, uri).fold(
+                    onSuccess = { count -> context.getString(R.string.backup_success, count) },
+                    onFailure = { err ->
+                        context.getString(R.string.backup_failed, err.localizedMessage ?: "error")
+                    }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    // Issue #88 recovery: export of the raw quarantined library payload.
+    val corruptExportScope = rememberCoroutineScope()
+    val corruptExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            corruptExportScope.launch {
+                val msg = vm.exportQuarantinedData(context, uri).fold(
+                    onSuccess = { context.getString(R.string.library_recovery_exported) },
+                    onFailure = { context.getString(R.string.library_recovery_export_failed) }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -210,8 +293,37 @@ fun SerieeApp(
     var comingSoonTick by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = tab) { 5 }
+    // Issue #110: after process death, rememberSaveable revives `tab` (and
+    // the pager's own saved page) from the moment the process died, so the
+    // vm.initialTabIndex() initializer above never runs and a configured
+    // fixed start tab loses to the restored page. The ViewModel survives
+    // configuration changes but not process death, so its one-shot override
+    // fires exactly here — once per process start — and jumps the pager to
+    // the fixed start tab before the restored page settles. LastUsed consumes
+    // the shot too and keeps the restored page, as before.
+    LaunchedEffect(Unit) {
+        vm.consumeColdStartPage(tab)?.let { page ->
+            tab = page
+            pagerState.scrollToPage(page)
+        }
+    }
+    // Keep the "last used" start-tab target current.
+    LaunchedEffect(tab) { vm.noteTabVisited(tab) }
     val scope = rememberCoroutineScope()
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
+
+    // Pre-compose the rest of the pager once the first screen has settled, so
+    // a swipe never has to compose a whole screen mid-gesture. The window is
+    // widened one page at a time and pauses while the pager is moving, so the
+    // work is spread into small stalls instead of one long freeze.
+    var pagerPrefetch by remember { mutableIntStateOf(1) }
+    LaunchedEffect(pagerState) {
+        while (pagerPrefetch < 4) {
+            delay(900)
+            while (pagerState.isScrollInProgress) delay(120)
+            pagerPrefetch++
+        }
+    }
 
     // Tab haptics: exactly ONE light tick per tab change, fired at the moment
     // of interaction — never after the pager settles.
@@ -237,36 +349,71 @@ fun SerieeApp(
     }
 
     LaunchedEffect(pagerState.currentPage) {
-        tab = pagerState.currentPage
-        if (tapTargetPage == null) {
-            tickForPage(pagerState.currentPage)
-        } else if (pagerState.currentPage == tapTargetPage) {
-            tapTargetPage = null
-        }
+        // A far tap teleports beside the target before animating, so
+        // currentPage briefly passes through a page the user did not pick.
+        // Follow the tap target instead; otherwise `tab` (which gates FAB
+        // visibility) would flash on/off for the intermediate page — e.g.
+        // jumping to Insights from Discover would pop the FAB in and out.
+        val wasSwipe = tapTargetPage == null
+        val (newTab, newTarget) =
+            pagerTabOnPageChanged(tapTargetPage, pagerState.currentPage)
+        tab = newTab
+        tapTargetPage = newTarget
+        if (wasSwipe) tickForPage(pagerState.currentPage)
     }
 
     // When scrolling fully stops, any tap target is stale (arrived, or the
     // user grabbed the pager mid-flight); clear it so later swipes tick
-    // normally again. This effect never ticks itself.
+    // normally again, and resync `tab` to the settled page — after an
+    // interrupted tap it still holds the abandoned target, which would
+    // leave FAB visibility gated on a page that is not on screen. This
+    // effect never ticks itself.
     LaunchedEffect(pagerState.isScrollInProgress) {
-        if (!pagerState.isScrollInProgress) tapTargetPage = null
+        if (!pagerState.isScrollInProgress) {
+            val (newTab, newTarget) =
+                pagerTabOnScrollStopped(pagerState.settledPage)
+            tab = newTab
+            tapTargetPage = newTarget
+        }
     }
 
     val goToTab: (Int) -> Unit = { index ->
         tab = index
         tapTargetPage = index
         fabVisible = true
+        topBarVisible = true
         scope.launch(uiExceptionHandler) {
+            if (reduceMotion) {
+                // Reduce motion: land on the tab instantly, no teleport
+                // or spring.
+                pagerState.scrollToPage(index)
+                return@launch
+            }
+            // Seriee.2 tab motion: teleport beside far targets so heavy
+            // intermediate pages are never scrolled through, then spring
+            // the last step (and adjacent taps) with the old app's spring
+            // (damping 0.85, StiffnessMediumLow) — the recipe that made
+            // the 2-tab version feel lag-free.
+            val from = pagerState.currentPage
+            if (abs(index - from) > 1) {
+                pagerState.scrollToPage(if (index > from) index - 1 else index + 1)
+            }
             pagerState.animateScrollToPage(
                 page = index,
-                animationSpec = MotionTokens.standard()
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
             )
         }
     }
 
     // Quick Actions widget destinations: search lands on the Library tab
     // (which hosts the library search field), stats is the Insights tab.
-    LaunchedEffect(widgetDest) {
+    LaunchedEffect(widgetDest, appLocked) {
+        // Defer Quick Actions destinations until after unlock (issue #172):
+        // consuming "add" while locked would arm the form behind the gate.
+        if (appLocked) return@LaunchedEffect
         val dest = widgetDest ?: return@LaunchedEffect
         when (dest) {
             "search" -> goToTab(1)
@@ -281,28 +428,125 @@ fun SerieeApp(
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
+    // The same connection drives the scroll-aware chrome: any vertical user
+    // scroll marks the chrome as scrolling (the bottom bar shrinks), and
+    // ~24dp of accumulated downward scroll hides the top bar, while any
+    // upward scroll brings it straight back.
+    val topBarHideThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     val scrollConnection = remember {
         object : NestedScrollConnection {
+            var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
                     if (available.y < -6f) fabVisible = false
                     else if (available.y > 6f) fabVisible = true
+                    if (available.y != 0f) {
+                        scrollPulse.tryEmit(Unit)
+                        if (available.y < 0f) {
+                            downAccumPx += -available.y
+                            if (downAccumPx >= topBarHideThresholdPx) topBarVisible = false
+                        } else {
+                            downAccumPx = 0f
+                            topBarVisible = true
+                        }
+                    }
                 }
                 return Offset.Zero
             }
         }
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The bottom chrome counts as "at rest" 300 ms after the last delta.
+    // collectLatest cancels the pending delay on every new delta, so this
+    // debounces without being restarted or read during composition.
+    LaunchedEffect(Unit) {
+        scrollPulse.collectLatest {
+            chromeScrolling = true
+            delay(300)
+            chromeScrolling = false
+        }
+    }
+
+    // The floating chrome must clear the front camera as well as the
+    // status bar: with the status bar hidden its inset is 0 and the top
+    // bar could slide up into the punch-hole zone and sit under the
+    // camera (seen on a Redmi Note 15, where it covered the top-bar
+    // buttons). The cutout's top inset is the floor on every device.
+    val statusBarTop = cutoutAwareTopPadding()
+    // Landscape punch-holes sit on a side edge: the floating chrome and
+    // page content inset horizontally by the cutout so nothing slides
+    // under the camera when rotated (issue #189). Zero in portrait.
+    val cutoutStart = displayCutoutStartPadding()
+    val cutoutEnd = displayCutoutEndPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentInsets = PaddingValues(
-        top = statusBarTop + if (p.isNeoBrutalist) 78.dp else 74.dp,
-        bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp
+    // One progress value drives the whole top-chrome hide: the bar slides
+    // up and fades while the pages slide up by the same amount, so content
+    // glides into the freed space instead of jumping or leaving an empty
+    // band behind.
+    val topBarHideProgress by animateFloatAsState(
+        targetValue = if (topBarVisible) 0f else 1f,
+        animationSpec = motionSpec(MotionTokens.standard<Float>()),
+        label = "topBarHide"
     )
+    // Bottom chrome shrink: full size at rest, ~88% while scrolling.
+    val chromeScale by animateFloatAsState(
+        targetValue = if (chromeScrolling) 0.88f else 1f,
+        animationSpec = motionSpec(MotionTokens.standard<Float>()),
+        label = "chromeScale"
+    )
+    // The page inset is constant. Folding topBarHideProgress into it made
+    // every animation frame recreate the PaddingValues, recomposing and
+    // re-measuring all composed pages (each a LazyColumn) — the main cause
+    // of the scroll jank. The same visual shift is applied below in the
+    // draw phase, which never recomposes.
+    val topChromeHeight = if (p.isNeoBrutalist) 78.dp else 74.dp
+    val topChromePx = with(LocalDensity.current) { topChromeHeight.toPx() }
+    // The library-issue / backup-reminder banner lives in its own slot
+    // below the top bar (issue #189). Its measured height is reserved in
+    // the page inset so it never covers the first content rows; the
+    // height changes only when the banner appears, swaps or is
+    // dismissed, so this does not reintroduce per-frame recomposition.
+    val bannerVisible = vm.libraryLoadIssue != null || vm.showBackupReminder
+    var bannerHeightPx by remember { mutableIntStateOf(0) }
+    val bannerReserve = bannerReserveHeight(
+        visible = bannerVisible,
+        measuredHeight = with(LocalDensity.current) { bannerHeightPx.toDp() }
+    )
+    val contentInsets = PaddingValues(
+        top = statusBarTop + topChromeHeight + bannerReserve,
+        bottom = navBarBottom + if (p.isNeoBrutalist) 90.dp else 86.dp,
+        start = cutoutStart,
+        end = cutoutEnd
+    )
+
+    // Issue #172: while locked, compose ONLY the gate. Composing the main
+    // UI underneath an overlay left screen-internal Dialog/Popup windows
+    // (Look & Feel menu, rating/clear-history dialogs, sort and dropdown
+    // menus) alive above the gate and the whole content semantics tree
+    // traversable by TalkBack. Returning here disposes every screen (and
+    // its popups/semantics) on re-lock; hoisted state above survives, and
+    // rememberSaveable screen state is restored on unlock.
+    if (appLocked) {
+        AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
+        return
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
-            SerieeBackground(p)
+            // The background doubles as the liquid-glass lens source: it is
+            // recorded into a layer that liquidGlass surfaces refract. Only
+            // record when the Liquid Glass style is active — other themes
+            // never use the lens, so skipping the layer record avoids a
+            // per-frame cost on Classic/Frost/Neo/Metro/AMOLED.
+            val lensBackdrop = LocalLensBackdrop.current
+            SerieeBackground(
+                p,
+                modifier = if (lensBackdrop != null && p.isLiquidGlass) {
+                    Modifier.lensBackdropSource(lensBackdrop)
+                } else {
+                    Modifier
+                }
+            )
 
             Box(
                 Modifier
@@ -311,9 +555,19 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = pagerPrefetch,
                     modifier = Modifier
                         .fillMaxSize()
+                        // Sliding up `topChromePx` would otherwise pull the
+                        // pager's bottom edge up and reveal a black bar; make
+                        // the pager taller by that amount so it still covers
+                        // the full screen. Measured once, not per frame.
+                        .tallerBy(topChromePx)
+                        // Read in the draw phase: the pages slide up with the
+                        // top bar without invalidating composition.
+                        .graphicsLayer {
+                            translationY = -topChromePx * topBarHideProgress
+                        }
                         .semantics {
                             customActions = listOf(
                                 CustomAccessibilityAction(nextTabLabel) {
@@ -330,7 +584,13 @@ fun SerieeApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(if (p.isMetro) Modifier.metroTurnstile(pagerState, page) else Modifier)
+                            .then(
+                                if (p.isMetro) {
+                                    Modifier.metroTurnstile(
+                                        pagerState, page, LocalLayoutDirection.current
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         when (page) {
                             0 -> ProgressScreen(
@@ -344,6 +604,7 @@ fun SerieeApp(
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
+                                history = vm.history,
                                 onAdd = {
                                     editingId = null
                                     showForm = true
@@ -389,7 +650,15 @@ fun SerieeApp(
                             else -> DiscoverScreen(
                                 list = vm.items,
                                 padding = contentInsets,
-                                onAddFromMetadata = vm::addFromMetadata
+                                onAddFromMetadata = vm::addFromMetadata,
+                                mode = vm.discoverMode,
+                                onModeChange = vm::selectDiscoverMode,
+                                results = vm.discoverResults(),
+                                loading = vm.discoverLoading,
+                                failed = vm.discoverFailed,
+                                onLoad = { vm.loadDiscover() },
+                                onRefresh = { vm.loadDiscover(force = true) },
+                                listState = vm.discoverListState(vm.discoverMode)
                             )
                         }
                     }
@@ -402,6 +671,10 @@ fun SerieeApp(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = -size.height * topBarHideProgress
+                    alpha = 1f - topBarHideProgress
+                }
         ) {
             // Pages scroll under the floating chrome, so fade them out before
             // they reach the clock instead of showing card rows in the status bar.
@@ -446,71 +719,100 @@ fun SerieeApp(
                     comingSoonTick++
                 }
             )
+        }
 
-            if (vm.showBackupReminder) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = statusBarTop + 76.dp, start = 16.dp, end = 16.dp)
-                        .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-                        .background(p.card)
-                        .then(
-                            if (p.isNeoBrutalist) {
-                                Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                            } else Modifier
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Backup,
-                        contentDescription = null,
-                        tint = p.accent,
-                        modifier = Modifier.size(20.dp)
+        // Banner slot (issue #189): outside the hiding chrome, so the
+        // persistent library warning stays visible while scrolling
+        // instead of fading away with the top bar. It slides up by the
+        // top-chrome height as the bar hides — the same draw-phase shift
+        // the pager gets — and contentInsets reserves its height.
+        if (bannerVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = -topChromePx * topBarHideProgress
+                    }
+                    .padding(
+                        top = statusBarTop + topChromeHeight + 2.dp,
+                        start = 16.dp + cutoutStart,
+                        end = 16.dp + cutoutEnd
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.backup_reminder_title),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = p.text
-                        )
-                        Text(
-                            stringResource(R.string.backup_reminder_desc),
-                            fontSize = 11.sp,
-                            color = p.muted,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            vm.dismissBackupReminder()
-                            showBackupRestore = true
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.accent,
-                            contentColor = p.onAccent
-                        )
-                    ) {
-                        Text(
-                            stringResource(R.string.backup_now),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    IconButton(
-                        onClick = { vm.dismissBackupReminder() },
-                        modifier = Modifier.size(28.dp)
+            ) {
+                val loadIssue = vm.libraryLoadIssue
+                if (loadIssue != null) {
+                    LibraryIssueBanner(
+                        issue = loadIssue,
+                        modifier = Modifier.onSizeChanged { bannerHeightPx = it.height },
+                        onRecover = { showLibraryRecovery = true }
+                    )
+                } else if (vm.showBackupReminder) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .onSizeChanged { bannerHeightPx = it.height }
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+                            .background(p.card)
+                            .then(
+                                if (p.isNeoBrutalist) {
+                                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                                } else Modifier
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = p.muted,
-                            modifier = Modifier.size(16.dp)
+                            Icons.Rounded.Backup,
+                            contentDescription = null,
+                            tint = p.accentForeground,
+                            modifier = Modifier.size(20.dp)
                         )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.backup_reminder_title),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            Text(
+                                stringResource(R.string.backup_reminder_desc),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                vm.dismissBackupReminder()
+                                showBackupRestore = true
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = p.accent,
+                                contentColor = p.onAccent
+                            )
+                        ) {
+                            Text(
+                                stringResource(R.string.backup_now),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        IconButton(
+                            onClick = { vm.dismissBackupReminder() },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = p.muted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -518,9 +820,11 @@ fun SerieeApp(
 
         val navBarEndReserve by animateDpAsState(
             targetValue = if (tab != 2) 72.dp else 0.dp,
-            animationSpec = tween(
-                durationMillis = SerieeMotion.standard,
-                easing = SerieeMotion.EaseOutExpo
+            animationSpec = motionSpec(
+                tween(
+                    durationMillis = SerieeMotion.standard,
+                    easing = SerieeMotion.EaseOutExpo
+                )
             ),
             label = "navBarEndReserve"
         )
@@ -529,7 +833,17 @@ fun SerieeApp(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(
+                    start = 16.dp + cutoutStart,
+                    end = 16.dp + cutoutEnd,
+                    top = 10.dp,
+                    bottom = 10.dp
+                )
+                .graphicsLayer {
+                    scaleX = chromeScale
+                    scaleY = chromeScale
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                }
         ) {
             SerieeNavBar(
                 pagerPositionProvider = {
@@ -551,20 +865,29 @@ fun SerieeApp(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 enter = scaleIn(
                     initialScale = 0.78f,
-                    animationSpec = MotionTokens.DialogPop
+                    animationSpec = motionSpec(MotionTokens.DialogPop)
                 ) + slideInVertically(
                     initialOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.sheetPresent()
-                ) + fadeIn(MotionTokens.DialogPop),
+                    animationSpec = motionSpec(MotionTokens.sheetPresent())
+                ) + fadeIn(motionSpec(MotionTokens.DialogPop)),
                 exit = scaleOut(
                     targetScale = 0.78f,
-                    animationSpec = MotionTokens.standard()
+                    animationSpec = motionSpec(MotionTokens.standard())
                 ) + slideOutVertically(
                     targetOffsetY = { it / 3 },
-                    animationSpec = MotionTokens.standard()
-                ) + fadeOut(MotionTokens.standard())
+                    animationSpec = motionSpec(MotionTokens.standard())
+                ) + fadeOut(motionSpec(MotionTokens.standard()))
             ) {
-                LiquidAddOrb(
+                val addLabel = stringResource(R.string.add)
+                SerieeAddButton(
+                    style = vm.fabStyle,
+                    modifier = Modifier
+                        .testTag("fab_add_button")
+                        .size(64.dp)
+                        .semantics {
+                            contentDescription = addLabel
+                            role = Role.Button
+                        },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingId = null
@@ -578,19 +901,19 @@ fun SerieeApp(
             visible = showDebugOverlay,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .padding(top = statusBarTop, start = cutoutStart, end = cutoutEnd)
                 .padding(horizontal = 12.dp, vertical = 58.dp),
-            enter = fadeIn(MotionTokens.DialogPop) + scaleIn(
+            enter = fadeIn(motionSpec(MotionTokens.DialogPop)) + scaleIn(
                 initialScale = 0.94f,
-                animationSpec = MotionTokens.DialogPop
+                animationSpec = motionSpec(MotionTokens.DialogPop)
             ),
-            exit = fadeOut(MotionTokens.standard())
+            exit = fadeOut(motionSpec(MotionTokens.standard()))
         ) {
             DebugOverlay(onDismiss = { showDebugOverlay = false })
         }
-        if (appLocked) {
-            AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
-        }
+        // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
+        // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
+        CyberOverlay(p)
     }
 
     if (showForm && !appLocked) {
@@ -668,6 +991,14 @@ fun SerieeApp(
         )
     }
 
+    if (showLibraryRecovery && !appLocked) {
+        LibraryRecoveryDialog(
+            vm = vm,
+            onDismiss = { showLibraryRecovery = false },
+            onExport = { corruptExportLauncher.launch("seriee-damaged-library.json") }
+        )
+    }
+
     if (showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
@@ -732,116 +1063,158 @@ fun SerieeApp(
     }
 }
 
+/** Issue #88: description line shared by the recovery banner and dialog. */
 @Composable
-private fun LiquidAddOrb(
-    onClick: () -> Unit
+private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
+    issue?.unrecoverable == true && issue.quarantinePresent ->
+        stringResource(R.string.library_issue_desc_unrecoverable)
+    issue?.unrecoverable == true ->
+        stringResource(R.string.library_issue_desc_unrecoverable_no_copy)
+    (issue?.skippedEntries ?: 0) > 0 ->
+        stringResource(R.string.library_issue_desc_partial, issue?.skippedEntries ?: 0)
+    else -> stringResource(R.string.library_issue_desc_kept)
+}
+
+/**
+ * Issue #88: persistent warning shown while a damaged stored library awaits
+ * recovery. It has no dismiss button on purpose — it clears only when the
+ * quarantined payload is restored, or discarded after confirmation.
+ */
+@Composable
+private fun LibraryIssueBanner(
+    issue: LibraryLoadIssue,
+    modifier: Modifier = Modifier,
+    onRecover: () -> Unit
 ) {
     val p = LocalPalette.current
-    if (p.isNeoBrutalist) {
-        NeoBrutalistBox(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp),
-            onClick = onClick,
-            role = Role.Button,
-            backgroundColor = NeoBrutalistColors.Yellow,
-            borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
-            borderWidth = 2.5.dp,
-            shadowOffset = 4.dp,
-            cornerRadius = 8.dp,
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = NeoBrutalistColors.Black,
-                modifier = Modifier.size(28.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+            .background(p.card)
+            .then(
+                if (p.isNeoBrutalist) {
+                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                } else Modifier
             )
-        }
-        return
-    }
-    if (p.isMetro) {
-        // A solid accent tile that tips away from the finger.
-        val metroInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .testTag("fab_add_button")
-                .size(60.dp)
-                .shadow(12.dp, RectangleShape)
-                .metroTilt(metroInteraction)
-                .background(p.accent)
-                .border(3.dp, p.bg, RectangleShape)
-                .clickable(
-                    interactionSource = metroInteraction,
-                    indication = null,
-                    onClick = onClick
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add),
-                tint = p.onAccent,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        return
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 460f
-        ),
-        label = "fabScale"
-    )
-    Box(
-        modifier = Modifier
-            .testTag("fab_add_button")
-            .size(60.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(16.dp, CircleShape)
-            .liquidGlass(
-                shape = CircleShape,
-                tint = p.primary.copy(alpha = if (p.isGlass) 0.92f else 1f),
-                blurRadius = 20.dp,
-                refractionHeight = 16.dp,
-                refractionAmount = 32.dp,
-                chromaticAberration = true,
-                elevated = true,
-                withHighlight = true,
-                withBorder = true
-            )
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        p.primary.copy(alpha = if (p.isGlass) 0.6f else 1f),
-                        p.accent.copy(alpha = if (p.isGlass) 0.6f else 1f)
-                    )
-                ),
-                CircleShape
-            )
-            .border(2.dp, p.bg.copy(alpha = 0.85f), CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Icon(
-            Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
-            tint = p.onAccent,
-            modifier = Modifier.size(26.dp)
+            Icons.Filled.WarningAmber,
+            contentDescription = null,
+            tint = p.accentForeground,
+            modifier = Modifier.size(20.dp)
         )
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.library_issue_title),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Text(
+                libraryIssueDescription(issue),
+                fontSize = 11.sp,
+                color = p.muted,
+                lineHeight = 14.sp
+            )
+        }
+        Button(
+            onClick = onRecover,
+            modifier = Modifier.heightIn(min = 40.dp),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = p.accent,
+                contentColor = p.onAccent
+            )
+        ) {
+            Text(
+                stringResource(R.string.library_issue_action),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
     }
+}
+
+/** Issue #88: restore / export / discard actions for the quarantined payload. */
+@Composable
+private fun LibraryRecoveryDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit,
+    onExport: () -> Unit
+) {
+    val context = LocalContext.current
+    var confirmDiscard by remember { mutableStateOf(false) }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.library_recovery_discard_confirm_title)) },
+            text = { Text(stringResource(R.string.library_recovery_discard_confirm_desc)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.discardQuarantinedData()
+                    confirmDiscard = false
+                    onDismiss()
+                }) {
+                    Text(stringResource(R.string.discard))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.library_recovery_title)) },
+        text = {
+            Column {
+                Text(
+                    libraryIssueDescription(vm.libraryLoadIssue),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                if (vm.libraryLoadIssue?.quarantinePresent == true) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onExport) {
+                        Text(stringResource(R.string.library_recovery_export))
+                    }
+                }
+                TextButton(onClick = { confirmDiscard = true }) {
+                    Text(stringResource(R.string.library_recovery_discard))
+                }
+            }
+        },
+        confirmButton = {
+            if (vm.libraryLoadIssue?.quarantinePresent == true) {
+                TextButton(onClick = {
+                    vm.restoreFromQuarantine { restored ->
+                        val msg = if (restored > 0) {
+                            context.getString(R.string.library_recovery_restored, restored)
+                        } else {
+                            context.getString(R.string.library_recovery_restore_failed)
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        if (restored > 0) onDismiss()
+                    }
+                }) {
+                    Text(stringResource(R.string.library_recovery_restore))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 /** Update offer: the GitHub release notes (changelog) with a download action. */
@@ -882,6 +1255,39 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     )
 }
 
+/**
+ * Top inset clearing both the status bar and a taller punch-hole cutout
+ * (issue #189). Pure so the max() contract is unit-testable.
+ */
+internal fun cutoutAwareTop(statusBar: Dp, cutout: Dp): Dp = maxOf(statusBar, cutout)
+
+@Composable
+internal fun cutoutAwareTopPadding(): Dp = cutoutAwareTop(
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+    WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+)
+
+/** Landscape side-cutout insets (punch-hole on the left/right edge). */
+@Composable
+internal fun displayCutoutStartPadding(): Dp =
+    WindowInsets.displayCutout.asPaddingValues()
+        .calculateStartPadding(LocalLayoutDirection.current)
+
+@Composable
+internal fun displayCutoutEndPadding(): Dp =
+    WindowInsets.displayCutout.asPaddingValues()
+        .calculateEndPadding(LocalLayoutDirection.current)
+
+/**
+ * Height the page inset reserves for the banner slot (issue #189): the
+ * 2.dp gap under the top bar, the banner itself, and an 8.dp gap above
+ * the first content row. Before the first measurement lands an estimate
+ * is reserved so content does not jump under the banner for a frame.
+ */
+internal fun bannerReserveHeight(visible: Boolean, measuredHeight: Dp): Dp =
+    if (!visible) 0.dp
+    else (if (measuredHeight > 0.dp) measuredHeight else 64.dp) + 10.dp
+
 @Composable
 private fun SerieeTopBar(
     vm: SerieeViewModel,
@@ -899,19 +1305,36 @@ private fun SerieeTopBar(
     var optionsMenu by remember { mutableStateOf(false) }
     var themeMenu by remember { mutableStateOf(false) }
 
+    // Narrow widths (#166, e.g. 125% display size on a 360dp phone =
+    // ~288dp logical): tighten padding/gaps and let the wordmark
+    // ellipsize so the four action buttons never clip. Button hit
+    // areas themselves are unchanged.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 340.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            // Cutout-aware (issue #189): with the status bar hidden its
+            // inset is 0, but a taller punch-hole must still clear the
+            // bar; in landscape the side cutout insets it horizontally.
+            // Narrow widths keep the tightened horizontal padding (#166).
+            .padding(
+                top = cutoutAwareTopPadding(),
+                start = (if (compact) 8.dp else 14.dp) + displayCutoutStartPadding(),
+                end = (if (compact) 8.dp else 14.dp) + displayCutoutEndPadding()
+            )
+            .padding(vertical = 6.dp)
             // Metro has no chrome: the header sits straight on the canvas.
             .then(if (p.isMetro) Modifier else Modifier.glassChrome(p, RoundedCornerShape(28.dp)))
             .height(if (p.isMetro) 60.dp else 58.dp)
-            .padding(horizontal = if (p.isMetro) 4.dp else 12.dp),
+            .padding(horizontal = if (p.isMetro) 4.dp else if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             val logoShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else RoundedCornerShape(13.dp)
             Box(
                 modifier = Modifier
@@ -922,9 +1345,13 @@ private fun SerieeTopBar(
                             Modifier
                                 .background(NeoBrutalistColors.Yellow)
                                 .border(2.dp, p.border, logoShape)
+                        } else if (p.isCyber) {
+                            Modifier
+                                .background(p.chip)
+                                .border(1.5.dp, p.accentForeground, logoShape)
                         } else {
                             Modifier
-                                .background(Brush.linearGradient(listOf(p.primary, p.accent)))
+                                .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
                                 .then(
                                     if (p.isGlass) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.5f), logoShape)
                                     else Modifier
@@ -936,13 +1363,43 @@ private fun SerieeTopBar(
                 Icon(
                     painter = painterResource(R.drawable.ic_seriee_mark),
                     contentDescription = null,
-                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else Color.White,
+                    tint = when {
+                        p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        p.isCyber -> p.accent
+                        else -> p.onPrimaryAccent
+                    },
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
+            if (p.isCyber) {
+                // Terminal prompt wordmark: SERIEE with a block cursor that blinks a few times, then rests.
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "SERIEE",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = TextStyle(
+                            color = p.text,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 3.sp
+                        )
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    CyberCursor(color = p.accentForeground, width = 8.dp, height = 16.dp)
+                }
+            } else {
             Text(
                 "Seriee",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
                 style = if (p.isMetro) {
                     TextStyle(
                         color = p.text,
@@ -963,11 +1420,12 @@ private fun SerieeTopBar(
                     )
                 }
             )
+            }
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
         ) {
             IconPillButton(
                 icon = Icons.Filled.Notifications,
@@ -994,7 +1452,7 @@ private fun SerieeTopBar(
             }
             Box {
                 IconPillButton(
-                    icon = Icons.Filled.Key,
+                    icon = Icons.Filled.Settings,
                     contentDescription = stringResource(R.string.more_options),
                     onClick = { optionsMenu = true }
                 )
@@ -1012,18 +1470,94 @@ private fun SerieeTopBar(
             }
         }
     }
+    }
 }
 
 /**
- * Reports only [fraction] of the content's natural width (measured unbounded),
- * so a label can be revealed progressively without re-measuring its text.
+ * Reports only the fraction of the content's natural width (measured
+ * unbounded) that fits in the incoming constraints, so a label can be
+ * revealed progressively without re-measuring its text. [fraction] is read in
+ * the layout phase, so the reveal can follow a gesture without recomposing.
  * Pair with clipToBounds + a graphicsLayer alpha for a smooth reveal.
  */
-private fun Modifier.revealWidth(fraction: Float): Modifier = layout { measurable, constraints ->
+private fun Modifier.revealWidth(fraction: () -> Float): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
-    val width = (placeable.width * fraction.coerceIn(0f, 1f)).roundToInt()
+    val available = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+    val width = (placeable.width * fraction().coerceIn(0f, 1f)).roundToInt()
+        .coerceAtMost(available)
     layout(width, placeable.height) {
         placeable.placeRelative(0, 0)
+    }
+}
+
+/**
+ * Measures [extraPx] taller than the incoming constraints while still
+ * reporting the original height, so the extra strip hangs off the bottom.
+ * Used to keep a pager covering the screen when it is translated up.
+ */
+private fun Modifier.tallerBy(extraPx: Float): Modifier = layout { measurable, constraints ->
+    val extra = extraPx.roundToInt().coerceAtLeast(0)
+    val maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + extra else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = maxHeight))
+    layout(placeable.width, if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+/** Slot weight per tab: 1 at rest, 2 on the page the pager is sitting on. */
+private fun navSlotWeights(position: Float, count: Int): FloatArray =
+    // Active expansion is capped at 0.55 (was 1.0) so inactive slots get
+    // closer to the 48dp touch target (#186): at 360dp they grow from
+    // ~40.7dp to ~44dp. A full 48dp for all five plus the FAB reserve
+    // cannot fit a 360dp (or 125%-scaled) width, so this is the closest
+    // the layout allows without dropping the label reveal.
+    FloatArray(count) { i -> 1f + 0.55f * (1f - abs(position - i)).coerceIn(0f, 1f) }
+
+/** How far a single tab label is revealed, 0..1. */
+private fun navLabelReveal(position: Float, index: Int): Float =
+    (1f - abs(position - index)).coerceIn(0f, 1f)
+
+/**
+ * Places the tabs in slots whose widths follow the pager position. The
+ * position is read in the measure pass: a swipe re-lays the bar out without
+ * recomposing it or re-measuring any label text.
+ */
+@Composable
+private fun NavSlots(
+    count: Int,
+    position: () -> Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val pos = position().coerceIn(0f, (count - 1).toFloat())
+        val weights = navSlotWeights(pos, count)
+        val total = weights.sum().coerceAtLeast(1f)
+        val widths = IntArray(count) { i -> (width * weights[i] / total).roundToInt().coerceAtLeast(0) }
+        var remainder = width - widths.sum()
+        var i = count - 1
+        while (remainder != 0 && i >= 0) {
+            val next = (widths[i] + remainder).coerceAtLeast(0)
+            remainder -= (next - widths[i])
+            widths[i] = next
+            i--
+        }
+        val placeables = measurables.mapIndexed { i, measurable ->
+            measurable.measure(
+                constraints.copy(
+                    minWidth = widths[i].coerceAtLeast(0),
+                    maxWidth = widths[i].coerceAtLeast(0)
+                )
+            )
+        }
+        layout(width, constraints.maxHeight) {
+            var x = 0
+            placeables.forEachIndexed { i, placeable ->
+                placeable.placeRelative(x, 0)
+                x += widths[i]
+            }
+        }
     }
 }
 
@@ -1051,7 +1585,7 @@ private fun SerieeNavBar(
 
     Box(
         modifier = modifier
-            .glassChrome(p, CircleShape)
+            .glassChrome(p, if (p.isCyber) RoundedCornerShape(22.dp) else CircleShape)
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         Box(
@@ -1061,16 +1595,14 @@ private fun SerieeNavBar(
         ) {
             // Single source of motion: the pager position itself. Slot widths,
             // the pill and the label reveals are all pure functions of it, so
-            // nothing can drift out of sync (the previous version animated the
-            // widths on a separate tween/spring clock, which juddered against
-            // the pager's own motion, and re-measured labels every frame).
-            val pos by remember(maxPosition) {
-                derivedStateOf { pagerPositionProvider().coerceIn(0f, maxPosition) }
+            // nothing can drift out of sync. The position is read in the
+            // measure/draw phases below, so a swipe never recomposes this bar
+            // or re-measures its label text.
+            val indicatorShape = when {
+                p.isNeoBrutalist -> RoundedCornerShape(6.dp)
+                p.isCyber -> RoundedCornerShape(10.dp)
+                else -> CircleShape
             }
-            val itemWeights = items.indices.map { i ->
-                1f + (1f - abs(pos - i)).coerceIn(0f, 1f)
-            }
-            val indicatorShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape
             // The pill is drawn, never scaled: its capsule corners stay perfectly
             // round at any width, filled with the theme's primary colour.
             Box(
@@ -1080,18 +1612,20 @@ private fun SerieeNavBar(
                     .fillMaxHeight()
                     .drawBehind {
                         val padPx = 2.dp.toPx()
-                        val totalWeight = itemWeights.sum().coerceAtLeast(1f)
+                        val pos = pagerPositionProvider().coerceIn(0f, maxPosition)
+                        val weights = navSlotWeights(pos, items.size)
+                        val totalWeight = weights.sum().coerceAtLeast(1f)
                         val unitPx = size.width / totalWeight
                         fun leftEdgePx(k: Int): Float {
                             var s = 0f
-                            for (j in 0 until k) s += itemWeights[j]
+                            for (j in 0 until k) s += weights[j]
                             return s * unitPx
                         }
                         val i0 = pos.toInt().coerceIn(0, items.lastIndex)
                         val i1 = (i0 + 1).coerceAtMost(items.lastIndex)
                         val frac = (pos - i0).coerceIn(0f, 1f)
                         val leftPx = lerp(leftEdgePx(i0), leftEdgePx(i1), frac) + padPx
-                        val slotPx = (lerp(itemWeights[i0] * unitPx, itemWeights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
+                        val slotPx = (lerp(weights[i0] * unitPx, weights[i1] * unitPx, frac) - 2 * padPx).coerceAtLeast(0f)
                         val heightPx = (size.height - 2 * padPx).coerceAtLeast(0f)
                         val radius = when {
                             p.isMetro -> 0f
@@ -1101,7 +1635,29 @@ private fun SerieeNavBar(
                         val rectSize = Size(slotPx, heightPx)
                         val topLeft = Offset(leftPx, padPx)
                         val corner = CornerRadius(radius, radius)
-                        if (p.isNeoBrutalist) {
+                        if (p.isCyber) {
+                            // A chamfered neon slab: top-start and bottom-end corners cut.
+                            val cut = minOf(heightPx * 0.38f, slotPx / 3f)
+                            val right = leftPx + slotPx
+                            val bottom = padPx + heightPx
+                            val slab = Path().apply {
+                                moveTo(leftPx + cut, padPx)
+                                lineTo(right, padPx)
+                                lineTo(right, bottom - cut)
+                                lineTo(right - cut, bottom)
+                                lineTo(leftPx, bottom)
+                                lineTo(leftPx, padPx + cut)
+                                close()
+                            }
+                            if (p.cyberEffects && !p.isLight) {
+                                drawPath(
+                                    path = slab,
+                                    color = p.accent.copy(alpha = 0.28f),
+                                    style = Stroke(width = 6.dp.toPx())
+                                )
+                            }
+                            drawPath(path = slab, color = p.primary)
+                        } else if (p.isNeoBrutalist) {
                             drawRoundRect(
                                 color = NeoBrutalistColors.Yellow,
                                 topLeft = topLeft,
@@ -1117,7 +1673,15 @@ private fun SerieeNavBar(
                             )
                         } else {
                             drawRoundRect(
-                                color = p.primary.copy(alpha = if (p.isGlass) 0.85f else 1f),
+                                color = when {
+                                    // Liquid light: the active pill is a
+                                    // soft light-slate glass chip with dark
+                                    // content (owner's reference design),
+                                    // not a solid primary block.
+                                    p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
+                                    p.isGlass -> p.primary.copy(alpha = 0.85f)
+                                    else -> p.primary
+                                },
                                 topLeft = topLeft,
                                 size = rectSize,
                                 cornerRadius = corner
@@ -1140,10 +1704,21 @@ private fun SerieeNavBar(
                         }
                     }
             )
-            Row(Modifier.fillMaxSize()) {
+            NavSlots(
+                count = items.size,
+                position = pagerPositionProvider,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 items.forEachIndexed { index, (icon, label) ->
                     val selected = activeIndex == index
-                    val labelReveal = (itemWeights[index] - 1f).coerceIn(0f, 1f)
+                    // Read in the layout/draw phase: the label reveal follows
+                    // the pager without recomposing this tab.
+                    val reveal: () -> Float = {
+                        navLabelReveal(
+                            pagerPositionProvider().coerceIn(0f, maxPosition),
+                            index
+                        )
+                    }
                     val tag = when (index) {
                         0 -> "nav_tab_progress"
                         1 -> "nav_tab_library"
@@ -1154,16 +1729,34 @@ private fun SerieeNavBar(
                     val itemTint = when {
                         p.isNeoBrutalist && selected -> NeoBrutalistColors.Black
                         p.isNeoBrutalist -> p.text
-                        selected -> p.onAccent
+                        p.isLiquidGlass && p.isLight && selected -> p.text
+                        selected -> p.onPrimary
                         else -> p.text.copy(alpha = 0.78f)
                     }
+                    // Seriee.2 nav delight: the active tab's icon pops to
+                    // 1.15x on a bouncy spring. Keyed on the same rounded
+                    // pager position as the pill and tint, so it can never
+                    // drift out of sync with them.
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.15f else 1f,
+                        animationSpec = motionSpec(
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ),
+                        label = "navIconScale"
+                    )
                     Row(
                         modifier = Modifier
                             .testTag(tag)
-                            .weight(itemWeights[index])
                             .fillMaxHeight()
                             .clip(indicatorShape)
-                            .clickable(
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = label
+                            }
+                            .selectable(
+                                selected = selected,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Tab
@@ -1176,18 +1769,23 @@ private fun SerieeNavBar(
                     ) {
                         Icon(
                             icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = itemTint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
                         // The label is always composed at natural size; only its
                         // revealed width + alpha follow the slot's expansion, so
                         // the text itself is never re-measured mid-transition.
                         Box(
                             modifier = Modifier
-                                .revealWidth(labelReveal)
+                                .revealWidth(reveal)
                                 .clipToBounds()
-                                .graphicsLayer { alpha = labelReveal }
+                                .graphicsLayer { alpha = reveal() }
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(Modifier.width(6.dp))
@@ -1195,8 +1793,8 @@ private fun SerieeNavBar(
                                     if (p.isMetro) label.lowercase() else label,
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist) 11.sp else 12.sp,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                    fontSize = if (p.isNeoBrutalist || p.isCyber) 11.sp else 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )
@@ -1220,9 +1818,24 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     val negativeButtonText = stringResource(R.string.cancel)
     var promptShown by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val temporarilyUnavailableText = stringResource(R.string.app_lock_temporarily_unavailable)
 
     fun authenticate() {
         val activity = context.findActivity() as? FragmentActivity ?: return
+        // Fail open only when no credential can ever be presented (no
+        // hardware / nothing enrolled) so the user is never trapped.
+        // Transient failures stay locked; the Unlock button retries.
+        when (AppLock.availability(context)) {
+            AppLock.Availability.PermanentlyUnavailable -> {
+                onUnlocked()
+                return
+            }
+            AppLock.Availability.TemporarilyUnavailable -> {
+                errorText = temporarilyUnavailableText
+                return
+            }
+            AppLock.Availability.Available -> Unit
+        }
         errorText = null
         AppLock.authenticate(
             activity = activity,
@@ -1235,10 +1848,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        // Fail open if the device no longer has any biometric/PIN: never trap the user.
-        if (!AppLock.isAvailable(context)) {
-            onUnlocked()
-        } else if (!promptShown) {
+        if (!promptShown) {
             promptShown = true
             authenticate()
         }
@@ -1258,12 +1868,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            Icon(
-                painterResource(R.drawable.ic_seriee_mark),
-                contentDescription = null,
-                tint = p.text,
-                modifier = Modifier.size(84.dp)
-            )
+            LockedCat(Modifier.size(190.dp))
             Spacer(Modifier.height(16.dp))
             Text(
                 "Seriee",

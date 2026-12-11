@@ -11,14 +11,32 @@ import android.graphics.Shader
 import androidx.core.content.FileProvider
 import com.seriee.app.data.Insights
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * F8: Render the Insights summary as a shareable 1080x1350 stats card image
- * and open the system share sheet with it.
+ * and open the system share sheet with it. Rendering and PNG compression run
+ * on IO (issue #194); only the share sheet launch touches the main thread.
  */
-fun shareStatsCard(context: Context, insights: Insights) {
+suspend fun shareStatsCard(context: Context, insights: Insights) {
+    val file = withContext(Dispatchers.IO) { renderStatsCardFile(context, insights) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.insights_share_intent_text))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    withContext(Dispatchers.Main) {
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.insights_share_button)))
+    }
+}
+
+private fun renderStatsCardFile(context: Context, insights: Insights): File {
     val width = 1080
     val height = 1350
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -53,13 +71,16 @@ fun shareStatsCard(context: Context, insights: Insights) {
     canvas.drawText("Seriee", 72f, 150f, title)
     canvas.drawText(context.getString(R.string.insights_share_card_title), 72f, 225f, label)
 
-    val hours = insights.estimatedMinutes / 60
+    val seriesHours = insights.seriesEstimatedMinutes / 60
+    val movieHours = insights.movieEstimatedMinutes / 60
     val rows = listOf(
         context.getString(R.string.insights_share_library_titles) to insights.totalTitles.toString(),
-        context.getString(R.string.insights_share_episodes_watched) to insights.watchedEpisodes.toString(),
+        context.getString(R.string.insights_share_series_episodes) to insights.watchedEpisodes.toString(),
+        context.getString(R.string.insights_share_series_time) to
+            context.getString(R.string.insights_share_hours_value, seriesHours),
         context.getString(R.string.insights_share_movies_watched) to insights.moviesWatched.toString(),
-        context.getString(R.string.insights_share_estimated_time) to
-            context.getString(R.string.insights_share_hours_value, hours),
+        context.getString(R.string.insights_share_movie_time) to
+            context.getString(R.string.insights_share_hours_value, movieHours),
         context.getString(R.string.insights_share_completed_titles) to insights.completedTitles.toString(),
         context.getString(R.string.insights_share_completion_rate) to "${insights.completionRate}%",
         context.getString(R.string.insights_share_average_rating) to if (insights.ratedTitles > 0) {
@@ -73,15 +94,10 @@ fun shareStatsCard(context: Context, insights: Insights) {
         y += 168f
     }
 
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-stats.png")
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"), "seriee-stats", "png"
+    )
     FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.insights_share_intent_text))
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.insights_share_button)))
+    bitmap.recycle()
+    return file
 }

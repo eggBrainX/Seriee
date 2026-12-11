@@ -9,6 +9,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.seriee.app.data.safeGetInt
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -53,9 +54,28 @@ object AppLock {
     private val deviceCredentialAllowed: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
+    /**
+     * Whether the lock gate can prompt, and if not, whether that is
+     * permanent. Only [PermanentlyUnavailable] (no biometric hardware, or
+     * nothing enrolled / no device credential) may fail open so the user is
+     * never trapped; transient failures (hardware busy/unavailable, a
+     * required security update, …) must keep the gate locked with a retry.
+     */
+    enum class Availability { Available, PermanentlyUnavailable, TemporarilyUnavailable }
+
+    fun availability(context: Context): Availability =
+        classify(BiometricManager.from(context).canAuthenticate(authenticators))
+
+    internal fun classify(canAuthenticateResult: Int): Availability = when (canAuthenticateResult) {
+        BiometricManager.BIOMETRIC_SUCCESS -> Availability.Available
+        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> Availability.PermanentlyUnavailable
+        else -> Availability.TemporarilyUnavailable
+    }
+
     /** True when the device can actually prompt (a biometric enrolled or a device credential set). */
     fun isAvailable(context: Context): Boolean =
-        BiometricManager.from(context).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        availability(context) == Availability.Available
 
     fun authenticate(
         activity: FragmentActivity,
@@ -143,7 +163,7 @@ object AppLock {
 
     private fun keyApiBucket(context: Context): Int =
         context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_API_BUCKET, -1)
+            .safeGetInt(KEY_API_BUCKET, -1)
 
     private fun markKeyApiBucket(context: Context) {
         context.getSharedPreferences(CRYPTO_PREFS, Context.MODE_PRIVATE)

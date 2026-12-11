@@ -8,6 +8,7 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -146,6 +147,56 @@ class BackupArchiveTest {
             // expected
         }
         assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `default total cap is poster-library shaped`() {
+        assertEquals(200L * 1024 * 1024, BackupArchiveLimits().maxTotalBytes)
+    }
+
+    @Test
+    fun `staging refuses to eat into the free-space headroom`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                availableBytes = { 0L }
+            )
+            fail("Expected staging to refuse when no free space remains")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
+    }
+
+    @Test
+    fun `free space is rechecked while staging a file`() {
+        val f = fixture()
+        val archive = validBackup("files/posters/p1.jpg" to "poster".toByteArray())
+        // Entry sizes are unknown while streaming (data descriptor), so the
+        // pre-write check passes; free space then drops below the headroom
+        // as bytes land, which the in-copy re-check must catch.
+        var calls = 0
+        val shrinkingFreeSpace = {
+            calls++
+            if (calls == 1) MIN_FREE_BYTES_AFTER_STAGING + 3L
+            else MIN_FREE_BYTES_AFTER_STAGING - 1L
+        }
+
+        try {
+            stageBackupArchive(
+                ByteArrayInputStream(archive), f.filesDir, f.stagingDir,
+                availableBytes = shrinkingFreeSpace
+            )
+            fail("Expected staging to abort when free space drops below the headroom")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(f.filesDir, "posters/p1.jpg").exists())
     }
 
     @Test
@@ -473,7 +524,88 @@ class BackupArchiveTest {
         staged.discard()
         assertNotNull(staged.backupJson)
         assertEquals("{}", staged.backupJson)
+        assertNull(staged.themePresetCode)
         assertFalse(staged.isCommitted)
+    }
+
+    @Test
+    fun `theme preset entry is staged and decodes to the exported theme`() {
+        val f = fixture()
+        val code = ThemePresetCodec.encode(
+            ThemePreset(
+                mode = AppThemeMode.Dark,
+                style = AppThemeStyle.Cyber,
+                reduceTransparency = true,
+                neoTone = "Pink",
+                metroAccent = "Crimson",
+                cyberAccent = "Magenta"
+            )
+        )
+        val staged = stage(
+            f,
+            validBackup(
+                THEME_EXTRAS_ENTRY_NAME to "{}".toByteArray(),
+                THEME_PRESET_ENTRY_NAME to code.toByteArray()
+            )
+        )
+
+        assertEquals(code, staged.themePresetCode)
+        val preset = ThemePresetCodec.decode(staged.themePresetCode)
+        assertNotNull(preset)
+        assertEquals(AppThemeMode.Dark, preset!!.mode)
+        assertEquals(AppThemeStyle.Cyber, preset.style)
+        assertTrue(preset.reduceTransparency)
+        assertEquals("Pink", preset.neoTone)
+        assertEquals("Crimson", preset.metroAccent)
+        assertEquals("Magenta", preset.cyberAccent)
+        staged.discard()
+    }
+
+    @Test
+    fun `backup without a theme preset entry stages a null theme`() {
+        // Backups written before theme_preset.txt existed (and plain .json
+        // backups) must keep restoring, just without changing the theme.
+        val f = fixture()
+        val staged = stage(f, validBackup(THEME_EXTRAS_ENTRY_NAME to "{}".toByteArray()))
+
+        assertNull(staged.themePresetCode)
+        staged.discard()
+    }
+
+    @Test
+    fun `duplicate theme preset entries are rejected`() {
+        val f = fixture()
+        val archive = rawZip(
+            listOf(
+                RawEntry(BACKUP_ENTRY_NAME.toByteArray(), """{"version":4,"items":[]}""".toByteArray()),
+                RawEntry(THEME_PRESET_ENTRY_NAME.toByteArray(), "seriee-theme:1".toByteArray()),
+                RawEntry(THEME_PRESET_ENTRY_NAME.toByteArray(), "seriee-theme:1".toByteArray())
+            )
+        )
+
+        try {
+            stage(f, archive)
+            fail("Expected duplicate theme_preset.txt to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `oversized theme preset entry is rejected`() {
+        val f = fixture()
+        val archive = validBackup(
+            THEME_PRESET_ENTRY_NAME to "seriee-theme:1;mode=Dark".toByteArray()
+        )
+
+        try {
+            stage(f, archive, BackupArchiveLimits(maxThemePresetBytes = 8))
+            fail("Expected oversized theme_preset.txt to be rejected")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        assertFalse(f.stagingDir.exists())
     }
 
     private data class RawEntry(

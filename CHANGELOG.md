@@ -6,15 +6,761 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Touch targets**: small controls across the app now have at least a
+  48dp touch target — Progress episode +/-, Library pin and rating
+  badge, search clear icons, filter/tag/genre chips, top-bar pills,
+  dialog close buttons, segmented tabs, theme accent swatches, the
+  Discover Add pill, notification rows, detail-view actions, the
+  Welcome Skip button, and wider inactive bottom-nav slots. Visual
+  faces mostly keep their size; the tappable area around them grew.
+
 ### Added
 
+- **Full watch history**: the Insights recent-activity card gains a
+  "See all" entry opening the complete stored history (up to 500 events
+  over 365 days) as a day-grouped lazy list with the same posters and
+  episode labels as the card. Clear history stays available from both
+  places.
+
+- **Cyber theme**: a ninth look in Look & Feel — a neon terminal with a
+  void-black canvas, chamfered (cut-corner) panels, monospace type, a
+  graph-paper grid backdrop and one full-screen CRT pass (scanlines,
+  vignette, a one-shot boot sweep). Eight neon accents (Cyan, Matrix,
+  Magenta, Violet, Amber, Crimson, Lime, Azure) pair into duotone
+  gradients and are picked under the style grid; the light variant is a
+  printed-blueprint version with ink-dark accents and no glow. "Reduce
+  transparency" turns the glow and scanlines off while the shapes, type
+  and colours stay. The accent is part of shareable theme codes.
+  Polished after the first pass: every small label now uses the terminal
+  monospace face under Cyber (not just the chrome), imports get a
+  segmented sweeping-cell progress bar instead of the stock spinner bar,
+  and the dark palette's panel borders glow stronger (accent at 50%
+  instead of 34%) so cards separate more clearly from the void-black
+  canvas.
+
+- **CSV export**: the backup sheet gains Export CSV / Share CSV beside the
+  PDF export — one row per title with type, status, season/episode
+  progress, rating, tags and release year, in a spreadsheet-safe CSV
+  (RFC 4180 quoting, UTF-8 BOM, and a formula-injection guard for cells
+  starting with `=`, `+`, `-` or `@`) for use in spreadsheets or other
+  trackers.
+- **Baseline Profile**: the app now ships a baseline profile covering its
+  own classes and the Compose hot paths, so Android can compile them ahead
+  of time at install instead of JIT-ing them on the first launches —
+  colder starts get noticeably quicker.
+- **Floating controls pill on Progress**: while scrolling, a small glass
+  pill (search, filter, progress lock) now floats at the top — the same
+  arrangement as the Library filter pill. The sticky control strip alone
+  slid underneath the top bar, so the controls were unreachable until the
+  list was scrolled all the way back up. The pill's buttons work in
+  place: search expands it into a search field, filter opens the status
+  menu anchored to it, and the lock toggles where it sits.
+- **Start tab setting**: choose which tab the app opens on — the last
+  one you used, or always Progress, Library, Insights, Calendar or
+  Discover.
+- **Haptic feedback toggle**: the light tap and tab-change vibrations
+  can be turned off.
+- **Reduce motion setting**: tab jumps land instantly and the splash
+  wordmark appears without its spring animation — kinder to older GPUs
+  and to motion-sensitive users.
+- **App lock re-lock delay**: the biometric lock can re-engage
+  immediately, or after 30 seconds (as before), 1 minute or 5 minutes
+  in the background.
+- **Auto-backup interval**: the automatic backup to your chosen folder
+  can now run weekly instead of daily.
+- **Display size slider**: the Look & Feel settings now carry a slider
+  that scales the whole interface from 85% to 125% in 5% steps, with a
+  live preview while it is dragged. On large, high-resolution screens
+  the icons, buttons, cards and text no longer have to stay small; one
+  slider resizes everything at once, applied as a scaled density for
+  the entire app.
+- **Per-episode and per-season ratings, and readable episode notes**:
+  the detail view's Episodes section now shows a star row for the
+  active season next to the season switcher, and long-pressing any
+  episode button opens a small editor with that episode's own star
+  rating and note. Rated episodes carry a star marker in the grid and
+  episodes with a note carry a dot; the current episode's note text is
+  printed under its Note chip so it can be read without opening the
+  editor. The ratings and notes themselves were already stored — they
+  simply had no surface until now.
+
+### Changed
+
+- **Library storage moved to Room**: the collection and watch history now
+  live in a small database instead of one JSON string in the app's
+  preferences file. Each edit writes only the titles that changed, so
+  progress ticks stay fast on large libraries, and existing data is
+  imported once on first launch. Backup files and their format are
+  unchanged.
+- **Imports now merge per season**: re-importing from AniList or
+  MyAnimeList used to move only a title's flat episode counters, so for
+  a title tracked season by season the imported progress never reached
+  the season it belonged to — the season list the app actually shows
+  stayed behind while the counters moved. The merge now attributes the
+  imported progress to its season and raises that season inside the
+  title's season list (adding the season when it isn't tracked yet),
+  with the flat counters kept as the derived totals.
+- **The Theme popup is now Look & Feel**: it holds more than themes, so
+  it takes the broader name. Appearance is picked with symbols (system,
+  sun, moon) instead of text, the styles form a two-column grid instead
+  of one long list, and the switches and display size below them are no
+  longer buried under a long scroll.
+- **The add button is now the cat — and you can pick it**: the round
+  + button in the bottom bar is replaced by the app's cat as an
+  animated button — it blinks, looks around and twinkles while idle,
+  and when tapped its paws press down while the + spins a quarter
+  turn. Look & Feel gains an **Add button** choice with six styles —
+  Cat, Classic (the previous themed orb), Clapperboard, Spinning
+  plus, Neon and Coin, each with a tap animation and a gentle idle
+  motion — and every preview in the menu is the real
+  button, tap animation included.
+- **The lock screen gets the cat too**: the app-lock gate now shows
+  the cat chained to its padlock — sad brows, a falling tear, and
+  every few seconds it tugs at the chain while the padlock rattles
+  and the LOCKED banner pulses.
+- **Not found gets the cat too**: when a Library or Progress
+  search or filter matches nothing, the plain icon is replaced by
+  the cat — it looks left and right, shakes its head, and the X on
+  its desk rattles under the NOT FOUND banner.
+- **Discover's failure state gets the cat too**: when Discover
+  cannot load (offline, timeout), the plain error text is joined
+  by the sleepy cat — it nods off waiting, startles when the
+  connection fails (Wi-Fi arcs die, the X badge rattles), then
+  taps the desk impatiently while the hourglass turns.
+- **Look & Feel fits on one screen**: the style grid is now four
+  columns of vertical swatch-and-name cells instead of two, and the
+  toggle rows are tightened (slimmer padding, one-line subtitles), so
+  the whole popup — appearance, every style, all six switches and the
+  display-size slider — is visible at once on a typical phone instead
+  of the lower settings hiding below the fold. The style swatches are
+  also redrawn as rounded-square mini previews in one consistent set
+  (Custom gets an artist's-palette glyph), with the style names
+  centred under them.
+
+- **The background glow settles**: on glass themes the luminous background
+  used to drift back and forth forever, keeping the GPU busy for as long
+  as the app was open. It now drifts once when a theme appears and then
+  rests — an idle screen is now truly idle.
+- **Splash hand-over follows the logo**: the extra fixed pause after the
+  logo animation is gone; the splash hands over as soon as the animation
+  finishes, with a short minimum so a fast install still shows it.
+- **Weekly-goal steppers turn to glass under Liquid**: the − and +
+  buttons in the streak card kept their solid accent fill in every
+  style; under Liquid they now take the same liquid-glass treatment as
+  the floating chrome around them — an accent-tinted lens on
+  Android 13+, sheened translucent glass below that. Every other style
+  keeps the solid fill, and the 48dp touch target is unchanged.
+
+### Fixed
+
+- **Small security hardening**: API-key fields now use a password
+  keyboard with autocorrect off, so secrets stay out of the keyboard's
+  learned suggestions; if the encrypted key store is unavailable on a
+  device, the API-key settings now say keys are stored unencrypted
+  instead of falling back silently; the Random Pick widget's dice
+  button moved to a non-exported receiver so other apps cannot spoof
+  re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
+  reports) use unique file names pruned after a day, so a previous
+  recipient can never re-read a newer export through an old grant.
+- **Remote posters only auto-load from known hosts**: poster URLs that
+  arrive via a restored backup or an import used to be fetched from
+  any HTTPS host as soon as the library rendered, so a crafted backup
+  could plant a tracking URL (or a LAN address) and learn when the
+  app was opened. Coil now only auto-fetches posters from the poster
+  CDNs of AniList, TMDB, TVMaze, MyAnimeList and OMDb/IMDb, plus any
+  host the user explicitly entered a poster URL for in the add/edit
+  form; anything else renders as the placeholder tile. Approvals are
+  stored on-device only and never travel in backups.
+- **Reminder notifications respect the app lock**: with the lock enabled,
+  airing reminders now post generic text with secret lockscreen visibility
+  instead of the series title, so titles no longer show on the lockscreen
+  (the same redaction widgets already had).
+- **Imported linkage is no longer trusted blindly**: episode video URIs
+  from a backup must now be plain `content://` URIs outside Seriee's own
+  file provider before they can reach an external player, and the read
+  grant is only forwarded for files picked inside the app. AniList
+  linkage restored from a backup no longer pushes progress to your
+  AniList account until an in-app AniList list import re-confirms it,
+  and TVMaze show IDs are validated as plain numbers before use in
+  request URLs.
+- **The app lock gate no longer leaves the app alive underneath it**:
+  while locked, only the lock screen is composed — menus or dialogs that
+  were open when the lock re-engaged are closed instead of staying
+  tappable above the gate, and the library is no longer reachable by
+  TalkBack traversal behind the lock screen. A temporarily unavailable
+  biometric sensor also no longer unlocks the app by itself (only a
+  device with no biometric hardware or no credential set still fails
+  open, so nobody is trapped), and the home-screen widget's +1 button
+  now refuses to change progress while the lock is on.
+- **Untrusted input is bounded everywhere it is parsed**: network
+  responses (metadata search, AniList list/sync, update check) are now
+  read through a 16 MiB cap enforced while reading — including the
+  gzip expansion `HttpURLConnection` performs transparently — and every
+  JSON payload from the network or from stored preferences (which Auto
+  Backup / device transfer can deliver) is depth-capped before the
+  recursive parser sees it, so a hostile or broken endpoint can no
+  longer exhaust memory or the stack. MAL import scanning is now a
+  linear index-based pass instead of DOTALL regexes (a file full of
+  unclosed `<anime>` tags no longer rescans quadratically), and exports
+  are capped at 20,000 entries.
+- **Damaged settings can no longer crash-loop the app**: if a stored
+  history or settings value ever ends up with the wrong type (corruption,
+  or preferences restored from a version that stored it differently), the
+  app now falls back to that setting's default instead of crashing on
+  every launch. Saving the setting again overwrites the bad value.
+
+- **Streak and history counting**: travelling back across the date line
+  and forward again no longer earns the same calendar day twice (the
+  last-watch day never moves backwards), a restored streak is clamped to
+  sane bounds instead of trusting negative/huge counts and far-future
+  days from the backup file, a zero streak with activity today counts as
+  one day, and jumping progress backwards now un-logs as many history
+  counts as the forward jump logged — jumping back and forward again no
+  longer double-counts episodes in weekly-goal and Insights totals.
+- **Removing the main widget no longer freezes feature widgets**: the
+  shared daily refresh alarm was cancelled when the main widget was
+  removed, even while Countdown/Airing Today/Mini Calendar widgets were
+  still placed, so they stopped refreshing at midnight. The alarm is now
+  cancelled only when no Seriee widget of any kind remains.
+- **Overflow menu no longer clips on short screens**: the overflow /
+  settings menu (root, Language, Start tab and Experiments pages) now
+  caps its height at 90% of the screen and scrolls, like the Look &
+  Feel page already did. In landscape, split-screen or at large font
+  sizes the bottom rows (app lock, haptics) used to be cut off below
+  the dialog with no way to reach them.
+- **Narrow screens no longer squeeze rating stars, detail pills, or the
+  top bar**: the season-rating row stacks its label above the stars with
+  the rating word underneath, the episode editor does the same, and the
+  star bar itself drops its word label below (then closes its gaps, then
+  wraps) instead of shrinking the fifth star's 48dp touch target. The
+  detail header's Alarm/Share pills now cap at 180dp but shrink to the
+  title column with ellipsized labels, and the top bar tightens its
+  padding/gaps and ellipsizes the wordmark at narrow widths (e.g. 125%
+  display size) so the action buttons never clip.
+
+- **Backup restore now lands all-or-nothing**: a restore used to commit
+  its bundled poster/theme files, swap the library in memory, and then
+  save history, streak and theme extras one by one — so a failure midway
+  rolled the files back and reported "restore failed" while the restored
+  library stayed on screen (and its queued save could still land). Files
+  now commit first, items/history/streak/extras persist in a single
+  synchronous commit, and the screen only swaps to the restored data once
+  that commit has landed; a failure before it leaves data, files and UI
+  exactly as they were.
+- **Restoring an old backup no longer wipes watch history**: backups
+  made before the history field existed silently cleared the current
+  watch history on a replace-restore, even though an absent streak was
+  already preserved. A backup without a history field now keeps the
+  current history; only a backup that explicitly carries a history
+  (including an empty one) replaces or merges it.
+- **Debug logs and restore staging stay off cloud backup**: shareable
+  log/bug-report files and the backup-restore staging area now live in
+  the cache directory (never backed up, system-purgeable), the Auto
+  Backup and device-transfer rules explicitly exclude the old
+  `logs/` and `.restore-staging/` folders, the restore extraction cap
+  dropped from 500 MB to a poster-library-shaped 200 MB, and staging
+  refuses to eat into the last 32 MB of free space.
+- **Library "Clear filters" now clears the custom-list filter too**: the
+  empty-state button reset search, type, status, tag, rating and year but
+  left an active custom-list filter in place, so the empty state stayed
+  stuck. A selected tag or list that no longer exists in the library is
+  also dropped automatically instead of silently hiding every title.
+- **Full backup now restores the theme itself, not just its extras**: the
+  .zip gains a `theme_preset.txt` entry holding the theme snapshot (mode,
+  style, Custom accent/background/gradient/glass/high-contrast, Reduce
+  Transparency, and the Neo/Metro/Cyber accent choices) as a theme code,
+  applied on restore through the same path as a pasted code — so on a
+  fresh install the restored background image and extras are actually
+  activated instead of sitting dormant under Classic. Older backups
+  without the entry restore as before, and older app versions skip the
+  unknown entry when restoring new backups.
+- **Deleting a title can no longer break another title's poster**:
+  poster cleanup now happens only through the reference-counted prune
+  after a save, so a poster file shared by several titles (possible
+  after restore/import duplicates) survives until the last title using
+  it is gone. Posters belonging to quarantined, still-recoverable
+  entries are kept too, and a poster just picked in the add/edit form
+  can no longer be pruned by a background save before the form itself
+  is saved.
+- **Media-form discard protection survives rotation**: the add/edit form
+  compared against a snapshot that was recomputed from the restored fields
+  after rotation or process death, so edited forms could be dismissed
+  without the discard confirmation. The opening snapshot is now kept in
+  saveable state. A tag typed into the tag field but not yet added is also
+  kept across rotation, counts as an unsaved change, and is committed when
+  the form is saved instead of being silently dropped.
+- **Episode reminders actually arm, survive reboots, and stop when they
+  should**: a title added from Discover/metadata carries a premiere date
+  in the past, and that past date used to win over the future next-episode
+  date when picking the alarm time — so the reminder silently never
+  armed. Reminders and the daily widget refresh are now also re-armed
+  after a reboot or app update, a fired reminder refreshes the title's
+  airing state and re-arms for the next episode instead of firing once,
+  and alarms are cancelled when a title is completed, dropped, muted,
+  reminder-disabled, or removed by a backup restore instead of firing as
+  ghosts.
+- **Interrupting a tab tap no longer desyncs the tab state**: tapping a
+  distant tab and grabbing the pager mid-animation to settle on a
+  different page left the internal tab pointing at the abandoned target,
+  so the add button could stay hidden on Progress (or appear where it
+  shouldn't) until the next swipe. When scrolling stops, the tab now
+  resyncs to the page the pager actually settled on.
+- **Damaged-library recovery now sticks**: restoring a backup clears the
+  preserved damaged copy and its warning banner instead of leaving the
+  old payload restorable over the restored library, and discarding the
+  preserved copy also repairs the stored library — previously the next
+  save re-preserved the still-damaged stored data and the banner came
+  back despite the confirmed discard.
+- **Per-season AniList/MyAnimeList entries merge into the right show**:
+  an imported "X Season 2" now matches the local multi-season "X" that
+  tracks season 2 (instead of becoming a duplicate), and several season
+  entries for the same show accumulate into it. Import merges also keep
+  Completed honest — growing the episode total past what was watched, or
+  completing one season of an unfinished show, returns the item to
+  Watching — and a season whose total the source doesn't know yet is no
+  longer born looking finished.
+- **Automatic backup can no longer write an empty backup**: the runner
+  used to fire at first composition, racing the asynchronous library
+  load — on a cold start it could export an empty (or salvaged-subset)
+  library and stamp the interval, locking out the real backup for a
+  full day or week. It now runs only after the library has loaded (and
+  is skipped, without stamping, while a load issue is present), keeps
+  only the newest 7 auto-backup files in the folder, deletes partial
+  files from failed writes, and surfaces a warning in the backup sheet
+  after repeated failures (e.g. a revoked folder permission) instead of
+  failing silently forever.
+- **Damaged or duplicated season data no longer loses seasons silently**:
+  one malformed nested season/episode entry used to drop a title's whole
+  season list on load or restore. Stored entries with nested damage are
+  now skipped and quarantined like other damaged entries, backup restore
+  salvages every valid season/episode and counts the dropped nested
+  entries, and duplicate or out-of-order seasons are merged and sorted
+  (furthest progress, largest total, episode files unioned) at decode and
+  import. Duplicate stored item ids are now counted as skipped instead of
+  vanishing before the next save.
+- **Widget +1 no longer lost to a concurrent in-app edit**: widget progress,
+  history and streak updates are now applied atomically against the newest
+  stored snapshot, and an in-app save that detects a widget change underneath
+  it merges per title instead of overwriting it — so tapping +1 on the home
+  screen while the app is open (split-screen, overlay) keeps both changes.
+
+- **Reduce transparency now actually flattens**: borders used to turn
+  solid white (Frost/Liquid) or near-black (Custom glass) because their
+  alpha was forced opaque before compositing, and the background
+  gradient, accent tint, custom photo and overflow-menu window blur all
+  stayed active. Borders and tints now composite over the background
+  with their own alpha, the gradient and photo hide, and the overflow
+  menu opens with an opaque card and no blur. Cyber is unchanged (glow
+  and scanlines off, character kept).
+- **Glass popups and lens backdrop**: Look & Feel and dropdown popups
+  now keep a near-opaque container (alpha floor composited over the
+  background) instead of floating translucent text over the screen or
+  photo underneath — most visible with a Custom glass theme plus
+  background image at low surface opacity. The liquid-glass lens also
+  samples the Custom background image now, instead of refracting only
+  the gradient under it.
+- **Reduce Motion is now honored across the app**: press scales, staggered
+  list entrances, the Liquid backdrop drift, segmented-pill springs, theme
+  cross-fades, overflow-menu page slides, Neo-Brutalist and stock
+  indeterminate progress, Metro tile tilt/turnstile, the welcome float and
+  the splash logo all land instantly or rest still while the setting is on
+  (previously only Cyber, the pager, the cat scenes and title marquees
+  respected it).
+
+- **Picked poster photos no longer keep their EXIF metadata**: a gallery
+  photo used as a poster used to be stored as-is unless it was large
+  enough to be downscaled, so small JPEGs and all HEIC/GIF/BMP posters
+  kept their EXIF GPS coordinates and timestamps — and full backups zip
+  the posters folder verbatim, sharing that metadata with the backup.
+  Posters are now stripped of embedded metadata at import (losslessly
+  for JPEG/PNG/WebP, by conversion to JPEG/PNG for the other formats,
+  with EXIF rotation baked into the pixels), a poster whose metadata
+  cannot be removed is refused instead of stored, and a one-time pass
+  cleans posters imported by older versions.
+- **Oversized or absurd backup data can no longer break the app**: restores
+  now enforce generous sanity caps (20,000 titles, 5,000 history events,
+  bounded per-title tags/lists/seasons/episode files/ratings/notes) —
+  a backup past the title/history caps is refused with a clear message
+  instead of restoring into a giant payload that is re-serialized on every
+  save. Giant or far-future timestamps in a backup are dropped or clamped
+  at parse, so they can no longer head the full watch history with absurd
+  dates or leak into Insights/CSV export, and future-dated events cannot
+  crowd real ones out of
+  the history cap. Sharing the collection CSV now reports failures with
+  a toast instead of crashing.
+- **"Today" no longer goes stale overnight**: the full watch-history
+  view, the Progress streak day circles and the Insights activity
+  heatmap froze "today" (and the time zone) at first composition, so
+  leaving the app open across midnight — or changing time zone — left
+  Today/Yesterday labels, the highlighted streak day and the heatmap's
+  today marker a day behind. They now follow the same ticking clock the
+  Calendar already used. The watch-history view also stops painting an
+  opaque background over the theme backdrop: the gradient/image/Cyber
+  grid shows through again, day headers float as themed pills, and
+  history rows get a proper themed surface (Cyber panel, glass, or
+  card) instead of floating borderless.
+
+- **CSV export polish**: the Release Year column now uses the device's
+  local time zone like the rest of the UI (a 1 January 00:30 WIB release
+  no longer exports as the previous year), and a missing/invalid release
+  date exports blank instead of 1970. Building and writing the CSV run
+  off the main thread, so very large collections cannot jank or freeze
+  the app. The spreadsheet formula guard now also sees past CR/LF,
+  vertical tab, form feed, non-breaking space, BOM and other control
+  characters, and covers the DDE-style `|` and `%` cell triggers.
+- **Minor consistency fixes**: rating, note, pin, custom-list,
+  share-comment, mute and rewatch changes now refresh a title's
+  last-updated time so recency sorting stays honest; an import whose
+  source id matches two library entries no longer silently merges into
+  one of them; the one-time poster shrink pass is retried after a
+  failure instead of being marked done; legacy API keys are moved into
+  the secret store in a crash-safe order without overwriting a newer
+  saved key; and flushing pending writes on backgrounding serializes on
+  the writer thread instead of the main thread.
+- **TalkBack can now tell what is selected**: the cat add button (and
+  every other add-button style) announces "Add" as a button instead of
+  an unlabeled clickable; filter chips, bottom-nav tabs, the Library
+  grid/list toggle and the add-button style picker expose their
+  selected state; dropdowns announce expanded/collapsed and mark the
+  current option; long-pressing a Library card is labelled "Change
+  status" for accessibility services.
+- **Backups Seriee writes are backups Seriee can restore**: full (.zip)
+  export now validates against the restore limits before writing — entry
+  count, 50 MB per bundled file, the 200 MB total budget and restorable
+  file names — and refuses with an explanation instead of producing an
+  archive restore would reject wholesale. Plain JSON and automatic backups
+  likewise refuse payloads over the restore read limit. Backup, CSV, PDF
+  and stats-card exports also serialize and write off the main thread, so
+  large libraries and slow storage providers no longer freeze the UI.
+- **Widget/background polish bundle**: the daily widget refresh is now a
+  one-shot alarm to the next local midnight (re-armed when it fires and
+  on clock/timezone changes) instead of a fixed 24 h repeat that drifted
+  after DST changes; the main widget's subtitle counts every Watching
+  title instead of capping at the three shown rows; the notification
+  permission is requested only once ever (the asked flag is persisted,
+  so a denial is not re-asked on every cold start); the Liquid Glass
+  lens self-test verdict is keyed by app version and OS build
+  fingerprint and a dark first frame no longer caches a false "broken"
+  verdict; Discover results expire after six hours instead of living
+  for the whole process; a failed update check no longer starts the
+  24 h quiet period, and prerelease versions compare older than the
+  matching release; picked posters are size-capped, copied atomically,
+  and heic/gif/bmp/avif posters are shrunk and re-encoded like other
+  formats; widget posters honour EXIF orientation; metadata HTTP errors
+  without a body no longer mask the status behind a null-stream crash;
+  and the airing refresh backs off across app opens instead of hitting
+  AniList/TVmaze for every title every time.
+- **Detail-dialog polish**: episode grid buttons now announce their rating
+  and note state to TalkBack ("Episode 12, rated 4 of 5, has a note")
+  instead of leaving the star/dot markers visual-only, and the circles
+  grow with the system font scale so the number and markers cannot clip
+  at large fonts. Saving the episode editor without changes no longer
+  rewrites the whole library. Stored watch history with duplicate
+  entries (from an older version or an edited backup) is de-duplicated
+  on load and restore instead of crashing the full history view, whose
+  relative-time labels also keep ticking while it stays open.
+- **Small security hardening**: API-key fields now use a password
+  keyboard with autocorrect off, so secrets stay out of the keyboard's
+  learned suggestions; if the encrypted key store is unavailable on a
+  device, the API-key settings now say keys are stored unencrypted
+  instead of falling back silently; the Random Pick widget's dice
+  button moved to a non-exported receiver so other apps cannot spoof
+  re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
+  reports) use unique file names pruned after a day, so a previous
+  recipient can never re-read a newer export through an old grant.
+- **UI small-items polish**: the Progress filtered-empty state gains the
+  same "Clear filters" action Library already had; a stored Library year
+  filter stays visible and clearable when the library's years collapse to
+  one (previously the slider vanished while the filter kept hiding dated
+  titles); form fields now announce their visible label to TalkBack
+  instead of only their placeholder; the Insights activity heatmap is a
+  single TalkBack summary instead of 84 cells, and its month/day labels
+  no longer clip; Welcome slides scroll with a capped illustration on
+  short or landscape screens instead of clipping; Calendar, Discover and
+  notification-centre titles ellipsize instead of clipping or wrapping
+  without bound; and the detail description More/Less toggle is a proper
+  button with a full-size touch target.
+- **Rotation no longer resets scroll positions and drafts**: Library
+  (grid and list), Insights, Calendar and the full watch-history list
+  keep their scroll position across rotation, tab switches and
+  grid/list toggles; the detail sheet keeps its selected season, an
+  open episode rating/note editor with its draft, the share-comment
+  draft and a half-typed new-list name; the backup sheet keeps its
+  Merge/Replace choice and the API-key sheet keeps unsaved input.
+  The episode editor and new-list dialogs also follow the active
+  theme's surface colours like the other detail dialogs.
+- **Cutout and banner placement**: the top bar, debug overlay and
+  welcome screen now clear a taller punch-hole cutout when the status
+  bar is hidden (previously only the page content did, so the bar could
+  sit under the camera), and the top bar, page content, bottom chrome
+  and import sheet inset horizontally for landscape side cutouts. The
+  library warning / backup-reminder banner moved out of the auto-hiding
+  top chrome — it stays visible while scrolling, slides up as the bar
+  hides, and its measured height is reserved in the page inset so it no
+  longer covers the first content rows. Its action/close targets grew
+  to 40dp.
+- **Theme codes, appearance reset and Material colours are strict and
+  complete**: a pasted theme code with malformed fields (e.g.
+  `glass=false`, short or signed colours, unknown mode/style/accent
+  names, or plain garbage after the prefix) is now rejected instead of
+  silently applying factory defaults, and a code carrying both glass
+  and high contrast is normalized to high contrast only. Resetting the
+  appearance — manually or via crash safe-mode — now also clears the
+  whole Custom theme (colours, gradient, glass, high contrast, extras
+  and the background image file), Reduce Motion and battery-saver
+  AMOLED. Custom high contrast stock Material components follow the
+  user's accent and background, and the Cyber/Metro/Neo schemes
+  populate their tertiary-container, inverse and surface bright/dim
+  tokens instead of leaving baseline Material values.
+- **Theme polish**: the Cyber style swatch now shows the pale blueprint
+  variant in Light mode instead of always the dark void tile, glass
+  previews honour Reduce Transparency, and swatch corners no longer
+  inherit the active style's square/chamfer shim. Neo-Brutalism shadows,
+  Cyber HUD ticks and progress fills, and the Metro turnstile now mirror
+  correctly in RTL locales. The liquid lens paints its translucent
+  fallback surface when it cannot sample (generic shape or backdrop not
+  laid out yet) instead of rendering transparent. A custom background
+  image whose file has gone missing no longer keeps surfaces translucent,
+  and backdrop photos now respect EXIF orientation. The display-size
+  slider commits on dismiss so accessibility/keyboard adjustment is not
+  discarded, the add-button picker cells fit the popup, and Theme Studio
+  colour picking no longer fights the scroll column, forces translucent
+  tokens opaque, or hides the hex field behind the keyboard.
+- **Theme colours now meet WCAG AA contrast**: text on accent/primary fills
+  is chosen by computed contrast (black wins on bright fills such as Liquid
+  Dark's accent, 2.26:1 → 9.27:1), accent and signal colours get dedicated
+  foreground variants so bright Metro/Neo/Cyber fills stay bright while
+  their text and icon forms clear 4.5:1, Liquid Light signal colours are
+  darkened, Custom themes classify saturated backgrounds by computed
+  contrast (dark text on green/amber instead of near-white at ~2:1), and
+  the Neo-Brutalism dark outline turns cream so it stays visible.
+
+- **A damaged library entry can no longer wipe the library**: the saved
+  library used to be parsed all-or-nothing, so one malformed entry made
+  the whole collection load as empty — and the next edit then saved that
+  empty list over the real data. Entries are now decoded strictly and
+  skipped one by one (the same policy watch history already used), every
+  save first preserves a damaged stored payload under a separate
+  quarantine key, and a persistent warning offers restore, export or
+  discard for the preserved copy until it has been dealt with — damaged
+  data is surfaced and recoverable instead of being silently dropped.
+- **Corrupt season progress no longer crashes displays**: negative
+  `totalEp` / `currentEp` values in stored or restored seasons are clamped
+  to safe bounds instead of making `coerceIn` throw.
+- **Streaks survive clock and time-zone shifts**: a last-watch day in
+  the future keeps the current streak instead of resetting it to 1.
+- **Imports match non-Latin titles safely**: title normalization keeps
+  Unicode letters and numbers; ambiguous duplicate titles no longer
+  silently overwrite or receive progress for a different title.
+- **Discover no longer goes blank on an empty feed**: when AniList
+  answered successfully but returned no titles, the Discover tab used
+  to show only its header above an empty area, which read as a broken
+  screen. It now shows an explicit empty state with a Try Again action.
+- **The Weekly Stats widget streak matches the app again**: the widget
+  used to recount the streak from the watch history, but the history
+  only keeps the newest 500 events and can be cleared on its own —
+  either one made the widget's streak quietly drift away from the
+  streak shown in the app. The widget now reads the same persisted
+  streak the app shows.
+- **The add/edit form no longer loses your input on rotation**: every
+  field in the add/edit sheet used to live in plain in-memory state, so
+  rotating the phone (or a font-size, theme or language change) reopened
+  the sheet wiped clean. All fields — including the per-season episode
+  drafts — are now held in saveable state and come back exactly as you
+  left them.
+- **The Library year filter can no longer crash on a shrunken library**:
+  the year range slider remembered the years you picked while its limits
+  come from the titles currently in the library, so deleting the oldest
+  or newest titles could leave the slider holding years outside its own
+  range. The value is now clamped to the years the library actually
+  spans before the slider sees it.
+- **A fixed start tab survives an app kill**: with a fixed start tab
+  chosen in the settings, reopening the app after it had been killed
+  restored whichever tab happened to be open last — the tab state is
+  restored from the saved UI state, so the start-tab setting was never
+  re-applied. The chosen start tab is now applied once per process
+  start and wins over the restored tab; "Last used" still reopens
+  exactly where you left off.
+- **Episode notes can finally be edited**: the note editor in the detail
+  sheet could never open — no control in the UI ever triggered it, so a
+  note could only arrive inside an imported backup and never be changed.
+  A Note chip under the episode grid now opens the editor for the current
+  episode, and its label gains a check once that episode has a note.
+- **The offline episode picker stays where you left it**: its chip row
+  re-scrolled to the current episode after every episode change made
+  from inside the picker itself, yanking the row away mid-browse. It now
+  scrolls to the current episode only when the sheet opens or the season
+  changes.
+- **Screen readers name the controls they land on**: the weekly-goal
+  steppers, the rating stars and the progress lock and search pills
+  carried their spoken labels on inner text or icons, so TalkBack
+  focus landed on an unlabeled button. The labels now sit on the
+  clickable elements themselves.
+- **Small controls are easier to tap**: the weekly-goal −/+ steppers,
+  the rating stars in the form and on the detail poster, and the
+  progress lock button kept their look but their touch targets now
+  meet the 48dp accessibility minimum, so they no longer need a
+  precise tap.
+- **Poster paths stay inside the posters folder**: a stored poster
+  value is now checked against the posters directory before the file
+  is opened or deleted, so a value that points anywhere else — for
+  example one carried in by a restored backup — is treated as
+  "no poster" and never reaches other app files.
+- **Stream links only open web addresses**: the watch-online link on a
+  title's detail sheet now opens http(s) URLs only. A stream link carrying
+  any other kind of scheme — something a malformed or hand-crafted backup
+  could plant in a title — is refused with the usual "cannot open link"
+  message instead of being handed to the system.
+- **MyAnimeList imports are size-capped**: the export file and its gzip
+  expansion are now read through the same streaming limit as backups
+  (64 MB), so an oversized or crafted export is refused with the usual
+  "invalid file" message instead of being loaded into memory without bound.
+- **Poster images now only load over HTTPS**: image loading enforces
+  the same no-cleartext rule the rest of the app already follows, so a
+  poster link that still points at plain HTTP — typed in by hand or
+  arriving through an import — no longer loads in the clear and simply
+  stays blank. Local posters and HTTPS posters are unaffected.
+- **Restored backups are depth-checked before parsing**: a backup file
+  crafted with absurdly deep JSON nesting is now rejected as invalid
+  by a quick pre-scan instead of driving the JSON parser into the
+  ground. Normal backups are completely unaffected.
+- **API keys and the AniList token are now encrypted at rest**: they
+  used to sit in a plaintext preferences file (already excluded from
+  backups and device transfer). They now live in an
+  EncryptedSharedPreferences store whose key is held by the Android
+  Keystore; keys saved by older versions are migrated automatically on
+  first launch, and a device whose Keystore is unavailable keeps using
+  the existing store so no keys are lost.
+- **Widgets respect the app lock**: the home-screen widgets sit outside
+  the biometric lock, so they used to keep showing your titles, posters
+  and progress to anyone holding the phone. While the app lock is on,
+  widgets now receive no library content at all and show their neutral
+  empty states instead; turning the lock off brings them back.
+- **Restored themes no longer trust a foreign background path**: a
+  backup's custom-theme image is kept only when the backup actually
+  bundled the image file, re-rooted under this device's theme folder;
+  otherwise the image is dropped instead of pointing the app at the
+  other device's absolute path. The background picture is also decoded
+  with bounds now, so a very large image file can no longer be loaded
+  into memory at full size.
+- **The Calendar no longer piles up the past**: elapsed airing and
+  release dates used to stay listed in the Calendar tab forever, so it
+  grew longer and longer with dates that had already gone by. Only
+  today and upcoming days are shown now.
+- **The Calendar keeps up with the clock**: its "today" used to be read
+  once, when the screen was first opened, so after midnight — or a
+  timezone change — the day labels and grouping stayed stuck on the old
+  day until the app was restarted. It now follows the same ticking clock
+  as the Progress tab, so the current day rolls over on its own.
+- **One damaged entry can no longer fail a whole backup restore**:
+  backup items used to be parsed all-or-nothing, so a single malformed
+  entry in the items array rejected the entire file with a generic
+  error. Items are now skipped one by one — the same policy watch
+  history already used — so a restore keeps every entry that is intact,
+  and the restore result now reports how many damaged or duplicate
+  entries were skipped instead of dropping them silently.
+- **App lock now also protects the recents thumbnail and screenshots**:
+  while the biometric app lock is turned on, the window is flagged
+  secure, so the recents screen shows a blank card instead of your
+  library and screenshots / screen recording are blocked. Turning the
+  lock off restores both immediately.
+- **The display-size slider drags smoothly**: every 5% step used to
+  write straight to the root density, so the whole app re-measured on
+  each step and the drag stuttered. A preview sample in the menu now
+  scales live while the thumb moves, and the whole interface
+  rescales once when the thumb is released.
+- **The notification permission waits until you are in the app**: the
+  system dialog used to pop up over the splash screen, because the
+  request only waited for the welcome slides — a state that is already
+  settled before the splash finishes. It now asks once the splash is
+  done, the library is loaded and the welcome and What's New flows are
+  finished, and at most once per session so a rotation cannot re-prompt
+  after a denial.
+- **The splash logo plays in full again**: on a fast first install the
+  data load finishes almost instantly and Lottie reported its animation
+  as finished before it had even loaded, so the splash handed over
+  immediately and the logo was barely seen. The splash now waits for the
+  animation to load and play to its end, with a minimum on-screen time.
+- **The top bar clears the front camera on every device**: the floating
+  chrome only respected the status-bar inset, so with the status bar
+  hidden it could slide up into the punch-hole zone and sit under the
+  camera (on a Redmi Note 15 it covered the top-bar buttons). The top
+  inset is now floored at the display cutout's height, so the bar always
+  stays below the camera.
+- **The Library filter pill clears the front camera**: the floating pill
+  hung centred at the top, right where a punch-hole camera sits, and the
+  page inset never accounted for the display cutout (with the status bar
+  hidden it lost that height entirely). The pill's drop is now
+  cutout-aware, with a little more air below the top bar.
+- **Smoother library scrolling, faster posters**: gallery imports are no
+  longer stored at full camera size - posters are shrunk once at import
+  (960 px longest edge) and posters from older versions are migrated once
+  in the background, so scrolling never re-decodes multi-megabyte files.
+  EXIF orientation is baked into the pixels when a poster is shrunk, so
+  gallery photos keep the orientation they had in the gallery.
+  Coil now uses larger memory (30%) and disk (150 MB) caches and does not
+  re-download posters against CDN cache headers; the poster crossfade is
+  snappier (120 ms).
+
+- **Liquid Glass no longer turns black on old GPUs**: on first launch (and
+  again after each app update) Seriee quietly test-renders its glass lens
+  off-screen. On GPUs whose driver returns a black backdrop — for example a
+  Galaxy Note 9 running a ported ROM — Liquid now automatically uses the
+  classic translucent glass instead of black surfaces. GPUs that pass keep
+  the real lens.
+- **Faster startup, smoother saving**: the library no longer loads and
+  re-saves as one big JSON string on the main thread. It now loads in the
+  background behind the splash, and every edit is written by a background
+  writer (bursts are merged into one write), so ticking off episodes and
+  returning to the app stay smooth even with a large library. The APK is
+  also smaller: unused language packs from libraries are no longer bundled.
+- **Smoother scrolling**: the scroll-aware top bar no longer recomposes and
+  re-measures every page on each animation frame — the pages now slide in the
+  draw phase while the inset stays constant. List rows also share one clock
+  per screen and memoize their date labels instead of each row ticking and
+  recomputing on its own.
+- **Discover no longer reloads on every visit**: results are cached per tab
+  (Trending / This season) in the ViewModel, so returning to Discover shows
+  the list instantly with its scroll position instead of refetching from
+  AniList. Pull down on the list to refresh it manually.
+- **Backup actions look like buttons**: "Back up everything (.zip)",
+  "Export PDF", "Share PDF", and "Choose backup folder" in Backup & Restore
+  were bare text links with no background; they are now proper pill buttons —
+  full-width with centred labels, and Export PDF / Share PDF split their row
+  into two equal halves.
+
+### Added
+
+- **120 Hz refresh-rate capability**: on displays that support it, Seriee can request a 120 Hz mode (`preferredRefreshRate`/`preferredDisplayModeId`, version-gated, re-applied on resume) so smooth scrolling can run at up to 120 Hz; it is a no-op on 60 Hz screens and the system can still decline. The request is controlled by **Experimental features > High refresh rate (120 Hz)**. (Note: actual 120 Hz presentation also needs the OS to render at 120 and per-frame work to fit ~8.3 ms.)
+- **Experimental features**: a new **Experimental features** page in the menu holds opt-in/opt-out toggles, starting with **High refresh rate (120 Hz)**.
+- **Hide status bar (immersive mode)**: a new switch in the theme settings
+  hides the system status bar while Seriee is open, for a full-screen view
+  of your progress and posters; swipe down from the top edge to peek at the
+  clock and battery. On by default; turn it off in the same menu.
+- **Hide navigation bar**: a companion switch for full immersion — the
+  system navigation bar hides too and peeks back on a swipe from the
+  bottom edge. Off by default.
+- **Keep screen on**: a switch that stops the screen sleeping while Seriee
+  is open, handy for long schedule or list sessions. Off by default.
+- **Library filters collapse on scroll**: the Library search and filter
+  block no longer stays pinned while you browse — scrolling down shrinks
+  it into a small floating pill (with a badge counting the active filters)
+  so posters get the screen, even on small phones. Tap the pill, or pull
+  back to the top of the list, to bring the filters back.
+- **Progress controls slim down on scroll**: the sticky search / filter /
+  lock pill on the Progress tab tightens while you scroll down — the
+  search pill folds to just its icon and the filter dropdown goes compact
+  — and expands again on the way back up, so episode cards get a little
+  more room without the controls ever disappearing.
 - **Biometric app lock**: turn on **Biometric lock** in the menu and Seriee asks
   for your fingerprint, face, or device PIN when it opens, and again after it
   has spent 30 seconds in the background.
-- **Settings popup**: the app-bar menu's three-dot icon is now a key icon, and
-  the menu opens as a centred popup card over a blurred backdrop that follows
-  the active theme — frosted glass on glass themes, a flat scrim on Metro and
-  Neo-Brutalism. On older Android versions the blur is replaced by a dim.
+- **Settings popup**: the app-bar menu now uses a gear icon, and the menu opens
+  as a centred popup card over a blurred backdrop that follows the active theme
+  — frosted glass on glass themes, a flat scrim on Metro and Neo-Brutalism. On
+  older Android versions the blur is replaced by a dim.
 - **Detail view layout**: the detail view is one tidy single column.
   The title card carries a mute bell in its top-right corner, a
   **Share Card** button at its bottom-right (opening a popup with the
@@ -48,6 +794,12 @@ dialog is generated from the `changelog_*` strings in
   follow the app's current theme and refresh together with the existing
   Watching widget. The Weekly Goal widget is backed by a new **weekly episode
   goal** stepper on the Progress screen (default 12 episodes).
+- **Compact Progress header**: the weekly episode goal now lives inside the
+  streak card instead of its own card, with a caption and slim bar showing
+  how many episodes you have watched this week, and the search field, status
+  filter and progress lock share one sticky row — search collapses to a
+  button that expands into the full field when tapped, and the lock button
+  fills with the accent colour while progress is locked.
 
 ### Fixed
 
@@ -60,6 +812,10 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Mungkis is now a cat**: the mascot has been redrawn as a tabby
+  kitten peeking over a ledge, paws draped on top — it peeks up on
+  arrival, blinks, breathes, glances around, and its whiskers and
+  paws stir.
 - **Share card redesign**: a title's share card now uses the poster as a
   full-bleed background, with the title, status, rating, progress and comment
   over a dark gradient at the bottom. The status chip and the progress bar
@@ -68,6 +824,28 @@ dialog is generated from the `changelog_*` strings in
   Clean, Milestone, Receipt and Magazine — and the text shared with the card
   includes the status, progress, rating and comment next to the title.
   Before sharing, a preview shows the exact card and its caption.
+- **Liquid Glass is bolder**: dark mode gets a saturated aurora gradient —
+  deeper jewel tones — while light mode is now a clean, near-white design
+  where the colour arrives as soft glows and from the content itself, so
+  text stays readable; the active tab pill and filter chips are soft
+  light-glass in light mode, the Discover Add button and the sticky
+  Progress controls are glass pills, cards and chips are more transparent,
+  borders are brighter, and the sheen on liquid-glass surfaces is
+  stronger. On Android 13 and newer, liquid surfaces are now real lenses:
+  an AGSL shader refracts the app background at their edges, with colour
+  dispersion and a specular rim; older Android versions keep the previous
+  translucent rendering. Frost Glass is unchanged in this PR.
+- **Progress controls pill on every theme**: the sticky search / filter /
+  lock row on Progress now floats in one rounded pill container on all
+  themes — the arrangement the glass themes introduced — instead of three
+  separate controls on a full-width band. The pill renders per theme:
+  glass on Frost/Liquid, a solid surface with the theme border on Classic
+  and AMOLED, an offset-shadow box on Neo-Brutalism, square on Metro.
+- **Frost Glass is matte now**: the Frost Glass theme has been reworked into
+  a true frosted look — a static, neutral slate gradient instead of the
+  blue-to-pink one it shared with Liquid Glass, milkier higher-opacity
+  surfaces, and a desaturated steel-blue accent. Liquid Glass is unchanged
+  and stays the colourful glass theme.
 
 ## [0.6.0-stable] — 2026-11-29
 

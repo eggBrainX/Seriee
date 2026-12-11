@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.CircleShape as FoundationCircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape as FoundationRoundedCornerShape
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -123,46 +125,73 @@ private val MetroSquare = FoundationRoundedCornerShape(0.dp)
 /*
  * These shadow androidx.compose.foundation.shape.RoundedCornerShape and
  * CircleShape for everything in this package (files here no longer import the
- * originals). In Metro they return square corners; elsewhere they are exactly
- * the Compose shapes. Because MetroState is snapshot state, reading it while
- * composing subscribes the caller, so no call site needs to know about Metro.
+ * originals). In Metro they return square corners, in Cyber chamfered (cut)
+ * corners (see CyberTheme.kt); elsewhere they are exactly the Compose shapes.
+ * The return type is the common supertype, CornerBasedShape. Because
+ * MetroState and CyberState are snapshot state, reading them while composing
+ * subscribes the caller, so no call site needs to know about either style.
  */
 
-fun RoundedCornerShape(size: Dp): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Dp): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamfer(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(size: Float): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: Float): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferPx(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
-fun RoundedCornerShape(percent: Int): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(percent)
+fun RoundedCornerShape(percent: Int): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferPercent(percent)
+    else -> FoundationRoundedCornerShape(percent)
+}
 
-fun RoundedCornerShape(size: CornerSize): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare else FoundationRoundedCornerShape(size)
+fun RoundedCornerShape(size: CornerSize): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCorner(size)
+    else -> FoundationRoundedCornerShape(size)
+}
 
 fun RoundedCornerShape(
     topStart: Dp = 0.dp,
     topEnd: Dp = 0.dp,
     bottomEnd: Dp = 0.dp,
     bottomStart: Dp = 0.dp
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCorners(topStart, topEnd, bottomEnd, bottomStart)
+    else -> FoundationRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
 
 fun RoundedCornerShape(
     topStartPercent: Int = 0,
     topEndPercent: Int = 0,
     bottomEndPercent: Int = 0,
     bottomStartPercent: Int = 0
-): FoundationRoundedCornerShape =
-    if (MetroState.active) MetroSquare
-    else FoundationRoundedCornerShape(
+): CornerBasedShape = when {
+    MetroState.active -> MetroSquare
+    CyberState.active -> cyberChamferCornersPercent(
         topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
     )
+    else -> FoundationRoundedCornerShape(
+        topStartPercent, topEndPercent, bottomEndPercent, bottomStartPercent
+    )
+}
 
-/** A circle everywhere except Metro, where circles become squares. */
+/**
+ * A circle everywhere except Metro, where circles become squares, and Cyber,
+ * where they become octagons.
+ */
 val CircleShape: Shape
-    get() = if (MetroState.active) RectangleShape else FoundationCircleShape
+    get() = when {
+        MetroState.active -> RectangleShape
+        CyberState.active -> CyberOctagon
+        else -> FoundationCircleShape
+    }
 
 /** A circle that stays round in every style, for the few Metro elements that are round by design. */
 val TrueCircleShape: Shape = FoundationCircleShape
@@ -232,84 +261,56 @@ val MetroLabelStyle = TextStyle(
 
 // ---------------------------------------------------------- material scheme
 
-/** Material 3 scheme for stock components inside the Metro style. */
+/**
+ * Material 3 scheme for stock components inside the Metro style.
+ *
+ * The twenty Metro accents stay bright as fills (palette + containers), but
+ * Material's dual-use tokens take the AA foreground variant: Lime/Yellow/
+ * Amber as text on white managed only ~1.7-2.1:1, Crimson on black 2.56:1.
+ * `inversePrimary` is likewise adjusted against the inverse surface it sits
+ * on, instead of reusing the raw accent.
+ */
 internal fun metroColorScheme(p: SeriePalette): ColorScheme {
-    val onDanger = Color.White
-    return if (p.isLight) {
-        lightColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = p.accent,
-            onPrimaryContainer = p.onAccent,
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = Color.White,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.bg,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = p.muted,
-            outlineVariant = p.chip,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger,
-            onErrorContainer = onDanger,
-            inverseSurface = Color.Black,
-            inverseOnSurface = Color.White,
-            inversePrimary = p.accent,
-            scrim = Color.Black,
-            surfaceBright = p.bg,
-            surfaceDim = p.surface,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    } else {
-        darkColorScheme(
-            primary = p.accent,
-            onPrimary = p.onAccent,
-            primaryContainer = p.accent,
-            onPrimaryContainer = p.onAccent,
-            secondary = p.accent,
-            onSecondary = p.onAccent,
-            secondaryContainer = p.chip,
-            onSecondaryContainer = p.text,
-            tertiary = p.info,
-            onTertiary = Color.White,
-            background = p.bg,
-            onBackground = p.text,
-            surface = p.bg,
-            onSurface = p.text,
-            surfaceVariant = p.chip,
-            onSurfaceVariant = p.muted,
-            surfaceTint = Color.Transparent,
-            outline = p.muted,
-            outlineVariant = p.chip,
-            error = p.danger,
-            onError = onDanger,
-            errorContainer = p.danger,
-            onErrorContainer = onDanger,
-            inverseSurface = Color.White,
-            inverseOnSurface = Color.Black,
-            inversePrimary = p.accent,
-            scrim = Color.Black,
-            surfaceBright = p.elevated,
-            surfaceDim = p.bg,
-            surfaceContainerLowest = p.bg,
-            surfaceContainerLow = p.surface,
-            surfaceContainer = p.card,
-            surfaceContainerHigh = p.elevated,
-            surfaceContainerHighest = p.chip
-        )
-    }
+    val inverseSurface = if (p.isLight) Color.Black else Color.White
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.accentForeground,
+        onPrimary = contrastOn(p.accentForeground),
+        primaryContainer = p.accent,
+        onPrimaryContainer = p.onAccent,
+        secondary = p.accentForeground,
+        onSecondary = contrastOn(p.accentForeground),
+        secondaryContainer = p.chip,
+        onSecondaryContainer = p.text,
+        tertiary = p.infoForeground,
+        onTertiary = contrastOn(p.infoForeground),
+        tertiaryContainer = p.info,
+        onTertiaryContainer = contrastOn(p.info),
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.bg,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = Color.Transparent,
+        outline = p.muted,
+        outlineVariant = p.chip,
+        error = p.dangerForeground,
+        onError = contrastOn(p.dangerForeground),
+        errorContainer = p.danger,
+        onErrorContainer = contrastOn(p.danger),
+        inverseSurface = inverseSurface,
+        inverseOnSurface = contrastOn(inverseSurface),
+        inversePrimary = accessibleForeground(p.accent, listOf(inverseSurface)),
+        scrim = Color.Black,
+        surfaceBright = p.bg,
+        surfaceDim = p.surface,
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 // -------------------------------------------------------------------- motion
@@ -339,8 +340,8 @@ internal fun Modifier.metroTilt(interactionSource: MutableInteractionSource): Mo
     }
 
     val amount by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && !LocalReduceMotion.current) 1f else 0f,
+        animationSpec = motionSpec(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
         label = "metroTilt"
     )
 
@@ -364,11 +365,21 @@ internal fun Modifier.metroTilt(interactionSource: MutableInteractionSource): Mo
  * Turnstile page transition: each page swings around its leading edge as it
  * enters or leaves, the signature Metro navigation motion.
  */
-fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier =
-    graphicsLayer {
-        // 0 for the settled page, -1/+1 for the neighbours.
+@Composable
+fun Modifier.metroTurnstile(
+    pagerState: PagerState,
+    page: Int,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr
+): Modifier {
+    // Reduce Motion (#183): pages sit flat, no turnstile swing.
+    if (LocalReduceMotion.current) return this
+    return graphicsLayer {
+        // 0 for the settled page, -1/+1 for the neighbours. In RTL the
+        // pager lays pages right-to-left, so the hinge edge and swing
+        // direction mirror: negate the offset before deriving both.
         val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-        val clamped = offset.coerceIn(-1f, 1f)
+        val directed = if (layoutDirection == LayoutDirection.Rtl) -offset else offset
+        val clamped = directed.coerceIn(-1f, 1f)
         transformOrigin = TransformOrigin(if (clamped > 0f) 1f else 0f, 0.5f)
         // Keep the turnstile subtle: heavy rotation + alpha on full-screen
         // layers competes with pager scrolling and drops frames.
@@ -376,3 +387,4 @@ fun Modifier.metroTurnstile(pagerState: PagerState, page: Int): Modifier =
         alpha = 1f - abs(clamped) * 0.2f
         cameraDistance = 16f * density
     }
+}

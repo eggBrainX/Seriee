@@ -23,6 +23,60 @@ enum class WatchStatus(@StringRes val labelRes: Int) {
  * Appearance and [AppThemeStyle] are independent axes: every style ships both
  * a light and a dark variant.
  */
+/** Which tab the app opens on. [page] is the pager index, -1 for LastUsed. */
+enum class StartTab(@StringRes val labelRes: Int, val page: Int) {
+    LastUsed(R.string.start_tab_last_used, -1),
+    Progress(R.string.nav_progress, 0),
+    Library(R.string.nav_library, 1),
+    Insights(R.string.nav_insights, 2),
+    Calendar(R.string.nav_calendar, 3),
+    Discover(R.string.nav_discover, 4);
+
+    companion object {
+        fun fromName(name: String?): StartTab =
+            entries.firstOrNull { it.name == name } ?: LastUsed
+    }
+}
+
+/** Which add (+) button the bottom bar shows; chosen in Look & Feel. */
+enum class FabStyle(@StringRes val labelRes: Int) {
+    Cat(R.string.fab_style_cat),
+    Classic(R.string.fab_style_classic),
+    Clapper(R.string.fab_style_clapper),
+    Spin(R.string.fab_style_spin),
+    Neon(R.string.fab_style_neon),
+    Coin(R.string.fab_style_coin);
+
+    companion object {
+        fun fromName(name: String?): FabStyle =
+            entries.firstOrNull { it.name == name } ?: Cat
+    }
+}
+
+/** How long the app may stay backgrounded before the biometric lock re-engages. */
+enum class AppLockTimeout(@StringRes val labelRes: Int, val millis: Long) {
+    Immediately(R.string.app_lock_timeout_immediately, 0L),
+    ThirtySeconds(R.string.app_lock_timeout_30s, 30_000L),
+    OneMinute(R.string.app_lock_timeout_1m, 60_000L),
+    FiveMinutes(R.string.app_lock_timeout_5m, 300_000L);
+
+    companion object {
+        fun fromName(name: String?): AppLockTimeout =
+            entries.firstOrNull { it.name == name } ?: ThirtySeconds
+    }
+}
+
+/** Cadence of the automatic backup, checked once per app start. */
+enum class AutoBackupInterval(@StringRes val labelRes: Int, val millis: Long) {
+    Daily(R.string.auto_backup_daily, 24L * 60 * 60 * 1000),
+    Weekly(R.string.auto_backup_weekly, 7L * 24 * 60 * 60 * 1000);
+
+    companion object {
+        fun fromName(name: String?): AutoBackupInterval =
+            entries.firstOrNull { it.name == name } ?: Daily
+    }
+}
+
 enum class AppThemeMode(@StringRes val labelRes: Int) {
     System(R.string.theme_mode_system),
     Light(R.string.theme_mode_light),
@@ -46,6 +100,7 @@ enum class AppThemeStyle(
     MaterialYou(R.string.theme_style_material_you, R.string.theme_style_material_you_desc),
     NeoBrutalism(R.string.theme_style_neo_brutalism, R.string.theme_style_neo_brutalism_desc),
     Metro(R.string.theme_style_metro, R.string.theme_style_metro_desc),
+    Cyber(R.string.theme_style_cyber, R.string.theme_style_cyber_desc),
     // Keep Custom last: the theme chooser follows enum order and places the
     // transparency toggles directly after the style list.
     Custom(R.string.theme_style_custom, R.string.theme_style_custom_desc);
@@ -90,12 +145,66 @@ data class EpisodeFile(
     val displayName: String
 )
 
+/**
+ * Returns [raw] when it is a `content://` URI that is safe to hand to an
+ * external video player, or null otherwise. Picked episode files always
+ * arrive as SAF `content://` URIs, so any other scheme (`file://`,
+ * `https://`, `intent:`, …) can only come from imported data and must never
+ * reach an ACTION_VIEW intent. Seriee's own FileProvider authority is also
+ * rejected: a crafted backup must not be able to aim the player (and its
+ * read grant) at app-private shared files such as debug logs or exports.
+ * Pure string parsing so it is unit-testable without android.net.Uri.
+ */
+internal fun sanitizeVideoUriString(raw: String): String? {
+    val trimmed = raw.trim()
+    val schemeEnd = trimmed.indexOf("://")
+    if (schemeEnd <= 0) return null
+    if (!trimmed.substring(0, schemeEnd).equals("content", ignoreCase = true)) return null
+    val authority = trimmed.substring(schemeEnd + 3)
+        .substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringAfterLast('@').substringBefore(':')
+        .lowercase()
+    if (authority.isEmpty()) return null
+    if (authority == "com.seriee.app.fileprovider" ||
+        (authority.startsWith("com.seriee.app.") && authority.endsWith(".fileprovider"))
+    ) return null
+    return trimmed
+}
+
 data class Season(
     val number: Int,
     val currentEp: Int = 0,
     val totalEp: Int = 1,
     val episodes: List<EpisodeFile> = emptyList()
 )
+
+/**
+ * Canonical season list used at decode/import boundaries (issues #156, #193):
+ * seasons are sorted by number and duplicates are merged instead of being
+ * left for progress code to interpret by list position. Merging keeps the
+ * furthest progress and largest total, and unions episode files. Season and
+ * episode numbers are coerced to the positive range the rest of the app
+ * assumes; negative progress/totals are clamped to zero. A zero total is
+ * preserved: in-memory it marks a season with nothing to advance into, and
+ * the JSON decoder applies its own at-least-one repair before this runs.
+ */
+internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
+    seasons
+        .groupBy { it.number.coerceAtLeast(1) }
+        .entries
+        .sortedBy { it.key }
+        .map { (number, duplicates) ->
+            Season(
+                number = number,
+                currentEp = duplicates.maxOf { it.currentEp }.coerceAtLeast(0),
+                totalEp = duplicates.maxOf { it.totalEp }.coerceAtLeast(0),
+                episodes = duplicates
+                    .flatMap { it.episodes }
+                    .map { it.copy(number = it.number.coerceAtLeast(1)) }
+                    .distinct()
+                    .sortedWith(compareBy<EpisodeFile> { it.number }.thenBy { it.uri }.thenBy { it.displayName })
+            )
+        }
 
 data class MediaItem(
     val id: String,
@@ -119,6 +228,16 @@ data class MediaItem(
     val description: String = "",
     val source: String = "",
     val sourceId: String = "",
+    /**
+     * Whether the [source]/[sourceId] linkage was established in-app (metadata
+     * fetch, AniList/MAL list import) rather than arriving inside a backup
+     * file. Untrusted linkage must never drive outbound writes (AniList
+     * progress push): a crafted backup could otherwise point the push at
+     * arbitrary media IDs on the user's account. Re-importing the list from
+     * the source re-confirms the linkage and restores trust. Defaults to
+     * true so libraries stored before this field existed keep syncing.
+     */
+    val sourceTrusted: Boolean = true,
     /**
      * Alternate names from the metadata source (romaji / native / synonyms).
      * Never shown in the UI; used to recognise episode files whose name carries
@@ -179,7 +298,7 @@ data class MediaItem(
         get() = if (type == MediaType.Movie) 1 else effectiveSeasons.sumOf { it.totalEp.coerceAtLeast(1) }
 
     val watchedEpisodes: Int
-        get() = if (type == MediaType.Movie) (if (currentEp > 0) 1 else 0) else effectiveSeasons.sumOf { it.currentEp.coerceIn(0, it.totalEp) }
+        get() = if (type == MediaType.Movie) (if (currentEp > 0) 1 else 0) else effectiveSeasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
 
     val percent: Int
         get() = if (totalEpisodes <= 0) 0 else Math.round(watchedEpisodes * 100f / totalEpisodes)

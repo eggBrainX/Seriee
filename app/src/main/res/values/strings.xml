@@ -20,10 +20,12 @@
     <string name="discover_already_added">Added</string>
     <string name="discover_load_failed">Failed to load from AniList. Check your internet connection.</string>
     <string name="discover_retry">Try Again</string>
+    <string name="discover_empty_title">Nothing to discover yet</string>
+    <string name="discover_empty_hint">The feed returned no titles. Pull down to refresh and try again.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>
-    <string name="theme">Theme</string>
+    <string name="theme">Look &amp; Feel</string>
     <string name="language">Language</string>
     <string name="more_options">More options</string>
 
@@ -47,6 +49,7 @@
     <string name="active_progress_subtitle">Track episode progress and release schedules for series &amp; movies</string>
     <string name="search_progress_placeholder">Search series or movies...</string>
     <string name="clear_search">Clear search</string>
+    <string name="progress_search_button">Search</string>
     <string name="filter_status_label">Status</string>
     <string name="filter_all">All</string>
     <string name="filter_watching">Watching</string>
@@ -72,6 +75,7 @@
 
     <!-- Library -->
     <string name="search_library_placeholder">Search series or movies...</string>
+    <string name="library_show_filters">Show filters</string>
     <string name="clear">Clear</string>
     <string name="grid">Grid</string>
     <string name="list">List</string>
@@ -168,6 +172,8 @@
     <string name="notification_channel_name">Series &amp; Movie Reminders</string>
     <string name="notification_channel_desc">Notifications when a series or movie starts airing</string>
     <string name="reminder_title_prefix">🔔 Reminder: %1$s</string>
+    <string name="reminder_locked_title">🔔 Seriee reminder</string>
+    <string name="reminder_locked_body">Open Seriee to see what\'s airing.</string>
     <string name="airing_today_title">🔔 %1$s Airing Today!</string>
     <string name="airing_today_body">%1$s "%2$s" is now airing. Open Seriee to start watching!</string>
     <string name="airing_episode_today_title">🔔 Ep %1$d airs today!</string>
@@ -214,12 +220,17 @@
     <string name="backup_success">✅ Successfully backed up %1$d items to JSON!</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_success">✅ Successfully restored %1$d items from backup!</string>
+    <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
     <string name="backup_to_json_desc">Save your full list of series, episodes, poster covers, and release schedules to a JSON file on your device storage.</string>
     <string name="backup_full_desc">Or back up everything — the same data plus images (custom posters and your theme background) — in a single ZIP file.</string>
     <string name="backup_all_button">Back up everything (.zip)</string>
     <string name="backup_success_zip">✅ Successfully backed up %1$d items to ZIP!</string>
+    <string name="backup_export_file_too_large">%1$s is too large for a backup Seriee could restore. Remove or shrink it, then try again.</string>
+    <string name="backup_export_total_too_large">This backup would exceed the 200 MB restore limit. Remove some custom posters or theme images, then try again.</string>
+    <string name="backup_export_too_many_files">Too many poster/theme files for one backup (limit %1$d). Remove some, then try again.</string>
+    <string name="backup_export_unsafe_name">The file name %1$s cannot be stored in a backup Seriee could restore. Rename or remove it, then try again.</string>
     <string name="check_for_updates">Check for updates</string>
     <string name="update_available_title">Update available — v%1$s</string>
     <string name="update_notes_empty">No release notes.</string>
@@ -248,6 +259,7 @@
     <string name="omdb_api_key_cleared">OMDb key cleared</string>
     <string name="api_keys">API Keys</string>
     <string name="api_keys_desc">Optional keys unlock official streaming links and IMDb-powered metadata.</string>
+    <string name="api_keys_plaintext_warning">Encrypted storage is unavailable on this device, so keys are stored unencrypted in private app storage. They are still excluded from backups.</string>
     <string name="api_key_placeholder">API key</string>
     <string name="api_key_show">Show key</string>
     <string name="api_key_hide">Hide key</string>
@@ -393,6 +405,7 @@
     <string name="weekly_goal_value">%1$d / week</string>
     <string name="weekly_goal_decrease">Decrease goal</string>
     <string name="weekly_goal_increase">Increase goal</string>
+    <string name="weekly_goal_progress">%1$d of %2$d watched this week</string>
 
     <string name="widget_onthisday_description">A watch anniversary from your history</string>
     <string name="widget_onthisday_empty">No watch memories yet</string>
@@ -413,6 +426,24 @@
     <string name="backup_reminder_title">Back up your updated library</string>
     <string name="backup_reminder_desc">You recently added or imported titles. Save a JSON backup to keep them safe.</string>
     <string name="backup_now">Back up now</string>
+
+    <!-- Library recovery (damaged stored data) -->
+    <string name="library_issue_title">Library data problem</string>
+    <string name="library_issue_desc_unrecoverable_no_copy">Your saved library couldn\'t be read, and no readable copy could be preserved.</string>
+    <string name="library_issue_desc_unrecoverable">Your saved library couldn\'t be read. The original data is kept aside — restore or export it so it isn\'t lost.</string>
+    <string name="library_issue_desc_partial">%1$d saved entries couldn\'t be read and were skipped. The original data is kept aside for recovery.</string>
+    <string name="library_issue_desc_kept">A copy of damaged library data is kept aside. Restore it, export it, or discard it.</string>
+    <string name="library_issue_action">Recover</string>
+    <string name="library_recovery_title">Recover library data</string>
+    <string name="library_recovery_restore">Restore saved data</string>
+    <string name="library_recovery_restored">%1$d entries restored</string>
+    <string name="library_recovery_restore_failed">Nothing could be recovered from the saved copy</string>
+    <string name="library_recovery_export">Export raw copy</string>
+    <string name="library_recovery_exported">Raw copy exported</string>
+    <string name="library_recovery_export_failed">Couldn\'t export the raw copy</string>
+    <string name="library_recovery_discard">Discard copy</string>
+    <string name="library_recovery_discard_confirm_title">Discard the saved copy?</string>
+    <string name="library_recovery_discard_confirm_desc">This permanently deletes the kept-aside copy of your damaged library data. This can\'t be undone.</string>
 
     <!-- Crash handling / debug overlay -->
     <string name="crash_dialog_title">Something went wrong</string>
@@ -505,6 +536,10 @@
     <string name="changelog_52">Automatic daily backups to a folder you choose, so your library stays safe without thinking about it</string>
     <string name="changelog_53">Shareable stats cards and per-title share cards that borrow their colours from the poster</string>
     <string name="changelog_54">Smoother navigation and motion throughout, and the add/edit form now asks before discarding your changes</string>
+    <string name="changelog_55">Export your collection as a CSV spreadsheet — one row per title with type, status, progress, rating, tags and release year</string>
+    <string name="changelog_56">Weekly-goal steppers turn to glass under the Liquid style</string>
+    <string name="changelog_57">Rate individual episodes and whole seasons, and read or write episode notes, right from the detail view</string>
+    <string name="changelog_58">Browse your full watch history from Insights, grouped by day</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -524,6 +559,10 @@
         <item>@string/changelog_52</item>
         <item>@string/changelog_53</item>
         <item>@string/changelog_54</item>
+        <item>@string/changelog_55</item>
+        <item>@string/changelog_56</item>
+        <item>@string/changelog_57</item>
+        <item>@string/changelog_58</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -531,6 +570,7 @@
     <string name="error_open_output">Could not open output stream</string>
     <string name="error_read_backup">Could not read backup file</string>
     <string name="error_empty_backup">Backup file is empty or format is not supported</string>
+    <string name="error_backup_too_large">Backup has too many entries to restore safely</string>
     <string name="error_import_in_progress">Another restore is still running</string>
     <string name="restore_in_progress">Restoring backup…</string>
 
@@ -609,6 +649,36 @@
     <string name="theme_reduce_transparency_desc">Solid surfaces instead of glass</string>
     <string name="theme_battery_amoled">AMOLED in battery saver</string>
     <string name="theme_battery_amoled_desc">Use pure black while battery saver is on</string>
+    <string name="settings_hide_status_bar">Hide status bar</string>
+    <string name="settings_hide_status_bar_desc">Immersive mode — swipe from the top edge to peek at it</string>
+    <string name="settings_hide_nav_bar">Hide navigation bar</string>
+    <string name="settings_hide_nav_bar_desc">Full immersive — swipe from the bottom edge to peek at it</string>
+    <string name="settings_keep_screen_on">Keep screen on</string>
+    <string name="settings_keep_screen_on_desc">Don\'t let the screen sleep while Seriee is open</string>
+    <string name="settings_ui_size">Display size</string>
+    <string name="settings_ui_size_desc">Scale the whole interface — icons, buttons, cards and text</string>
+    <string name="settings_ui_size_preview">Preview</string>
+    <string name="settings_fab_style">Add button</string>
+    <string name="fab_style_cat">Cat</string>
+    <string name="fab_style_classic">Classic</string>
+    <string name="fab_style_clapper">Clapperboard</string>
+    <string name="fab_style_spin">Spinning plus</string>
+    <string name="fab_style_neon">Neon</string>
+    <string name="fab_style_coin">Coin</string>
+    <string name="fab_style_content_desc">%1$s add button</string>
+    <string name="dropdown_expanded">Expanded</string>
+    <string name="dropdown_collapsed">Collapsed</string>
+    <string name="start_tab_title">Start tab</string>
+    <string name="start_tab_last_used">Last used</string>
+    <string name="settings_haptics">Haptic feedback</string>
+    <string name="settings_haptics_desc">Light vibration on taps and tab changes</string>
+    <string name="settings_reduce_motion">Reduce motion</string>
+    <string name="settings_reduce_motion_desc">Tab jumps and the splash wordmark appear without spring animations</string>
+    <string name="app_lock_timeout_title">Re-lock after</string>
+    <string name="app_lock_timeout_immediately">Immediately</string>
+    <string name="app_lock_timeout_30s">30 seconds</string>
+    <string name="app_lock_timeout_1m">1 minute</string>
+    <string name="app_lock_timeout_5m">5 minutes</string>
     <string name="theme_preview">Preview</string>
     <string name="theme_preview_card_title">Continue watching</string>
     <string name="theme_preview_chip">Watching</string>
@@ -629,9 +699,10 @@
     <string name="insights_share_button">Share stats</string>
     <string name="insights_share_card_title">My Watch Stats</string>
     <string name="insights_share_library_titles">Titles in library</string>
-    <string name="insights_share_episodes_watched">Episodes watched</string>
-    <string name="insights_share_movies_watched">Movies completed</string>
-    <string name="insights_share_estimated_time">Estimated time</string>
+    <string name="insights_share_series_episodes">Series episodes watched</string>
+    <string name="insights_share_series_time">Series estimated time</string>
+    <string name="insights_share_movies_watched">Movies watched</string>
+    <string name="insights_share_movie_time">Movie estimated time</string>
     <string name="insights_share_hours_value">%1$d h</string>
     <string name="insights_share_completed_titles">Titles completed</string>
     <string name="insights_share_completion_rate">Completion rate</string>
@@ -639,6 +710,7 @@
     <string name="insights_share_rating_value">%1$.1f / 5</string>
     <string name="insights_share_intent_text">My watch stats from Seriee</string>
     <string name="insights_stat_episodes">Episodes watched</string>
+    <string name="insights_stat_movies_watched">Movies watched</string>
     <string name="insights_stat_hours">Estimated hours</string>
     <string name="insights_stat_completion">Completed</string>
     <string name="insights_stat_series">Series</string>
@@ -653,7 +725,10 @@
     <string name="insights_activity_note">Activity starts with this version.</string>
     <string name="insights_recent_title">Recent activity</string>
     <string name="insights_recent_empty">Your watch history starts with the next episode</string>
-    <string name="insights_watch_time_note">Watch time is estimated at 24 minutes per episode.</string>
+    <string name="insights_history_title">Watch history</string>
+    <string name="insights_history_see_all">See all</string>
+    <string name="insights_history_today">Today</string>
+    <string name="insights_watch_time_note">Series time is estimated at 24 minutes per episode when unknown. Movie time uses runtime when known, otherwise 90 minutes.</string>
     <string name="insights_clear_history">Clear history</string>
     <string name="insights_clear_history_title">Clear watch history?</string>
     <string name="insights_clear_history_message">This removes every recorded watch event. Your library, progress, and streak stay untouched.</string>
@@ -663,9 +738,13 @@
     <string name="insights_status_row">%1$s: %2$d titles, %3$d%%</string>
     <string name="insights_rating_row">%1$d stars: %2$d titles</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
-    <plurals name="insights_a11y_hero">
+    <plurals name="insights_a11y_hero_series">
         <item quantity="one">%1$d episode watched across %2$d series</item>
         <item quantity="other">%1$d episodes watched across %2$d series</item>
+    </plurals>
+    <plurals name="insights_a11y_hero_movies">
+        <item quantity="one">%1$d movie watched</item>
+        <item quantity="other">%1$d movies watched</item>
     </plurals>
     <plurals name="insights_completed_titles">
         <item quantity="one">%1$d of %2$d title</item>
@@ -678,6 +757,10 @@
     <plurals name="insights_recent_count">
         <item quantity="one">%1$d recent event</item>
         <item quantity="other">%1$d recent events</item>
+    </plurals>
+    <plurals name="insights_history_count">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
     </plurals>
     <plurals name="insights_title_count">
         <item quantity="one">%1$d title</item>
@@ -836,10 +919,27 @@
     <string name="share_pdf_button">Share PDF</string>
     <string name="pdf_export_success">PDF saved: %1$d titles</string>
     <string name="pdf_export_failed">PDF export failed: %1$s</string>
+    <string name="export_csv_desc">Save the whole collection as a CSV spreadsheet (title, type, status, progress, rating, tags, year) — handy for other trackers.</string>
+    <string name="export_csv_button">Export CSV</string>
+    <string name="share_csv_button">Share CSV</string>
+    <string name="csv_export_success">CSV saved: %1$d titles</string>
+    <string name="csv_export_failed">CSV export failed: %1$s</string>
 
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Flat tiles, square corners, light type, one accent</string>
+    <!-- Cyber theme -->
+    <string name="theme_style_cyber">Cyber</string>
+    <string name="theme_style_cyber_desc">Neon terminal: void black, glowing edges, mono type, CRT scanlines</string>
+    <string name="theme_cyber_accent">Neon</string>
+    <string name="cyber_accent_cyan">Cyan</string>
+    <string name="cyber_accent_matrix">Matrix</string>
+    <string name="cyber_accent_magenta">Magenta</string>
+    <string name="cyber_accent_violet">Violet</string>
+    <string name="cyber_accent_amber">Amber</string>
+    <string name="cyber_accent_crimson">Crimson</string>
+    <string name="cyber_accent_lime">Lime</string>
+    <string name="cyber_accent_azure">Azure</string>
     <string name="theme_metro_accent">Accent</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Green</string>
@@ -875,16 +975,26 @@
     <string name="detail_create_list">+ Create List</string>
     <string name="detail_note_dialog_title">Note S%1$dE%2$d</string>
     <string name="detail_note_label">Episode note</string>
+    <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
+    <string name="detail_episode_your_rating">Your rating</string>
+    <string name="detail_episode_edit_action">Rate or add a note</string>
+    <string name="detail_episode_desc">Episode %1$d</string>
+    <string name="detail_episode_rated_desc">rated %1$d of 5</string>
+    <string name="detail_episode_noted_desc">has a note</string>
     <string name="detail_new_list_title">New List</string>
     <string name="detail_list_name_label">List name</string>
     <string name="detail_create">Create</string>
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
-    <string name="auto_backup_title">Daily automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once a day).</string>
+    <string name="auto_backup_title">Automatic backup</string>
+    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval).</string>
+    <string name="auto_backup_interval_title">Backup interval</string>
+    <string name="auto_backup_daily">Daily</string>
+    <string name="auto_backup_weekly">Weekly</string>
     <string name="auto_backup_folder_set">Folder: selected</string>
     <string name="auto_backup_folder_unset">Folder: not selected</string>
     <string name="auto_backup_pick_folder">Choose backup folder</string>
+    <string name="auto_backup_failing">Automatic backup keeps failing. The folder permission may have been revoked — choose the folder again.</string>
 
     <string name="calendar_title">Airing Calendar</string>
     <string name="calendar_empty">No airing schedule yet. Titles that are currently airing or Coming Soon will appear here.</string>
@@ -925,6 +1035,7 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">My Seriee collection</string>
+    <string name="csv_share_text">My Seriee collection (CSV)</string>
     <string name="app_lock_title">Biometric lock</string>
     <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>
     <string name="app_lock_unavailable">No fingerprint, face unlock, or device PIN is set up on this device</string>
@@ -932,7 +1043,13 @@
     <string name="app_lock_disable_subtitle">Confirm it\'s you before disabling app lock</string>
     <string name="app_lock_verification_failed">Could not verify identity</string>
     <string name="locked_message">Your watchlist is private. Unlock to continue.</string>
+    <string name="app_lock_temporarily_unavailable">Biometric unlock is temporarily unavailable. Try again in a moment.</string>
     <string name="unlock">Unlock</string>
     <string name="biometric_prompt_title">Unlock Seriee</string>
     <string name="biometric_prompt_subtitle">Verify it\'s you to continue</string>
+
+    <!-- Experimental features -->
+    <string name="experimental_features">Experimental features</string>
+    <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
+    <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
 </resources>

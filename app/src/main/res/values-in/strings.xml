@@ -16,10 +16,12 @@
     <string name="discover_already_added">Sudah Ada</string>
     <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
     <string name="discover_retry">Coba Lagi</string>
+    <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
+    <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>
-    <string name="theme">Tema</string>
+    <string name="theme">Look &amp; Feel</string>
     <string name="language">Bahasa</string>
     <string name="more_options">Opsi lainnya</string>
 
@@ -43,6 +45,7 @@
     <string name="active_progress_subtitle">Lacak perkembangan episode dan jadwal tayang serial &amp; film</string>
     <string name="search_progress_placeholder">Cari progres serial atau film...</string>
     <string name="clear_search">Hapus pencarian</string>
+    <string name="progress_search_button">Cari</string>
     <string name="filter_status_label">Status</string>
     <string name="filter_all">Semua</string>
     <string name="filter_watching">Sedang Ditonton</string>
@@ -68,6 +71,7 @@
 
     <!-- Library -->
     <string name="search_library_placeholder">Cari serial atau film...</string>
+    <string name="library_show_filters">Tampilkan filter</string>
     <string name="clear">Hapus</string>
     <string name="grid">Grid</string>
     <string name="list">Daftar</string>
@@ -164,6 +168,8 @@
     <string name="notification_channel_name">Pengingat Serial &amp; Film</string>
     <string name="notification_channel_desc">Notifikasi saat serial atau film baru mulai tayang</string>
     <string name="reminder_title_prefix">🔔 Pengingat: %1$s</string>
+    <string name="reminder_locked_title">🔔 Pengingat Seriee</string>
+    <string name="reminder_locked_body">Buka Seriee untuk melihat yang tayang.</string>
     <string name="airing_today_title">🔔 %1$s Tayang Hari Ini!</string>
     <string name="airing_today_body">%1$s "%2$s" sudah mulai tayang. Buka Seriee untuk mulai menonton!</string>
     <string name="default_series_title">Serial Tayang</string>
@@ -208,12 +214,17 @@
     <string name="backup_success">✅ Berhasil mencadangkan %1$d item ke file JSON!</string>
     <string name="backup_failed">Gagal mencadangkan: %1$s</string>
     <string name="restore_success">✅ Berhasil memulihkan %1$d item dari file cadangan!</string>
+    <string name="restore_success_with_skipped">✅ Berhasil memulihkan %1$d item dari file cadangan! %2$d entri rusak atau duplikat dilewati.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
     <string name="backup_to_json_desc">Simpan seluruh daftar series, episode, poster cover, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda.</string>
     <string name="backup_full_desc">Atau cadangkan semuanya — data yang sama plus gambar (poster kustom dan latar tema Anda) — dalam satu file ZIP.</string>
     <string name="backup_all_button">Cadangkan Semua (.zip)</string>
     <string name="backup_success_zip">✅ Berhasil mencadangkan %1$d item ke file ZIP!</string>
+    <string name="backup_export_file_too_large">%1$s terlalu besar untuk cadangan yang bisa dipulihkan Seriee. Hapus atau kecilkan file itu, lalu coba lagi.</string>
+    <string name="backup_export_total_too_large">Cadangan ini akan melebihi batas pemulihan 200 MB. Hapus sebagian poster kustom atau gambar tema, lalu coba lagi.</string>
+    <string name="backup_export_too_many_files">Terlalu banyak file poster/tema untuk satu cadangan (batas %1$d). Hapus sebagian, lalu coba lagi.</string>
+    <string name="backup_export_unsafe_name">Nama file %1$s tidak bisa disimpan dalam cadangan yang bisa dipulihkan Seriee. Ganti nama atau hapus file itu, lalu coba lagi.</string>
     <string name="check_for_updates">Periksa Pembaruan</string>
     <string name="update_available_title">Pembaruan tersedia — v%1$s</string>
     <string name="update_notes_empty">Tidak ada catatan rilis.</string>
@@ -246,6 +257,7 @@
     <string name="omdb_api_key_cleared">Kunci OMDb dihapus</string>
     <string name="api_keys">Kunci API</string>
     <string name="api_keys_desc">Kunci opsional membuka tautan streaming resmi dan metadata berbasis IMDb.</string>
+    <string name="api_keys_plaintext_warning">Penyimpanan terenkripsi tidak tersedia di perangkat ini, jadi kunci disimpan tanpa enkripsi di penyimpanan privat aplikasi. Kunci tetap dikecualikan dari backup.</string>
     <string name="api_key_placeholder">Kunci API</string>
     <string name="api_key_show">Tampilkan kunci</string>
     <string name="api_key_hide">Sembunyikan kunci</string>
@@ -392,6 +404,7 @@
     <string name="weekly_goal_value">%1$d / minggu</string>
     <string name="weekly_goal_decrease">Kurangi target</string>
     <string name="weekly_goal_increase">Tambah target</string>
+    <string name="weekly_goal_progress">%1$d dari %2$d sudah ditonton minggu ini</string>
 
     <string name="widget_onthisday_description">Kenangan tontonan dari riwayatmu</string>
     <string name="widget_onthisday_empty">Belum ada kenangan tontonan</string>
@@ -412,6 +425,24 @@
     <string name="backup_reminder_title">Cadangkan pustaka terbaru Anda</string>
     <string name="backup_reminder_desc">Anda baru saja menambah atau mengimpor judul. Simpan file JSON agar data tetap aman.</string>
     <string name="backup_now">Cadangkan sekarang</string>
+
+    <!-- Pemulihan pustaka (data tersimpan yang rusak) -->
+    <string name="library_issue_title">Masalah data pustaka</string>
+    <string name="library_issue_desc_unrecoverable_no_copy">Pustaka tersimpan Anda tidak dapat dibaca, dan tidak ada salinan yang dapat disimpan.</string>
+    <string name="library_issue_desc_unrecoverable">Pustaka tersimpan Anda tidak dapat dibaca. Data asli disimpan terpisah — pulihkan atau ekspor agar tidak hilang.</string>
+    <string name="library_issue_desc_partial">%1$d entri tersimpan tidak dapat dibaca dan dilewati. Data asli disimpan terpisah untuk pemulihan.</string>
+    <string name="library_issue_desc_kept">Salinan data pustaka yang rusak disimpan terpisah. Pulihkan, ekspor, atau buang salinan tersebut.</string>
+    <string name="library_issue_action">Pulihkan</string>
+    <string name="library_recovery_title">Pulihkan data pustaka</string>
+    <string name="library_recovery_restore">Pulihkan data tersimpan</string>
+    <string name="library_recovery_restored">%1$d entri dipulihkan</string>
+    <string name="library_recovery_restore_failed">Tidak ada yang dapat dipulihkan dari salinan tersimpan</string>
+    <string name="library_recovery_export">Ekspor salinan mentah</string>
+    <string name="library_recovery_exported">Salinan mentah diekspor</string>
+    <string name="library_recovery_export_failed">Tidak dapat mengekspor salinan mentah</string>
+    <string name="library_recovery_discard">Buang salinan</string>
+    <string name="library_recovery_discard_confirm_title">Buang salinan tersimpan?</string>
+    <string name="library_recovery_discard_confirm_desc">Ini akan menghapus secara permanen salinan data pustaka rusak yang disimpan terpisah. Tindakan ini tidak dapat dibatalkan.</string>
 
     <!-- Penanganan crash / overlay debug -->
     <string name="crash_dialog_title">Terjadi Kesalahan</string>
@@ -504,12 +535,17 @@
     <string name="changelog_52">Cadangan otomatis harian ke folder pilihan Anda, perpustakaan aman tanpa perlu diingat-ingat</string>
     <string name="changelog_53">Kartu statistik dan kartu per judul yang bisa dibagikan, dengan warna mengikuti posternya</string>
     <string name="changelog_54">Navigasi dan animasi lebih halus di seluruh aplikasi, dan formulir tambah/edit kini bertanya sebelum membuang perubahan Anda</string>
+    <string name="changelog_55">Ekspor koleksi Anda sebagai spreadsheet CSV — satu baris per judul dengan tipe, status, progres, rating, tag, dan tahun rilis</string>
+    <string name="changelog_56">Tombol pengatur target mingguan kini bergaya kaca pada tema Liquid</string>
+    <string name="changelog_57">Beri rating untuk tiap episode dan satu season penuh, serta baca atau tulis catatan episode, langsung dari tampilan detail</string>
+    <string name="changelog_58">Jelajahi riwayat tontonan lengkapmu dari Insights, dikelompokkan per hari</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
     <string name="error_open_output">Tidak bisa membuka output stream</string>
     <string name="error_read_backup">Tidak bisa membaca file backup</string>
     <string name="error_empty_backup">File cadangan kosong atau format tidak sesuai</string>
+    <string name="error_backup_too_large">File cadangan memiliki terlalu banyak entri untuk dipulihkan dengan aman</string>
     <string name="error_import_in_progress">Pemulihan lain masih berjalan</string>
     <string name="restore_in_progress">Memulihkan cadangan…</string>
 
@@ -588,6 +624,36 @@
     <string name="theme_reduce_transparency_desc">Permukaan solid, bukan kaca</string>
     <string name="theme_battery_amoled">AMOLED saat penghemat baterai</string>
     <string name="theme_battery_amoled_desc">Gunakan hitam pekat saat penghemat baterai aktif</string>
+    <string name="settings_hide_status_bar">Sembunyikan status bar</string>
+    <string name="settings_hide_status_bar_desc">Mode imersif — geser dari tepi atas untuk mengintipnya</string>
+    <string name="settings_hide_nav_bar">Sembunyikan navigation bar</string>
+    <string name="settings_hide_nav_bar_desc">Imersif penuh — geser dari tepi bawah untuk mengintipnya</string>
+    <string name="settings_keep_screen_on">Layar tetap menyala</string>
+    <string name="settings_keep_screen_on_desc">Layar tidak tidur selama Seriee dibuka</string>
+    <string name="settings_ui_size">Ukuran tampilan</string>
+    <string name="settings_ui_size_desc">Skalakan seluruh antarmuka — ikon, tombol, kartu, dan teks</string>
+    <string name="settings_ui_size_preview">Pratinjau</string>
+    <string name="settings_fab_style">Tombol +</string>
+    <string name="fab_style_cat">Kucing</string>
+    <string name="fab_style_classic">Klasik</string>
+    <string name="fab_style_clapper">Klaket</string>
+    <string name="fab_style_spin">Plus Putar</string>
+    <string name="fab_style_neon">Neon</string>
+    <string name="fab_style_coin">Koin</string>
+    <string name="fab_style_content_desc">Tombol tambah %1$s</string>
+    <string name="dropdown_expanded">Terbuka</string>
+    <string name="dropdown_collapsed">Tertutup</string>
+    <string name="start_tab_title">Tab awal</string>
+    <string name="start_tab_last_used">Terakhir dipakai</string>
+    <string name="settings_haptics">Getaran sentuh</string>
+    <string name="settings_haptics_desc">Getaran halus saat mengetuk dan berpindah tab</string>
+    <string name="settings_reduce_motion">Kurangi animasi</string>
+    <string name="settings_reduce_motion_desc">Lompatan tab dan wordmark splash tampil tanpa animasi pegas</string>
+    <string name="app_lock_timeout_title">Kunci lagi setelah</string>
+    <string name="app_lock_timeout_immediately">Langsung</string>
+    <string name="app_lock_timeout_30s">30 detik</string>
+    <string name="app_lock_timeout_1m">1 menit</string>
+    <string name="app_lock_timeout_5m">5 menit</string>
     <string name="theme_preview">Pratinjau</string>
     <string name="theme_preview_card_title">Lanjutkan menonton</string>
     <string name="theme_preview_chip">Sedang Ditonton</string>
@@ -608,9 +674,10 @@
     <string name="insights_share_button">Bagikan statistik</string>
     <string name="insights_share_card_title">Statistik Tontonan Saya</string>
     <string name="insights_share_library_titles">Judul di pustaka</string>
-    <string name="insights_share_episodes_watched">Episode ditonton</string>
-    <string name="insights_share_movies_watched">Film selesai</string>
-    <string name="insights_share_estimated_time">Perkiraan waktu</string>
+    <string name="insights_share_series_episodes">Episode series ditonton</string>
+    <string name="insights_share_series_time">Perkiraan waktu series</string>
+    <string name="insights_share_movies_watched">Film ditonton</string>
+    <string name="insights_share_movie_time">Perkiraan waktu film</string>
     <string name="insights_share_hours_value">%1$d jam</string>
     <string name="insights_share_completed_titles">Judul tamat</string>
     <string name="insights_share_completion_rate">Tingkat penyelesaian</string>
@@ -618,6 +685,7 @@
     <string name="insights_share_rating_value">%1$.1f / 5</string>
     <string name="insights_share_intent_text">Statistik tontonan saya dari Seriee</string>
     <string name="insights_stat_episodes">Episode ditonton</string>
+    <string name="insights_stat_movies_watched">Film ditonton</string>
     <string name="insights_stat_hours">Perkiraan jam</string>
     <string name="insights_stat_completion">Selesai</string>
     <string name="insights_stat_series">Serial</string>
@@ -632,7 +700,10 @@
     <string name="insights_activity_note">Aktivitas dimulai sejak versi ini.</string>
     <string name="insights_recent_title">Aktivitas terbaru</string>
     <string name="insights_recent_empty">Riwayat tontonan dimulai dari episode berikutnya</string>
-    <string name="insights_watch_time_note">Waktu menonton diperkirakan 24 menit per episode.</string>
+    <string name="insights_history_title">Riwayat tontonan</string>
+    <string name="insights_history_see_all">Lihat semua</string>
+    <string name="insights_history_today">Hari ini</string>
+    <string name="insights_watch_time_note">Waktu series diperkirakan 24 menit per episode jika durasi tidak diketahui. Waktu film memakai durasi jika diketahui, jika tidak 90 menit.</string>
     <string name="insights_clear_history">Hapus riwayat</string>
     <string name="insights_clear_history_title">Hapus riwayat tontonan?</string>
     <string name="insights_clear_history_message">Semua peristiwa menonton yang tercatat akan dihapus. Pustaka, progres, dan streak-mu tetap aman.</string>
@@ -642,8 +713,11 @@
     <string name="insights_status_row">%1$s: %2$d judul, %3$d%%</string>
     <string name="insights_rating_row">%1$d bintang: %2$d judul</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
-    <plurals name="insights_a11y_hero">
+    <plurals name="insights_a11y_hero_series">
         <item quantity="other">%1$d episode ditonton dari %2$d serial</item>
+    </plurals>
+    <plurals name="insights_a11y_hero_movies">
+        <item quantity="other">%1$d film ditonton</item>
     </plurals>
     <plurals name="insights_completed_titles">
         <item quantity="other">%1$d dari %2$d judul</item>
@@ -653,6 +727,9 @@
     </plurals>
     <plurals name="insights_recent_count">
         <item quantity="other">%1$d peristiwa terbaru</item>
+    </plurals>
+    <plurals name="insights_history_count">
+        <item quantity="other">%1$d peristiwa</item>
     </plurals>
     <plurals name="insights_title_count">
         <item quantity="other">%1$d judul</item>
@@ -810,10 +887,27 @@
     <string name="share_pdf_button">Bagikan PDF</string>
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
     <string name="pdf_export_failed">Ekspor PDF gagal: %1$s</string>
+    <string name="export_csv_desc">Simpan seluruh koleksi sebagai spreadsheet CSV (judul, tipe, status, progres, rating, tag, tahun) — praktis untuk pelacak lain.</string>
+    <string name="export_csv_button">Ekspor CSV</string>
+    <string name="share_csv_button">Bagikan CSV</string>
+    <string name="csv_export_success">CSV tersimpan: %1$d judul</string>
+    <string name="csv_export_failed">Ekspor CSV gagal: %1$s</string>
 
     <!-- Metro theme -->
     <string name="theme_style_metro">Metro</string>
     <string name="theme_style_metro_desc">Ubin datar, sudut persegi, huruf tipis, satu aksen</string>
+    <!-- Tema Cyber -->
+    <string name="theme_style_cyber">Cyber</string>
+    <string name="theme_style_cyber_desc">Terminal neon: hitam pekat, tepi menyala, huruf mono, garis pindai CRT</string>
+    <string name="theme_cyber_accent">Neon</string>
+    <string name="cyber_accent_cyan">Cyan</string>
+    <string name="cyber_accent_matrix">Matrix</string>
+    <string name="cyber_accent_magenta">Magenta</string>
+    <string name="cyber_accent_violet">Ungu</string>
+    <string name="cyber_accent_amber">Amber</string>
+    <string name="cyber_accent_crimson">Merah tua</string>
+    <string name="cyber_accent_lime">Lime</string>
+    <string name="cyber_accent_azure">Biru langit</string>
     <string name="theme_metro_accent">Aksen</string>
     <string name="metro_accent_lime">Lime</string>
     <string name="metro_accent_green">Hijau</string>
@@ -849,16 +943,26 @@
     <string name="detail_create_list">+ Buat Daftar</string>
     <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>
     <string name="detail_note_label">Catatan episode</string>
+    <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
+    <string name="detail_episode_your_rating">Rating kamu</string>
+    <string name="detail_episode_edit_action">Beri rating atau tambah catatan</string>
+    <string name="detail_episode_desc">Episode %1$d</string>
+    <string name="detail_episode_rated_desc">dinilai %1$d dari 5</string>
+    <string name="detail_episode_noted_desc">ada catatan</string>
     <string name="detail_new_list_title">Daftar Baru</string>
     <string name="detail_list_name_label">Nama daftar</string>
     <string name="detail_create">Buat</string>
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
-    <string name="auto_backup_title">Backup Otomatis Harian</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x sehari).</string>
+    <string name="auto_backup_title">Backup Otomatis</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan).</string>
+    <string name="auto_backup_interval_title">Interval backup</string>
+    <string name="auto_backup_daily">Harian</string>
+    <string name="auto_backup_weekly">Mingguan</string>
     <string name="auto_backup_folder_set">Folder: sudah dipilih</string>
     <string name="auto_backup_folder_unset">Folder: belum dipilih</string>
     <string name="auto_backup_pick_folder">Pilih Folder Backup</string>
+    <string name="auto_backup_failing">Backup otomatis terus gagal. Izin folder mungkin telah dicabut — pilih foldernya lagi.</string>
 
     <string name="calendar_title">Kalender Tayang</string>
     <string name="calendar_empty">Belum ada jadwal tayang. Judul yang sedang tayang (airing) atau Coming Soon akan muncul di sini.</string>
@@ -899,6 +1003,7 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">Koleksi Seriee saya</string>
+    <string name="csv_share_text">Koleksi Seriee saya (CSV)</string>
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>
     <string name="app_lock_unavailable">Belum ada sidik jari, face unlock, atau PIN perangkat di HP ini</string>
@@ -906,7 +1011,13 @@
     <string name="app_lock_disable_subtitle">Konfirmasi identitasmu sebelum menonaktifkan kunci aplikasi</string>
     <string name="app_lock_verification_failed">Gagal memverifikasi identitas</string>
     <string name="locked_message">Daftar tontonanmu bersifat pribadi. Buka kunci untuk melanjutkan.</string>
+    <string name="app_lock_temporarily_unavailable">Buka kunci biometrik sedang tidak tersedia sementara. Coba lagi sebentar lagi.</string>
     <string name="unlock">Buka kunci</string>
     <string name="biometric_prompt_title">Buka kunci Seriee</string>
     <string name="biometric_prompt_subtitle">Verifikasi identitasmu untuk melanjutkan</string>
+
+    <!-- Fitur eksperimental -->
+    <string name="experimental_features">Fitur eksperimental</string>
+    <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
+    <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 </resources>

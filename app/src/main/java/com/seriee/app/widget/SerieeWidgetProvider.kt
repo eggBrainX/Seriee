@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.MainActivity
 import com.seriee.app.R
+import com.seriee.app.data.EpisodeIncrement
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
@@ -60,7 +61,9 @@ class SerieeWidgetProvider : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        cancelRefresh(context)
+        // The daily alarm is shared with every feature widget: only cancel
+        // it when no Seriee widget of any kind remains placed (#168).
+        cancelRefreshIfNoWidgetsPlaced(context)
     }
 
     /** Result of a +1 tap, used to give the user immediate feedback. */
@@ -101,18 +104,32 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun incrementFromWidget(context: Context, itemId: String): IncrementResult? =
             runCatching {
                 val repo = SerieeRepository(context)
-                val items = repo.loadItems()
-                val target = items.firstOrNull { it.id == itemId } ?: return@runCatching null
-                // Only active, released titles can advance from the widget.
-                if (target.status != WatchStatus.Watching) return@runCatching null
-                val increment = EpisodeProgressRules.increment(target) ?: return@runCatching null
-                val updated = increment.item
+                // Issue #172: rendering redacts while the app lock is on
+                // (#102), but a stale RemoteViews could still deliver this
+                // +1 tap. Never mutate progress or toast a title while
+                // locked; the refresh below re-renders the redacted state.
+                if (repo.loadAppLock()) return@runCatching null
+                // Atomic load-modify-save (#169): the transform runs against
+                // the newest snapshot under the repository write lock, so a
+                // ViewModel commit landing mid-increment is applied first
+                // and preserved instead of being overwritten by a stale list.
+                var applied: Pair<MediaItem, EpisodeIncrement>? = null
+                repo.updateItems { items ->
+                    val target = items.firstOrNull { it.id == itemId }
+                        ?: return@updateItems null
+                    // Only active, released titles can advance from the widget.
+                    if (target.status != WatchStatus.Watching) return@updateItems null
+                    val increment = EpisodeProgressRules.increment(target)
+                        ?: return@updateItems null
+                    applied = increment.item to increment
+                    items.map { if (it.id == itemId) increment.item else it }
+                }
+                val (updated, increment) = applied ?: return@runCatching null
                 val now = updated.updatedAt
-                repo.saveItems(items.map { if (it.id == itemId) updated else it })
                 repo.recordWatchToday()
-                repo.saveHistory(
+                repo.updateHistory { events ->
                     WatchHistoryRules.append(
-                        repo.loadHistory(),
+                        events,
                         WatchEvent(
                             updated.id,
                             updated.title,
@@ -124,7 +141,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                         ),
                         now,
                     )
-                )
+                }
                 IncrementResult(
                     title = updated.title,
                     season = increment.season,
@@ -136,21 +153,21 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 AppLogger.w("Widget", "Failed to increment episode from widget", err)
             }.getOrNull()
 
-        /** Keeps relative dates and status changes fresh even if the app is closed. */
+        /**
+         * Keeps relative dates and status changes fresh even if the app is
+         * closed. One-shot to the next local midnight, re-armed by
+         * [WidgetRefreshReceiver] when it fires: a fixed 24 h repeating
+         * interval drifts an hour after DST transitions and never
+         * re-anchors on timezone changes. RTC_WAKEUP +
+         * setAndAllowWhileIdle keeps the inexact alarm from being deferred
+         * for hours in doze without needing exact-alarm permission.
+         */
         fun scheduleRefresh(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val nextMidnight = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
             runCatching {
-                alarmManager.setInexactRepeating(
-                    AlarmManager.RTC,
-                    nextMidnight.timeInMillis,
-                    AlarmManager.INTERVAL_DAY,
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    WidgetRefreshSchedule.nextMidnightMillis(System.currentTimeMillis()),
                     refreshPendingIntent(context),
                 )
             }.onFailure { err ->
@@ -161,6 +178,41 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun cancelRefresh(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
+        }
+
+        /**
+         * The shared daily alarm may only be cancelled once every Seriee
+         * widget provider reports zero placed widgets.
+         */
+        internal fun shouldCancelRefresh(placedWidgetCounts: Collection<Int>): Boolean =
+            placedWidgetCounts.all { it <= 0 }
+
+        /**
+         * Cancels the shared daily refresh alarm only when neither the main
+         * widget nor any feature widget remains placed. Called from every
+         * provider's `onDisabled`, so removing the last widget of any kind
+         * disarms the alarm while removing one kind leaves the others'
+         * midnight refresh intact (#168). If the placed-widget query fails,
+         * the alarm is kept: a redundant daily wakeup is harmless, a
+         * silently frozen widget is not.
+         */
+        fun cancelRefreshIfNoWidgetsPlaced(context: Context) {
+            val placedCounts = runCatching {
+                val manager = AppWidgetManager.getInstance(context)
+                buildList {
+                    add(
+                        manager.getAppWidgetIds(
+                            ComponentName(context, SerieeWidgetProvider::class.java)
+                        ).size
+                    )
+                    addAll(WidgetFanout.placedWidgetCounts(context))
+                }
+            }.onFailure { err ->
+                AppLogger.w("Widget", "Could not check placed widgets; keeping refresh alarm", err)
+            }.getOrNull() ?: return
+            if (shouldCancelRefresh(placedCounts)) {
+                cancelRefresh(context)
+            }
         }
 
         private fun refreshPendingIntent(context: Context): PendingIntent =
@@ -180,7 +232,10 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val appContext = context.applicationContext
             executor.execute {
                 runCatching {
-                    val items = SerieeRepository(appContext).loadItems()
+                    // Issue #102: same app-lock redaction as the shared
+                    // snapshot — a locked app shows the widget's empty state.
+                    val repo = SerieeRepository(appContext)
+                    val items = WidgetData.visibleItems(repo.loadItems(), repo.loadAppLock())
                     val palette = loadWidgetPalette(appContext)
                     for (id in appWidgetIds) {
                         updateWidget(appContext, appWidgetManager, id, items, palette)
@@ -216,13 +271,17 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             applyTheme(views, palette, appWidgetManager, appWidgetId, density)
 
-            val active = items
+            val watching = items
                 .filter { it.status == WatchStatus.Watching }
                 .sortedWith(
                     compareByDescending<MediaItem> { it.pinned }
                         .thenByDescending { it.updatedAt }
                 )
-                .take(3)
+            // The subtitle reports every Watching title; only the rows are
+            // capped at three. Counting the truncated list pinned the
+            // subtitle at "3" no matter how large the library grew.
+            val watchingCount = watching.size
+            val active = watching.take(3)
 
             val rowIds = intArrayOf(R.id.widget_row_0, R.id.widget_row_1, R.id.widget_row_2)
             val titleIds = intArrayOf(R.id.widget_item_title_0, R.id.widget_item_title_1, R.id.widget_item_title_2)
@@ -239,7 +298,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
                 views.setTextViewText(
                     R.id.widget_subtitle,
-                    context.getString(R.string.widget_watching_count, active.size),
+                    context.getString(R.string.widget_watching_count, watchingCount),
                 )
                 for (i in rowIds.indices) {
                     if (i < active.size) {
@@ -455,10 +514,34 @@ class WidgetIncrementReceiver : BroadcastReceiver() {
     }
 }
 
-/** Daily refresh so relative progress never goes stale while the app is closed. */
+/**
+ * Daily refresh so relative progress never goes stale while the app is
+ * closed. The alarm is one-shot, so firing re-arms the next midnight;
+ * clock/timezone changes re-anchor it immediately instead of leaving a
+ * stale trigger behind.
+ */
 class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != SerieeWidgetProvider.ACTION_REFRESH) return
-        SerieeWidgetProvider.notifyChanged(context)
+        when (intent.action) {
+            SerieeWidgetProvider.ACTION_REFRESH,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED -> {
+                SerieeWidgetProvider.scheduleRefresh(context)
+                SerieeWidgetProvider.notifyChanged(context)
+            }
+        }
+    }
+}
+
+/** Next local midnight after [nowMillis]; pure so DST behaviour is testable. */
+internal object WidgetRefreshSchedule {
+    fun nextMidnightMillis(nowMillis: Long, calendar: Calendar = Calendar.getInstance()): Long {
+        calendar.timeInMillis = nowMillis
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        calendar.add(Calendar.DAY_OF_YEAR, 1)
+        return calendar.timeInMillis
     }
 }

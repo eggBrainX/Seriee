@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,7 +34,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -114,7 +116,7 @@ fun ApiKeysDialog(
                         Icon(
                             Icons.Filled.Key,
                             contentDescription = null,
-                            tint = p.primary,
+                            tint = p.primaryForeground,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -136,7 +138,7 @@ fun ApiKeysDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = NeoBrutalistColors.Black)
@@ -144,7 +146,7 @@ fun ApiKeysDialog(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center
@@ -160,6 +162,34 @@ fun ApiKeysDialog(
                     color = p.muted,
                     lineHeight = 17.sp
                 )
+
+                // The encrypted store could not be created on this device
+                // and SecretStore fell back to plaintext (anti-lockout).
+                // Say so instead of silently storing keys unencrypted.
+                if (vm.secretStorePlaintextFallback) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.chip)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = p.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            stringResource(R.string.api_keys_plaintext_warning),
+                            fontSize = 12.sp,
+                            color = p.text,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
 
                 ApiKeySection(
                     title = stringResource(R.string.tmdb_api_key_title),
@@ -224,9 +254,11 @@ private fun ApiKeySection(
     onClear: () -> Unit
 ) {
     val p = LocalPalette.current
-    // Keyed on savedKey so saving/clearing resets the field to the stored value.
-    var input by remember(savedKey) { mutableStateOf(savedKey) }
-    var revealed by remember(savedKey) { mutableStateOf(savedKey.isBlank()) }
+    // Keyed on savedKey so saving/clearing resets the field to the stored
+    // value; saveable so an unsaved draft survives rotation/process death
+    // instead of resetting to the stored key (issue #187).
+    var input by rememberSaveable(savedKey) { mutableStateOf(savedKey) }
+    var revealed by rememberSaveable(savedKey) { mutableStateOf(savedKey.isBlank()) }
     val saved = savedKey.isNotBlank()
 
     Column(
@@ -273,6 +305,10 @@ private fun ApiKeySection(
                 if (!revealed && saved && it != savedKey) revealed = true
             },
             placeholder = if (saved && !revealed) "••••••••••••••••••••" else placeholder,
+            label = title,
+            // Password keyboard even while revealed: keeps the secret out
+            // of IME learning/suggestions (SField also drops autocorrect).
+            keyboardType = KeyboardType.Password,
             visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
             trailing = {
                 if (p.isNeoBrutalist) {
@@ -285,7 +321,7 @@ private fun ApiKeySection(
                         borderWidth = 1.5.dp,
                         shadowOffset = 2.dp,
                         cornerRadius = 6.dp,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -300,9 +336,9 @@ private fun ApiKeySection(
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { revealed = !revealed },
+                            .clickable(role = Role.Button) { revealed = !revealed },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -326,7 +362,7 @@ private fun ApiKeySection(
                 Icon(
                     imageVector = Icons.Filled.Storage,
                     contentDescription = null,
-                    tint = p.success,
+                    tint = p.successForeground,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
@@ -334,7 +370,7 @@ private fun ApiKeySection(
                         if (revealed) R.string.api_key_visible else R.string.api_key_saved_hint
                     ),
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
@@ -401,7 +437,7 @@ private fun ApiKeySection(
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onAccent)
+                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onPrimary)
                 }
                 if (saved) {
                     Box(

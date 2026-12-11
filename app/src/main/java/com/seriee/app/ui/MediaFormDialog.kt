@@ -58,6 +58,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -88,6 +92,8 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val EPISODES_PAGE_SIZE = 50
 private const val EPISODES_UNPAGED_LIMIT = 100
@@ -107,11 +113,97 @@ internal fun showMissingOnlyChip(
     filterActive: Boolean
 ): Boolean = hasEpisodes && (filterActive || missingCount in 1..(total - 1))
 
-private data class SeasonDraft(
+internal data class SeasonDraft(
     val number: Int,
     val totalEpStr: String,
     val currentEpStr: String,
     val episodes: Map<Int, EpisodeFile> = emptyMap()
+)
+
+/**
+ * Encodes the form signature as one unambiguous string so the *initial*
+ * signature can live in saveable state (issue #163): with plain `remember`
+ * it was recomputed from the restored dirty fields after rotation/process
+ * death, which silently disarmed the discard confirmation. Length-prefixed
+ * leaves keep user text containing separators from colliding, and nested
+ * lists/maps are encoded recursively so e.g. tags ["a, b"] and ["a", "b"]
+ * stay distinct.
+ */
+internal fun mediaFormSignature(parts: List<Any?>): String {
+    val out = StringBuilder()
+    fun encode(value: Any?) {
+        when (value) {
+            null -> out.append("N;")
+            is String -> out.append('S').append(value.length).append(':').append(value).append(';')
+            is List<*> -> {
+                out.append('L').append(value.size).append('[')
+                value.forEach(::encode)
+                out.append("];")
+            }
+            is Map<*, *> -> {
+                out.append('M').append(value.size).append('{')
+                value.entries.sortedBy { it.key.toString() }.forEach { (k, v) ->
+                    encode(k)
+                    encode(v)
+                }
+                out.append("};")
+            }
+            is EpisodeFile -> {
+                out.append("E[")
+                encode(value.number)
+                encode(value.uri)
+                encode(value.displayName)
+                out.append("];")
+            }
+            else -> out.append('V').append(value.toString().length).append(':')
+                .append(value.toString()).append(';')
+        }
+    }
+    encode(parts)
+    return out.toString()
+}
+
+/**
+ * Saves the season drafts as one JSON string so the whole seasons editor
+ * survives configuration changes and process death (issue #90). SeasonDraft
+ * holds a Map and is not Bundle-saveable on its own; org.json is the same
+ * encoding the library store already uses. Episode rows are stored as
+ * [number, uri, displayName] triples.
+ */
+internal val SeasonDraftsSaver: Saver<MutableList<SeasonDraft>, String> = Saver(
+    save = { drafts ->
+        val arr = JSONArray()
+        for (d in drafts) {
+            val eps = JSONArray()
+            for ((num, f) in d.episodes) {
+                eps.put(JSONArray().put(num).put(f.uri).put(f.displayName))
+            }
+            arr.put(
+                JSONObject()
+                    .put("n", d.number)
+                    .put("t", d.totalEpStr)
+                    .put("c", d.currentEpStr)
+                    .put("e", eps)
+            )
+        }
+        arr.toString()
+    },
+    restore = { raw ->
+        val arr = JSONArray(raw)
+        val out = mutableListOf<SeasonDraft>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val epsArr = o.optJSONArray("e") ?: JSONArray()
+            val eps = LinkedHashMap<Int, EpisodeFile>()
+            for (j in 0 until epsArr.length()) {
+                val e = epsArr.getJSONArray(j)
+                val num = e.getInt(0)
+                eps[num] = EpisodeFile(num, e.getString(1), e.getString(2))
+            }
+            out.add(SeasonDraft(o.getInt("n"), o.getString("t"), o.getString("c"), eps))
+        }
+        out
+    }
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,38 +218,41 @@ fun MediaFormDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
     // Hidden names from the metadata source (romaji / native / synonyms).
-    var altTitles by remember { mutableStateOf(initial?.altTitles ?: emptyList()) }
-    var type by remember { mutableStateOf(initial?.type ?: MediaType.Series) }
-    var status by remember { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
-    var poster by remember { mutableStateOf(initial?.poster ?: "") }
-    var posterIsStorage by remember { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
-    var description by remember { mutableStateOf(initial?.description ?: "") }
-    var source by remember { mutableStateOf(initial?.source ?: "") }
-    var sourceId by remember { mutableStateOf(initial?.sourceId ?: "") }
-    var streamUrl by remember { mutableStateOf(initial?.streamUrl ?: "") }
-    var videoPath by remember { mutableStateOf(initial?.videoPath ?: "") }
-    var videoUri by remember { mutableStateOf(initial?.videoUri ?: "") }
-    var releaseDate by remember { mutableStateOf(initial?.releaseDate) }
-    var reminderEnabled by remember {
+    var altTitles by rememberSaveable { mutableStateOf(initial?.altTitles ?: emptyList()) }
+    var type by rememberSaveable { mutableStateOf(initial?.type ?: MediaType.Series) }
+    var status by rememberSaveable { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
+    var poster by rememberSaveable { mutableStateOf(initial?.poster ?: "") }
+    var posterIsStorage by rememberSaveable { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
+    var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
+    var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
+    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
+    var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
+    var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
+    var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
+    var releaseDate by rememberSaveable { mutableStateOf(initial?.releaseDate) }
+    var reminderEnabled by rememberSaveable {
         mutableStateOf(initial?.reminderEnabled ?: (initial?.status == WatchStatus.ComingSoon))
     }
     // Airing schedule facts from the metadata source (kept in sync on fetch,
     // persisted on save so the Ongoing badge can render even without new data).
-    var airing by remember { mutableStateOf(initial?.airing ?: false) }
-    var airingStarted by remember { mutableStateOf(initial?.airingStarted ?: false) }
-    var nextEpisode by remember { mutableStateOf(initial?.nextEpisode) }
-    var nextEpisodeSeason by remember { mutableStateOf(initial?.nextEpisodeSeason) }
-    var nextAirAt by remember { mutableStateOf(initial?.nextAirAt) }
-    var airingCheckedAt by remember { mutableStateOf(initial?.airingCheckedAt ?: 0L) }
-    var episodeDurationMin by remember { mutableStateOf(initial?.episodeDurationMin ?: 0) }
-    var tags by remember { mutableStateOf(initial?.tags ?: emptyList()) }
-    var rating by remember { mutableStateOf(initial?.rating ?: 0) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var airing by rememberSaveable { mutableStateOf(initial?.airing ?: false) }
+    var airingStarted by rememberSaveable { mutableStateOf(initial?.airingStarted ?: false) }
+    var nextEpisode by rememberSaveable { mutableStateOf(initial?.nextEpisode) }
+    var nextEpisodeSeason by rememberSaveable { mutableStateOf(initial?.nextEpisodeSeason) }
+    var nextAirAt by rememberSaveable { mutableStateOf(initial?.nextAirAt) }
+    var airingCheckedAt by rememberSaveable { mutableStateOf(initial?.airingCheckedAt ?: 0L) }
+    var episodeDurationMin by rememberSaveable { mutableStateOf(initial?.episodeDurationMin ?: 0) }
+    var tags by rememberSaveable { mutableStateOf(initial?.tags ?: emptyList()) }
+    // Uncommitted text in the tag field: saveable so rotation keeps it, and
+    // committed on save (and part of the dirty signature) instead of dropped.
+    var pendingTag by rememberSaveable { mutableStateOf("") }
+    var rating by rememberSaveable { mutableStateOf(initial?.rating ?: 0) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     // seasons drafts
-    var seasonsDraft by remember {
+    var seasonsDraft by rememberSaveable(stateSaver = SeasonDraftsSaver) {
         mutableStateOf(
             run {
                 val eff = initial?.effectiveSeasons
@@ -180,7 +275,7 @@ fun MediaFormDialog(
     val episodeListOpenBySeason = remember { mutableStateMapOf<Int, Boolean>() }
 
     // fetch state
-    var fetchQuery by remember { mutableStateOf(initial?.title ?: "") }
+    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: "") }
     var fetchResults by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var fetchLoading by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -258,7 +353,7 @@ fun MediaFormDialog(
     }
 
     // single file picker (movie / per-episode manual replace target)
-    var manualTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (seasonIdx, epNum)
+    var manualTarget by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) } // (seasonIdx, epNum)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
@@ -458,14 +553,19 @@ fun MediaFormDialog(
     // Discard protection: every exit path (back, X, Cancel, swipe, scrim)
     // asks for confirmation first whenever the form differs from how it was
     // opened, so a stray tap can no longer throw away a filled-in form.
-    fun formSignature(): List<Any?> = listOf(
-        title, description, type, status, poster, posterIsStorage, altTitles, source, sourceId,
-        streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags,
-        rating, episodeDurationMin,
-        airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
-        seasonsDraft.map { listOf(it.number, it.totalEpStr, it.currentEpStr, it.episodes) }
+    fun formSignature(): String = mediaFormSignature(
+        listOf(
+            title, description, type, status, poster, posterIsStorage, altTitles, source, sourceId,
+            streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags, pendingTag,
+            rating, episodeDurationMin,
+            airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
+            seasonsDraft.map { listOf(it.number, it.totalEpStr, it.currentEpStr, it.episodes) }
+        )
     )
-    val initialSignature = remember { formSignature() }
+    // Saveable (and keyed to the item being edited) so recreation restores the
+    // signature captured when the form opened instead of re-deriving it from
+    // the restored, possibly dirty fields.
+    val initialSignature = rememberSaveable(initial?.id) { formSignature() }
     val isDirty = formSignature() != initialSignature
     val isDirtyState = rememberUpdatedState(isDirty)
     var showDiscardConfirm by remember { mutableStateOf(false) }
@@ -539,7 +639,7 @@ fun MediaFormDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = NeoBrutalistColors.Black)
@@ -547,7 +647,7 @@ fun MediaFormDialog(
                     } else {
                         Box(
                             Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable(onClick = { requestDismiss() }),
                             contentAlignment = Alignment.Center
@@ -589,7 +689,7 @@ fun MediaFormDialog(
                 ) {
                     FieldLabel(stringResource(R.string.fetch_metadata_title))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SField(fetchQuery, { fetchQuery = it }, placeholder = stringResource(R.string.fetch_search_hint), modifier = Modifier.weight(1f))
+                        SField(fetchQuery, { fetchQuery = it }, placeholder = stringResource(R.string.fetch_search_hint), label = stringResource(R.string.fetch_metadata_title), modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
@@ -606,7 +706,7 @@ fun MediaFormDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (fetchLoading) {
-                                    CircularProgressIndicator(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    SerieeCircularProgress(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                                 } else {
                                     Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = NeoBrutalistColors.Black, modifier = Modifier.size(18.dp))
                                 }
@@ -619,8 +719,8 @@ fun MediaFormDialog(
                                     .clickable(enabled = !fetchLoading) { doFetch() }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                if (fetchLoading) CircularProgressIndicator(color = p.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onAccent, modifier = Modifier.size(16.dp))
+                                if (fetchLoading) SerieeCircularProgress(color = p.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onPrimary, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -628,12 +728,12 @@ fun MediaFormDialog(
                         Text(
                             stringResource(R.string.fetch_loading),
                             fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             color = p.muted
                         )
                     }
                     fetchError?.let {
-                        Text(it, color = p.danger, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
+                        Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
                     }
                     if (hasSearched && !fetchLoading && fetchError == null && fetchResults.isEmpty()) {
                         Text(stringResource(R.string.fetch_no_results), fontSize = 12.sp, color = p.muted)
@@ -713,7 +813,7 @@ fun MediaFormDialog(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(p.primary.copy(alpha = 0.2f))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primary) }
+                                ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground) }
                             }
                         }
                     }
@@ -731,7 +831,7 @@ fun MediaFormDialog(
                                 seasonsDraft = listOf(only.copy(number = detected)).toMutableList()
                             }
                         }
-                    }, placeholder = stringResource(R.string.title_placeholder))
+                    }, placeholder = stringResource(R.string.title_placeholder), label = stringResource(R.string.title_label))
                 }
 
                 // Description
@@ -750,10 +850,12 @@ fun MediaFormDialog(
                                     cornerRadius = 8.dp
                                 )
                         ) {
+                            val descriptionLabel = stringResource(R.string.description_label)
                             TextField(
                                 value = description,
                                 onValueChange = { description = it },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
+                                    .semantics { contentDescription = descriptionLabel },
                                 minLines = 2,
                                 placeholder = { Text("", fontSize = 14.sp) },
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
@@ -769,10 +871,12 @@ fun MediaFormDialog(
                             )
                         }
                     } else {
+                        val descriptionLabel = stringResource(R.string.description_label)
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { contentDescription = descriptionLabel },
                             minLines = 2,
                             placeholder = { Text("", fontSize = 14.sp) },
                             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
@@ -782,8 +886,8 @@ fun MediaFormDialog(
                                 unfocusedTextColor = p.text,
                                 focusedContainerColor = p.bg,
                                 unfocusedContainerColor = p.bg,
-                                cursorColor = p.primary,
-                                focusedBorderColor = p.primary,
+                                cursorColor = p.primaryForeground,
+                                focusedBorderColor = p.primaryForeground,
                                 unfocusedBorderColor = p.border
                             )
                         )
@@ -796,12 +900,14 @@ fun MediaFormDialog(
                         valueLabel = stringResource(type.labelRes),
                         options = MediaType.entries.map { it to stringResource(it.labelRes) },
                         onSelect = { type = it },
+                        selectedValue = type,
                         modifier = Modifier.weight(1f)
                     )
                     DropdownField(
                         label = stringResource(R.string.status_label),
                         valueLabel = stringResource(status.labelRes),
                         options = WatchStatus.entries.map { it to stringResource(it.labelRes) },
+                        selectedValue = status,
                         onSelect = {
                             status = it
                             if (it == WatchStatus.ComingSoon) {
@@ -852,7 +958,7 @@ fun MediaFormDialog(
                     StarRatingBar(rating = rating, onRatingChange = { rating = it }, starSize = 26.dp)
                 }
 
-                TagInputField(tags = tags, onTagsChanged = { tags = it })
+                TagInputField(tags = tags, onTagsChanged = { tags = it }, input = pendingTag, onInputChanged = { pendingTag = it })
 
                 val showReminderSection = status == WatchStatus.ComingSoon || status == WatchStatus.PlanToWatch ||
                     releaseDate != null || (airing && airingStarted)
@@ -900,7 +1006,7 @@ fun MediaFormDialog(
                                     contentDescription = null,
                                     tint = when {
                                         p.isNeoBrutalist -> p.text
-                                        reminderEnabled -> p.reminder
+                                        reminderEnabled -> p.reminderForeground
                                         else -> p.muted
                                     },
                                     modifier = Modifier.size(20.dp)
@@ -950,7 +1056,7 @@ fun MediaFormDialog(
                                 Text(
                                     stringResource(R.string.schedule_release_date),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                     color = p.muted
                                 )
@@ -1012,9 +1118,9 @@ fun MediaFormDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = p.reminder, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = p.reminderForeground, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.pick_release_date), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.reminder)
+                                        Text(stringResource(R.string.pick_release_date), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1093,7 +1199,7 @@ fun MediaFormDialog(
                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Filled.EditCalendar, contentDescription = stringResource(R.string.change_date), tint = p.reminder, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Filled.EditCalendar, contentDescription = stringResource(R.string.change_date), tint = p.reminderForeground, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(ReminderScheduler.formatReleaseDate(context, releaseDate), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
@@ -1105,7 +1211,7 @@ fun MediaFormDialog(
                                                     .background(p.reminder.copy(alpha = 0.2f))
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
-                                                Text(ReminderScheduler.timeUntilRelease(context, releaseDate), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.reminder)
+                                                Text(ReminderScheduler.timeUntilRelease(context, releaseDate), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
                                             }
                                         }
                                     }
@@ -1123,7 +1229,7 @@ fun MediaFormDialog(
                         PosterSourceChip(stringResource(R.string.poster_source_storage), selected = posterIsStorage) { posterIsStorage = true }
                     }
                     if (!posterIsStorage) {
-                        SField(poster, { poster = it }, placeholder = "https://...", keyboardType = KeyboardType.Uri)
+                        SField(poster, { poster = it }, placeholder = "https://...", label = stringResource(R.string.poster_url_optional), keyboardType = KeyboardType.Uri)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (poster.isNotBlank()) {
@@ -1173,7 +1279,7 @@ fun MediaFormDialog(
                             Text(
                                 stringResource(R.string.seasons),
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted,
                                 modifier = Modifier.weight(1f)
@@ -1260,7 +1366,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.season_number_label, draft.number),
                                         fontSize = 13.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = p.text,
                                         modifier = Modifier.weight(1f)
@@ -1301,7 +1407,7 @@ fun MediaFormDialog(
                                                                 .toMutableList()
                                                     }
                                                     .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.danger) }
+                                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
                                         }
                                     }
                                 }
@@ -1310,13 +1416,13 @@ fun MediaFormDialog(
                                         FieldLabel(stringResource(R.string.current_episode))
                                         SField(draft.currentEpStr, { v ->
                                             upsertDraft(sIdx, draft.copy(currentEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, keyboardType = KeyboardType.Number)
+                                        }, label = stringResource(R.string.current_episode), keyboardType = KeyboardType.Number)
                                     }
                                     Column(Modifier.weight(1f)) {
                                         FieldLabel(stringResource(R.string.total_episodes))
                                         SField(draft.totalEpStr, { v ->
                                             upsertDraft(sIdx, draft.copy(totalEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, keyboardType = KeyboardType.Number)
+                                        }, label = stringResource(R.string.total_episodes), keyboardType = KeyboardType.Number)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1417,7 +1523,7 @@ fun MediaFormDialog(
                                     Text(
                                         stringResource(R.string.episode_picked_summary, pickedCount, total),
                                         fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.Bold,
                                         color = p.text
                                     )
@@ -1469,7 +1575,7 @@ fun MediaFormDialog(
                                                 Text(
                                                     stringResource(R.string.episode_missing_only),
                                                     fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = if (chipSelected) p.onAccent else p.muted
+                                                    color = if (chipSelected) p.onPrimary else p.muted
                                                 )
                                             }
                                         }
@@ -1549,14 +1655,14 @@ fun MediaFormDialog(
                                                         pageEps.first(), pageEps.last(), visibleTotal
                                                     ),
                                                     fontSize = 11.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                                     fontWeight = FontWeight.Bold,
                                                     color = p.text
                                                 )
                                                 Text(
                                                     stringResource(R.string.episode_page_label, safePage + 1, pageCount),
                                                     fontSize = 9.sp,
-                                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                                     color = p.muted
                                                 )
                                             }
@@ -1610,14 +1716,14 @@ fun MediaFormDialog(
                                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
                                                 }
                                             }
                                         }
                                     }
 
                                     if (pageEps.isEmpty() && showMissingOnly) {
-                                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.success)
+                                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.successForeground)
                                     } else {
                                         // Only the visible page is composed — 50 rows max even for 1000+ ep shows.
                                         pageEps.forEach { ep ->
@@ -1639,7 +1745,7 @@ fun MediaFormDialog(
 
                 Column {
                     FieldLabel(stringResource(R.string.streaming_link_optional))
-                    SField(streamUrl, { streamUrl = it }, placeholder = "https://www.netflix.com/title/...", keyboardType = KeyboardType.Uri)
+                    SField(streamUrl, { streamUrl = it }, placeholder = "https://www.netflix.com/title/...", label = stringResource(R.string.streaming_link_optional), keyboardType = KeyboardType.Uri)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.preset), fontSize = 11.sp, color = p.muted)
@@ -1653,7 +1759,7 @@ fun MediaFormDialog(
                     Column {
                         FieldLabel(stringResource(R.string.offline_file_optional))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SField(videoPath, { videoPath = it }, placeholder = stringResource(R.string.video_name_placeholder), modifier = Modifier.weight(1f))
+                            SField(videoPath, { videoPath = it }, placeholder = stringResource(R.string.video_name_placeholder), label = stringResource(R.string.offline_file_optional), modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
                             if (p.isNeoBrutalist) {
                                 NeoBrutalistBox(
@@ -1693,7 +1799,7 @@ fun MediaFormDialog(
                                         .padding(horizontal = 12.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.FolderOpen, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.FolderOpen, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(stringResource(R.string.pick_file), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                                 }
@@ -1702,7 +1808,7 @@ fun MediaFormDialog(
                     }
                 }
 
-                error?.let { Text(it, color = p.danger, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
+                error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
                 val performSave = {
                     error = null
@@ -1771,7 +1877,7 @@ fun MediaFormDialog(
                                 nextAirAt = nextAirAt,
                                 airingCheckedAt = airingCheckedAt,
                                 episodeDurationMin = episodeDurationMin,
-                                tags = tags,
+                                tags = mergePendingTag(tags, pendingTag),
                                 rating = rating,
                                 altTitles = altTitles
                                     .map { it.trim() }
@@ -1850,7 +1956,7 @@ fun MediaFormDialog(
                                 )
                                 .clickable(onClick = performSave)
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
-                        ) { Text(stringResource(R.string.save), color = p.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                        ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
@@ -2010,7 +2116,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             "E$ep",
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.ExtraBold,
             color = p.text,
             modifier = Modifier.width(48.dp)
@@ -2018,8 +2124,8 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
         Text(
             file?.displayName ?: stringResource(R.string.episode_missing),
             fontSize = 11.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-            color = if (file != null) p.success else p.muted,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+            color = if (file != null) p.successForeground else p.muted,
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
@@ -2027,9 +2133,9 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
             Text(
                 stringResource(R.string.episode_picked_ok),
                 fontSize = 9.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                color = p.success,
+                color = p.successForeground,
                 modifier = Modifier.padding(end = 6.dp)
             )
         }
@@ -2064,7 +2170,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                     )
                     .clickable(onClick = onPick)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) { Text(if (file != null) "✓" else "+", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (file != null) p.success else p.primary) }
+            ) { Text(if (file != null) "✓" else "+", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (file != null) p.successForeground else p.primaryForeground) }
         }
     }
 }
@@ -2104,6 +2210,6 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
                 )
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onAccent else p.muted) }
+        ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onPrimary else p.muted) }
     }
 }

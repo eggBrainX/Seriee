@@ -27,4 +27,17 @@ class AppLockPolicyTest {
             AppLockPolicy.shouldRelock(backgroundedAt, backgroundedAt + AppLockPolicy.RELOCK_AFTER_MS + 1)
         )
     }
+
+    @Test
+    fun immediateTimeoutRelocksOnAnyResume() {
+        val backgroundedAt = 1_000L
+        assertTrue(AppLockPolicy.shouldRelock(backgroundedAt, backgroundedAt + 1, timeoutMs = 0L))
+    }
+
+    @Test
+    fun customTimeoutUsesItsOwnWindow() {
+        val backgroundedAt = 1_000L
+        assertFalse(AppLockPolicy.shouldRelock(backgroundedAt, backgroundedAt + 59_000L, timeoutMs = 60_000L))
+        assertTrue(AppLockPolicy.shouldRelock(backgroundedAt, backgroundedAt + 61_000L, timeoutMs = 60_000L))
+    }
 }

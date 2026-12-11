@@ -8,16 +8,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,12 +60,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +84,12 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
     val p = LocalPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val effectiveShape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else shape
-    val borderMod = if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, effectiveShape) else Modifier
+    val borderMod = when {
+        p.isNeoBrutalist -> Modifier.border(2.dp, p.border, effectiveShape)
+        // Cyber: a thin neon frame, so posters read as framed screens.
+        p.isCyber -> Modifier.border(1.dp, p.accent.copy(alpha = if (p.isLight) 0.8f else 0.45f), effectiveShape)
+        else -> Modifier
+    }
     if (url.isNotBlank()) {
         val model: Any? = remember(url) {
             when {
@@ -86,7 +101,7 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
         val request = remember(model) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)
-                .crossfade(280)
+                .crossfade(120)
                 .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                 .build()
         }
@@ -121,9 +136,18 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
 fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
+      // 48dp hit height around the unchanged chip face (#186).
+      Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
-            onClick = onClick,
-            role = Role.Tab,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -140,6 +164,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 color = if (selected) NeoBrutalistColors.Black else p.text
             )
         }
+      }
         return
     }
     val shape = CircleShape
@@ -147,22 +172,29 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "chipScale"
     )
     val bgColor by animateColorAsState(
         targetValue = when {
+            // Liquid light: selected chip is a soft light-slate glass pill
+            // with dark text, matching the nav bar's active pill.
+            selected && p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
             selected -> p.primary.copy(alpha = if (p.isGlass) 0.86f else 1f)
             p.isGlass && p.isLight -> Color.White.copy(alpha = 0.56f)
             p.isGlass -> Color.White.copy(alpha = 0.12f)
             else -> p.chip
         },
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "chipBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) p.onAccent else p.text.copy(alpha = 0.84f),
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        targetValue = when {
+            selected && p.isLiquidGlass && p.isLight -> p.text
+            selected -> p.onPrimary
+            else -> p.text.copy(alpha = 0.84f)
+        },
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "chipText"
     )
     val borderColor = when {
@@ -173,6 +205,18 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
         else -> p.border
     }
     Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
         modifier = Modifier
             .graphicsLayer {
                 scaleX = scale
@@ -185,20 +229,15 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                     Modifier.border(if (p.isGlass) 0.75.dp else 1.dp, borderColor, shape)
                 } else Modifier
             )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
             .padding(horizontal = 13.dp, vertical = 7.dp)
-    ) {
+      ) {
         Text(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = textColor
         )
+      }
     }
 }
 
@@ -207,7 +246,7 @@ fun FieldLabel(text: String) {
     val p = LocalPalette.current
     Text(
         text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontSize = 12.sp,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -215,19 +254,39 @@ fun FieldLabel(text: String) {
     )
 }
 
+/** [label] names the field for TalkBack; when blank the placeholder is
+ * used. Call sites with a visible [FieldLabel] above pass the same text so
+ * the label is programmatically tied to the field (#200). */
 @Composable
 fun SField(
     value: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "",
+    label: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     filled: Boolean = false
 ) {
+    // Secret fields must not feed the IME's learned dictionary or
+    // suggestion strip: password keyboards get no autocorrect and no
+    // auto-capitalization, whatever the visual masking state is.
+    val keyboardOptions = KeyboardOptions(
+        keyboardType = keyboardType,
+        capitalization = if (keyboardType == KeyboardType.Password) {
+            KeyboardCapitalization.None
+        } else {
+            KeyboardCapitalization.Unspecified
+        },
+        autoCorrect = keyboardType != KeyboardType.Password
+    )
     val p = LocalPalette.current
+    val fieldLabel = label.ifBlank { placeholder }
+    val labelModifier = if (fieldLabel.isNotBlank()) {
+        Modifier.semantics { contentDescription = fieldLabel }
+    } else Modifier
     if (p.isNeoBrutalist) {
         val neoShape = RoundedCornerShape(8.dp)
         Box(
@@ -245,14 +304,15 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
                     Text(
                         placeholder,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = p.muted
+                        color = p.muted,
+                        modifier = Modifier.clearAndSetSemantics { }
                     )
                 },
                 leadingIcon = leading,
@@ -264,7 +324,7 @@ fun SField(
                     color = p.text
                 ),
                 shape = neoShape,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = keyboardOptions,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = p.text,
                     unfocusedTextColor = p.text,
@@ -305,22 +365,28 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
-                placeholder = { Text(placeholder, fontSize = 14.sp) },
+                placeholder = {
+                    Text(
+                        placeholder,
+                        fontSize = 14.sp,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                },
                 leadingIcon = leading,
                 trailingIcon = trailing,
                 visualTransformation = visualTransformation,
                 textStyle = TextStyle(fontSize = 14.sp),
                 shape = pillShape,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = keyboardOptions,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = p.text,
                     unfocusedTextColor = p.text,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     disabledContainerColor = Color.Transparent,
-                    cursorColor = p.primary,
+                    cursorColor = p.primaryForeground,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
@@ -350,22 +416,28 @@ fun SField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth().then(glassModifier),
+        modifier = modifier.fillMaxWidth().then(glassModifier).then(labelModifier),
         singleLine = true,
-        placeholder = { Text(placeholder, fontSize = 14.sp) },
+        placeholder = {
+            Text(
+                placeholder,
+                fontSize = 14.sp,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        },
         leadingIcon = leading,
         trailingIcon = trailing,
         visualTransformation = visualTransformation,
         textStyle = TextStyle(fontSize = 14.sp),
         shape = fieldShape,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = keyboardOptions,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = p.text,
             unfocusedTextColor = p.text,
             focusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
             unfocusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
-            cursorColor = p.primary,
-            focusedBorderColor = p.primary,
+            cursorColor = p.primaryForeground,
+            focusedBorderColor = p.primaryForeground,
             unfocusedBorderColor = p.border,
             focusedPlaceholderColor = p.muted,
             unfocusedPlaceholderColor = p.muted,
@@ -392,6 +464,7 @@ fun <T> DropdownField(
     valueLabel: String,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
+    selectedValue: T? = null,
     modifier: Modifier = Modifier,
     accessibleLabel: String? = null,
     dense: Boolean = false
@@ -404,6 +477,9 @@ fun <T> DropdownField(
         RoundedCornerShape(if (dense) 14.dp else 16.dp)
     }
     val spokenLabel = if (accessibleLabel.isNullOrBlank()) valueLabel else "$accessibleLabel: $valueLabel"
+    val expandedState = stringResource(
+        if (expanded) R.string.dropdown_expanded else R.string.dropdown_collapsed
+    )
     val densePadding = PaddingValues(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
     Column(modifier) {
         if (label.isNotEmpty()) FieldLabel(label)
@@ -412,7 +488,10 @@ fun <T> DropdownField(
                 NeoBrutalistBox(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = spokenLabel },
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = spokenLabel
+                            stateDescription = expandedState
+                        },
                     onClick = { expanded = true },
                     role = Role.DropdownList,
                     backgroundColor = p.surface,
@@ -449,14 +528,17 @@ fun <T> DropdownField(
                             shape = fieldShape,
                             tint = if (p.isGlass) {
                                 if (p.isLight) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.10f)
-                            } else p.bg,
+                            } else if (p.isMetro) p.card else p.bg,
                             blurRadius = 10.dp,
                             refractionHeight = 8.dp,
                             refractionAmount = 12.dp,
                             chromaticAberration = false
                         )
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = spokenLabel
+                            stateDescription = expandedState
+                        }
                         .clickable(role = Role.DropdownList) { expanded = true }
-                        .semantics { contentDescription = spokenLabel }
                         .padding(if (dense) densePadding else PaddingValues(horizontal = 14.dp, vertical = 13.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -480,13 +562,17 @@ fun <T> DropdownField(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(20.dp),
-                containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+                containerColor = p.popupContainerColor(),
                 tonalElevation = 0.dp,
                 shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
             ) {
                 options.forEach { option ->
+                    val isSelected = selectedValue != null && option.first == selectedValue
                     DropdownMenuItem(
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            selected = isSelected
+                        },
                         text = {
                             Text(
                                 option.second,
@@ -505,6 +591,7 @@ fun <T> DropdownField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StarRatingBar(
     rating: Int,
@@ -516,7 +603,7 @@ fun StarRatingBar(
     labelBelow: Boolean = false
 ) {
     val p = LocalPalette.current
-    val starColor = p.star
+    val starColor = accessibleForeground(p.star, p.foregroundBackgrounds(), minRatio = 3f)
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
         4 -> stringResource(R.string.rating_great)
@@ -525,16 +612,27 @@ fun StarRatingBar(
         1 -> stringResource(R.string.rating_poor)
         else -> stringResource(R.string.rating_none)
     }
-    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) starColor else p.muted
+    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.starForeground else p.muted
 
-    Column(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    // Width-aware (#165): the five 48dp touch boxes need 256dp with the
+    // usual 4dp gaps (240dp with none), and the word label needs ~90dp
+    // more. In a narrow sheet/dialog the label drops below the stars
+    // instead of squeezing the fifth star under 48dp, the gaps close up,
+    // and as a last resort the stars wrap — a touch box never shrinks.
+    BoxWithConstraints(modifier = modifier) {
+        val starsWidth = (maxStars * 48 + (maxStars - 1) * 4).dp
+        val labelInline = showLabel && !labelBelow &&
+            maxWidth >= starsWidth + 90.dp
+        val starSpacing = if (maxWidth >= starsWidth) 4.dp else 0.dp
+    Column {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(starSpacing),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             for (i in 1..maxStars) {
                 val isFilled = i <= rating
                 val icon = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder
+                val starDescription = stringResource(R.string.rating_content_desc, i, maxStars)
                 val tint = if (isFilled) {
                     if (p.isNeoBrutalist) NeoBrutalistColors.Black else starColor
                 } else {
@@ -543,36 +641,44 @@ fun StarRatingBar(
 
                 Box(
                     modifier = Modifier
-                        .size(starSize + 8.dp)
-                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                        .then(
-                            if (p.isNeoBrutalist && isFilled) {
-                                Modifier
-                                    .background(NeoBrutalistColors.Yellow)
-                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                            } else Modifier
-                        )
+                        .size(48.dp)
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 val newRating = if (rating == i) 0 else i
                                 onRatingChange(newRating)
                             }
-                        },
+                        }
+                        .semantics { contentDescription = starDescription },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(R.string.rating_content_desc, i, maxStars),
-                        tint = tint,
-                        modifier = Modifier.size(starSize)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(starSize + 8.dp)
+                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                            .then(
+                                if (p.isNeoBrutalist && isFilled) {
+                                    Modifier
+                                        .background(NeoBrutalistColors.Yellow)
+                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(starSize)
+                        )
+                    }
                 }
             }
-            if (showLabel && !labelBelow) {
+            if (labelInline) {
                 Spacer(Modifier.width(6.dp))
                 Text(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     text = labelText,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 12.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                     color = labelColor,
@@ -580,17 +686,18 @@ fun StarRatingBar(
                 )
             }
         }
-        if (showLabel && labelBelow) {
+        if (showLabel && !labelInline) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = labelText,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 12.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = labelColor,
                 maxLines = 1
             )
         }
+    }
     }
 }
 
@@ -601,10 +708,17 @@ fun StarRatingBadge(
 ) {
     if (rating <= 0) return
     val p = LocalPalette.current
+    val ratingLabel = stringResource(R.string.rating_content_desc, rating, 5)
     if (p.isNeoBrutalist) {
         val shape = RoundedCornerShape(6.dp)
+      Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = ratingLabel },
+        contentAlignment = Alignment.Center
+      ) {
         Box(
-            modifier = modifier
+            modifier = Modifier
                 .clip(shape)
                 .background(NeoBrutalistColors.Yellow)
                 .border(1.5.dp, NeoBrutalistColors.Black, shape)
@@ -627,10 +741,17 @@ fun StarRatingBadge(
                 )
             }
         }
+      }
         return
     }
     Box(
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = ratingLabel },
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
+        modifier = Modifier
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = if (p.isGlass) 0.56f else 0.65f))
             .then(
@@ -654,6 +775,7 @@ fun StarRatingBadge(
                 color = Color.White
             )
         }
+      }
     }
 }
 
@@ -701,10 +823,26 @@ fun GenreTagBadge(
             text = tag,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = accent,
+            color = p.foregroundOnTint(accent, if (p.isGlass) 0.18f else 0.14f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * Merges a not-yet-committed tag typed into [TagInputField] into [tags],
+ * applying the same cleanup and case-insensitive de-duplication as the
+ * field's own Add action. Returns [tags] unchanged when [raw] is blank or
+ * already present, so callers can commit pending text on save without
+ * silently dropping it (issue #163).
+ */
+internal fun mergePendingTag(tags: List<String>, raw: String): List<String> {
+    val clean = raw.trim().replace(",", "")
+    return if (clean.isNotBlank() && !tags.any { it.equals(clean, ignoreCase = true) }) {
+        tags + clean
+    } else {
+        tags
     }
 }
 
@@ -712,10 +850,13 @@ fun GenreTagBadge(
 fun TagInputField(
     tags: List<String>,
     onTagsChanged: (List<String>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Hoisted so the caller can keep the uncommitted text in saveable state
+    // (survives rotation) and commit it on save instead of dropping it.
+    input: String = "",
+    onInputChanged: (String) -> Unit = {}
 ) {
     val p = LocalPalette.current
-    var input by remember { mutableStateOf("") }
 
     // Canonical tag value first (stored in metadata), localized label second.
     val popularGenres = listOf(
@@ -733,11 +874,9 @@ fun TagInputField(
     )
 
     fun addTag(raw: String) {
-        val clean = raw.trim().replace(",", "")
-        if (clean.isNotBlank() && !tags.any { it.equals(clean, ignoreCase = true) }) {
-            onTagsChanged(tags + clean)
-        }
-        input = ""
+        val merged = mergePendingTag(tags, raw)
+        if (merged !== tags) onTagsChanged(merged)
+        onInputChanged("")
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -760,13 +899,15 @@ fun TagInputField(
 
             if (p.isNeoBrutalist) {
                 Box(modifier = containerModifier) {
+                    val genreLabel = stringResource(R.string.genre_tag_label)
                     TextField(
                         value = input,
                         onValueChange = { newVal ->
                             if (newVal.endsWith(",") || newVal.endsWith("\n")) addTag(newVal)
-                            else input = newVal
+                            else onInputChanged(newVal)
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = genreLabel },
                         singleLine = true,
                         placeholder = { Text(stringResource(R.string.genre_placeholder), fontSize = 13.sp, color = p.muted) },
                         leadingIcon = {
@@ -776,6 +917,8 @@ fun TagInputField(
                             {
                                 NeoBrutalistBox(
                                     onClick = { addTag(input) },
+                                    role = Role.Button,
+                                    contentAlignment = Alignment.Center,
                                     backgroundColor = NeoBrutalistColors.Mint,
                                     borderColor = p.border,
                                     shadowColor = NeoBrutalistColors.Black,
@@ -783,7 +926,7 @@ fun TagInputField(
                                     shadowOffset = 2.dp,
                                     cornerRadius = 6.dp,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                                    modifier = Modifier.padding(end = 6.dp)
+                                    modifier = Modifier.padding(end = 6.dp).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 ) {
                                     Text(
                                         stringResource(R.string.add),
@@ -811,16 +954,18 @@ fun TagInputField(
                     )
                 }
             } else {
+                val genreLabel = stringResource(R.string.genre_tag_label)
                 OutlinedTextField(
                     value = input,
                     onValueChange = { newVal ->
                         if (newVal.endsWith(",") || newVal.endsWith("\n")) {
                             addTag(newVal)
                         } else {
-                            input = newVal
+                            onInputChanged(newVal)
                         }
                     },
-                    modifier = containerModifier,
+                    modifier = containerModifier
+                        .semantics { contentDescription = genreLabel },
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.genre_placeholder), fontSize = 13.sp) },
                     leadingIcon = {
@@ -835,12 +980,14 @@ fun TagInputField(
                         {
                             Box(
                                 modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(p.primary)
-                                    .clickable { addTag(input) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .clickable(role = Role.Button) { addTag(input) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(stringResource(R.string.add), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                                Text(stringResource(R.string.add), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
                             }
                         }
                     } else null,
@@ -853,8 +1000,8 @@ fun TagInputField(
                         unfocusedTextColor = p.text,
                         focusedContainerColor = p.bg,
                         unfocusedContainerColor = p.bg,
-                        cursorColor = p.primary,
-                        focusedBorderColor = p.primary,
+                        cursorColor = p.primaryForeground,
+                        focusedBorderColor = p.primaryForeground,
                         unfocusedBorderColor = p.border,
                         focusedPlaceholderColor = p.muted,
                         unfocusedPlaceholderColor = p.muted
@@ -873,8 +1020,13 @@ fun TagInputField(
             ) {
                 tags.forEach { tag ->
                     if (p.isNeoBrutalist) {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) { onTagsChanged(tags - tag) },
+                        contentAlignment = Alignment.Center
+                      ) {
                         NeoBrutalistBox(
-                            onClick = { onTagsChanged(tags - tag) },
                             backgroundColor = NeoBrutalistColors.Pink,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -900,13 +1052,19 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     } else {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) { onTagsChanged(tags - tag) },
+                        contentAlignment = Alignment.Center
+                      ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(p.primary.copy(alpha = 0.2f))
                                 .border(1.dp, p.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                .clickable { onTagsChanged(tags - tag) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -914,17 +1072,18 @@ fun TagInputField(
                                     tag,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = p.primary
+                                    color = p.primaryForeground
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = stringResource(R.string.remove_tag, tag),
-                                    tint = p.primary,
+                                    tint = p.primaryForeground,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
+                      }
                     }
                 }
             }
@@ -933,7 +1092,7 @@ fun TagInputField(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 stringResource(R.string.popular_genres),
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 10.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted
@@ -948,14 +1107,19 @@ fun TagInputField(
                     val label = stringResource(labelRes)
                     val isSelected = tags.any { it.equals(genre, ignoreCase = true) }
                     if (p.isNeoBrutalist) {
-                        NeoBrutalistBox(
-                            onClick = {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) {
                                 if (isSelected) {
                                     onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
                                 } else {
                                     onTagsChanged(tags + genre)
                                 }
                             },
+                        contentAlignment = Alignment.Center
+                      ) {
+                        NeoBrutalistBox(
                             backgroundColor = if (isSelected) NeoBrutalistColors.Yellow else p.surface,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -983,18 +1147,24 @@ fun TagInputField(
                                 )
                             }
                         }
+                      }
                     } else {
+                      Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(role = Role.Button) {
+                                if (isSelected) {
+                                    onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
+                                } else {
+                                    onTagsChanged(tags + genre)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                      ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (isSelected) p.primary else p.chip)
-                                .clickable {
-                                    if (isSelected) {
-                                        onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
-                                    } else {
-                                        onTagsChanged(tags + genre)
-                                    }
-                                }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1010,11 +1180,12 @@ fun TagInputField(
                                 Text(
                                     label,
                                     fontSize = 11.sp,
-                                    color = if (isSelected) p.onAccent else p.muted,
+                                    color = if (isSelected) p.onPrimary else p.muted,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
                         }
+                      }
                     }
                 }
             }

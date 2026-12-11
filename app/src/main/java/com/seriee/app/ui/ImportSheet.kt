@@ -121,7 +121,7 @@ fun ImportSheet(
                         confirmReplace = false
                         vm.applyImport()
                     }) {
-                        Text(stringResource(R.string.import_replace_confirm), color = p.danger)
+                        Text(stringResource(R.string.import_replace_confirm), color = p.dangerForeground)
                     }
                 },
                 dismissButton = {
@@ -155,7 +155,11 @@ fun ImportSheet(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp)
+                    // Landscape side cutout (issue #189).
+                    .padding(
+                        start = 20.dp + displayCutoutStartPadding(),
+                        end = 20.dp + displayCutoutEndPadding()
+                    )
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -178,7 +182,7 @@ fun ImportSheet(
                         Icon(
                             Icons.Filled.CloudDownload,
                             null,
-                            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accent,
+                            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -206,7 +210,7 @@ fun ImportSheet(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -219,7 +223,7 @@ fun ImportSheet(
                     } else {
                         Box(
                             Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { close() },
                             contentAlignment = Alignment.Center
@@ -273,7 +277,7 @@ fun ImportSheet(
                                 Text(
                                     stringResource(R.string.import_anilist_username),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = FontWeight.Bold,
                                     color = p.muted
                                 )
@@ -283,7 +287,8 @@ fun ImportSheet(
                                         username = it
                                         localErrorRes = null
                                     },
-                                    placeholder = stringResource(R.string.import_anilist_hint)
+                                    placeholder = stringResource(R.string.import_anilist_hint),
+                                    label = stringResource(R.string.import_anilist_username)
                                 )
                                 Text(
                                     stringResource(R.string.import_anilist_privacy),
@@ -302,9 +307,9 @@ fun ImportSheet(
                                     Text(
                                         stringResource(R.string.import_mal_selected, state.fileName),
                                         fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = FontWeight.Bold,
-                                        color = p.success
+                                        color = p.successForeground
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.Top) {
@@ -322,10 +327,10 @@ fun ImportSheet(
 
                         AnimatedVisibility(
                             visible = state.phase == ImportPhase.Loading,
-                            enter = fadeIn(tween(SerieeMotion.quick, easing = SerieeMotion.EaseOutExpo)) +
-                                expandVertically(tween(SerieeMotion.standard, easing = SerieeMotion.EaseOutExpo)),
-                            exit = fadeOut(tween(SerieeMotion.quick)) +
-                                shrinkVertically(tween(SerieeMotion.quick))
+                            enter = fadeIn(motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.EaseOutExpo))) +
+                                expandVertically(motionSpec(tween(SerieeMotion.standard, easing = SerieeMotion.EaseOutExpo))),
+                            exit = fadeOut(motionSpec(tween(SerieeMotion.quick))) +
+                                shrinkVertically(motionSpec(tween(SerieeMotion.quick)))
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (p.isNeoBrutalist) {
@@ -334,20 +339,26 @@ fun ImportSheet(
                                         fillColor = p.primary,
                                         trackColor = p.chip
                                     )
+                                } else if (p.isCyber) {
+                                    CyberIndeterminateProgressBar(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fillColor = p.primary,
+                                        trackColor = p.chip
+                                    )
                                 } else {
-                                    LinearProgressIndicator(
+                                    SerieeLinearProgress(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(3.dp)
                                             .clip(RoundedCornerShape(50)),
-                                        color = p.primary,
+                                        color = p.primaryForeground,
                                         trackColor = p.chip
                                     )
                                 }
                                 Text(
                                     stringResource(R.string.import_loading),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = p.muted
                                 )
@@ -360,7 +371,7 @@ fun ImportSheet(
                                 stringResource(localError),
                                 fontSize = 11.sp,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                color = p.danger
+                                color = p.dangerForeground
                             )
                         }
                         state.error?.let { error ->
@@ -376,7 +387,7 @@ fun ImportSheet(
                                     stringResource(error.messageRes),
                                     fontSize = 11.sp,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                    color = p.danger
+                                    color = p.dangerForeground
                                 )
                             }
                         }
@@ -426,7 +437,7 @@ fun ImportSheet(
                                         preview.movieCount
                                     ),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.muted
                                 )
@@ -438,9 +449,9 @@ fun ImportSheet(
                                         preview.unchangedCount
                                     ),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.success
+                                    color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.successForeground
                                 )
                             }
 
@@ -554,7 +565,7 @@ private fun ResultBlock(
                 Icon(
                     Icons.Filled.Check,
                     null,
-                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.success,
+                    tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.successForeground,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -569,21 +580,21 @@ private fun ResultBlock(
         Text(
             stringResource(R.string.import_result_added, result.added),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.text
         )
         Text(
             stringResource(R.string.import_result_updated, result.updated),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.text
         )
         Text(
             stringResource(R.string.import_result_skipped, result.skipped),
             fontSize = 12.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
             color = p.muted
         )

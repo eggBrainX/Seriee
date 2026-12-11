@@ -20,25 +20,42 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.safeGetString
 import com.seriee.app.ui.CustomThemeColors
+import com.seriee.app.ui.LocalReduceMotion
+import com.seriee.app.ui.motionSpec
 import com.seriee.app.ui.SerieeApp
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
+import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
+import com.seriee.app.ui.lens.LensSelfTest
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.rememberLensBackdrop
 import com.seriee.app.ui.resolvePalette
+import kotlinx.coroutines.delay
 
 class MainActivity : AppCompatActivity() {
 
@@ -49,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private val pendingWidgetDest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).getString("seriee_lang", "") ?: ""
+        val savedTag = getSharedPreferences("seriee", MODE_PRIVATE).safeGetString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
         if (savedTag.isNotBlank() && currentTags != savedTag) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(savedTag))
@@ -59,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -66,16 +84,70 @@ class MainActivity : AppCompatActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { _ -> }
 
-            // Wait until the welcome slides are done before asking for permissions.
-            LaunchedEffect(vm.showWelcome) {
-                if (vm.showWelcome) return@LaunchedEffect
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            // The notification permission is asked later, once the user is
+            // actually in the app — see the effect next to splashDone below.
+            // (Asking here fired the system dialog over the splash screen,
+            // because showWelcome is already false before the data load —
+            // and the welcome flow — has finished.)
+
+            LaunchedEffect(vm.experimental120Hz) {
+                runCatching { this@MainActivity.applyPreferredRefreshRate(enabled = vm.experimental120Hz) }
+            }
+
+            // Immersive mode (user settings): hide the status bar (on by
+            // default) and optionally the navigation bar while Seriee is
+            // open; a swipe from the screen edge brings a hidden bar back
+            // temporarily. The layout reads the system-bar insets, so the
+            // floating chrome moves to fill the space on its own.
+            LaunchedEffect(vm.hideStatusBar, vm.hideNavigationBar) {
+                val controller = WindowInsetsControllerCompat(
+                    this@MainActivity.window,
+                    this@MainActivity.window.decorView
+                )
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (vm.hideStatusBar) {
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                if (vm.hideNavigationBar) {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                }
+            }
+
+            // Keep screen on (user setting, off by default): hold
+            // FLAG_KEEP_SCREEN_ON while the switch is on.
+            LaunchedEffect(vm.keepScreenOn) {
+                if (vm.keepScreenOn) {
+                    this@MainActivity.window.addFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    )
+                }
+            }
+
+            // App lock privacy: while the biometric app lock is on, hold
+            // FLAG_SECURE so the recents thumbnail is blanked and
+            // screenshots / screen recording are blocked — the lock gate
+            // is only an in-window overlay, and without this flag the
+            // snapshot Android captures for recents still shows the
+            // library. The flag follows the lock switch itself (no
+            // separate setting) and updates live when it is toggled.
+            LaunchedEffect(vm.appLockEnabled) {
+                if (vm.appLockEnabled) {
+                    this@MainActivity.window.addFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
                 }
             }
 
@@ -90,29 +162,137 @@ class MainActivity : AppCompatActivity() {
                 customHighContrast = vm.customHighContrast,
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
+                reduceMotion = vm.reduceMotion,
                 batterySaverAmoled = vm.batterySaverAmoled
             ) {
-                var splashDone by rememberSaveable { mutableStateOf(false) }
-                Box(Modifier.fillMaxSize()) {
-                    Crossfade(targetState = vm.showWelcome, label = "welcome") { welcome ->
-                        if (welcome) {
-                            WelcomeScreen(onFinish = vm::finishWelcome)
+                // One lens backdrop for the whole window: SerieeBackground
+                // records into it and Liquid-style surfaces refract it.
+                // The backdrop is only provided once the GPU has passed the
+                // lens self-test for this app version: some old GPUs return
+                // a black backdrop texture, and without a backdrop every
+                // glass surface falls back to the classic translucent
+                // rendering instead of turning black.
+                val lensBackdrop = rememberLensBackdrop()
+                val appVersion = remember {
+                    runCatching {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode.toInt()
                         } else {
-                            SerieeApp(
-                                vm = vm,
-                                openItemId = pendingWidgetItem.value,
-                                onOpenItemHandled = { pendingWidgetItem.value = null },
-                                widgetDest = pendingWidgetDest.value,
-                                onWidgetDestHandled = { pendingWidgetDest.value = null },
-                            )
+                            @Suppress("DEPRECATION") info.versionCode
+                        }
+                    }.getOrDefault(0)
+                }
+                // Keyed by app version AND OS build fingerprint: a ROM or
+                // GPU-driver update changes the fingerprint, so a verdict
+                // cached under the old system is re-tested instead of
+                // trusted until the next app update.
+                val lensProbeKey = remember(appVersion) {
+                    "$appVersion|${Build.FINGERPRINT.orEmpty()}"
+                }
+                val lensTested = vm.lensProbeKey == lensProbeKey
+                val lensAllowed = lensTested && vm.lensProbeVerdict == 1
+                // Display size (user setting): scale the density for the
+                // whole composition, so every dp/sp in the app — icons,
+                // buttons, cards, text — grows or shrinks by the chosen
+                // percentage in one place. Window insets convert through
+                // the same density, so their physical size is unchanged.
+                // Because this wraps the whole UI, the theme settings
+                // slider previews the change live while it is dragged.
+                val baseDensity = LocalDensity.current
+                val uiDensity = remember(baseDensity, vm.uiScalePercent) {
+                    Density(
+                        density = baseDensity.density * vm.uiScalePercent / 100f,
+                        fontScale = baseDensity.fontScale
+                    )
+                }
+                // Haptics setting: when off, every LocalHapticFeedback
+                // consumer in the app gets a no-op in one place.
+                val realHaptic = LocalHapticFeedback.current
+                val gatedHaptic = remember(realHaptic, vm.hapticsEnabled) {
+                    if (vm.hapticsEnabled) {
+                        realHaptic
+                    } else {
+                        object : HapticFeedback {
+                            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
                         }
                     }
-                    AnimatedVisibility(
-                        visible = !splashDone,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(240))
+                }
+                CompositionLocalProvider(
+                    LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null,
+                    LocalDensity provides uiDensity,
+                    LocalHapticFeedback provides gatedHaptic,
+                    LocalReduceMotion provides vm.reduceMotion
+                ) {
+                    var splashDone by rememberSaveable { mutableStateOf(false) }
+                    // Ask only once, ever: the asked flag is persisted, so a
+                    // denial is not re-asked on the next cold start (the
+                    // per-task rememberSaveable alone re-asked every launch
+                    // until Android stopped showing the dialog). Seeded from
+                    // the persisted value; rotation keeps the same state.
+                    var notificationAsked by rememberSaveable {
+                        mutableStateOf(vm.notificationPermissionAsked)
+                    }
+                    // Ask for the notification permission only once the user
+                    // is actually in the app: splash finished, data loaded and
+                    // the welcome/changelog flows done — never over a modal.
+                    // The short delay lets the splash fade-out land first.
+                    LaunchedEffect(
+                        splashDone,
+                        vm.isLoaded,
+                        vm.showWelcome,
+                        vm.showChangelog,
+                        notificationAsked
                     ) {
-                        SerieeSplash(onFinished = { splashDone = true })
+                        if (notificationAsked || !splashDone || !vm.isLoaded ||
+                            vm.showWelcome || vm.showChangelog
+                        ) {
+                            return@LaunchedEffect
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            delay(400)
+                            notificationAsked = true
+                            vm.markNotificationPermissionAsked()
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        // The self-test scene renders underneath everything
+                        // (splash / first screen covers it) and removes
+                        // itself once the verdict is stored.
+                        if (!lensTested) {
+                            LensSelfTest { pass -> vm.setLensProbe(pass, lensProbeKey) }
+                        }
+                        Crossfade(targetState = vm.showWelcome, animationSpec = motionSpec(tween(300)), label = "welcome") { welcome ->
+                            if (!vm.isLoaded) {
+                                // Library is still being read off the main thread;
+                                // the splash covers this (usually a few ms).
+                                Box(Modifier.fillMaxSize())
+                            } else if (welcome) {
+                                WelcomeScreen(onFinish = vm::finishWelcome)
+                            } else {
+                                SerieeApp(
+                                    vm = vm,
+                                    openItemId = pendingWidgetItem.value,
+                                    onOpenItemHandled = { pendingWidgetItem.value = null },
+                                    widgetDest = pendingWidgetDest.value,
+                                    onWidgetDestHandled = { pendingWidgetDest.value = null },
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            // Never reveal the UI before the data is in.
+                            visible = !splashDone || !vm.isLoaded,
+                            enter = EnterTransition.None,
+                            exit = fadeOut(motionSpec(tween(240)))
+                        ) {
+                            SerieeSplash(onFinished = { splashDone = true })
+                        }
                     }
                 }
             }
@@ -139,7 +319,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // The widget writes straight to storage, so re-read it on return.
-        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].refreshFromStorage() }
+        val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
+        runCatching { vm?.refreshFromStorage() }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Queued background writes are handed to storage before we can be killed.
+        runCatching { ViewModelProvider(this)[SerieeViewModel::class.java].flushPendingWrites() }
     }
 
     /**
@@ -172,4 +360,5 @@ class MainActivity : AppCompatActivity() {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
     }
+
 }

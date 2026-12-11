@@ -2,6 +2,7 @@ package com.seriee.app.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -10,12 +11,16 @@ import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.R
+import com.seriee.app.data.safeGetString
 import kotlin.random.Random
 
 /**
  * Widget 4 — a random Plan to Watch title. The dice button broadcasts
- * [ACTION_REROLL] to this provider, which re-rolls **only this instance**
- * with a fresh pick without opening the app.
+ * [ACTION_REROLL] to the non-exported [RandomPickRerollReceiver], which
+ * re-rolls **only this instance** with a fresh pick without opening the
+ * app. The re-roll deliberately does not live in this provider's
+ * [onReceive]: the provider is exported for APPWIDGET_UPDATE, so any app
+ * could spoof the custom action (re-roll/toast spam).
  *
  * Each placed instance keeps its own persisted pick (keyed by appWidgetId),
  * so re-rendering without a data change is stable and instances never share
@@ -24,60 +29,43 @@ import kotlin.random.Random
  */
 class RandomPickWidgetProvider : SerieeWidgetBase() {
 
-    override fun onReceive(context: Context, intent: Intent) {
-        // Drop a removed instance's persisted pick.
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_DELETED) {
-            val deletedId = intent.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                AppWidgetManager.INVALID_APPWIDGET_ID,
-            )
-            if (deletedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                writePick(context.applicationContext, deletedId, null)
-            }
-        }
-        if (intent.action == ACTION_REROLL) {
-            val appContext = context.applicationContext
-            val appWidgetId = intent.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                AppWidgetManager.INVALID_APPWIDGET_ID,
-            )
-            // Only the tapped instance re-rolls; ignore a malformed broadcast.
-            if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-            val pending = goAsync()
-            widgetExecutor.execute {
-                try {
-                    runCatching {
-                        val manager = AppWidgetManager.getInstance(appContext)
-                        val snapshot = loadWidgetSnapshot(appContext)
-                        val plan = WidgetData.planToWatch(snapshot.items)
-                        val current = readPick(appContext, appWidgetId)
-                        // One freshly seeded Random per re-roll; never re-seeded.
-                        val next = WidgetData.randomPick(plan, Random(System.nanoTime()), excludeId = current)
-                            ?: plan.firstOrNull { it.id == current }
-                        writePick(appContext, appWidgetId, next?.id)
-                        manager.updateAppWidget(appWidgetId, render(appContext, manager, appWidgetId, snapshot))
-                        // With fewer than two candidates the re-roll can only keep
-                        // the current title, so tell the user why nothing changed.
-                        if (plan.size < 2) {
-                            val message = if (plan.isEmpty()) {
-                                R.string.widget_random_empty
-                            } else {
-                                R.string.widget_random_only_one
-                            }
-                            Handler(Looper.getMainLooper()).post {
-                                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }.onFailure { err ->
-                        com.seriee.app.debug.AppLogger.w("Widget", "Random pick re-roll failed", err)
-                    }
-                } finally {
-                    pending.finish()
+    /** Drop removed instances' persisted picks. */
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { writePick(context.applicationContext, it, null) }
+    }
+
+    /**
+     * Re-rolls one instance and re-renders only it. Called by
+     * [RandomPickRerollReceiver] on [widgetExecutor].
+     */
+    internal fun reroll(context: Context, appWidgetId: Int) {
+        val appContext = context.applicationContext
+        runCatching {
+            val manager = AppWidgetManager.getInstance(appContext)
+            val snapshot = loadWidgetSnapshot(appContext)
+            val plan = WidgetData.planToWatch(snapshot.items)
+            val current = readPick(appContext, appWidgetId)
+            // One freshly seeded Random per re-roll; never re-seeded.
+            val next = WidgetData.randomPick(plan, Random(System.nanoTime()), excludeId = current)
+                ?: plan.firstOrNull { it.id == current }
+            writePick(appContext, appWidgetId, next?.id)
+            manager.updateAppWidget(appWidgetId, render(appContext, manager, appWidgetId, snapshot))
+            // With fewer than two candidates the re-roll can only keep
+            // the current title, so tell the user why nothing changed.
+            if (plan.size < 2) {
+                val message = if (plan.isEmpty()) {
+                    R.string.widget_random_empty
+                } else {
+                    R.string.widget_random_only_one
+                }
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
                 }
             }
-            return
+        }.onFailure { err ->
+            com.seriee.app.debug.AppLogger.w("Widget", "Random pick re-roll failed", err)
         }
-        super.onReceive(context, intent)
     }
 
     override fun render(
@@ -143,7 +131,7 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
     }
 
     private fun rerollPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
-        val intent = Intent(context, RandomPickWidgetProvider::class.java)
+        val intent = Intent(context, RandomPickRerollReceiver::class.java)
             .setAction(ACTION_REROLL)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         return PendingIntent.getBroadcast(
@@ -161,7 +149,7 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
     private fun pickKey(appWidgetId: Int) = "pick_$appWidgetId"
 
     private fun readPick(context: Context, appWidgetId: Int): String? =
-        prefs(context).getString(pickKey(appWidgetId), null)
+        prefs(context).safeGetString(pickKey(appWidgetId), null)
 
     private fun writePick(context: Context, appWidgetId: Int, id: String?) {
         prefs(context).edit().apply {
@@ -172,5 +160,31 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
     companion object {
         const val ACTION_REROLL = "com.seriee.app.widget.ACTION_REROLL"
         private const val PREFS = "random_pick_widgets"
+    }
+}
+
+/**
+ * Non-exported target for the Random Pick dice button, mirroring
+ * [WidgetIncrementReceiver]: the provider itself is exported for
+ * APPWIDGET_UPDATE, so handling the custom re-roll action there would
+ * let any app spoof it with an explicit intent.
+ */
+class RandomPickRerollReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != RandomPickWidgetProvider.ACTION_REROLL) return
+        val appWidgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        // Only the tapped instance re-rolls; ignore a malformed broadcast.
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val pending = goAsync()
+        widgetExecutor.execute {
+            try {
+                RandomPickWidgetProvider().reroll(context, appWidgetId)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

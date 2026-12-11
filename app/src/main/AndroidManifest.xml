@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Re-arm reminder alarms + widget refresh after reboot (issue #152). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".SerieeApplication"
@@ -23,6 +25,17 @@
         <receiver
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />
+
+        <!-- Protected system broadcasts only, so non-exported still receives
+             them; re-arms reminders + widget refresh (issue #152). -->
+        <receiver
+            android:name=".reminder.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- App widget. Exported only for APPWIDGET_UPDATE; the +1 action is
              handled by the non-exported WidgetIncrementReceiver below. -->
@@ -42,9 +55,17 @@
             android:name=".widget.WidgetIncrementReceiver"
             android:exported="false" />
 
+        <!-- Daily widget refresh alarm target. Not exported: only our own
+             PendingIntent and the protected system clock/timezone broadcasts
+             (which re-anchor the next-midnight alarm) can reach it. -->
         <receiver
             android:name=".widget.WidgetRefreshReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
 
         <!-- Feature widgets. Same shape as the main widget: exported only for
              APPWIDGET_UPDATE, refreshed through SerieeWidgetProvider.notifyChanged. -->
@@ -84,6 +105,9 @@
                 android:resource="@xml/stats_widget_info" />
         </receiver>
 
+        <!-- Exported only for APPWIDGET_UPDATE; the dice re-roll is handled
+             by the non-exported RandomPickRerollReceiver below so other
+             apps cannot spoof it. -->
         <receiver
             android:name=".widget.RandomPickWidgetProvider"
             android:exported="true"
@@ -95,6 +119,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/random_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.RandomPickRerollReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".widget.ContinueWatchingWidgetProvider"

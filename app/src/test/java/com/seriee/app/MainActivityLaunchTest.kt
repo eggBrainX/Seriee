@@ -1,5 +1,7 @@
 package com.seriee.app
 
+import android.view.WindowManager
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -71,11 +74,21 @@ class MainActivityLaunchTest {
     @Test
     fun coldStart_rendersWithoutCrash() {
         composeRule.waitForIdle()
+        awaitDataLoaded()
     }
 
     private fun recreateFresh() {
         composeRule.runOnUiThread { composeRule.activity.viewModelStore.clear() }
         composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+        awaitDataLoaded()
+    }
+
+    /** The library now loads on a background thread; wait until the UI has it. */
+    private fun awaitDataLoaded() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded
+        }
         composeRule.waitForIdle()
     }
 
@@ -214,14 +227,16 @@ class MainActivityLaunchTest {
 
         // The dropdown measures its content with intrinsic sizes, so anything
         // built on SubcomposeLayout (e.g. BoxWithConstraints) inside it crashes.
-        // Switching the segmented control re-measures the animated pill.
-        composeRule.onNodeWithText(context.getString(AppThemeMode.Dark.labelRes)).performClick()
+        // Switching the icon segmented control re-measures the animated pill.
+        // The mode labels are content descriptions now, not text.
+        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.Dark.labelRes)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(AppThemeMode.System.labelRes)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(AppThemeMode.System.labelRes)).performClick()
         composeRule.waitForIdle()
 
-        // Customize opens the full-screen Theme Studio; make sure it composes too.
-        composeRule.onNodeWithText(context.getString(R.string.theme_customize)).performClick()
+        // Picking Custom opens the full-screen Theme Studio straight away;
+        // make sure it composes too.
+        composeRule.onNodeWithText(context.getString(AppThemeStyle.Custom.labelRes)).performClick()
         composeRule.waitForIdle()
     }
 
@@ -280,5 +295,165 @@ class MainActivityLaunchTest {
         recreateFresh()
         composeRule.onNodeWithTag("progress_list").performScrollToNode(hasText("Show One"))
         composeRule.onAllNodesWithText("Show One").onFirst().assertExists()
+    }
+
+    // -- FLAG_SECURE regression coverage (issue #99) ------------------------
+    // MainActivity holds WindowManager.LayoutParams.FLAG_SECURE exactly
+    // while the biometric app lock switch is on, via a LaunchedEffect on
+    // vm.appLockEnabled. These tests drive the real activity and read the
+    // real window flags: deleting that effect must fail them.
+
+    private fun serieeViewModel(): SerieeViewModel =
+        ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java]
+
+    private fun hasWindowFlag(flag: Int): Boolean =
+        composeRule.activity.window.attributes.flags and flag != 0
+
+    @Test
+    fun flagSecure_appliedOnLaunchWhenAppLockPersistedOn() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_absentOnLaunchWhenAppLockPersistedOff() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(false)
+        recreateFresh()
+
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_followsAppLockToggleSymmetrically() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(false)
+        recreateFresh()
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(true) }
+        composeRule.waitForIdle()
+        assertTrue(repo.loadAppLock())
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(false) }
+        composeRule.waitForIdle()
+        assertFalse(repo.loadAppLock())
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    @Test
+    fun flagSecure_heldInLockedAndUnlockedStates() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        // A fresh ViewModel starts locked (_appUnlocked = false), so the flag
+        // must already be up while the lock gate is the visible state.
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(true) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(false) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+    }
+
+    // -- App-lock gate composition (issue #172) ---------------------------
+    // While locked, SerieeApp must compose ONLY the gate: the main UI
+    // (and its screen-internal dialogs/popups and semantics tree) must
+    // not exist underneath, or TalkBack/popups can reach it.
+
+    /** Makes canAuthenticate report success so the gate stays locked. */
+    private fun stubBiometricAvailable() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+        val shadow: Any = org.robolectric.shadow.api.Shadow.extract(manager)
+        // ShadowBiometricManager's setter name has varied; try the known ones.
+        val setter = listOf("setCanAuthenticateResult", "setCanAuthenticate")
+            .firstNotNullOfOrNull { name ->
+                runCatching {
+                    (shadow as Any).javaClass.getMethod(name, Int::class.javaPrimitiveType)
+                }.getOrNull()
+            }
+        setter?.invoke(shadow, android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
+    }
+
+    @Test
+    fun lockedGate_mainContentIsNotComposedUnderneath() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveItems(
+            listOf(
+                MediaItem(
+                    id = "locked-1",
+                    title = "Locked Secret Show",
+                    type = MediaType.Series,
+                    status = WatchStatus.Watching,
+                    poster = "",
+                    season = 1,
+                    currentEp = 1,
+                    totalEp = 9
+                )
+            )
+        )
+        repo.saveAppLock(true)
+        stubBiometricAvailable()
+        recreateFresh()
+
+        // Gate is up; no library title or navigation exists in semantics.
+        composeRule.onNodeWithText(context.getString(R.string.locked_message)).assertExists()
+        composeRule.onAllNodesWithText("Locked Secret Show").assertCountEquals(0)
+        composeRule.onNodeWithTag("nav_tab_library").assertDoesNotExist()
+        composeRule.onNodeWithTag("fab_add_button").assertDoesNotExist()
+
+        // Unlocking composes the main UI again.
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(true) }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Locked Secret Show").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Re-locking disposes it again.
+        composeRule.runOnUiThread { serieeViewModel().setAppUnlocked(false) }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Locked Secret Show").assertCountEquals(0)
+        composeRule.onNodeWithTag("nav_tab_library").assertDoesNotExist()
+    }
+
+    @Test
+    fun flagSecure_togglingAppLockPreservesKeepScreenOn() {
+        val context = RuntimeEnvironment.getApplication()
+        val repo = SerieeRepository(context)
+        repo.saveLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        repo.saveKeepScreenOn(true)
+        repo.saveAppLock(true)
+        recreateFresh()
+
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(false) }
+        composeRule.waitForIdle()
+        assertFalse(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
+
+        composeRule.runOnUiThread { serieeViewModel().setAppLockEnabled(true) }
+        composeRule.waitForIdle()
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_SECURE))
+        assertTrue(hasWindowFlag(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON))
     }
 }

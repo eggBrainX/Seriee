@@ -83,7 +83,7 @@ fun AboutDialog(
                                 "S",
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -98,7 +98,7 @@ fun AboutDialog(
                             Text(
                                 stringResource(R.string.about_version, versionName),
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                 color = p.muted
                             )
@@ -113,7 +113,7 @@ fun AboutDialog(
                                 borderWidth = 2.dp,
                                 shadowOffset = 2.dp,
                                 cornerRadius = 6.dp,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -126,7 +126,7 @@ fun AboutDialog(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(p.chip)
                                     .clickable(onClick = onDismiss),
@@ -228,7 +228,7 @@ private fun SectionTitle(text: String) {
     Text(
         if (p.isNeoBrutalist) text.uppercase() else text,
         fontSize = 13.sp,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = p.text,
         modifier = Modifier.padding(top = 4.dp)
@@ -303,7 +303,7 @@ private fun LinkRow(label: String, url: String) {
                 label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = p.primary,
+                color = p.primaryForeground,
                 modifier = Modifier.weight(1f)
             )
             Icon(

@@ -1,14 +1,18 @@
 package com.seriee.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,7 +29,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,16 +41,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -59,6 +71,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,13 +83,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +124,51 @@ private fun releaseYearOf(ts: Long): Int {
     return cal.get(java.util.Calendar.YEAR)
 }
 
+/**
+ * Effective value for the Library year RangeSlider. The stored filter keeps
+ * 0f as an "unbounded" sentinel per side; resolve each side against the
+ * current data [bounds], then clamp into them. The stored values survive in
+ * `rememberSaveable` while [bounds] shrink with the library (titles deleted),
+ * and RangeSlider requires its value inside valueRange — an unclamped stale
+ * value (e.g. 2010..2015 against data bounds 2018..2024) throws (#111).
+ * The end is clamped against the clamped start so start <= end always holds.
+ */
+internal fun clampedYearRange(
+    yearMin: Float,
+    yearMax: Float,
+    bounds: Pair<Int, Int>
+): ClosedFloatingPointRange<Float> {
+    val lo = bounds.first.toFloat()
+    val hi = bounds.second.toFloat()
+    val start = (if (yearMin == 0f) lo else yearMin).coerceIn(lo, hi)
+    val end = (if (yearMax == 0f) hi else yearMax).coerceIn(start, hi)
+    return start..end
+}
+
+/** Effective tag/list filter selection, or null when it went stale.
+ *
+ * The selected tag/list lives in `rememberSaveable`, so it can outlive the
+ * value itself: delete (or edit away) the last title carrying the selected
+ * tag/list and the filter keeps hiding everything, with no chip left in the
+ * filter block to deselect (#162). Keep the selection only while some title
+ * still carries it (case-insensitive, matching the filter predicate).
+ */
+internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
+    selected?.takeIf { sel -> available.any { it.equals(sel, ignoreCase = true) } }
+
+/**
+ * Display label for a stored year filter, or null when no year filter is
+ * active. 0f is the unbounded sentinel per side. Used when the data bounds
+ * collapse to a single year (or vanish), where no RangeSlider can be shown
+ * but the stored filter can still hide dated titles (#200).
+ */
+internal fun yearFilterLabel(yearMin: Float, yearMax: Float): String? = when {
+    yearMin == 0f && yearMax == 0f -> null
+    yearMin != 0f && yearMax != 0f -> "${yearMin.toInt()} – ${yearMax.toInt()}"
+    yearMin != 0f -> "${yearMin.toInt()} –"
+    else -> "– ${yearMax.toInt()}"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -116,6 +183,9 @@ fun LibraryScreen(
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    // One clock for the whole library; per-item tickers kept a coroutine and
+    // lifecycle observer alive for every visible card.
+    val now = rememberNow()
     var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableIntStateOf(0) }
     var statusFilter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
@@ -129,6 +199,12 @@ fun LibraryScreen(
     var yearMax by rememberSaveable { mutableFloatStateOf(0f) }
     // Vetro P3c: title whose rating is being edited in place from its card.
     var ratingEditItem by remember { mutableStateOf<MediaItem?>(null) }
+    // Scroll positions hoisted above the view-mode AnimatedContent so
+    // grid<->list switches and filter-to-empty-and-back keep them; the
+    // rememberLazy*State holders are saveable, so rotation, process
+    // death and pager disposal restore them too (issue #187).
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
 
     val yearDataBounds = remember(list) {
         val years = list.mapNotNull { it.releaseDate?.let { ts -> releaseYearOf(ts) } }
@@ -164,6 +240,16 @@ fun LibraryScreen(
             .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase() }
             .sortedBy { it.lowercase() }
+    }
+
+    // Drop a tag/list selection whose value vanished from the library
+    // (#162). Skipped while the library is empty: that is also the
+    // not-yet-loaded state, and a restored selection must survive it.
+    LaunchedEffect(availableTags, availableLists) {
+        if (list.isNotEmpty()) {
+            tagFilter = prunedNameFilter(tagFilter, availableTags)
+            listFilter = prunedNameFilter(listFilter, availableLists)
+        }
     }
 
     val filtered by remember(list, query, typeFilter, statusFilter, tagFilter, listFilter, sortBy, ratingMin, ratingMax, yearMin, yearMax) {
@@ -205,30 +291,113 @@ fun LibraryScreen(
 
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
+    // The floating pill hangs below the (possibly hidden) top bar, centred —
+    // exactly where a punch-hole front camera sits. The page inset includes
+    // the status bar but not the display cutout, and with the status bar
+    // hidden the inset loses that height entirely while the camera stays.
+    // So the pill's drop adds whatever cutout height reaches past the
+    // status bar, plus a little extra air.
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
 
-    Column(
-        Modifier.fillMaxSize()
+    // The filter block is tall, so on scroll it collapses into a small
+    // floating pill and the posters get the screen. The nested scroll
+    // connection mirrors the app chrome's behaviour (scroll-aware chrome):
+    // steady downward scrolling collapses the block, pulling past the top
+    // of the list brings it back, and tapping the pill re-expands it
+    // manually. While the search field has focus the block never collapses
+    // — the user is typing in it.
+    var filtersCollapsed by rememberSaveable { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
+        (if (typeFilter != 0) 1 else 0) +
+        (if (statusFilter != LibraryFilter.All) 1 else 0) +
+        (if (tagFilter != null) 1 else 0) +
+        (if (listFilter != null) 1 else 0) +
+        (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
+        (if (yearMin != 0f || yearMax != 0f) 1 else 0)
+    val density = LocalDensity.current
+    val filterScrollConnection = remember(density) {
+        val collapseThreshold = with(density) { 72.dp.toPx() }
+        val expandThreshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            var accumulated = 0f
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                when {
+                    consumed.y < 0f -> {
+                        accumulated += consumed.y
+                        if (accumulated < -collapseThreshold && !searchFocused) {
+                            filtersCollapsed = true
+                            accumulated = 0f
+                        }
+                    }
+                    available.y > 0f -> {
+                        // The list can scroll no further up — it is at its
+                        // top and the user keeps pulling, so restore the
+                        // filter block.
+                        accumulated += available.y
+                        if (accumulated > expandThreshold) {
+                            filtersCollapsed = false
+                            accumulated = 0f
+                        }
+                    }
+                    else -> accumulated = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(filterScrollConnection)
     ) {
         Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxSize()
         ) {
+            AnimatedVisibility(
+                visible = !filtersCollapsed,
+                enter = expandVertically(motionSpec(tween(260, easing = SerieeMotion.StandardEasing))) +
+                    fadeIn(motionSpec(tween(200, easing = SerieeMotion.StandardEasing))),
+                exit = shrinkVertically(motionSpec(tween(240, easing = SerieeMotion.StandardEasing))) +
+                    fadeOut(motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
+            ) {
+                Column(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
             SField(
                 value = query,
                 onChange = { query = it },
                 placeholder = stringResource(R.string.search_library_placeholder),
                 filled = true,
+                // SField applies `modifier` to a wrapper Box, not the inner
+                // TextField, so observe hasFocus (this node or a child) —
+                // isFocused would stay false and the block could collapse
+                // while the user is typing.
+                modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
                 leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailing = if (query.isNotBlank()) {
                     {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.clear),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { query = "" },
-                            tint = if (p.isNeoBrutalist) p.text else p.muted
-                        )
+                        Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" },
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
                     }
                 } else null
             )
@@ -238,6 +407,7 @@ fun LibraryScreen(
                     valueLabel = typeLabels.getOrElse(typeFilter) { typeLabels.first() },
                     options = typeLabels.mapIndexed { i, s -> i to s },
                     onSelect = { typeFilter = it },
+                    selectedValue = typeFilter,
                     accessibleLabel = stringResource(R.string.type_label),
                     dense = true,
                     modifier = Modifier
@@ -250,6 +420,7 @@ fun LibraryScreen(
                     valueLabel = statusValueLabel,
                     options = statusOptions.map { (filter, label) -> filter to "$label (${statusCounts[filter] ?: 0})" },
                     onSelect = { statusFilter = it },
+                    selectedValue = statusFilter,
                     accessibleLabel = stringResource(R.string.filter_status_label),
                     dense = true,
                     modifier = Modifier
@@ -262,6 +433,7 @@ fun LibraryScreen(
                     valueLabel = stringResource(sortBy.labelRes),
                     options = sortOptions,
                     onSelect = { sortBy = it },
+                    selectedValue = sortBy,
                     accessibleLabel = stringResource(R.string.sort_label),
                     dense = true,
                     modifier = Modifier
@@ -275,7 +447,7 @@ fun LibraryScreen(
                             .neoBrutalist(
                                 backgroundColor = p.surface,
                                 borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
+                                shadowColor = p.border,
                                 borderWidth = 2.5.dp,
                                 shadowOffset = 4.dp,
                                 cornerRadius = 8.dp
@@ -295,11 +467,19 @@ fun LibraryScreen(
                     },
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ViewToggle(selected = gridView, onClick = { onSetGrid(true) }) {
-                        Icon(Icons.Filled.GridView, contentDescription = stringResource(R.string.grid), modifier = Modifier.size(18.dp), tint = it)
+                    ViewToggle(
+                        label = stringResource(R.string.grid),
+                        selected = gridView,
+                        onClick = { onSetGrid(true) }
+                    ) {
+                        Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
-                    ViewToggle(selected = !gridView, onClick = { onSetGrid(false) }) {
-                        Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = stringResource(R.string.list), modifier = Modifier.size(18.dp), tint = it)
+                    ViewToggle(
+                        label = stringResource(R.string.list),
+                        selected = !gridView,
+                        onClick = { onSetGrid(false) }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
                 }
             }
@@ -383,6 +563,10 @@ fun LibraryScreen(
                     )
                     val bounds = yearDataBounds
                     if (bounds != null && bounds.first < bounds.second) {
+                        // Stored year values can sit outside the current data
+                        // bounds after the library shrinks; clamp before the
+                        // slider (and its label) ever sees them (#111).
+                        val yearRange = clampedYearRange(yearMin, yearMax, bounds)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 stringResource(R.string.filter_year_range),
@@ -391,13 +575,14 @@ fun LibraryScreen(
                                 color = p.text,
                                 modifier = Modifier.weight(1f)
                             )
-                            val lo = if (yearMin == 0f) bounds.first else yearMin.toInt()
-                            val hi = if (yearMax == 0f) bounds.second else yearMax.toInt()
-                            Text("$lo – $hi", fontSize = 12.sp, color = p.muted)
+                            Text(
+                                "${yearRange.start.toInt()} – ${yearRange.endInclusive.toInt()}",
+                                fontSize = 12.sp,
+                                color = p.muted
+                            )
                         }
                         RangeSlider(
-                            value = (if (yearMin == 0f) bounds.first.toFloat() else yearMin)..
-                                (if (yearMax == 0f) bounds.second.toFloat() else yearMax),
+                            value = yearRange,
                             onValueChange = { range ->
                                 yearMin = range.start
                                 yearMax = range.endInclusive
@@ -406,8 +591,37 @@ fun LibraryScreen(
                             steps = (bounds.second - bounds.first - 1).coerceAtLeast(0),
                             modifier = Modifier.fillMaxWidth()
                         )
+                    } else {
+                        // Bounds collapsed to one year (or no dated titles):
+                        // no slider can render, but a stored year filter can
+                        // still hide dated titles. Keep the filter visible
+                        // and clearable instead of trapping the user (#200).
+                        val activeYearLabel = yearFilterLabel(yearMin, yearMax)
+                        if (activeYearLabel != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    stringResource(R.string.filter_year_range),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    activeYearLabel,
+                                    fontSize = 12.sp,
+                                    color = p.muted
+                                )
+                                TextButton(onClick = {
+                                    yearMin = 0f
+                                    yearMax = 0f
+                                }) {
+                                    Text(stringResource(R.string.clear))
+                                }
+                            }
+                        }
                     }
                 }
+            }
             }
         }
 
@@ -416,14 +630,21 @@ fun LibraryScreen(
             gridView -> 1
             else -> 2
         }
+        val reduceMotion = LocalReduceMotion.current
         AnimatedContent(
             targetState = viewMode,
             modifier = Modifier.weight(1f),
             label = "libraryViewMode",
             transitionSpec = {
-                (fadeIn(tween(200, easing = SerieeMotion.StandardEasing)) +
-                    scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = SerieeMotion.EaseOutExpo))) togetherWith
-                    fadeOut(tween(140, easing = SerieeMotion.StandardEasing))
+                (fadeIn(motionSpecOrSnap(reduceMotion, tween(200, easing = SerieeMotion.StandardEasing))) +
+                    scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = motionSpecOrSnap(
+                            reduceMotion,
+                            tween(220, easing = SerieeMotion.EaseOutExpo)
+                        )
+                    )) togetherWith
+                    fadeOut(motionSpecOrSnap(reduceMotion, tween(140, easing = SerieeMotion.StandardEasing)))
             }
         ) { mode ->
             when (mode) {
@@ -445,11 +666,12 @@ fun LibraryScreen(
                             } else {
                                 stringResource(R.string.no_library_items)
                             },
+                            notFound = true,
                             hint = if (list.isEmpty()) {
                                 stringResource(R.string.empty_library_hint)
                             } else {
                                 // Titles exist; they are only hidden by the
-                                // active search/type/status/tag filters.
+                                // active search/type/status/tag/list filters.
                                 stringResource(R.string.empty_library_filters_hint)
                             },
                             ctaLabel = stringResource(R.string.clear_filters),
@@ -458,6 +680,7 @@ fun LibraryScreen(
                                 typeFilter = 0
                                 statusFilter = LibraryFilter.All
                                 tagFilter = null
+                                listFilter = null
                                 ratingMin = 0f
                                 ratingMax = 5f
                                 yearMin = 0f
@@ -467,6 +690,7 @@ fun LibraryScreen(
                     }
                 }
                 1 -> LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 120.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
@@ -476,19 +700,21 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }, contentType = { it.status }) { item ->
                         GridItem(
                             item = item,
+                            now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                             )
                         )
                     }
                 }
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -496,15 +722,71 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }, contentType = { it.status }) { item ->
                         ListItem(
                             item = item,
+                            now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditItem = item },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
-                                fadeInSpec = SerieeMotion.enterTween(),
-                                placementSpec = SerieeMotion.PlacementSpring,
-                                fadeOutSpec = SerieeMotion.exitTween()
+                                fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                             )
+                        )
+                    }
+                }
+            }
+        }
+        }
+
+        // Floating pill: the collapsed state of the filter block. Tap to
+        // bring the search field and filters back.
+        AnimatedVisibility(
+            visible = filtersCollapsed,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pillTop),
+            enter = fadeIn(motionSpec(tween(180, easing = SerieeMotion.StandardEasing))) +
+                scaleIn(initialScale = 0.85f, animationSpec = motionSpec(tween(220, easing = SerieeMotion.StandardEasing))),
+            exit = fadeOut(motionSpec(tween(140, easing = SerieeMotion.StandardEasing))) +
+                scaleOut(targetScale = 0.85f, animationSpec = motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(50.dp),
+                        tint = p.surface
+                    )
+                    .clickable(role = Role.Button) { filtersCollapsed = false }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = p.text,
+                    modifier = Modifier.size(19.dp)
+                )
+                Icon(
+                    Icons.Filled.FilterList,
+                    contentDescription = stringResource(R.string.library_show_filters),
+                    tint = p.text,
+                    modifier = Modifier.size(19.dp)
+                )
+                if (activeFilterCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(p.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            activeFilterCount.toString(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.onPrimary
                         )
                     }
                 }
@@ -555,13 +837,18 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+private fun ViewToggle(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit
+) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         val toggleShape = RoundedCornerShape(6.dp)
         val neoBg by animateColorAsState(
             targetValue = if (selected) NeoBrutalistColors.Yellow else Color.Transparent,
-            animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
             label = "neoToggleBg"
         )
         Box(
@@ -572,7 +859,12 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
                     if (selected) Modifier.border(2.dp, NeoBrutalistColors.Black, toggleShape)
                     else Modifier
                 )
-                .clickable(onClick = onClick)
+                .semantics(mergeDescendants = true) { contentDescription = label }
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = onClick
+                )
                 .padding(8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -582,19 +874,24 @@ private fun ViewToggle(selected: Boolean, onClick: () -> Unit, icon: @Composable
     }
     val toggleBg by animateColorAsState(
         targetValue = if (selected) p.primary else Color.Transparent,
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "toggleBg"
     )
     val iconColor by animateColorAsState(
-        targetValue = if (selected) p.onAccent else p.muted,
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        targetValue = if (selected) p.onPrimary else p.muted,
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "toggleTint"
     )
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(toggleBg)
-            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
             .padding(8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -614,6 +911,9 @@ private fun QuickStatusMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         WatchStatus.entries.forEach { status ->
             DropdownMenuItem(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    selected = status == item.status
+                },
                 text = { Text(stringResource(status.labelRes)) },
                 onClick = {
                     onQuickStatus(item, status)
@@ -639,6 +939,7 @@ private fun QuickStatusMenu(
 @Composable
 private fun GridItem(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
@@ -650,15 +951,15 @@ private fun GridItem(
     val gradientBrush = remember {
         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
     }
-    val now = rememberNow()
     val badgeText = remember(item.releaseDate, now) { ReminderScheduler.countdownBadgeText(context, item.releaseDate, now) }
-    val airLabel = libraryBadgeLabel(context, item, now)
-    val badgeLine = libraryBadgeLine(context, item, now).orEmpty()
+    val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
+    val badgeLine = remember(item, now) { libraryBadgeLine(context, item, now) }.orEmpty()
     val showTopBadge = badgeLine.isNotEmpty()
     val badgeColor = if (airLabel != null) p.info else p.reminder
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
         if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
 
     val posterOverlay: @Composable () -> Unit = {
         val posterShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 18.dp)
@@ -705,7 +1006,7 @@ private fun GridItem(
                         }
                         Text(
                             badgeLine,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = if (isAiring) 8.sp else 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 2,
@@ -768,7 +1069,7 @@ private fun GridItem(
                             Icon(
                                 Icons.Filled.HourglassTop,
                                 contentDescription = null,
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(Modifier.width(3.dp))
@@ -796,16 +1097,18 @@ private fun GridItem(
                 )
             }
             if (p.isNeoBrutalist) {
+              Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onPin),
+                contentAlignment = Alignment.Center
+              ) {
                 NeoBrutalistBox(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(32.dp),
-                    onClick = onPin,
-                    role = Role.Button,
+                    modifier = Modifier.size(32.dp),
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else NeoBrutalistColors.PureWhite,
                     borderColor = NeoBrutalistColors.Black,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
                     cornerRadius = 6.dp,
@@ -818,27 +1121,33 @@ private fun GridItem(
                         modifier = Modifier.size(14.dp)
                     )
                 }
+              }
             } else {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .size(48.dp)
+                        .clickable(role = Role.Button, onClick = onPin),
+                    contentAlignment = Alignment.Center
+                ) {
+                  Box(
+                    modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = if (p.isGlass) 0.45f else 0.5f))
                         .then(
                             if (p.isGlass) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                             else Modifier
-                        )
-                        .clickable(onClick = onPin),
+                        ),
                     contentAlignment = Alignment.Center
-                ) {
+                  ) {
                     Icon(
                         Icons.Filled.PushPin,
                         contentDescription = stringResource(R.string.pin),
                         tint = if (item.pinned) p.star else Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.size(14.dp)
                     )
+                  }
                 }
             }
         }
@@ -851,14 +1160,19 @@ private fun GridItem(
         // in its modifier instead (its own onClick stays null then).
         NeoBrutalistBox(
             modifier = if (onQuickStatus != null) {
-                Modifier.combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+                Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
+                )
             } else {
                 Modifier
             },
             onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -867,6 +1181,7 @@ private fun GridItem(
             Column {
                 posterOverlay()
                 Spacer(Modifier.size(8.dp))
+                val reduceMotion = LocalReduceMotion.current
                 Text(
                     item.title,
                     fontSize = 12.sp,
@@ -874,7 +1189,7 @@ private fun GridItem(
                     color = p.text,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
                 )
                 if (item.tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -901,7 +1216,7 @@ private fun GridItem(
     val gridPressed by gridInteraction.collectIsPressedAsState()
     val gridScale by animateFloatAsState(
         targetValue = if (gridPressed) 0.96f else 1f,
-        animationSpec = SerieeMotion.PressSpring,
+        animationSpec = motionSpec(SerieeMotion.PressSpring),
         label = "gridCardScale"
     )
     Box(modifier = modifier) {
@@ -916,11 +1231,14 @@ private fun GridItem(
                 interactionSource = gridInteraction,
                 indication = null,
                 onClick = onClick,
-                onLongClick = statusLongClick
+                onLongClick = statusLongClick,
+                onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                role = Role.Button
             )
     ) {
         posterOverlay()
         Spacer(Modifier.size(6.dp))
+        val reduceMotion = LocalReduceMotion.current
         Text(
             item.title,
             fontSize = 12.sp,
@@ -928,7 +1246,7 @@ private fun GridItem(
             color = p.text,
             maxLines = 1,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).basicMarquee()
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).then(if (reduceMotion) Modifier else Modifier.basicMarquee())
         )
         if (item.tags.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
@@ -953,6 +1271,7 @@ private fun GridItem(
 @Composable
 private fun ListItem(
     item: MediaItem,
+    now: Long,
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRate: () -> Unit,
@@ -962,17 +1281,17 @@ private fun ListItem(
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
-    val now = rememberNow()
     val detailedCountdown = remember(item.releaseDate, now) {
         ReminderScheduler.countdownDetailedText(context, item.releaseDate, now)
     }
     val shortBadge = remember(item.releaseDate, now) {
         ReminderScheduler.countdownShortBadge(context, item.releaseDate, now)
     }
-    val airLabel = libraryBadgeLabel(context, item, now)
+    val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val statusLongClick: (() -> Unit)? =
         if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
 
     val rowContent: @Composable () -> Unit = {
         Row(
@@ -994,7 +1313,7 @@ private fun ListItem(
                         if (item.pinned) {
                             Icon(
                                 Icons.Filled.PushPin, contentDescription = null,
-                                tint = if (p.isNeoBrutalist) p.text else p.star,
+                                tint = if (p.isNeoBrutalist) p.text else p.starForeground,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -1025,16 +1344,16 @@ private fun ListItem(
                         Icon(
                             Icons.Filled.HourglassTop,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.reminder,
+                            tint = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "${stringResource(item.type.labelRes)} • $detailedCountdown",
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                            color = if (p.isNeoBrutalist) p.text else p.reminder,
+                            color = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1047,7 +1366,7 @@ private fun ListItem(
                     }
                     Text(
                         "${stringResource(item.type.labelRes)} • $progressLabel${airLabel?.let { " · $it" } ?: ""}",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -1093,13 +1412,17 @@ private fun ListItem(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
+              Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onPin),
+                contentAlignment = Alignment.Center
+              ) {
                 NeoBrutalistBox(
                     modifier = Modifier.size(40.dp),
-                    onClick = onPin,
-                    role = Role.Button,
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else p.chip,
                     borderColor = p.border,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
                     cornerRadius = 6.dp,
@@ -1112,6 +1435,7 @@ private fun ListItem(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+              }
             } else {
                 Box(
                     modifier = Modifier
@@ -1121,7 +1445,7 @@ private fun ListItem(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (item.status == WatchStatus.ComingSoon && item.reminderEnabled) {
-                            Icon(Icons.Filled.NotificationsActive, null, tint = badgeColor, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Filled.NotificationsActive, null, tint = p.foregroundOnTint(badgeColor, 0.14f), modifier = Modifier.size(12.dp))
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(
@@ -1129,20 +1453,20 @@ private fun ListItem(
                             else stringResource(item.status.labelRes),
                             fontSize = 11.sp,
                             fontWeight = if (item.status == WatchStatus.ComingSoon) FontWeight.Bold else FontWeight.Medium,
-                            color = badgeColor
+                            color = p.foregroundOnTint(badgeColor, 0.14f)
                         )
                     }
                 }
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onPin),
+                        .clickable(role = Role.Button, onClick = onPin),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.PushPin, contentDescription = stringResource(R.string.pin),
-                        tint = if (item.pinned) p.star else p.muted,
+                        tint = if (item.pinned) p.starForeground else p.muted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1157,14 +1481,19 @@ private fun ListItem(
         NeoBrutalistBox(
             modifier = if (onQuickStatus != null) {
                 Modifier.fillMaxWidth()
-                    .combinedClickable(onClick = onClick, onLongClick = statusLongClick)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = statusLongClick,
+                        onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                        role = Role.Button
+                    )
             } else {
                 Modifier.fillMaxWidth()
             },
             onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1179,7 +1508,7 @@ private fun ListItem(
         val listPressed by listInteraction.collectIsPressedAsState()
         val listScale by animateFloatAsState(
             targetValue = if (listPressed) 0.985f else 1f,
-            animationSpec = SerieeMotion.PressSpring,
+            animationSpec = motionSpec(SerieeMotion.PressSpring),
             label = "listCardScale"
         )
         Box(modifier = modifier) {
@@ -1203,7 +1532,9 @@ private fun ListItem(
                     interactionSource = listInteraction,
                     indication = null,
                     onClick = onClick,
-                    onLongClick = statusLongClick
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
                 )
                 .padding(12.dp)
         ) {

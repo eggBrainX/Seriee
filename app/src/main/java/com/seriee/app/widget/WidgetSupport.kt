@@ -35,6 +35,10 @@ data class WidgetSnapshot(
     val history: List<WatchEvent>,
     val palette: SeriePalette,
     val weeklyGoal: Int,
+    /** The persisted streak (SerieeRepository.loadStreakDays) — the same
+     *  value the app shows, so the Weekly Stats widget cannot drift from it
+     *  when history is capped or cleared. */
+    val streakDays: Int,
 )
 
 /** Storage reads and RemoteViews work must stay off the main thread. */
@@ -44,11 +48,15 @@ internal val widgetExecutor = Executors.newSingleThreadExecutor { runnable ->
 
 internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
     val repo = SerieeRepository(context)
+    // Issue #102: widgets sit outside the app lock, so a locked app hands
+    // them an empty library (see WidgetData.visibleItems).
+    val locked = repo.loadAppLock()
     return WidgetSnapshot(
-        items = repo.loadItems(),
-        history = repo.loadHistory(),
+        items = WidgetData.visibleItems(repo.loadItems(), locked),
+        history = WidgetData.visibleHistory(repo.loadHistory(), locked),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
+        streakDays = if (locked) 0 else repo.loadStreakDays(),
     )
 }
 
@@ -79,8 +87,12 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         SerieeWidgetProvider.scheduleRefresh(context)
     }
 
-    // onDisabled deliberately does not cancel the shared daily alarm: other
-    // widgets (including the main one) may still be placed.
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        // The daily alarm is shared by every widget kind: this only cancels
+        // it when no Seriee widget (main or feature) remains placed (#168).
+        SerieeWidgetProvider.cancelRefreshIfNoWidgetsPlaced(context)
+    }
 
     protected fun enqueueUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
@@ -322,10 +334,14 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     while (bounds.outWidth / (sample * 2) >= widthPx && bounds.outHeight / (sample * 2) >= heightPx) {
         sample *= 2
     }
-    val decoded = BitmapFactory.decodeFile(
+    val raw = BitmapFactory.decodeFile(
         file.absolutePath,
         BitmapFactory.Options().apply { inSampleSize = sample },
     ) ?: throw IllegalStateException("Poster decode failed")
+    // BitmapFactory ignores EXIF orientation (Coil applies it in-app), so a
+    // gallery poster that skipped the import downscale would show sideways
+    // here. Bake the tag into the pixels before cropping.
+    val decoded = PosterStore.applyExifOrientation(file, raw)
     // Centre-crop to the target aspect, then clip to rounded corners.
     val scale = maxOf(widthPx.toFloat() / decoded.width, heightPx.toFloat() / decoded.height)
     val srcW = (widthPx / scale).toInt().coerceIn(1, decoded.width)
@@ -344,7 +360,8 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     }
     canvas.clipPath(clip)
     canvas.drawBitmap(decoded, src, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-    if (decoded !== out) decoded.recycle()
+    if (decoded !== raw) decoded.recycle()
+    if (raw !== out) raw.recycle()
     return out
 }
 
@@ -395,6 +412,14 @@ internal object WidgetFanout {
         OnThisDayWidgetProvider::class.java,
         PosterWallWidgetProvider::class.java,
     )
+
+    /** Placed-widget count per feature provider, for the shared-alarm check. */
+    fun placedWidgetCounts(context: Context): List<Int> {
+        val manager = AppWidgetManager.getInstance(context)
+        return providerClasses.map { cls ->
+            manager.getAppWidgetIds(ComponentName(context, cls)).size
+        }
+    }
 
     fun notifyChanged(context: Context) {
         val appContext = context.applicationContext

@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -50,6 +51,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -135,18 +138,27 @@ data class NeoBrutalistColorScheme(
     val textMuted: Color,
     val isLight: Boolean
 ) {
-    fun toMaterialColorScheme(): ColorScheme = if (isLight) {
-        lightColorScheme(
-            primary = accentYellow,
-            onPrimary = NeoBrutalistColors.Black,
+    /**
+     * Material scheme: the pop colours stay bright as container fills with
+     * black text, while the dual-use primary/secondary/tertiary/error tokens
+     * take ink-darkened (light) or lightened (dark) AA foreground variants —
+     * raw Yellow/Mint/Pink as text on Cream managed only 1.30-1.98:1.
+     */
+    fun toMaterialColorScheme(): ColorScheme {
+        val backgrounds = listOf(background, surface, backgroundAlt)
+        val inverseSurface = if (isLight) NeoBrutalistColors.Black else NeoBrutalistColors.Cream
+        val scheme = if (isLight) lightColorScheme() else darkColorScheme()
+        return scheme.copy(
+            primary = accessibleForeground(accentYellow, backgrounds),
+            onPrimary = contrastOn(accessibleForeground(accentYellow, backgrounds)),
             primaryContainer = accentYellow,
             onPrimaryContainer = NeoBrutalistColors.Black,
-            secondary = accentBlue,
-            onSecondary = NeoBrutalistColors.Black,
+            secondary = accessibleForeground(accentBlue, backgrounds),
+            onSecondary = contrastOn(accessibleForeground(accentBlue, backgrounds)),
             secondaryContainer = accentBlue,
             onSecondaryContainer = NeoBrutalistColors.Black,
-            tertiary = accentPink,
-            onTertiary = NeoBrutalistColors.Black,
+            tertiary = accessibleForeground(accentPink, backgrounds),
+            onTertiary = contrastOn(accessibleForeground(accentPink, backgrounds)),
             tertiaryContainer = accentPink,
             onTertiaryContainer = NeoBrutalistColors.Black,
             background = background,
@@ -156,47 +168,18 @@ data class NeoBrutalistColorScheme(
             surfaceVariant = backgroundAlt,
             onSurfaceVariant = textMuted,
             surfaceTint = Color.Transparent,
-            error = danger,
-            onError = NeoBrutalistColors.Black,
+            error = accessibleForeground(danger, backgrounds),
+            onError = contrastOn(accessibleForeground(danger, backgrounds)),
             errorContainer = danger,
             onErrorContainer = NeoBrutalistColors.Black,
             outline = border,
             outlineVariant = border,
-            scrim = NeoBrutalistColors.Black.copy(alpha = 0.65f),
-            surfaceContainerLowest = background,
-            surfaceContainerLow = surface,
-            surfaceContainer = surface,
-            surfaceContainerHigh = backgroundAlt,
-            surfaceContainerHighest = backgroundAlt
-        )
-    } else {
-        darkColorScheme(
-            primary = accentYellow,
-            onPrimary = NeoBrutalistColors.Black,
-            primaryContainer = accentYellow,
-            onPrimaryContainer = NeoBrutalistColors.Black,
-            secondary = accentBlue,
-            onSecondary = NeoBrutalistColors.Black,
-            secondaryContainer = accentBlue,
-            onSecondaryContainer = NeoBrutalistColors.Black,
-            tertiary = accentPink,
-            onTertiary = NeoBrutalistColors.Black,
-            tertiaryContainer = accentPink,
-            onTertiaryContainer = NeoBrutalistColors.Black,
-            background = background,
-            onBackground = textPrimary,
-            surface = surface,
-            onSurface = textPrimary,
-            surfaceVariant = backgroundAlt,
-            onSurfaceVariant = textMuted,
-            surfaceTint = Color.Transparent,
-            error = danger,
-            onError = NeoBrutalistColors.Black,
-            errorContainer = danger,
-            onErrorContainer = NeoBrutalistColors.Black,
-            outline = border,
-            outlineVariant = border,
-            scrim = NeoBrutalistColors.Black.copy(alpha = 0.75f),
+            inverseSurface = inverseSurface,
+            inverseOnSurface = background,
+            inversePrimary = accessibleForeground(accentYellow, listOf(inverseSurface)),
+            scrim = NeoBrutalistColors.Black.copy(alpha = if (isLight) 0.65f else 0.75f),
+            surfaceBright = if (isLight) surface else backgroundAlt,
+            surfaceDim = if (isLight) backgroundAlt else background,
             surfaceContainerLowest = background,
             surfaceContainerLow = surface,
             surfaceContainer = surface,
@@ -204,6 +187,53 @@ data class NeoBrutalistColorScheme(
             surfaceContainerHighest = backgroundAlt
         )
     }
+}
+
+/**
+ * Material scheme from the resolved palette, so Custom high-contrast keeps
+ * the user's accent (the static schemes above only know the Neo tones).
+ * Same split: bright pop fills in containers, AA foreground variants in the
+ * dual-use tokens, cream outline on dark surfaces.
+ */
+internal fun neoColorScheme(p: SeriePalette): ColorScheme {
+    val inverseSurface = if (p.isLight) NeoBrutalistColors.Black else NeoBrutalistColors.Cream
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.primaryForeground,
+        onPrimary = contrastOn(p.primaryForeground),
+        primaryContainer = p.primary,
+        onPrimaryContainer = p.onPrimary,
+        secondary = p.accentForeground,
+        onSecondary = contrastOn(p.accentForeground),
+        secondaryContainer = p.accent,
+        onSecondaryContainer = p.onAccent,
+        tertiary = p.infoForeground,
+        onTertiary = contrastOn(p.infoForeground),
+        tertiaryContainer = p.info,
+        onTertiaryContainer = contrastOn(p.info),
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.surface,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = Color.Transparent,
+        error = p.dangerForeground,
+        onError = contrastOn(p.dangerForeground),
+        errorContainer = p.danger,
+        onErrorContainer = contrastOn(p.danger),
+        outline = p.border,
+        outlineVariant = p.border,
+        scrim = NeoBrutalistColors.Black.copy(alpha = if (p.isLight) 0.65f else 0.75f),
+        inverseSurface = inverseSurface,
+        inverseOnSurface = if (p.isLight) NeoBrutalistColors.Cream else NeoBrutalistColors.Black,
+        inversePrimary = accessibleForeground(p.primary, listOf(inverseSurface)),
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 val NeoBrutalistLightColorScheme: NeoBrutalistColorScheme get() = NeoBrutalistColorScheme(
@@ -231,8 +261,10 @@ val NeoBrutalistDarkColorScheme: NeoBrutalistColorScheme get() = NeoBrutalistCol
     accentPink = NeoBrutalistColors.Pink,
     accentMint = NeoBrutalistColors.Mint,
     danger = NeoBrutalistColors.CoralRed,
-    border = NeoBrutalistColors.Black,
-    shadow = NeoBrutalistColors.Black,
+    // Cream, not black: the hard outline/shadow must read on dark surfaces
+    // (black on DarkBackground was 1.16:1 — the signature edge vanished).
+    border = NeoBrutalistColors.Cream,
+    shadow = NeoBrutalistColors.Cream,
     textPrimary = NeoBrutalistColors.Cream,
     textMuted = NeoBrutalistColors.DarkMuted,
     isLight = false
@@ -336,12 +368,15 @@ fun Modifier.neoBrutalist(
     return this
         .padding(end = shadowOffset, bottom = shadowOffset)
         .drawBehind {
+            // Shadow falls toward the end edge, matching the reserved
+            // padding(end) space in both layout directions.
             val offsetPx = shadowOffset.toPx()
             val radiusPx = cornerRadius.toPx()
             if (offsetPx > 0f) {
+                val dx = if (layoutDirection == LayoutDirection.Rtl) -offsetPx else offsetPx
                 drawRoundRect(
                     color = shadowColor,
-                    topLeft = Offset(offsetPx, offsetPx),
+                    topLeft = Offset(dx, offsetPx),
                     size = size,
                     cornerRadius = CornerRadius(radiusPx, radiusPx)
                 )
@@ -366,6 +401,7 @@ fun NeoBrutalistBox(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     role: Role? = null,
+    selected: Boolean? = null,
     backgroundColor: Color = Color.White,
     borderColor: Color = Color.Black,
     shadowColor: Color = Color.Black,
@@ -382,17 +418,20 @@ fun NeoBrutalistBox(
 
     val pressProgress by animateFloatAsState(
         targetValue = if (activelyPressed) 1f else 0f,
-        animationSpec = tween(durationMillis = 125, easing = NeoPressEasing),
+        animationSpec = motionSpec(tween(durationMillis = 125, easing = NeoPressEasing)),
         label = "neoPressProgress"
     )
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
+    // Press travel and shadow fall toward the end edge (left in RTL),
+    // matching the reserved padding(end) space.
+    val endSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
 
     Box(
         modifier = modifier
             .padding(end = shadowOffset, bottom = shadowOffset)
             .graphicsLayer {
                 val shiftPx = shadowOffset.toPx() * pressProgress
-                translationX = shiftPx
+                translationX = shiftPx * endSign
                 translationY = shiftPx
             }
             .drawBehind {
@@ -401,7 +440,7 @@ fun NeoBrutalistBox(
                 if (remainingPx > 0.25f) {
                     drawRoundRect(
                         color = shadowColor,
-                        topLeft = Offset(remainingPx, remainingPx),
+                        topLeft = Offset(remainingPx * endSign, remainingPx),
                         size = size,
                         cornerRadius = CornerRadius(radiusPx, radiusPx)
                     )
@@ -411,7 +450,16 @@ fun NeoBrutalistBox(
             .background(backgroundColor)
             .border(borderWidth, borderColor, shape)
             .then(
-                if (onClick != null) {
+                if (onClick != null && selected != null) {
+                    Modifier.selectable(
+                        selected = selected,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        role = role,
+                        onClick = onClick
+                    )
+                } else if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = null,
@@ -510,7 +558,7 @@ fun NeoBrutalistConfirmDialog(
                         shadowOffset = 3.dp,
                         cornerRadius = 6.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -531,7 +579,7 @@ fun NeoBrutalistConfirmDialog(
                         shadowOffset = 3.dp,
                         cornerRadius = 6.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -577,7 +625,7 @@ fun NeoBrutalistProgressBar(
     val clamped = fraction.coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = motionSpec(SerieeMotion.SmoothSpring),
         label = "neoProgressFill"
     )
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
@@ -595,9 +643,10 @@ fun NeoBrutalistProgressBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
+                        val dx = if (layoutDirection == LayoutDirection.Rtl) -shadowPx else shadowPx
                         drawRoundRect(
                             color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
+                            topLeft = Offset(dx, shadowPx),
                             size = size,
                             cornerRadius = CornerRadius(radiusPx, radiusPx)
                         )
@@ -606,15 +655,20 @@ fun NeoBrutalistProgressBar(
                 .clip(shape)
                 .background(resolvedTrack)
                 .drawBehind {
+                    // Fill grows from the start edge (right in RTL).
+                    val rtl = layoutDirection == LayoutDirection.Rtl
                     val fillWidth = (size.width * animatedFraction).coerceIn(0f, size.width)
                     if (fillWidth > 0f) {
+                        val fillX = if (rtl) size.width - fillWidth else 0f
                         drawRect(
                             color = resolvedFill,
+                            topLeft = Offset(fillX, 0f),
                             size = Size(fillWidth, size.height)
                         )
                         if (showLeadingDivider && animatedFraction > 0.02f && animatedFraction < 0.99f) {
                             val dividerW = borderWidth.toPx()
-                            val dividerX = (fillWidth - dividerW / 2f)
+                            val edgeX = if (rtl) fillX else fillWidth
+                            val dividerX = (edgeX - dividerW / 2f)
                                 .coerceIn(0f, (size.width - dividerW).coerceAtLeast(0f))
                             drawRect(
                                 color = resolvedBorder,
@@ -653,6 +707,15 @@ fun NeoBrutalistIndeterminateProgressBar(
     val resolvedBorder = borderColor ?: if (p.isNeoBrutalist) p.border else neo.border
     val resolvedShadow = shadowColor ?: neo.shadow
 
+    // Reduce Motion (#183): mirror Cyber's static variant — the block rests
+    // mid-track instead of sliding forever, and no infinite transition runs.
+    if (LocalReduceMotion.current) {
+        NeoIndeterminateBar(
+            modifier, resolvedFill, resolvedTrack, resolvedBorder, resolvedShadow,
+            borderWidth, shadowOffset, cornerRadius, height, travel = 0.5f
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "neoIndeterminateProgress")
     val travel by transition.animateFloat(
         initialValue = 0f,
@@ -663,6 +726,25 @@ fun NeoBrutalistIndeterminateProgressBar(
         ),
         label = "neoIndeterminateTravel"
     )
+    NeoIndeterminateBar(
+        modifier, resolvedFill, resolvedTrack, resolvedBorder, resolvedShadow,
+        borderWidth, shadowOffset, cornerRadius, height, travel = travel
+    )
+}
+
+@Composable
+private fun NeoIndeterminateBar(
+    modifier: Modifier,
+    resolvedFill: Color,
+    resolvedTrack: Color,
+    resolvedBorder: Color,
+    resolvedShadow: Color,
+    borderWidth: Dp,
+    shadowOffset: Dp,
+    cornerRadius: Dp,
+    height: Dp,
+    travel: Float
+) {
     val shape = remember(cornerRadius) { cachedNeoShape(cornerRadius) }
 
     Box(
@@ -678,9 +760,10 @@ fun NeoBrutalistIndeterminateProgressBar(
                     val shadowPx = shadowOffset.toPx()
                     val radiusPx = cornerRadius.toPx()
                     if (shadowPx > 0f) {
+                        val dx = if (layoutDirection == LayoutDirection.Rtl) -shadowPx else shadowPx
                         drawRoundRect(
                             color = resolvedShadow,
-                            topLeft = Offset(shadowPx, shadowPx),
+                            topLeft = Offset(dx, shadowPx),
                             size = size,
                             cornerRadius = CornerRadius(radiusPx, radiusPx)
                         )
@@ -690,7 +773,11 @@ fun NeoBrutalistIndeterminateProgressBar(
                 .background(resolvedTrack)
                 .drawBehind {
                     val blockWidth = size.width * 0.34f
-                    val startX = (size.width - blockWidth) * travel
+                    // Sweep travels start-to-end (right-to-left in RTL).
+                    val travelX = (size.width - blockWidth) * travel
+                    val startX = if (layoutDirection == LayoutDirection.Rtl) {
+                        size.width - blockWidth - travelX
+                    } else travelX
                     val dividerW = borderWidth.toPx()
                     drawRect(
                         color = resolvedFill,

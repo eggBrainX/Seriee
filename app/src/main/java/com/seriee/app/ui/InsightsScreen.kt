@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Star
@@ -33,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,12 +64,11 @@ import com.seriee.app.R
 import com.seriee.app.data.Insights
 import com.seriee.app.data.InsightsCalculator
 import com.seriee.app.data.MediaItem
-import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchEvent
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,9 +85,31 @@ fun InsightsScreen(
     val insights = remember(list, history, watchDays) {
         InsightsCalculator.calculate(list, history, watchDays)
     }
-    var confirmClear by remember { mutableStateOf(false) }
+    // Saveable so rotation/process death keep the full-history view (and
+    // a pending clear confirmation) instead of dropping back to the
+    // Insights list (issue #187).
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    // Hoisted above the history/list switch: both scroll positions
+    // survive toggling, rotation and pager disposal (issue #187).
+    val insightsListState = rememberLazyListState()
+    val historyListState = rememberLazyListState()
 
+    BackHandler(enabled = showAllHistory) { showAllHistory = false }
+
+    if (showAllHistory) {
+        WatchHistoryView(
+            listState = historyListState,
+            history = history,
+            items = list,
+            padding = padding,
+            onBack = { showAllHistory = false },
+            onOpen = onOpen,
+            onClearRequest = { confirmClear = true }
+        )
+    } else {
     LazyColumn(
+        state = insightsListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -110,7 +135,8 @@ fun InsightsScreen(
                 )
                 // F8: share the stats as an image card.
                 val shareContext = LocalContext.current
-                TextButton(onClick = { shareStatsCard(shareContext, insights) }) {
+                val shareScope = rememberCoroutineScope()
+                TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
                     Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
                 }
             }
@@ -132,8 +158,10 @@ fun InsightsScreen(
                     RecentActivityCard(
                         insights = insights,
                         items = list,
+                        totalEvents = history.size,
                         onOpen = onOpen,
-                        onClear = { confirmClear = true }
+                        onClear = { confirmClear = true },
+                        onSeeAll = { showAllHistory = true }
                     )
                 }
             }
@@ -151,14 +179,16 @@ fun InsightsScreen(
                 RecentActivityCard(
                     insights = insights,
                     items = list,
+                    totalEvents = history.size,
                     onOpen = onOpen,
-                    onClear = { confirmClear = true }
+                    onClear = { confirmClear = true },
+                    onSeeAll = { showAllHistory = true }
                 )
             }
             item(key = "insights-footer") {
                 Text(
                     stringResource(R.string.insights_watch_time_note),
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted,
@@ -169,6 +199,7 @@ fun InsightsScreen(
                 )
             }
         }
+    }
     }
 
     if (confirmClear) {
@@ -198,7 +229,7 @@ fun InsightsScreen(
                         confirmClear = false
                         onClearHistory()
                     }) {
-                        Text(stringResource(R.string.insights_clear_history_confirm), color = p.danger)
+                        Text(stringResource(R.string.insights_clear_history_confirm), color = p.dangerForeground)
                     }
                 },
                 dismissButton = {
@@ -214,14 +245,22 @@ fun InsightsScreen(
 @Composable
 private fun HeroCard(insights: Insights) {
     val p = LocalPalette.current
-    val hours = insights.estimatedMinutes / 60f
-    val hoursLabel = String.format(Locale.getDefault(), "%.1f", hours)
-    val heroDescription = pluralStringResource(
-        R.plurals.insights_a11y_hero,
+    val seriesHours = insights.seriesEstimatedMinutes / 60f
+    val movieHours = insights.movieEstimatedMinutes / 60f
+    val seriesHoursLabel = String.format(Locale.getDefault(), "%.1f", seriesHours)
+    val movieHoursLabel = String.format(Locale.getDefault(), "%.1f", movieHours)
+    val seriesPart = pluralStringResource(
+        R.plurals.insights_a11y_hero_series,
         insights.watchedEpisodes,
         insights.watchedEpisodes,
         insights.totalSeries
     )
+    val moviesPart = pluralStringResource(
+        R.plurals.insights_a11y_hero_movies,
+        insights.moviesWatched,
+        insights.moviesWatched
+    )
+    val heroDescription = "$seriesPart, $moviesPart"
     val completedLabel = pluralStringResource(
         R.plurals.insights_completed_titles,
         insights.totalTitles,
@@ -235,34 +274,53 @@ private fun HeroCard(insights: Insights) {
             .clearAndSetSemantics { contentDescription = heroDescription }
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "${insights.watchedEpisodes}",
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                fontSize = 42.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-            Text(
-                stringResource(R.string.insights_stat_episodes).let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                fontSize = 12.sp,
-                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                color = p.muted
-            )
-
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStat(
-                    label = stringResource(R.string.insights_stat_hours),
-                    value = stringResource(R.string.insights_hours_value, hoursLabel),
-                    neoFill = NeoBrutalistColors.SkyBlue,
-                    modifier = Modifier.weight(1f)
-                )
-                MiniStat(
-                    label = stringResource(R.string.insights_stat_completion),
-                    value = "${insights.completionRate}%",
-                    neoFill = NeoBrutalistColors.Pink,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${insights.watchedEpisodes}",
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(R.string.insights_stat_episodes).let { if (p.isNeoBrutalist) it.uppercase() else it },
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 12.sp,
+                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                        color = p.muted
+                    )
+                    Text(
+                        stringResource(R.string.insights_hours_value, seriesHoursLabel),
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${insights.moviesWatched}",
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(R.string.insights_stat_movies_watched).let { if (p.isNeoBrutalist) it.uppercase() else it },
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 12.sp,
+                        fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                        color = p.muted
+                    )
+                    Text(
+                        stringResource(R.string.insights_hours_value, movieHoursLabel),
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                }
             }
 
             Row(
@@ -272,14 +330,14 @@ private fun HeroCard(insights: Insights) {
             ) {
                 Text(
                     completedLabel,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
                 Text(
                     "${insights.completionRate}%",
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = p.text
@@ -414,7 +472,7 @@ private fun Tile(
         ) {
             Text(
                 value,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = p.text,
@@ -422,7 +480,7 @@ private fun Tile(
             )
             Text(
                 label.let { if (p.isNeoBrutalist) it.uppercase() else it },
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 10.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
@@ -455,7 +513,7 @@ private fun StatusCard(insights: Insights) {
                             val shadowPx = 2.dp.toPx()
                             val radiusPx = 6.dp.toPx()
                             drawRoundRect(
-                                color = NeoBrutalistColors.Black,
+                                color = p.border,
                                 topLeft = Offset(shadowPx, shadowPx),
                                 size = size,
                                 cornerRadius = CornerRadius(radiusPx, radiusPx)
@@ -542,7 +600,7 @@ private fun StatusCard(insights: Insights) {
                     )
                     Text(
                         "$count",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
@@ -550,7 +608,7 @@ private fun StatusCard(insights: Insights) {
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "$percent%",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -583,12 +641,12 @@ private fun RatingsCard(insights: Insights) {
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) p.text else p.star,
+                        tint = if (p.isNeoBrutalist) p.text else p.starForeground,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         "$rating",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text,
@@ -603,7 +661,7 @@ private fun RatingsCard(insights: Insights) {
                     )
                     Text(
                         "$count",
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontSize = 11.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = p.muted,
@@ -676,14 +734,14 @@ private fun AdvancedInsightsCard(insights: Insights) {
                             "${outcome.finished} ${stringResource(R.string.insights_finished_short)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.success
+                            color = p.successForeground
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             "${outcome.dropped} ${stringResource(R.string.insights_dropped_short)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.danger
+                            color = p.dangerForeground
                         )
                     }
                 }
@@ -799,7 +857,9 @@ private fun ActivityCard(insights: Insights) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
     val locale = configuration.primaryLocale()
-    val today = remember { LocalDate.now() }
+    // Ticking-clock today: rolls over at midnight / follows timezone
+    // changes instead of freezing at first composition (issue #188).
+    val today = rememberToday()
     val gridStart = remember(today) {
         val thisMonday = today.minusDays((today.dayOfWeek.value - 1).toLong())
         thisMonday.minusWeeks(11)
@@ -809,7 +869,6 @@ private fun ActivityCard(insights: Insights) {
             (0 until 7).map { day -> gridStart.plusDays(week * 7L + day) }
         }
     }
-    val formatter = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
     val totalInWindow = insights.dailyCounts.values.sum()
     val activityTotal = pluralStringResource(
         R.plurals.insights_episode_count,
@@ -824,7 +883,17 @@ private fun ActivityCard(insights: Insights) {
                 subtitle = stringResource(R.string.insights_activity_subtitle)
             )
 
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // One summary node for TalkBack instead of 84 individually
+            // described cells (#200); the grid itself is decorative once
+            // the total is announced.
+            val heatmapSummary = stringResource(R.string.insights_activity_title) +
+                ", " + stringResource(R.string.insights_activity_subtitle) +
+                ". " + activityTotal
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics { contentDescription = heatmapSummary }
+            ) {
                 val cell = ((maxWidth - 55.dp) / 12f).coerceIn(10.dp, 22.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
@@ -834,16 +903,19 @@ private fun ActivityCard(insights: Insights) {
                         weeks.forEachIndexed { index, week ->
                             val monday = week.first()
                             val previous = weeks.getOrNull(index - 1)?.first()
-                            Box(Modifier.size(cell)) {
+                            // Fixed label height; the text may overflow the
+                            // cell width visibly instead of clipping (#200).
+                            Box(Modifier.width(cell).height(14.dp)) {
                                 if (previous == null || previous.month != monday.month) {
                                     Text(
                                         monday.month.getDisplayName(TextStyle.SHORT, locale),
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 7.sp,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                        fontSize = 9.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Clip
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -862,10 +934,13 @@ private fun ActivityCard(insights: Insights) {
                                     Text(
                                         gridStart.plusDays(day.toLong()).dayOfWeek
                                             .getDisplayName(TextStyle.NARROW, locale),
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 8.sp,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                        fontSize = 9.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                        color = p.muted
+                                        color = p.muted,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -879,12 +954,7 @@ private fun ActivityCard(insights: Insights) {
                                         HeatCell(
                                             count = count,
                                             isToday = date == today,
-                                            size = cell,
-                                            description = stringResource(
-                                                R.string.insights_heatmap_cell,
-                                                date.format(formatter),
-                                                count
-                                            )
+                                            size = cell
                                         )
                                     }
                                 }
@@ -896,7 +966,7 @@ private fun ActivityCard(insights: Insights) {
 
             Text(
                 activityTotal,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontSize = 11.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted
@@ -914,8 +984,7 @@ private fun ActivityCard(insights: Insights) {
 private fun HeatCell(
     count: Int,
     isToday: Boolean,
-    size: Dp,
-    description: String
+    size: Dp
 ) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
@@ -936,7 +1005,6 @@ private fun HeatCell(
                     color = p.border,
                     shape = shape
                 )
-                .semantics { contentDescription = description }
         )
         return
     }
@@ -953,8 +1021,7 @@ private fun HeatCell(
             .size(size)
             .clip(shape)
             .background(if (count <= 0) p.chip else p.primary.copy(alpha = alpha))
-            .then(if (isToday) Modifier.border(1.dp, p.primary, shape) else Modifier)
-            .semantics { contentDescription = description }
+            .then(if (isToday) Modifier.border(1.dp, p.primaryForeground, shape) else Modifier)
     )
 }
 
@@ -962,11 +1029,12 @@ private fun HeatCell(
 private fun RecentActivityCard(
     insights: Insights,
     items: List<MediaItem>,
+    totalEvents: Int,
     onOpen: (MediaItem) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onSeeAll: () -> Unit
 ) {
     val p = LocalPalette.current
-    val context = LocalContext.current
     val byId = remember(items) { items.associateBy { it.id } }
     val recentCount = insights.recent.size
 
@@ -990,7 +1058,7 @@ private fun RecentActivityCard(
                                 shadowOffset = 2.dp,
                                 cornerRadius = 6.dp,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.heightIn(min = 44.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -1015,7 +1083,7 @@ private fun RecentActivityCard(
                                     stringResource(R.string.insights_clear_history),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = p.danger
+                                    color = p.dangerForeground
                                 )
                             }
                         }
@@ -1035,107 +1103,23 @@ private fun RecentActivityCard(
                 )
             } else {
                 insights.recent.forEach { event ->
-                    val item = byId[event.itemId]
-                    val relative = remember(event.watchedAt) { relativeTime(context, event.watchedAt) }
-                    val meta = when {
-                        event.count > 1 -> pluralStringResource(
-                            R.plurals.insights_episode_count,
-                            event.count,
-                            event.count
+                    WatchEventRow(
+                        event = event,
+                        item = byId[event.itemId],
+                        onOpen = onOpen
+                    )
+                }
+                if (totalEvents > recentCount) {
+                    TextButton(
+                        onClick = onSeeAll,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            stringResource(R.string.insights_history_see_all),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.primaryForeground
                         )
-                        event.type == MediaType.Movie -> stringResource(R.string.movie_watched)
-                        else -> stringResource(
-                            R.string.insights_event_season_episode,
-                            event.season,
-                            event.episode
-                        )
-                    }
-                    if (p.isNeoBrutalist) {
-                        NeoBrutalistBox(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .semantics(mergeDescendants = true) {},
-                            onClick = if (item != null) ({ onOpen(item) }) else null,
-                            role = if (item != null) Role.Button else null,
-                            backgroundColor = p.chip,
-                            borderColor = p.border,
-                            shadowColor = NeoBrutalistColors.Black,
-                            borderWidth = 2.dp,
-                            shadowOffset = 3.dp,
-                            cornerRadius = 6.dp,
-                            contentPadding = PaddingValues(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Poster(
-                                    url = item?.poster ?: "",
-                                    modifier = Modifier.size(width = 40.dp, height = 54.dp),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        item?.title ?: event.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = p.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        meta,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.text
-                                    )
-                                    Text(
-                                        relative,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        color = p.muted
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (p.isGlass) p.chip.copy(alpha = 0.45f) else Color.Transparent)
-                                .then(
-                                    if (item != null) {
-                                        Modifier.clickable(role = Role.Button) { onOpen(item) }
-                                    } else Modifier
-                                )
-                                .padding(8.dp)
-                                .semantics(mergeDescendants = true) {},
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Poster(
-                                url = item?.poster ?: "",
-                                modifier = Modifier.size(width = 40.dp, height = 54.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    item?.title ?: event.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(meta, fontSize = 11.sp, color = p.primary)
-                                Text(relative, fontSize = 10.sp, color = p.muted)
-                            }
-                        }
                     }
                 }
             }

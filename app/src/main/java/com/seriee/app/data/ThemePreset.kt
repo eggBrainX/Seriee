@@ -27,7 +27,34 @@ data class CustomThemeExtras(
     /** Opacity of cards and surfaces while an image is the background. */
     val surfaceOpacity: Float = 0.72f
 ) {
-    val hasImage: Boolean get() = imageEnabled && !imagePath.isNullOrBlank()
+    /**
+     * True only when the backdrop file is actually there. Prefs can outlive
+     * the file (device transfer, prefs-only restore, manual deletion); a
+     * dead path must not keep surfaces translucent over a picture that
+     * never renders.
+     */
+    val hasImage: Boolean
+        get() = imageEnabled && !imagePath.isNullOrBlank() &&
+            java.io.File(imagePath).isFile
+
+    /**
+     * This extras copy as a backup restore may keep it. [imagePath] names a
+     * file on the device that made the backup, so it is re-rooted under this
+     * device's [themeDir] by file name — and dropped (with the image
+     * disabled) when no bundled file was restored there, so a foreign
+     * absolute path is never trusted as the backdrop. Call only after the
+     * backup's bundled files have been committed into [themeDir], so the
+     * existence check sees the restored file.
+     */
+    fun withRestoredImagePath(themeDir: java.io.File): CustomThemeExtras {
+        val path = imagePath ?: return this
+        val bundled = java.io.File(themeDir, java.io.File(path).name)
+        return if (bundled.isFile) {
+            copy(imagePath = bundled.absolutePath)
+        } else {
+            copy(imagePath = null, imageEnabled = false)
+        }
+    }
 
     fun hasColorOverrides(): Boolean = listOf(
         text, muted, card, surface, border, success, warning, danger, info, reminder, star
@@ -52,6 +79,10 @@ data class CustomThemeExtras(
         fun fromJson(raw: String?): CustomThemeExtras {
             if (raw.isNullOrBlank()) return CustomThemeExtras()
             return runCatching {
+                // theme_extras.json rides in the same untrusted backup
+                // archive as backup.json; cap its nesting before the
+                // recursive org.json parse, exactly as parseBackupJson does.
+                requireJsonDepthWithinCap(raw)
                 val o = org.json.JSONObject(raw)
                 fun color(key: String): Long? =
                     if (o.has(key)) o.getLong(key) and 0xFFFFFFFFL else null
@@ -85,7 +116,7 @@ data class ThemePreset(
     val accent: Long = 0xFF3B82F6L,
     val backgroundStart: Long = 0xFF1D4ED8L,
     val backgroundEnd: Long = 0xFF7C2A64L,
-    val gradient: Boolean = true,
+    val gradient: Boolean = false,
     val glass: Boolean = false,
     val highContrast: Boolean = false,
     val reduceTransparency: Boolean = false,
@@ -93,6 +124,8 @@ data class ThemePreset(
     val neoTone: String = "Yellow",
     /** Metro accent name (e.g. "Cyan", "Crimson"). */
     val metroAccent: String = "Cyan",
+    /** Cyber neon accent name (e.g. "Cyan", "Matrix", "Magenta"). */
+    val cyberAccent: String = "Cyan",
     /** Colour overrides and image tuning. The image file itself is never part of a code. */
     val extras: CustomThemeExtras = CustomThemeExtras()
 )
@@ -101,7 +134,10 @@ data class ThemePreset(
  * `seriee-theme:1;mode=Dark;style=Liquid;accent=FFF0559B;bg1=FF1D4ED8;...`
  *
  * Unknown fields are ignored and missing ones fall back to defaults, so older
- * codes keep working when new fields are added.
+ * codes keep working when new fields are added. Known fields, however, are
+ * validated strictly: a malformed boolean, colour, number or enum/accent
+ * name rejects the whole code (decode returns null) instead of silently
+ * applying factory defaults the sender never chose.
  */
 object ThemePresetCodec {
 
@@ -119,7 +155,8 @@ object ThemePresetCodec {
             "contrast" to if (preset.highContrast) "1" else "0",
             "flat" to if (preset.reduceTransparency) "1" else "0",
             "neo" to preset.neoTone,
-            "metro" to preset.metroAccent
+            "metro" to preset.metroAccent,
+            "cyber" to preset.cyberAccent
         )
         val x = preset.extras
         listOf(
@@ -134,59 +171,159 @@ object ThemePresetCodec {
         return "$PREFIX;" + fields.entries.joinToString(";") { "${it.key}=${it.value}" }
     }
 
-    /** Returns null when the text is not a Seriee theme code. */
+    /** Returns null when the text is not a valid Seriee theme code. */
     fun decode(raw: String?): ThemePreset? {
         val text = raw?.trim().orEmpty()
         if (!text.startsWith("seriee-theme:")) return null
         val head = text.substringBefore(';')
         if (head != PREFIX) return null
-        val fields = text.split(';')
-            .drop(1)
-            .mapNotNull { entry ->
-                val key = entry.substringBefore('=', "").trim()
-                val value = entry.substringAfter('=', "").trim()
-                if (key.isEmpty() || value.isEmpty()) null else key to value
-            }
-            .toMap(LinkedHashMap())
+        val fields = LinkedHashMap<String, String>()
+        for (entry in text.split(';').drop(1)) {
+            if (entry.isBlank()) continue
+            val key = entry.substringBefore('=', "").trim()
+            val value = entry.substringAfter('=', "").trim()
+            // A segment that is not key=value, an empty key/value, or a
+            // repeated key means this is not a code encode() produced.
+            if (key.isEmpty() || value.isEmpty() || '=' !in entry) return null
+            if (fields.put(key, value) != null) return null
+        }
+        // `seriee-theme:1;garbage` / only-unknown-fields must not "apply".
+        if (fields.keys.none { it in KNOWN_FIELDS }) return null
 
         val defaults = ThemePreset()
+        // Every known field present must parse; one bad value rejects all.
+        val mode = fields["mode"]?.let { v ->
+            AppThemeMode.entries.firstOrNull { it.name.equals(v, ignoreCase = true) }
+                ?: return null
+        } ?: defaults.mode
+        val style = fields["style"]?.let { v ->
+            AppThemeStyle.entries.firstOrNull { it.name.equals(v, ignoreCase = true) }
+                ?: return null
+        } ?: defaults.style
+        val accent = fields["accent"]?.let { parseColor(it) ?: return null }
+            ?: defaults.accent
+        val backgroundStart = fields["bg1"]?.let { parseColor(it) ?: return null }
+            ?: defaults.backgroundStart
+        val backgroundEnd = fields["bg2"]?.let { parseColor(it) ?: return null }
+            ?: defaults.backgroundEnd
+        val gradient = fields["gradient"]?.let { parseBool(it) ?: return null }
+            ?: defaults.gradient
+        var glass = fields["glass"]?.let { parseBool(it) ?: return null }
+            ?: defaults.glass
+        val highContrast = fields["contrast"]?.let { parseBool(it) ?: return null }
+            ?: defaults.highContrast
+        // Glass and high contrast are mutually exclusive surface
+        // treatments (the UI setters enforce it); a crafted code carrying
+        // both is normalized the way the palette already renders it —
+        // high contrast wins — so glass cannot resurface later.
+        if (highContrast) glass = false
+        val reduceTransparency = fields["flat"]?.let { parseBool(it) ?: return null }
+            ?: defaults.reduceTransparency
+        val neoTone = fields["neo"]?.let { canonicalName(it, NEO_TONES) ?: return null }
+            ?: defaults.neoTone
+        val metroAccent = fields["metro"]?.let { canonicalName(it, METRO_ACCENTS) ?: return null }
+            ?: defaults.metroAccent
+        val cyberAccent = fields["cyber"]?.let { canonicalName(it, CYBER_ACCENTS) ?: return null }
+            ?: defaults.cyberAccent
+
+        // Optional colour overrides: absent stays null (derive), but a
+        // present-but-invalid value rejects the whole code.
+        val extraColors = HashMap<String, Long>()
+        for (key in EXTRA_COLOR_FIELDS) {
+            val v = fields[key] ?: continue
+            extraColors[key] = parseColor(v) ?: return null
+        }
+        val imageDim = fields["i_dim"]?.let { parseFloat(it) ?: return null }
+            ?.coerceIn(0f, 0.85f) ?: defaults.extras.imageDim
+        val imageBlur = fields["i_blur"]?.let { parseFloat(it) ?: return null }
+            ?.coerceIn(0f, 25f) ?: defaults.extras.imageBlur
+        val surfaceOpacity = fields["i_op"]?.let { parseFloat(it) ?: return null }
+            ?.coerceIn(0.25f, 1f) ?: defaults.extras.surfaceOpacity
+
         return ThemePreset(
-            mode = fields["mode"]?.let { AppThemeMode.fromName(it) } ?: defaults.mode,
-            style = fields["style"]?.let { AppThemeStyle.fromName(it) } ?: defaults.style,
-            accent = fields["accent"]?.let(::parseColor) ?: defaults.accent,
-            backgroundStart = fields["bg1"]?.let(::parseColor) ?: defaults.backgroundStart,
-            backgroundEnd = fields["bg2"]?.let(::parseColor) ?: defaults.backgroundEnd,
-            gradient = fields["gradient"]?.let { it != "0" } ?: defaults.gradient,
-            glass = fields["glass"]?.let { it != "0" } ?: defaults.glass,
-            highContrast = fields["contrast"]?.let { it != "0" } ?: defaults.highContrast,
-            reduceTransparency = fields["flat"]?.let { it != "0" } ?: defaults.reduceTransparency,
-            neoTone = fields["neo"] ?: defaults.neoTone,
-            metroAccent = fields["metro"] ?: defaults.metroAccent,
+            mode = mode,
+            style = style,
+            accent = accent,
+            backgroundStart = backgroundStart,
+            backgroundEnd = backgroundEnd,
+            gradient = gradient,
+            glass = glass,
+            highContrast = highContrast,
+            reduceTransparency = reduceTransparency,
+            neoTone = neoTone,
+            metroAccent = metroAccent,
+            cyberAccent = cyberAccent,
             extras = CustomThemeExtras(
-                text = fields["t_text"]?.let(::parseColor),
-                muted = fields["t_muted"]?.let(::parseColor),
-                card = fields["t_card"]?.let(::parseColor),
-                surface = fields["t_surface"]?.let(::parseColor),
-                border = fields["t_border"]?.let(::parseColor),
-                success = fields["t_success"]?.let(::parseColor),
-                warning = fields["t_warning"]?.let(::parseColor),
-                danger = fields["t_danger"]?.let(::parseColor),
-                info = fields["t_info"]?.let(::parseColor),
-                reminder = fields["t_reminder"]?.let(::parseColor),
-                star = fields["t_star"]?.let(::parseColor),
-                imageDim = fields["i_dim"]?.toFloatOrNull()?.coerceIn(0f, 0.85f)
-                    ?: defaults.extras.imageDim,
-                imageBlur = fields["i_blur"]?.toFloatOrNull()?.coerceIn(0f, 25f)
-                    ?: defaults.extras.imageBlur,
-                surfaceOpacity = fields["i_op"]?.toFloatOrNull()?.coerceIn(0.25f, 1f)
-                    ?: defaults.extras.surfaceOpacity
+                text = extraColors["t_text"],
+                muted = extraColors["t_muted"],
+                card = extraColors["t_card"],
+                surface = extraColors["t_surface"],
+                border = extraColors["t_border"],
+                success = extraColors["t_success"],
+                warning = extraColors["t_warning"],
+                danger = extraColors["t_danger"],
+                info = extraColors["t_info"],
+                reminder = extraColors["t_reminder"],
+                star = extraColors["t_star"],
+                imageDim = imageDim,
+                imageBlur = imageBlur,
+                surfaceOpacity = surfaceOpacity
             )
         )
     }
 
+    private fun parseBool(value: String): Boolean? = when (value) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+
+    private fun parseFloat(value: String): Float? =
+        value.toFloatOrNull()?.takeIf { it.isFinite() }
+
+    /** Case-insensitive accent/tone name, returned in canonical casing. */
+    private fun canonicalName(value: String, known: Set<String>): String? =
+        known.firstOrNull { it.equals(value, ignoreCase = true) }
+
     private fun hex(value: Long): String =
         value.toInt().toUInt().toString(16).uppercase().padStart(8, '0')
 
-    private fun parseColor(value: String): Long? =
-        runCatching { value.removePrefix("#").toLong(16) and 0xFFFFFFFFL }.getOrNull()
+    /**
+     * Strict ARGB colour: exactly 8 hex digits, or 6 (alpha FF implied),
+     * with an optional leading '#'. Short, signed or overlong values are
+     * rejected instead of being masked into a colour nobody chose.
+     */
+    private fun parseColor(value: String): Long? {
+        val hex = value.removePrefix("#")
+        if (hex.length != 6 && hex.length != 8) return null
+        if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        val rgb = hex.toLong(16)
+        return if (hex.length == 6) 0xFF000000L or rgb else rgb
+    }
+
+    private val EXTRA_COLOR_FIELDS = listOf(
+        "t_text", "t_muted", "t_card", "t_surface", "t_border", "t_success",
+        "t_warning", "t_danger", "t_info", "t_reminder", "t_star"
+    )
+
+    private val KNOWN_FIELDS = setOf(
+        "mode", "style", "accent", "bg1", "bg2", "gradient", "glass",
+        "contrast", "flat", "neo", "metro", "cyber", "i_dim", "i_blur", "i_op"
+    ) + EXTRA_COLOR_FIELDS
+
+    // Accent/tone names mirror the ui enums (NeoTone, MetroAccent,
+    // CyberAccent); the data layer cannot import them, so a unit test
+    // pins these sets against the enums to catch drift.
+    internal val NEO_TONES = setOf(
+        "Yellow", "Orange", "Pink", "Purple", "Blue", "Mint"
+    )
+    internal val METRO_ACCENTS = setOf(
+        "Lime", "Green", "Emerald", "Teal", "Cyan", "Cobalt", "Indigo",
+        "Violet", "Pink", "Magenta", "Crimson", "Red", "Orange", "Amber",
+        "Yellow", "Brown", "Olive", "Steel", "Mauve", "Taupe"
+    )
+    internal val CYBER_ACCENTS = setOf(
+        "Cyan", "Matrix", "Magenta", "Violet", "Amber", "Crimson", "Lime",
+        "Azure"
+    )
 }

@@ -7,11 +7,17 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
-        <!-- Debug/crash logs stay on-device. -->
+        <!-- Debug/crash logs stay on-device: the prefs copy and any shareable
+             log/bug-report files left under filesDir/logs by older versions. -->
         <exclude domain="sharedpref" path="seriee_debug_logs.xml" />
+        <exclude domain="file" path="logs/" />
+        <!-- Restore staging is transient extraction scratch, never user data. -->
+        <exclude domain="file" path=".restore-staging/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
         <exclude domain="sharedpref" path="seriee_debug_logs.xml" />
+        <exclude domain="file" path="logs/" />
+        <exclude domain="file" path=".restore-staging/" />
     </device-transfer>
 </data-extraction-rules>

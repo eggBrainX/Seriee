@@ -1,0 +1,14 @@
+# Seriee baseline profile (hand-authored).
+#
+# Covers the app's own classes and the Compose / coroutines hot paths that
+# run on every cold start, so ART can pre-load them at install time instead
+# of dex-loading them on the user's first launches. Wildcard class rules are
+# expanded by AGP at build time. A device-generated profile (via the
+# Macrobenchmark baselineprofile module) can replace this file later.
+Lcom/seriee/app/**;
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;
+Landroidx/compose/material3/**;
+Landroidx/compose/animation/**;
+Lkotlinx/coroutines/**;

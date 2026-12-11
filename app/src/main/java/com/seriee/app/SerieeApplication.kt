@@ -4,31 +4,77 @@ import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import android.os.Process
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.ui.CyberAccent
+import com.seriee.app.ui.CyberColors
+import com.seriee.app.ui.CyberState
 import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.MetroState
 import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.NeoTone
+import okhttp3.OkHttpClient
 import kotlin.system.exitProcess
 
-class SerieeApplication : Application() {
+class SerieeApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
-        // Widgets resolve palettes without a ViewModel, so load the Neo tone here.
-        runCatching { NeoBrutalistColors.setTone(NeoTone.fromName(SerieeRepository(this).loadNeoTone())) }
-        // Metro needs its accent and square-corner switch before the first frame is drawn.
+        // One repository instance for all startup reads: each construction
+        // re-opens both SharedPreferences files and re-runs the key migration.
         runCatching {
             val repo = SerieeRepository(this)
+            // Widgets resolve palettes without a ViewModel, so load the Neo tone here.
+            NeoBrutalistColors.setTone(NeoTone.fromName(repo.loadNeoTone()))
+            // Metro needs its accent and square-corner switch before the first frame is drawn.
             MetroColors.setAccent(MetroAccent.fromName(repo.loadMetroAccent()))
             MetroState.active = repo.loadThemeStyle() == AppThemeStyle.Metro
+            // Cyber likewise: neon accent and chamfer switch before the first frame.
+            CyberColors.setAccent(CyberAccent.fromName(repo.loadCyberAccent()))
+            CyberState.active = repo.loadThemeStyle() == AppThemeStyle.Cyber
+            // Poster hosts the user approved by entering a URL in the
+            // form, so the Coil host allowlist honours them from the
+            // first poster load.
+            PosterHostPolicy.seedUserApprovedHosts(repo.loadApprovedPosterHosts())
         }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")
     }
+
+    /**
+     * App-wide Coil loader. Poster CDNs (AniList, TMDb) are immutable per URL,
+     * so ignoring their cache headers avoids re-downloading posters that
+     * Coil already has on disk; the bigger caches keep scrolling back and
+     * forth through a large library from hitting the decoder or network.
+     */
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this).maxSizePercent(0.30).build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(150L * 1024 * 1024)
+                    .build()
+            }
+            // Coil's fetcher does not enforce the network security
+            // config, so the loader's client refuses cleartext poster
+            // URLs and non-allowlisted poster hosts itself (see
+            // HttpsOnlyInterceptor and PosterHostPolicy). The client is one
+            // shared instance (see imageHttpClient): Coil's lazy
+            // callFactory lambda overload may run per request, which
+            // would build a fresh client — and a fresh connection
+            // pool — for every poster load.
+            .callFactory(imageHttpClient)
+            .respectCacheHeaders(false)
+            .build()
 
     private fun installUncaughtExceptionHandler() {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -95,5 +141,20 @@ class SerieeApplication : Application() {
     companion object {
         const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
         private const val SAFE_MODE_CRASH_STREAK = 2
+
+        /**
+         * The single OkHttp client behind every Coil loader this
+         * process builds, created once on first use. The cleartext
+         * policy is unchanged: [HttpsOnlyInterceptor] is registered
+         * exactly once, as a network interceptor, so every network
+         * hop — including redirect downgrades — is still refused
+         * before any bytes move. Internal so tests can assert the
+         * loader really is handed this shared instance.
+         */
+        internal val imageHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .addNetworkInterceptor(HttpsOnlyInterceptor)
+                .build()
+        }
     }
 }

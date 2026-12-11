@@ -20,6 +20,7 @@ import androidx.core.content.FileProvider
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import java.io.File
@@ -84,8 +85,13 @@ private fun writeShareCardFile(
     mode: ShareCardMode,
     bitmap: Bitmap
 ): File {
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}.png")
+    // Unique name per prepared card: a fixed per-title name would let a
+    // previous recipient re-read a newer card through the old grant.
+    val file = ShareFiles.uniqueFile(
+        File(context.cacheDir, "shared"),
+        "seriee-title-${item.id.hashCode()}-${mode.name.lowercase()}",
+        "png"
+    )
     FileOutputStream(file).use { out ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
             "Could not encode the share card"
@@ -498,9 +504,7 @@ private fun renderPortraitCard(
             canvas.drawText(text, x + 26f, y + 41f, chipPaint)
             return rect.right
         }
-        val accentLuminance = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) +
-            0.114 * Color.blue(accent)) / 255.0
-        val onAccent = if (accentLuminance > 0.62) Color.rgb(26, 22, 44) else Color.WHITE
+        val onAccent = shareChipTextColor(accent)
         var chipX = drawChip(margin, context.getString(item.status.labelRes), accent, onAccent)
         if (item.rating > 0) {
             drawChip(chipX + 18f, "★ ${item.rating}/5", Color.argb(46, 255, 255, 255), Color.WHITE)
@@ -620,11 +624,7 @@ private fun renderMilestoneCard(
     if (footLayout != null) blockHeight += 26f + footLayout.height
     var y = height - 60f - blockHeight
 
-    chipPaint.color = run {
-        val lum = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) +
-            0.114 * Color.blue(accent)) / 255.0
-        if (lum > 0.62) Color.rgb(26, 22, 44) else Color.WHITE
-    }
+    chipPaint.color = shareChipTextColor(accent)
     val statusText = context.getString(item.status.labelRes)
     val chipRect = RectF(margin, y, margin + chipPaint.measureText(statusText) + 52f, y + 58f)
     canvas.drawRoundRect(chipRect, 29f, 29f, Paint().apply { color = accent; isAntiAlias = true })
@@ -1136,4 +1136,25 @@ private fun renderMagazineCard(context: Context, item: MediaItem, poster: Bitmap
     canvas.drawText("Seriee", px + 68f, height - 92f, namePaint)
 
     return bitmap
+}
+
+/**
+ * Black or white chip text on a poster-accent fill, chosen by computed WCAG
+ * contrast rather than a perceived-luminance threshold (which put white text
+ * on bright accents at ~2:1).
+ */
+private fun shareChipTextColor(accent: Int): Int {
+    fun luminance(color: Int): Double {
+        fun channel(value: Int): Double {
+            val srgb = value / 255.0
+            return if (srgb <= 0.04045) srgb / 12.92 else Math.pow((srgb + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(Color.red(color)) +
+            0.7152 * channel(Color.green(color)) +
+            0.0722 * channel(Color.blue(color))
+    }
+    val accentLuminance = luminance(accent)
+    val blackRatio = (accentLuminance + 0.05) / 0.05
+    val whiteRatio = 1.05 / (accentLuminance + 0.05)
+    return if (blackRatio >= whiteRatio) Color.BLACK else Color.WHITE
 }

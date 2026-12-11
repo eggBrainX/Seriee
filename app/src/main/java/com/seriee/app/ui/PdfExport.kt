@@ -8,9 +8,13 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Vetro P3d: export the whole collection as a simple printable PDF list —
@@ -87,24 +91,40 @@ private fun buildCollectionPdf(context: Context, items: List<MediaItem>): PdfDoc
     return document
 }
 
-/** Writes the collection PDF into [uri] (e.g. from a CreateDocument picker). */
-fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
-    runCatching {
-        val document = buildCollectionPdf(context, items)
-        context.contentResolver.openOutputStream(uri)?.use { out ->
-            document.writeTo(out)
-        } ?: error(context.getString(R.string.error_open_output))
-        document.close()
-        items.size
+/**
+ * Writes the collection PDF into [uri] (e.g. from a CreateDocument picker) on
+ * IO, so rendering and slow SAF providers never block the main thread
+ * (issue #194). The document is built, written and closed on that one thread.
+ */
+suspend fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val document = buildCollectionPdf(context, items)
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    document.writeTo(out)
+                } ?: error(context.getString(R.string.error_open_output))
+            } finally {
+                document.close()
+            }
+            items.size
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
-/** Renders the collection PDF into the cache and opens the share sheet. */
-fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
-    val document = buildCollectionPdf(context, items)
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "seriee-collection.pdf")
-    FileOutputStream(file).use { out -> document.writeTo(out) }
-    document.close()
+/** Renders the collection PDF into the cache on IO, then opens the share sheet. */
+suspend fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
+    val file = withContext(Dispatchers.IO) {
+        val document = buildCollectionPdf(context, items)
+        try {
+            val target = ShareFiles.uniqueFile(
+                File(context.cacheDir, "shared"), "seriee-collection", "pdf"
+            )
+            FileOutputStream(target).use { out -> document.writeTo(out) }
+            target
+        } finally {
+            document.close()
+        }
+    }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/pdf"
@@ -112,5 +132,7 @@ fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
         putExtra(Intent.EXTRA_TEXT, context.getString(R.string.pdf_share_text))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_pdf_button)))
+    withContext(Dispatchers.Main) {
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_pdf_button)))
+    }
 }

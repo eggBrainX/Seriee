@@ -3,6 +3,7 @@ package com.seriee.app.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
@@ -113,6 +114,41 @@ class MalXmlParserTest {
     }
 
     @Test
+    fun `parses a gzip export from a stream`() {
+        val gz = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(sampleXml.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
+
+        assertEquals(2, MalXmlParser.parse(ByteArrayInputStream(gz)).size)
+    }
+
+    @Test
+    fun `rejects a gzip that expands past the size cap`() {
+        // Highly compressible payload generated in memory: a small archive
+        // whose decompressed size crosses the cap must be refused while it is
+        // being read, not after it has been fully expanded.
+        val oversized = ByteArray((MalXmlParser.MAX_BYTES + 1024 * 1024).toInt())
+        val gz = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(oversized) }
+        }.toByteArray()
+
+        val error = runCatching { MalXmlParser.parseBytes(gz) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+        assertEquals(ImportError.FileInvalid, (error as ImportException).error)
+    }
+
+    @Test
+    fun `rejects a raw stream past the size cap`() {
+        val oversized = ByteArrayInputStream(ByteArray((MalXmlParser.MAX_BYTES + 1).toInt()))
+
+        val error = runCatching { MalXmlParser.parse(oversized) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+        assertEquals(ImportError.FileInvalid, (error as ImportException).error)
+    }
+
+    @Test
     fun `rejects files that are not MAL exports`() {
         val error = runCatching {
             MalXmlParser.parseBytes("just some text".toByteArray())
@@ -135,5 +171,79 @@ class MalXmlParserTest {
     fun `empty but valid export returns no entries`() {
         val empty = "<myanimelist><anime></anime></myanimelist>"
         assertTrue(MalXmlParser.parseBytes(empty.toByteArray()).isEmpty())
+    }
+
+    @Test
+    fun `rejects exports past the entry cap`() {
+        val entry = "<anime><entry><series_title>T</series_title></entry></anime>"
+        val xml = "<myanimelist>" + entry.repeat(MalXmlParser.MAX_ENTRIES + 1) + "</myanimelist>"
+
+        val error = runCatching { MalXmlParser.parseBytes(xml.toByteArray()) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+        assertEquals(ImportError.FileInvalid, (error as ImportException).error)
+    }
+
+    @Test
+    fun `blank entries count toward the entry cap`() {
+        val entry = "<anime><entry></entry></anime>"
+        val xml = "<myanimelist>" + entry.repeat(MalXmlParser.MAX_ENTRIES + 1) + "</myanimelist>"
+
+        val error = runCatching { MalXmlParser.parseBytes(xml.toByteArray()) }.exceptionOrNull()
+
+        assertTrue(error is ImportException)
+    }
+
+    @Test
+    fun `export at the entry cap still parses`() {
+        val entry = "<anime><entry><series_title>T</series_title></entry></anime>"
+        val xml = "<myanimelist>" + entry.repeat(MalXmlParser.MAX_ENTRIES) + "</myanimelist>"
+
+        assertEquals(MalXmlParser.MAX_ENTRIES, MalXmlParser.parseBytes(xml.toByteArray()).size)
+    }
+
+    @Test
+    fun `flood of unclosed anime tags does not hang or crash`() {
+        // The old DOTALL regex rescanned to EOF for every unclosed <anime>;
+        // the index scanner pairs the first open with the only close and
+        // finishes in one pass.
+        val xml = "<myanimelist>" + "<anime>".repeat(100_000) + "</anime></myanimelist>"
+
+        assertTrue(MalXmlParser.parseBytes(xml.toByteArray()).isEmpty())
+    }
+
+    @Test
+    fun `entries after unclosed junk still parse`() {
+        val xml = """
+            <myanimelist>
+              <anime><entry><series_title>Kept</series_title></entry></anime>
+              <anime><anime><entry><series_title>Nested</series_title></entry></anime>
+            </myanimelist>
+        """.trimIndent()
+
+        assertEquals(listOf("Kept", "Nested"), MalXmlParser.parseBytes(xml.toByteArray()).map { it.title })
+    }
+
+    @Test
+    fun `tag scan does not match longer tag names sharing a prefix`() {
+        val xml = """
+            <myanimelist><anime><entry>
+              <series_title_extra>Wrong</series_title_extra>
+              <series_title>Right</series_title>
+            </entry></anime></myanimelist>
+        """.trimIndent()
+
+        assertEquals("Right", MalXmlParser.parseBytes(xml.toByteArray()).single().title)
+    }
+
+    @Test
+    fun `opening tags with attributes still parse`() {
+        val xml = """
+            <myanimelist><anime id="1"><entry>
+              <series_title lang="en">Attributed</series_title>
+            </entry></anime></myanimelist>
+        """.trimIndent()
+
+        assertEquals("Attributed", MalXmlParser.parseBytes(xml.toByteArray()).single().title)
     }
 }

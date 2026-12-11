@@ -1,9 +1,11 @@
 package com.seriee.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /** Parsed contents of an export file. [history] is null when the file has no history field. */
 data class BackupPayload(
@@ -21,79 +23,839 @@ data class BackupStreak(
 
 data class ParsedBackup(
     val payload: BackupPayload,
-    val streak: BackupStreak?
+    val streak: BackupStreak?,
+    /** Item entries dropped while parsing because they were not parseable objects. */
+    val skippedMalformedItems: Int = 0,
+    /** Item entries dropped because an earlier entry already used the same id. */
+    val skippedDuplicateItems: Int = 0,
+    /** Nested season/episode entries dropped while salvaging otherwise usable items. */
+    val skippedMalformedSeasonEntries: Int = 0
 )
+
+/**
+ * Sanity caps for backup/stored data (issue #195). The 64 MB backup size
+ * cap bounds the file, but inside it a crafted or corrupt payload could
+ * still carry unbounded entry counts that restore into one giant prefs
+ * string re-serialized on every save. Every cap sits far above a real
+ * library (the MAL importer accepts 20,000 entries; the app itself keeps
+ * at most [WatchHistoryRules.MAX_EVENTS] history events), so legitimate
+ * backups never meet them. Top-level item/history counts refuse the whole
+ * restore ([BackupDataTooLargeException]) rather than silently dropping
+ * titles; per-item collections truncate, since one degenerate field should
+ * not nuke an otherwise good restore.
+ */
+internal object BackupDataCaps {
+    const val MAX_ITEMS = 20_000
+    const val MAX_HISTORY_EVENTS = 5_000
+    const val MAX_TAGS = 200
+    const val MAX_ALT_TITLES = 200
+    const val MAX_LISTS = 200
+    const val MAX_SEASONS = 200
+    const val MAX_EPISODE_FILES_PER_SEASON = 5_000
+    const val MAX_EPISODE_RATINGS = 10_000
+    const val MAX_EPISODE_NOTES = 10_000
+    const val MAX_SEASON_RATINGS = 1_000
+    const val MAX_SEASON_NUMBER = 10_000
+    const val MAX_EPISODE_NUMBER = 100_000
+    const val MAX_EVENT_COUNT = 10_000
+    const val MAX_REWATCH_COUNT = 10_000
+    const val MAX_EPISODE_DURATION_MIN = 10_000
+
+    /** Release/airing dates may legitimately sit years ahead; 20 is generous. */
+    const val MAX_FUTURE_DATE_MS = 20L * 366 * 86_400_000L
+}
+
+/** A backup whose entry counts exceed [BackupDataCaps]; restore is refused. */
+class BackupDataTooLargeException(message: String) : Exception(message)
+
+/**
+ * A problem found while reading the stored library (issue #88): either the
+ * payload could not be read at all ([unrecoverable]), or some entries were
+ * skipped by the strict load decoder ([skippedEntries]). Whenever the stored
+ * payload is damaged, the original text is preserved in a quarantine slot
+ * ([quarantinePresent]) until the user restores, exports or discards it.
+ */
+data class LibraryLoadIssue(
+    val unrecoverable: Boolean,
+    val skippedEntries: Int,
+    val quarantinePresent: Boolean
+)
+
+/**
+ * Typed preference reads that degrade to [default] instead of throwing
+ * [ClassCastException] when a wrong-typed value sits under [key] (issue
+ * #171). The app itself never writes a mismatched type, but corruption or a
+ * prefs file restored from a version that stored the key differently must
+ * not crash-loop every launch — the library payload already degrades this
+ * way via `readDataRaw`, and history/settings now do the same. The next
+ * save of the setting overwrites the bad value with the right type.
+ */
+internal fun SharedPreferences.safeGetString(key: String, default: String?): String? =
+    try { getString(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetInt(key: String, default: Int): Int =
+    try { getInt(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetBoolean(key: String, default: Boolean): Boolean =
+    try { getBoolean(key, default) } catch (e: ClassCastException) { default }
+
+internal fun SharedPreferences.safeGetLong(key: String, default: Long): Long =
+    try { getLong(key, default) } catch (e: ClassCastException) { default }
 
 class SerieeRepository(context: Context) {
 
-    private val prefs = context.applicationContext
+    private val appContext = context.applicationContext
+
+    private val prefs = appContext
         .getSharedPreferences("seriee", Context.MODE_PRIVATE)
 
 
     // API keys are kept in a separate preferences file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
-    // and res/xml/data_extraction_rules.xml).
-    private val secretPrefs = context.applicationContext
-        .getSharedPreferences("seriee_secrets", Context.MODE_PRIVATE)
+    // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
+    // rest (EncryptedSharedPreferences, Keystore-held key) and migrates any
+    // plaintext values written by older versions on first use.
+    private val secretPrefs = SecretStore.prefs(
+        context,
+        listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+    )
+
+    /**
+     * Write-behind state, shared by every repository instance on the same
+     * SharedPreferences (widgets and the ViewModel each build their own
+     * instance). Keyed by the prefs object so tests, which create a fresh
+     * application per test, never see each other's queued snapshots.
+     */
+    private class WriteState {
+        var items: List<MediaItem>? = null
+        var history: List<WatchEvent>? = null
+        var loadIssue: LibraryLoadIssue? = null
+        /** Last list known to be in Room (or queued); the diff base for writes. */
+        var itemsCache: List<MediaItem>? = null
+        var historyCache: List<WatchEvent>? = null
+        /** The one-time SharedPreferences -> Room import runs at most once per process. */
+        var legacyImported: Boolean = false
+
+        /**
+         * Bumped on every items/history save, queued or synchronous (#169).
+         * A writer holding a snapshot (the ViewModel) compares the version
+         * it last saw against these to detect that another writer — the
+         * widget — changed storage underneath it, and merges instead of
+         * overwriting the external change with its stale list.
+         */
+        var itemsVersion: Long = 0
+        var historyVersion: Long = 0
+    }
+
+    private val ws: WriteState = synchronized(writeStates) {
+        writeStates.getOrPut(prefs) { WriteState() }
+    }
+    private val writeLock: Any get() = ws
+    private var pendingItems: List<MediaItem>?
+        get() = ws.items
+        set(value) { ws.items = value }
+    private var pendingHistory: List<WatchEvent>?
+        get() = ws.history
+        set(value) { ws.history = value }
+
+    private val db = SerieeDatabase.get(context)
+    private val dao = db.dao()
 
     init {
         migrateLegacyKeys()
     }
 
-    /** Moves keys saved by versions <= 0.2.7 out of the backed-up prefs file. */
+    /**
+     * Moves keys saved by versions <= 0.2.7 out of the backed-up prefs file.
+     *
+     * Ordered like [SecretStore.migratePlaintextSecrets]: the copy into the
+     * secret store is committed synchronously first, and only then are the
+     * legacy entries removed (also synchronously), so a kill mid-migration
+     * can never persist the removal without the copy. A value already in
+     * the secret store wins — the legacy copy never overwrites a secret
+     * that was migrated earlier or saved since; it is simply cleaned up.
+     * If the secret commit fails, the legacy entries stay for a later retry.
+     */
     private fun migrateLegacyKeys() {
-        val legacyTmdb = prefs.getString(KEY_TMDB, null)
-        val legacyOmdb = prefs.getString(KEY_OMDB, null)
-        if (legacyTmdb == null && legacyOmdb == null) return
+        val pending = listOf(KEY_TMDB, KEY_OMDB).mapNotNull { key ->
+            prefs.safeGetString(key, null)?.let { key to it }
+        }
+        if (pending.isEmpty()) return
         val editor = secretPrefs.edit()
-        if (legacyTmdb != null) editor.putString(KEY_TMDB, legacyTmdb)
-        if (legacyOmdb != null) editor.putString(KEY_OMDB, legacyOmdb)
-        editor.apply()
-        prefs.edit().remove(KEY_TMDB).remove(KEY_OMDB).apply()
+        var wrote = false
+        for ((key, value) in pending) {
+            if (secretPrefs.getString(key, null).isNullOrEmpty()) {
+                editor.putString(key, value)
+                wrote = true
+            }
+        }
+        if (wrote && !editor.commit()) return
+        val removal = prefs.edit()
+        for ((key, _) in pending) removal.remove(key)
+        removal.commit()
+    }
+
+    /** The stored library payload as found on disk. */
+    private sealed interface RawData {
+        class Text(val value: String) : RawData
+        object Missing : RawData
+
+        /** A non-string value sits under the data key (never written by the app itself). */
+        object WrongType : RawData
+    }
+
+    private fun readDataRaw(): RawData = try {
+        prefs.getString(KEY_DATA, null)?.let { RawData.Text(it) } ?: RawData.Missing
+    } catch (e: ClassCastException) {
+        RawData.WrongType
     }
 
     fun loadItems(): List<MediaItem> {
-        val raw = prefs.getString(KEY_DATA, null)
-        if (raw == null) {
+        ensureLegacyImported()
+        // Read-your-writes: a snapshot queued by saveItemsAsync but not yet in
+        // Room is newer than the stored rows, so it wins.
+        synchronized(writeLock) { pendingItems }?.let { return it }
+        return synchronized(writeLock) {
+            ws.itemsCache?.let { return@synchronized it }
+            val items = dao.items().mapNotNull { row ->
+                runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            }.distinctBy { it.id }
+            ws.itemsCache = items
+            refreshIssueFromQuarantine()
+            items
+        }
+    }
+
+    /**
+     * One-time migration from the pre-Room store (issue #92): the library and
+     * history used to live as JSON array strings under [KEY_DATA] and
+     * [KEY_HISTORY]. Import them into Room on the first repository instance of
+     * the process, then remove the keys so the database is authoritative.
+     *
+     * A payload that does not decode cleanly keeps the #88 behaviour: the
+     * original text is quarantined before anything else happens, the entries
+     * that did parse are imported, and [loadIssue] tells the user.
+     */
+    /** Runs the one-time import on the first storage access, not in the constructor. */
+    private fun ensureLegacyImported() {
+        if (synchronized(writeLock) { ws.legacyImported }) return
+        importLegacyStorage()
+    }
+
+    private fun importLegacyStorage() {
+        synchronized(writeLock) {
+            if (ws.legacyImported) return
+            ws.legacyImported = true
+            val hasItems = prefs.contains(KEY_DATA)
+            val hasHistory = prefs.contains(KEY_HISTORY)
+            if (!hasItems && !hasHistory) return
+            // Never let a stray legacy key replace data that already lives in
+            // Room (for example a backup file written by an old version). Each
+            // store is checked on its own so an interrupted import of one does
+            // not block the other.
+            if ((!hasItems || dao.items().isNotEmpty()) &&
+                (!hasHistory || dao.history().isNotEmpty())
+            ) {
+                prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
+                return
+            }
+            db.runInTransaction {
+                if (hasItems && dao.items().isEmpty()) {
+                    when (val raw = readDataRaw()) {
+                        RawData.Missing -> Unit
+                        RawData.WrongType -> {
+                            // Not readable as text, so there is nothing to put
+                            // in the string quarantine; flag it so the user is
+                            // told the old payload could not be imported.
+                            noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
+                        }
+                        is RawData.Text -> {
+                            val parsed = parseStoredLibrary(raw.value)
+                            if (parsed.unrecoverable || parsed.skippedEntries > 0) {
+                                quarantineCorruptData(raw.value)
+                            }
+                            noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
+                            dao.replaceAllItems(parsed.items.mapIndexed { i, item -> toRow(item, i) })
+                            ws.itemsCache = parsed.items
+                        }
+                    }
+                }
+                if (hasHistory && dao.history().isEmpty()) {
+                    val events = readLegacyHistory()
+                    dao.replaceAllHistory(events.map(::toRow))
+                    ws.historyCache = events
+                }
+            }
+            prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
+        }
+    }
+
+    /** Lenient decoder for the pre-Room history payload. */
+    private fun readLegacyHistory(): List<WatchEvent> {
+        val raw = try {
+            prefs.getString(KEY_HISTORY, null)
+        } catch (e: ClassCastException) {
+            null
+        } ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            // Stored history bypasses trim(), so duplicates written by an
+            // older version must be distinct-ed here: the tuple is the
+            // history list's key (#199).
+            WatchHistoryRules.dedupe(
+                (0 until minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)).mapNotNull { i ->
+                    runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
+                }
+            ).sortedByDescending { it.watchedAt }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun refreshIssueFromQuarantine() {
+        if (ws.loadIssue == null) noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+    }
+
+    /** Outcome of decoding the stored library payload with the strict decoder. */
+    private data class StoredLibrary(
+        val items: List<MediaItem>,
+        val skippedEntries: Int,
+        val unrecoverable: Boolean
+    )
+
+    private fun parseStoredLibrary(raw: String): StoredLibrary {
+        val arr = try {
+            // Stored payloads are normally ours, but Auto Backup / device
+            // transfer can deliver a crafted one; cap nesting before the
+            // recursive parser sees it (issue #176). The JSONException
+            // lands in the unrecoverable path below, like any bad payload.
+            requireJsonDepthWithinCap(raw)
+            JSONArray(raw)
+        } catch (e: Exception) {
+            // Syntactically invalid payload: nothing can be recovered entry by
+            // entry, so the whole payload counts as unrecoverable (and is
+            // quarantined by the caller).
+            return StoredLibrary(emptyList(), skippedEntries = 0, unrecoverable = true)
+        }
+        var skipped = 0
+        val seenIds = HashSet<String>()
+        // Stored data is never refused (that would crash-loop the load);
+        // excess entries count as skipped so the payload is quarantined
+        // and the user is told, exactly like malformed entries (#195).
+        val limit = minOf(arr.length(), BackupDataCaps.MAX_ITEMS)
+        if (arr.length() > limit) skipped += arr.length() - limit
+        val items = ArrayList<MediaItem>(limit)
+        for (i in 0 until limit) {
+            val obj = arr.optJSONObject(i)
+            val item = obj?.let { fromJsonOrNull(it) }
+            when {
+                item == null -> skipped++
+                // Malformed entries are rejected before this duplicate check,
+                // so an invalid entry can never shadow a later valid entry
+                // carrying the same id. Valid duplicates are counted as
+                // skipped (issue #193), triggering quarantine/banner instead
+                // of vanishing silently before the next save.
+                !seenIds.add(item.id) -> skipped++
+                else -> items.add(item)
+            }
+        }
+        return StoredLibrary(
+            items = items,
+            skippedEntries = skipped,
+            unrecoverable = arr.length() > 0 && items.isEmpty()
+        )
+    }
+
+    private fun issueFor(unrecoverable: Boolean, skippedEntries: Int): LibraryLoadIssue? {
+        val quarantinePresent = quarantinedData() != null
+        return if (unrecoverable || skippedEntries > 0 || quarantinePresent) {
+            LibraryLoadIssue(unrecoverable, skippedEntries, quarantinePresent)
+        } else {
+            null
+        }
+    }
+
+    private fun noteStoredIssue(issue: LibraryLoadIssue?) {
+        synchronized(writeLock) { ws.loadIssue = issue }
+    }
+
+    /** The problem found by the most recent legacy import / storage read, if any. */
+    fun loadIssue(): LibraryLoadIssue? = synchronized(writeLock) { ws.loadIssue }
+
+    /**
+     * Keeps the first unreadable library payload aside for later recovery.
+     * Single slot, first copy wins — intentional: the first damaged payload
+     * is the most complete trace of the library, and a later write must never
+     * replace it with a newer, emptier corruption. The copy is cleared only
+     * by a successful restore or an explicit user discard. Like every write
+     * in this class it uses apply(); that durability trade-off is accepted.
+     */
+    private fun quarantineCorruptData(raw: String) {
+        if (quarantinedData() != null) return
+        prefs.edit().putString(KEY_DATA_CORRUPT, raw).apply()
+    }
+
+    /** The quarantined raw library payload, or null when there is none. */
+    fun quarantinedData(): String? = try {
+        prefs.getString(KEY_DATA_CORRUPT, null)
+    } catch (e: ClassCastException) {
+        // A non-string value under the quarantine key holds nothing
+        // recoverable; treat the slot as empty so a real payload can take it.
+        null
+    }
+
+    /**
+     * Parses the quarantined payload with the lenient decoder (the strict
+     * load decoder may have rejected entries that are still salvageable) and
+     * returns what could be recovered. The quarantine itself stays in place;
+     * call [discardQuarantinedData] once the recovered entries are safely
+     * merged into the library.
+     */
+    fun recoverQuarantinedItems(): List<MediaItem> {
+        val raw = quarantinedData() ?: return emptyList()
+        val arr = try {
+            requireJsonDepthWithinCap(raw)
+            JSONArray(raw)
+        } catch (e: Exception) {
             return emptyList()
         }
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length())
-                .map { fromJson(arr.getJSONObject(it)) }
-                .distinctBy { it.id }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        return (0 until minOf(arr.length(), BackupDataCaps.MAX_ITEMS))
+            .mapNotNull { i -> runCatching { fromJson(arr.getJSONObject(i)) }.getOrNull() }
+            .distinctBy { it.id }
     }
 
-    fun saveItems(items: List<MediaItem>) {
-        val arr = JSONArray()
-        items.forEach { arr.put(toJson(it)) }
-        prefs.edit().putString(KEY_DATA, arr.toString()).apply()
-    }
-
-    /** Watch events, newest first. Malformed entries are skipped. */
-    fun loadHistory(): List<WatchEvent> {
-        val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
-                runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
+    /**
+     * Removes the quarantined payload (successful restore or confirmed
+     * discard) and clears the load issue, so the recovery banner cannot
+     * come back from the slot or let the old payload be merged over a
+     * restored library (#155).
+     *
+     * Room is authoritative once the one-time legacy import ran, so
+     * removing the slot is enough: later writes only touch Room rows and
+     * never re-quarantine the stored library. A wrong-typed legacy value
+     * that has not been imported yet is removed too, because there is
+     * nothing readable to keep and a later import would re-flag it as an
+     * unrecoverable issue. Only call this once the user has resolved the
+     * issue (restore succeeded, or discard was confirmed).
+     */
+    fun discardQuarantinedData() {
+        synchronized(writeLock) {
+            val editor = prefs.edit().remove(KEY_DATA_CORRUPT)
+            when (readDataRaw()) {
+                is RawData.Text -> Unit
+                RawData.WrongType -> editor.remove(KEY_DATA)
+                RawData.Missing -> Unit
             }
-        } catch (e: Exception) {
-            emptyList()
+            editor.apply()
+            ws.loadIssue = null
         }
     }
 
-    fun saveHistory(events: List<WatchEvent>) {
-        val arr = JSONArray()
-        events.forEach { arr.put(historyToJson(it)) }
-        prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
+    /** Current items version; see [WriteState.itemsVersion]. */
+    fun itemsVersion(): Long = synchronized(writeLock) { ws.itemsVersion }
+
+    /** Current history version; see [WriteState.historyVersion]. */
+    fun historyVersion(): Long = synchronized(writeLock) { ws.historyVersion }
+
+    /** [loadItems] paired atomically with the version that snapshot belongs to. */
+    fun loadItemsWithVersion(): Pair<List<MediaItem>, Long> =
+        synchronized(writeLock) { loadItems() to ws.itemsVersion }
+
+    /** [loadHistory] paired atomically with the version that snapshot belongs to. */
+    fun loadHistoryWithVersion(): Pair<List<WatchEvent>, Long> =
+        synchronized(writeLock) { loadHistory() to ws.historyVersion }
+
+    /**
+     * Synchronous save. Supersedes any queued async snapshot.
+     * Returns the new items version.
+     */
+    fun saveItems(items: List<MediaItem>): Long {
+        ensureLegacyImported()
+        return synchronized(writeLock) {
+            pendingItems = null
+            writeItems(items)
+            ++ws.itemsVersion
+        }
     }
 
-    fun clearHistory() {
-        prefs.edit().remove(KEY_HISTORY).apply()
+    /**
+     * Atomic load-modify-save for writers outside the ViewModel (the widget):
+     * [transform] runs against the newest snapshot — a queued async save
+     * included — under the write lock, so a ViewModel commit landing between
+     * the widget's load and save can no longer be overwritten by the widget's
+     * stale-based list (#169). Returning null leaves storage untouched.
+     * Returns the resulting list and its version.
+     */
+    fun updateItems(
+        transform: (List<MediaItem>) -> List<MediaItem>?,
+    ): Pair<List<MediaItem>, Long> = synchronized(writeLock) {
+        val current = loadItems()
+        val next = transform(current)
+            ?: return@synchronized current to ws.itemsVersion
+        next to saveItems(next)
+    }
+
+    /**
+     * Async twin of [updateItems]: the transform runs atomically against the
+     * newest snapshot, then the result is queued for the writer thread.
+     * Returns the resulting list and its version.
+     */
+    fun updateItemsAsync(
+        transform: (List<MediaItem>) -> List<MediaItem>,
+    ): Pair<List<MediaItem>, Long> {
+        val result = synchronized(writeLock) {
+            val next = transform(loadItems())
+            pendingItems = next
+            next to ++ws.itemsVersion
+        }
+        writer.execute { flushItems() }
+        return result
+    }
+
+    /**
+     * Saves without blocking the caller: the diff against the last known list
+     * and the Room writes run on a single writer thread. Bursts coalesce,
+     * because each task writes the newest snapshot and later tasks find
+     * nothing left to do. [loadItems] returns the queued snapshot until it is
+     * written, so every reader in this process stays consistent.
+     */
+    /** Returns the new items version. */
+    fun saveItemsAsync(items: List<MediaItem>): Long {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            pendingItems = items
+            ++ws.itemsVersion
+        }
+        writer.execute { flushItems() }
+        return version
+    }
+
+    /**
+     * Like [saveItemsAsync], but only if no other writer saved since
+     * [expectedVersion] — the check and the queueing are one atomic step, so
+     * a widget save cannot slip between them (#169). Returns the new version,
+     * or null when storage moved on and the caller must merge instead.
+     */
+    fun saveItemsAsyncIfVersion(expectedVersion: Long, items: List<MediaItem>): Long? {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            if (ws.itemsVersion != expectedVersion) return@synchronized null
+            pendingItems = items
+            ++ws.itemsVersion
+        } ?: return null
+        writer.execute { flushItems() }
+        return version
+    }
+
+    private fun flushItems() {
+        val snapshot = synchronized(writeLock) { pendingItems } ?: return
+        synchronized(writeLock) {
+            // A newer snapshot (or a sync save) arrived while waiting:
+            // skip, the newer one has its own task.
+            if (pendingItems !== snapshot) return
+            writeItems(snapshot)
+            pendingItems = null
+        }
+    }
+
+    /**
+     * Writes one row per changed title (issue #92). The first write of a
+     * process has no diff base, so it upserts the list and removes rows that
+     * are no longer present; later writes touch only the items whose data
+     * actually changed.
+     */
+    private fun writeItems(items: List<MediaItem>) {
+        val unique = items.distinctBy { it.id }
+        val previous = ws.itemsCache
+        db.runInTransaction {
+            if (previous == null) {
+                val keep = unique.map { it.id }.toSet()
+                if (keep.isEmpty()) {
+                    dao.clearItems()
+                } else {
+                    val stale = dao.itemIds().filterNot { it in keep }
+                    if (stale.isNotEmpty()) dao.deleteItems(stale)
+                    dao.upsertItems(unique.mapIndexed { i, item -> toRow(item, i) })
+                }
+            } else {
+                val previousById = previous.distinctBy { it.id }.associateBy { it.id }
+                val previousOrder = previous.distinctBy { it.id }.mapIndexed { i, item -> item.id to i }.toMap()
+                val changed = unique.withIndex().filter { (i, item) ->
+                    previousById[item.id] != item || previousOrder[item.id] != i
+                }
+                if (changed.isNotEmpty()) {
+                    dao.upsertItems(changed.map { (i, item) -> toRow(item, i) })
+                }
+                val removed = previousById.keys - unique.map { it.id }.toSet()
+                if (removed.isNotEmpty()) dao.deleteItems(removed.toList())
+            }
+        }
+        ws.itemsCache = unique
+        // The library is healthy now; only a quarantined copy awaiting the
+        // user's decision still counts as an issue.
+        noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+    }
+
+    private fun toRow(item: MediaItem, position: Int): MediaItemRow = MediaItemRow(
+        id = item.id,
+        title = item.title,
+        type = item.type.name,
+        status = item.status.name,
+        pinned = item.pinned,
+        updatedAt = item.updatedAt,
+        position = position,
+        payload = toJson(item).toString(),
+    )
+
+    /**
+     * Blocks until queued writes reach Room. Call when the UI goes to the
+     * background so a process kill cannot lose the last edit.
+     *
+     * The serialization itself runs on the writer thread, not the caller's:
+     * the flush is enqueued behind any already-queued writes (so ordering is
+     * preserved) and the caller only waits for it to finish. Called from the
+     * writer thread itself it flushes inline instead of deadlocking.
+     */
+    fun flushPendingWrites() {
+        if (Thread.currentThread().name == WRITER_THREAD_NAME) {
+            flushItems()
+            flushHistory()
+            return
+        }
+        try {
+            writer.submit {
+                flushItems()
+                flushHistory()
+            }.get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /** Watch events, newest first. */
+    fun loadHistory(): List<WatchEvent> {
+        ensureLegacyImported()
+        synchronized(writeLock) { pendingHistory }?.let { return it }
+        // Watch history now lives in Room (see the Room migration), so the
+        // prefs type-safety wrapper no longer applies to this path.
+        return synchronized(writeLock) {
+            ws.historyCache?.let { return@synchronized it }
+            val events = dao.history().map(::fromRow)
+            ws.historyCache = events
+            events
+        }
+    }
+
+    /** Returns the new history version. */
+    fun saveHistory(events: List<WatchEvent>): Long {
+        ensureLegacyImported()
+        return synchronized(writeLock) {
+            pendingHistory = null
+            writeHistory(events)
+            ++ws.historyVersion
+        }
+    }
+
+    /** History twin of [updateItems]: atomic load-modify-save under the write lock. */
+    fun updateHistory(
+        transform: (List<WatchEvent>) -> List<WatchEvent>?,
+    ): Pair<List<WatchEvent>, Long> = synchronized(writeLock) {
+        val current = loadHistory()
+        val next = transform(current)
+            ?: return@synchronized current to ws.historyVersion
+        next to saveHistory(next)
+    }
+
+    /** History twin of [updateItemsAsync]. */
+    fun updateHistoryAsync(
+        transform: (List<WatchEvent>) -> List<WatchEvent>,
+    ): Pair<List<WatchEvent>, Long> {
+        val result = synchronized(writeLock) {
+            val next = transform(loadHistory())
+            pendingHistory = next
+            next to ++ws.historyVersion
+        }
+        writer.execute { flushHistory() }
+        return result
+    }
+
+    /** Non-blocking twin of [saveHistory]; returns the new history version. */
+    fun saveHistoryAsync(events: List<WatchEvent>): Long {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            pendingHistory = events
+            ++ws.historyVersion
+        }
+        writer.execute { flushHistory() }
+        return version
+    }
+
+    /** History twin of [saveItemsAsyncIfVersion]. */
+    fun saveHistoryAsyncIfVersion(expectedVersion: Long, events: List<WatchEvent>): Long? {
+        ensureLegacyImported()
+        val version = synchronized(writeLock) {
+            if (ws.historyVersion != expectedVersion) return@synchronized null
+            pendingHistory = events
+            ++ws.historyVersion
+        } ?: return null
+        writer.execute { flushHistory() }
+        return version
+    }
+
+    private fun flushHistory() {
+        val snapshot = synchronized(writeLock) { pendingHistory } ?: return
+        synchronized(writeLock) {
+            if (pendingHistory !== snapshot) return
+            writeHistory(snapshot)
+            pendingHistory = null
+        }
+    }
+
+    /**
+     * History is capped at [WatchHistoryRules.MAX_EVENTS], so replacing the
+     * (small) table in one transaction is cheaper than diffing it.
+     */
+    private fun writeHistory(events: List<WatchEvent>) {
+        val unique = events.distinctBy {
+            it.itemId to (it.season to (it.episode to it.watchedAt))
+        }.sortedByDescending { it.watchedAt }
+        dao.replaceAllHistory(unique.map(::toRow))
+        ws.historyCache = unique
+    }
+
+    private fun toRow(event: WatchEvent): WatchEventRow = WatchEventRow(
+        itemId = event.itemId,
+        title = event.title,
+        type = event.type.name,
+        season = event.season,
+        episode = event.episode,
+        count = event.count,
+        watchedAt = event.watchedAt,
+    )
+
+    private fun fromRow(row: WatchEventRow): WatchEvent = WatchEvent(
+        itemId = row.itemId,
+        title = row.title,
+        type = runCatching { MediaType.valueOf(row.type) }.getOrDefault(MediaType.Series),
+        season = row.season,
+        episode = row.episode,
+        count = row.count,
+        watchedAt = row.watchedAt,
+    )
+
+    /** Returns the new history version. */
+    fun clearHistory(): Long {
+        ensureLegacyImported()
+        return synchronized(writeLock) {
+            pendingHistory = null
+            dao.clearHistory()
+            ws.historyCache = emptyList()
+            ++ws.historyVersion
+        }
+    }
+
+    /**
+     * Persists a whole backup restore: items and history in ONE Room
+     * transaction (the library and watch history live there since the Room
+     * migration), then streak/theme extras in one synchronous
+     * SharedPreferences commit (#170). A null [streak]/[extras] leaves the
+     * stored values untouched, matching the previous per-key behaviour.
+     *
+     * Returns false when the preferences commit reports a disk failure. In
+     * that case the previous library, history and preference values are
+     * written back (best effort): `commit()` updates the in-memory
+     * preferences even when the disk write fails, and without the write-back
+     * this process would keep reading the restored data while the caller
+     * reports the restore as failed. Queued async snapshots are only
+     * superseded on success, so a failed restore leaves the pre-restore
+     * write-behind state intact.
+     */
+    fun saveRestoredData(
+        items: List<MediaItem>,
+        history: List<WatchEvent>,
+        streak: BackupStreak?,
+        extras: CustomThemeExtras?
+    ): Boolean {
+        // Serialize before touching storage: a failure here changes nothing.
+        val extrasJson = extras?.toJson()
+        val restoredItems = items.distinctBy { it.id }
+        // Same normalisation writeHistory applies, so the cache matches the rows.
+        val restoredHistory = history
+            .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+            .sortedByDescending { it.watchedAt }
+        synchronized(writeLock) {
+            // Snapshot what is being replaced, for the write-back below.
+            // Library and history live in Room now; streak/extras in prefs.
+            // Wrong-typed prefs values read as null; restoring then removes
+            // the key, which the typed getters treat as their default.
+            val oldItems = ws.itemsCache ?: dao.items()
+                .mapNotNull { row ->
+                    runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+                }
+                .distinctBy { it.id }
+            val oldHistory = ws.historyCache ?: dao.history().map(::fromRow)
+            val oldStreakDays = runCatching { prefs.getInt(KEY_STREAK_DAYS, 0) }.getOrNull()
+            val oldBestStreak = runCatching { prefs.getInt(KEY_BEST_STREAK, 0) }.getOrNull()
+            val oldLastWatchDay = runCatching { prefs.getString(KEY_LAST_WATCH_DAY, null) }.getOrNull()
+            val oldWatchDays = runCatching { prefs.getString(KEY_WATCH_DAYS, null) }.getOrNull()
+            val oldExtras = runCatching { prefs.getString(KEY_CUSTOM_EXTRAS, null) }.getOrNull()
+
+            // Library and history land in ONE Room transaction: together or
+            // not at all.
+            db.runInTransaction {
+                dao.replaceAllItems(restoredItems.mapIndexed { i, item -> toRow(item, i) })
+                dao.replaceAllHistory(restoredHistory.map(::toRow))
+            }
+
+            val editor = prefs.edit()
+            if (streak != null) {
+                editor.putInt(KEY_STREAK_DAYS, streak.days)
+                    .putInt(KEY_BEST_STREAK, streak.best)
+                    .putString(KEY_LAST_WATCH_DAY, streak.lastWatchDay)
+                    .putString(KEY_WATCH_DAYS, streak.watchDays.sorted().joinToString(","))
+            }
+            if (extrasJson != null) editor.putString(KEY_CUSTOM_EXTRAS, extrasJson)
+
+            if (!editor.commit()) {
+                // Put the previous library/history back so this process keeps
+                // reading what the caller reports as unrestored.
+                db.runInTransaction {
+                    dao.replaceAllItems(oldItems.mapIndexed { i, item -> toRow(item, i) })
+                    dao.replaceAllHistory(oldHistory.map(::toRow))
+                }
+                ws.itemsCache = oldItems
+                ws.historyCache = oldHistory
+                val restore = prefs.edit()
+                if (streak != null) {
+                    if (oldStreakDays == null) restore.remove(KEY_STREAK_DAYS)
+                    else restore.putInt(KEY_STREAK_DAYS, oldStreakDays)
+                    if (oldBestStreak == null) restore.remove(KEY_BEST_STREAK)
+                    else restore.putInt(KEY_BEST_STREAK, oldBestStreak)
+                    if (oldLastWatchDay == null) restore.remove(KEY_LAST_WATCH_DAY)
+                    else restore.putString(KEY_LAST_WATCH_DAY, oldLastWatchDay)
+                    if (oldWatchDays == null) restore.remove(KEY_WATCH_DAYS)
+                    else restore.putString(KEY_WATCH_DAYS, oldWatchDays)
+                }
+                if (extrasJson != null) {
+                    if (oldExtras == null) restore.remove(KEY_CUSTOM_EXTRAS)
+                    else restore.putString(KEY_CUSTOM_EXTRAS, oldExtras)
+                }
+                restore.commit()
+                return false
+            }
+            ws.itemsCache = restoredItems
+            ws.historyCache = restoredHistory
+            pendingItems = null
+            pendingHistory = null
+            // The whole library/history was replaced in one transaction, so
+            // any snapshot a writer still holds is stale (#169).
+            ++ws.itemsVersion
+            ++ws.historyVersion
+            noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+            return true
+        }
     }
 
     /**
@@ -101,9 +863,9 @@ class SerieeRepository(context: Context) {
      * users upgrading from 0.4.1 keep the look they picked.
      */
     fun loadThemeMode(): AppThemeMode {
-        val stored = prefs.getString(KEY_THEME_MODE, null)
+        val stored = prefs.safeGetString(KEY_THEME_MODE, null)
         if (stored != null) return AppThemeMode.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeMode.System
+        val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeMode.System
         return LegacyThemeMap.migrate(legacy).first
     }
 
@@ -113,9 +875,9 @@ class SerieeRepository(context: Context) {
      * any style the user picked is stored and always wins.
      */
     fun loadThemeStyle(): AppThemeStyle {
-        val stored = prefs.getString(KEY_THEME_STYLE, null)
+        val stored = prefs.safeGetString(KEY_THEME_STYLE, null)
         if (stored != null) return AppThemeStyle.fromName(stored)
-        val legacy = prefs.getString(KEY_THEME, null) ?: return AppThemeStyle.Classic
+        val legacy = prefs.safeGetString(KEY_THEME, null) ?: return AppThemeStyle.Classic
         return LegacyThemeMap.migrate(legacy).second
     }
 
@@ -127,29 +889,58 @@ class SerieeRepository(context: Context) {
     }
 
     /** Neo-Brutalism primary tone, stored by enum name. Null means the default yellow. */
-    fun loadNeoTone(): String? = prefs.getString(KEY_NEO_TONE, null)
+    fun loadNeoTone(): String? = prefs.safeGetString(KEY_NEO_TONE, null)
 
     fun saveNeoTone(name: String) {
         prefs.edit().putString(KEY_NEO_TONE, name).apply()
     }
 
     /** Metro accent colour, stored by enum name. Null means the default cyan. */
-    fun loadMetroAccent(): String? = prefs.getString(KEY_METRO_ACCENT, null)
+    fun loadMetroAccent(): String? = prefs.safeGetString(KEY_METRO_ACCENT, null)
 
     fun saveMetroAccent(name: String) {
         prefs.edit().putString(KEY_METRO_ACCENT, name).apply()
     }
 
+    /** Cyber neon accent, stored by enum name. Null means the default cyan. */
+    fun loadCyberAccent(): String? = prefs.safeGetString(KEY_CYBER_ACCENT, null)
+
+    fun saveCyberAccent(name: String) {
+        prefs.edit().putString(KEY_CYBER_ACCENT, name).apply()
+    }
+
+    /**
+     * Poster hosts the user approved by entering a poster URL in the
+     * add/edit form (see PosterHostPolicy). Device-local on purpose:
+     * never written into backups, so a crafted backup cannot
+     * pre-approve its own poster host. Stored comma-joined; hostnames
+     * contain no commas.
+     */
+    fun loadApprovedPosterHosts(): Set<String> = runCatching {
+        prefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?: emptySet()
+    }.getOrDefault(emptySet())
+
+    fun saveApprovedPosterHosts(hosts: Set<String>) {
+        prefs.edit()
+            .putString(KEY_APPROVED_POSTER_HOSTS, hosts.sorted().joinToString(","))
+            .apply()
+    }
+
     /** Custom theme accent, stored as ARGB. Defaults to the blue primary. */
-    fun loadCustomAccent(): Int = prefs.getInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
+    fun loadCustomAccent(): Int = prefs.safeGetInt(KEY_CUSTOM_ACCENT, 0xFF3B82F6.toInt())
 
     fun saveCustomAccent(argb: Int) {
         prefs.edit().putInt(KEY_CUSTOM_ACCENT, argb).apply()
     }
 
     /** Custom gradient stops, stored as ARGB. */
-    fun loadCustomBackgroundStart(): Int = prefs.getInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt())
-    fun loadCustomBackgroundEnd(): Int = prefs.getInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt())
+    fun loadCustomBackgroundStart(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_START, 0xFF1D4ED8.toInt())
+    fun loadCustomBackgroundEnd(): Int = prefs.safeGetInt(KEY_CUSTOM_BG_END, 0xFF7C2A64.toInt())
 
     fun saveCustomBackground(start: Int, end: Int) {
         prefs.edit()
@@ -159,21 +950,21 @@ class SerieeRepository(context: Context) {
     }
 
     /** Custom theme background: true = gradient, false = solid. */
-    fun loadCustomGradient(): Boolean = prefs.getBoolean(KEY_CUSTOM_GRADIENT, false)
+    fun loadCustomGradient(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_GRADIENT, false)
 
     fun saveCustomGradient(gradient: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_GRADIENT, gradient).apply()
     }
 
     /** Custom theme surface treatment: translucent glass cards. */
-    fun loadCustomGlass(): Boolean = prefs.getBoolean(KEY_CUSTOM_GLASS, false)
+    fun loadCustomGlass(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_GLASS, false)
 
     fun saveCustomGlass(glass: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_GLASS, glass).apply()
     }
 
     /** Custom theme surface treatment: Neo-Brutalist high contrast. */
-    fun loadCustomHighContrast(): Boolean = prefs.getBoolean(KEY_CUSTOM_HIGH_CONTRAST, false)
+    fun loadCustomHighContrast(): Boolean = prefs.safeGetBoolean(KEY_CUSTOM_HIGH_CONTRAST, false)
 
     fun saveCustomHighContrast(value: Boolean) {
         prefs.edit().putBoolean(KEY_CUSTOM_HIGH_CONTRAST, value).apply()
@@ -181,170 +972,383 @@ class SerieeRepository(context: Context) {
 
     /** Per-token colour overrides, background image path, and image tuning. */
     fun loadCustomExtras(): CustomThemeExtras =
-        CustomThemeExtras.fromJson(prefs.getString(KEY_CUSTOM_EXTRAS, null))
+        CustomThemeExtras.fromJson(prefs.safeGetString(KEY_CUSTOM_EXTRAS, null))
 
     fun saveCustomExtras(extras: CustomThemeExtras) {
         prefs.edit().putString(KEY_CUSTOM_EXTRAS, extras.toJson()).apply()
     }
 
+    /** Immersive mode: hide the system status bar while Seriee is open (on by default). */
+    fun loadHideStatusBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_STATUS_BAR, true)
+
+    fun saveHideStatusBar(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
+    }
+
+    /**
+     * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
+     * returned a black backdrop (lens broken on this device), 1 = passed.
+     * Stored together with a key naming the app versionCode AND the OS
+     * build fingerprint that produced it, so an app update or a ROM/driver
+     * update (which changes the fingerprint) re-runs the test instead of
+     * trusting a stale verdict.
+     */
+    fun loadLensProbeVerdict(): Int = prefs.safeGetInt(KEY_LENS_PROBE_VERDICT, -1)
+
+    fun loadLensProbeKey(): String = prefs.safeGetString(KEY_LENS_PROBE_KEY, "") ?: ""
+
+    fun saveLensProbe(verdict: Int, key: String) {
+        prefs.edit()
+            .putInt(KEY_LENS_PROBE_VERDICT, verdict)
+            .putString(KEY_LENS_PROBE_KEY, key)
+            .apply()
+    }
+
+    /**
+     * Whether the POST_NOTIFICATIONS runtime permission has already been
+     * requested once. Persisted (not just per-task state) so a denial is
+     * never re-asked on the next cold start — the standing rule is to ask
+     * only once, inside the app.
+     */
+    fun loadNotificationPermissionAsked(): Boolean =
+        prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
+
+    fun saveNotificationPermissionAsked() {
+        prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
+    }
+
+    /** Full immersive: also hide the system navigation bar (off by default). */
+    fun loadHideNavigationBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_NAV_BAR, false)
+
+    fun saveHideNavigationBar(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_NAV_BAR, value).apply()
+    }
+
+    /** Keep the screen awake while Seriee is open (off by default). */
+    fun loadKeepScreenOn(): Boolean = prefs.safeGetBoolean(KEY_KEEP_SCREEN_ON, false)
+
+    fun saveKeepScreenOn(value: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
+    }
+
     /** Accessibility: collapse translucent glass surfaces to opaque ones. */
-    fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
+    fun loadReduceTransparency(): Boolean = prefs.safeGetBoolean(KEY_REDUCE_TRANSPARENCY, false)
 
     fun saveReduceTransparency(value: Boolean) {
         prefs.edit().putBoolean(KEY_REDUCE_TRANSPARENCY, value).apply()
     }
 
     /** Smart theme: switch the dark Classic style to AMOLED while battery saver runs. */
-    fun loadBatterySaverAmoled(): Boolean = prefs.getBoolean(KEY_BATTERY_AMOLED, false)
+    fun loadBatterySaverAmoled(): Boolean = prefs.safeGetBoolean(KEY_BATTERY_AMOLED, false)
 
     fun saveBatterySaverAmoled(value: Boolean) {
         prefs.edit().putBoolean(KEY_BATTERY_AMOLED, value).apply()
     }
 
     /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
-    fun loadAppLock(): Boolean = prefs.getBoolean(KEY_APP_LOCK, false)
+    fun loadAppLock(): Boolean = prefs.safeGetBoolean(KEY_APP_LOCK, false)
+
+    fun loadAppLockTimeout(): AppLockTimeout =
+        AppLockTimeout.fromName(prefs.safeGetString(KEY_APP_LOCK_TIMEOUT, ""))
+
+    fun saveAppLockTimeout(timeout: AppLockTimeout) {
+        prefs.edit().putString(KEY_APP_LOCK_TIMEOUT, timeout.name).apply()
+    }
 
     fun saveAppLock(value: Boolean) {
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
     }
 
     /** Progress screen lock: while on, the +/− episode steppers are disabled. */
-    fun loadProgressLocked(): Boolean = prefs.getBoolean(KEY_PROGRESS_LOCKED, false)
+    fun loadProgressLocked(): Boolean = prefs.safeGetBoolean(KEY_PROGRESS_LOCKED, false)
 
     fun saveProgressLocked(value: Boolean) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
-    fun loadGridView(): Boolean = prefs.getBoolean(KEY_GRID, true)
+    /** Experimental: request 120 Hz refresh rate when the display supports it. */
+    fun loadExperimental120Hz(): Boolean = prefs.safeGetBoolean(KEY_EXPERIMENTAL_120HZ, true)
+
+    fun saveExperimental120Hz(value: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
+    }
+
+    fun loadGridView(): Boolean = prefs.safeGetBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
     fun loadLanguage(): AppLanguage =
-        AppLanguage.fromTag(prefs.getString(KEY_LANG, ""))
+        AppLanguage.fromTag(prefs.safeGetString(KEY_LANG, ""))
 
     fun saveLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
     }
 
+    /**
+     * Display size as a percentage (85–125, default 100), applied to the
+     * whole interface through the composition's density. The first
+     * display-size build stored one of four step tags instead; those are
+     * migrated to their percentages on first read.
+     */
+    fun loadUiScalePercent(): Int {
+        if (prefs.contains(KEY_UI_SCALE_PERCENT)) {
+            return prefs.safeGetInt(KEY_UI_SCALE_PERCENT, 100).coerceIn(85, 125)
+        }
+        return when (prefs.safeGetString(KEY_UI_SIZE, "")) {
+            "small" -> 90
+            "large" -> 110
+            "xlarge" -> 120
+            else -> 100
+        }
+    }
+
+    fun saveUiScalePercent(percent: Int) {
+        prefs.edit().putInt(KEY_UI_SCALE_PERCENT, percent.coerceIn(85, 125)).apply()
+    }
+
+    fun loadStartTab(): StartTab = StartTab.fromName(prefs.safeGetString(KEY_START_TAB, ""))
+
+    fun saveStartTab(tab: StartTab) {
+        prefs.edit().putString(KEY_START_TAB, tab.name).apply()
+    }
+
+    fun loadFabStyle(): FabStyle = FabStyle.fromName(prefs.safeGetString(KEY_FAB_STYLE, ""))
+
+    fun saveFabStyle(style: FabStyle) {
+        prefs.edit().putString(KEY_FAB_STYLE, style.name).apply()
+    }
+
+    /** Last tab the user actually visited; the StartTab.LastUsed target. */
+    fun loadLastTab(): Int = prefs.safeGetInt(KEY_LAST_TAB, 0).coerceIn(0, 4)
+
+    fun saveLastTab(index: Int) {
+        prefs.edit().putInt(KEY_LAST_TAB, index.coerceIn(0, 4)).apply()
+    }
+
+    fun loadHapticsEnabled(): Boolean = prefs.safeGetBoolean(KEY_HAPTICS_ENABLED, true)
+
+    fun saveHapticsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
+    }
+
+    fun loadReduceMotion(): Boolean = prefs.safeGetBoolean(KEY_REDUCE_MOTION, false)
+
+    fun saveReduceMotion(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
-    fun loadAutoBackupEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+    fun loadAutoBackupEnabled(): Boolean = prefs.safeGetBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+
+    fun loadAutoBackupInterval(): AutoBackupInterval =
+        AutoBackupInterval.fromName(prefs.safeGetString(KEY_AUTO_BACKUP_INTERVAL, ""))
+
+    fun saveAutoBackupInterval(interval: AutoBackupInterval) {
+        prefs.edit().putString(KEY_AUTO_BACKUP_INTERVAL, interval.name).apply()
+    }
     fun saveAutoBackupEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
 
-    fun loadAutoBackupFolderUri(): String = prefs.getString(KEY_AUTO_BACKUP_URI, "") ?: ""
+    fun loadAutoBackupFolderUri(): String = prefs.safeGetString(KEY_AUTO_BACKUP_URI, "") ?: ""
     fun saveAutoBackupFolderUri(uri: String) {
         prefs.edit().putString(KEY_AUTO_BACKUP_URI, uri).apply()
     }
 
-    fun loadLastAutoBackupAt(): Long = prefs.getLong(KEY_LAST_AUTO_BACKUP_AT, 0L)
+    fun loadLastAutoBackupAt(): Long = prefs.safeGetLong(KEY_LAST_AUTO_BACKUP_AT, 0L)
     fun saveLastAutoBackupAt(value: Long) {
         prefs.edit().putLong(KEY_LAST_AUTO_BACKUP_AT, value).apply()
     }
 
+    /** Consecutive auto-backup failures; reset on success or a new folder. */
+    fun loadAutoBackupFailureCount(): Int =
+        prefs.getInt(KEY_AUTO_BACKUP_FAILURES, 0).coerceAtLeast(0)
+
+    fun saveAutoBackupFailureCount(value: Int) {
+        prefs.edit().putInt(KEY_AUTO_BACKUP_FAILURES, value.coerceAtLeast(0)).apply()
+    }
+
     // F3: AniList OAuth access token (stored with the other API secrets).
-    fun loadAniListToken(): String = secretPrefs.getString(KEY_ANILIST_TOKEN, "") ?: ""
+    fun loadAniListToken(): String = secretPrefs.safeGetString(KEY_ANILIST_TOKEN, "") ?: ""
     fun saveAniListToken(token: String) {
         secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
     }
 
-    fun loadTmdbKey(): String = secretPrefs.getString(KEY_TMDB, "") ?: ""
+    fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
     }
 
-    fun loadOmdbKey(): String = secretPrefs.getString(KEY_OMDB, "") ?: ""
+    fun loadOmdbKey(): String = secretPrefs.safeGetString(KEY_OMDB, "") ?: ""
     fun saveOmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
     }
 
+    /** True when secrets are stored unencrypted (encrypted store unavailable). */
+    fun secretStorePlaintextFallback(): Boolean =
+        SecretStore.isPlaintextFallback(appContext)
+
     /** True once the first-run welcome slides were finished or skipped. */
-    fun loadOnboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+    fun loadOnboardingDone(): Boolean = prefs.safeGetBoolean(KEY_ONBOARDING_DONE, false)
     fun saveOnboardingDone(done: Boolean) {
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
     }
 
-    fun loadLastSeenVersionCode(): Int = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
+    /**
+     * True once posters from older versions were shrunk and stripped of
+     * embedded metadata (see PosterStore.downscaleExisting). The v2 key
+     * re-runs the pass once so posters imported before metadata stripping
+     * existed are cleaned too.
+     */
+    fun loadPostersDownscaled(): Boolean = prefs.safeGetBoolean(KEY_POSTERS_DOWNSCALED, false)
+    fun savePostersDownscaled(done: Boolean) {
+        prefs.edit().putBoolean(KEY_POSTERS_DOWNSCALED, done).apply()
+    }
+
+    fun loadLastSeenVersionCode(): Int = prefs.safeGetInt(KEY_LAST_SEEN_VERSION, 0)
     fun saveLastSeenVersionCode(code: Int) {
         prefs.edit().putInt(KEY_LAST_SEEN_VERSION, code).apply()
     }
 
     // Daily streak. lastWatchDay is ISO yyyy-MM-dd; watchDays holds the last 7 activity days.
-    fun loadStreakDays(): Int = prefs.getInt(KEY_STREAK_DAYS, 0)
-    fun loadBestStreak(): Int = prefs.getInt(KEY_BEST_STREAK, 0)
-    fun loadLastWatchDay(): String = prefs.getString(KEY_LAST_WATCH_DAY, "") ?: ""
+    fun loadStreakDays(): Int =
+        prefs.safeGetInt(KEY_STREAK_DAYS, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+    fun loadBestStreak(): Int =
+        prefs.safeGetInt(KEY_BEST_STREAK, 0).coerceIn(0, StreakRules.MAX_STREAK_DAYS)
+    fun loadLastWatchDay(): String = prefs.safeGetString(KEY_LAST_WATCH_DAY, "") ?: ""
     fun loadWatchDays(): Set<String> =
-        (prefs.getString(KEY_WATCH_DAYS, "") ?: "")
-            .split(",").map { it.trim() }.filter { it.length == 10 }.toSet()
+        StreakRules.sanitize(
+            StreakState(0, 0, "", (prefs.safeGetString(KEY_WATCH_DAYS, "") ?: "")
+                .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet())
+        ).watchDays
 
     fun saveStreak(streakDays: Int, bestStreak: Int, lastWatchDay: String, watchDays: Set<String>) {
+        synchronized(writeLock) { saveStreakLocked(streakDays, bestStreak, lastWatchDay, watchDays) }
+    }
+
+    private fun saveStreakLocked(
+        streakDays: Int,
+        bestStreak: Int,
+        lastWatchDay: String,
+        watchDays: Set<String>,
+    ) {
+        // Single choke point for streak writes (ViewModel, widget, restore):
+        // whatever the caller computed, only a sanitized streak is stored.
+        val clean = StreakRules.sanitize(StreakState(streakDays, bestStreak, lastWatchDay, watchDays))
         prefs.edit()
-            .putInt(KEY_STREAK_DAYS, streakDays)
-            .putInt(KEY_BEST_STREAK, bestStreak)
-            .putString(KEY_LAST_WATCH_DAY, lastWatchDay)
-            .putString(KEY_WATCH_DAYS, watchDays.sorted().joinToString(","))
+            .putInt(KEY_STREAK_DAYS, clean.streakDays)
+            .putInt(KEY_BEST_STREAK, clean.bestStreak)
+            .putString(KEY_LAST_WATCH_DAY, clean.lastWatchDay)
+            .putString(KEY_WATCH_DAYS, clean.watchDays.sorted().joinToString(","))
             .apply()
     }
 
     /**
-     * Records one watch action for the daily streak. Used by the widget, which
-     * runs outside the ViewModel and therefore cannot update its in-memory state.
+     * Records one watch action for the daily streak and returns the new
+     * state. The read-advance-save runs under the write lock (#169): the
+     * widget and the ViewModel both record watches, and an unsynchronized
+     * interleaving could resurrect a stale streak over the other's update.
+     * Callers adopt the returned state instead of advancing their own copy.
      */
-    fun recordWatchToday(now: java.time.LocalDate = java.time.LocalDate.now()) {
-        val next = StreakRules.advance(
-            StreakState(
-                streakDays = loadStreakDays(),
-                bestStreak = loadBestStreak(),
-                lastWatchDay = loadLastWatchDay(),
-                watchDays = loadWatchDays(),
-            ),
-            now,
-        )
-        saveStreak(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
-    }
+    fun recordWatchToday(now: java.time.LocalDate = java.time.LocalDate.now()): StreakState =
+        synchronized(writeLock) {
+            val next = StreakRules.advance(
+                StreakState(
+                    streakDays = loadStreakDays(),
+                    bestStreak = loadBestStreak(),
+                    lastWatchDay = loadLastWatchDay(),
+                    watchDays = loadWatchDays(),
+                ),
+                now,
+            )
+            saveStreakLocked(next.streakDays, next.bestStreak, next.lastWatchDay, next.watchDays)
+            next
+        }
 
     /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
-    fun loadWeeklyGoal(): Int = prefs.getInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
+    fun loadWeeklyGoal(): Int = prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
 
     fun saveWeeklyGoal(goal: Int) {
         prefs.edit().putInt(KEY_WEEKLY_GOAL, goal.coerceIn(1, 99)).apply()
     }
 
-    /** Restores the shipped appearance defaults after repeated crashes. */
+    /**
+     * Restores the shipped appearance defaults: mode/style, every accent,
+     * the whole Custom theme (colours, gradient, glass, high contrast,
+     * extras and the background image file), Reduce Transparency, Reduce
+     * Motion and battery-saver AMOLED. Used by the manual reset and by
+     * crash safe-mode, so nothing appearance-related may survive it —
+     * re-selecting Custom afterwards must not re-enter the state that was
+     * just reset away.
+     *
+     * One synchronous commit: safe-mode runs from the uncaught-exception
+     * handler right before the process is killed, where apply()'s async
+     * flush could lose the reset. Removing keys (rather than writing
+     * defaults) makes every loader fall back to its shipped default,
+     * including the legacy theme key, which must not resurrect a
+     * pre-migration theme on the next read.
+     */
     fun resetAppearanceToDefaults() {
-        saveTheme(AppThemeMode.System, AppThemeStyle.Classic)
-        saveNeoTone("Yellow")
-        saveMetroAccent("Cyan")
-        saveReduceTransparency(false)
+        prefs.edit()
+            .putString(KEY_THEME_MODE, AppThemeMode.System.name)
+            .putString(KEY_THEME_STYLE, AppThemeStyle.Classic.name)
+            .remove(KEY_THEME)
+            .putString(KEY_NEO_TONE, "Yellow")
+            .putString(KEY_METRO_ACCENT, "Cyan")
+            .putString(KEY_CYBER_ACCENT, "Cyan")
+            .remove(KEY_CUSTOM_ACCENT)
+            .remove(KEY_CUSTOM_BG_START)
+            .remove(KEY_CUSTOM_BG_END)
+            .remove(KEY_CUSTOM_GRADIENT)
+            .remove(KEY_CUSTOM_GLASS)
+            .remove(KEY_CUSTOM_HIGH_CONTRAST)
+            .remove(KEY_CUSTOM_EXTRAS)
+            .remove(KEY_REDUCE_TRANSPARENCY)
+            .remove(KEY_REDUCE_MOTION)
+            .remove(KEY_BATTERY_AMOLED)
+            .commit()
+        // The picked background image lives in files/theme; extras no
+        // longer reference it, and the file itself must not linger as a
+        // crash suspect or dead weight.
+        runCatching {
+            java.io.File(appContext.filesDir, "theme")
+                .listFiles()
+                ?.forEach { if (it.isFile) it.delete() }
+        }
     }
 
     // Backup reminders: the last successful export and any pending prompt.
-    fun loadLastBackupAt(): Long = prefs.getLong(KEY_LAST_BACKUP_AT, 0L)
+    fun loadLastBackupAt(): Long = prefs.safeGetLong(KEY_LAST_BACKUP_AT, 0L)
     fun saveLastBackupAt(ms: Long) = prefs.edit().putLong(KEY_LAST_BACKUP_AT, ms).apply()
 
     // Update check: when GitHub Releases was last asked, and which offered
     // version the user already waved away with "Later".
-    fun loadLastUpdateCheckAt(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+    fun loadLastUpdateCheckAt(): Long = prefs.safeGetLong(KEY_LAST_UPDATE_CHECK, 0L)
     fun saveLastUpdateCheckAt(ms: Long) =
         prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, ms).apply()
-    fun loadSkippedUpdateVersion(): String = prefs.getString(KEY_SKIPPED_UPDATE, "") ?: ""
+    fun loadSkippedUpdateVersion(): String = prefs.safeGetString(KEY_SKIPPED_UPDATE, "") ?: ""
     fun saveSkippedUpdateVersion(v: String) =
         prefs.edit().putString(KEY_SKIPPED_UPDATE, v).apply()
-    fun loadPendingBackupPrompt(): Boolean = prefs.getBoolean(KEY_PENDING_BACKUP_PROMPT, false)
+    // Airing refresh backoff: when the last refresh pass was attempted, so
+    // reopening the app repeatedly does not hammer AniList/TVmaze.
+    fun loadLastAiringRefreshAt(): Long = prefs.safeGetLong(KEY_LAST_AIRING_REFRESH, 0L)
+    fun saveLastAiringRefreshAt(ms: Long) =
+        prefs.edit().putLong(KEY_LAST_AIRING_REFRESH, ms).apply()
+    fun loadPendingBackupPrompt(): Boolean = prefs.safeGetBoolean(KEY_PENDING_BACKUP_PROMPT, false)
     fun savePendingBackupPrompt(v: Boolean) =
         prefs.edit().putBoolean(KEY_PENDING_BACKUP_PROMPT, v).apply()
     /** Library size when the banner was last shown, so it only re-appears after real growth. */
-    fun loadBackupPromptedAtCount(): Int = prefs.getInt(KEY_BACKUP_PROMPTED_AT_COUNT, 0)
+    fun loadBackupPromptedAtCount(): Int = prefs.safeGetInt(KEY_BACKUP_PROMPTED_AT_COUNT, 0)
     fun saveBackupPromptedAtCount(v: Int) =
         prefs.edit().putInt(KEY_BACKUP_PROMPTED_AT_COUNT, v).apply()
 
-    private fun parseIntMap(o: JSONObject?): Map<String, Int> {
+    private fun parseIntMap(o: JSONObject?, cap: Int): Map<String, Int> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, Int>()
         val keys = o.keys()
-        while (keys.hasNext()) {
+        while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
             val v = o.optInt(k, 0)
             if (v in 1..5) out[k] = v
@@ -352,11 +1356,11 @@ class SerieeRepository(context: Context) {
         return out
     }
 
-    private fun parseStringMap(o: JSONObject?): Map<String, String> {
+    private fun parseStringMap(o: JSONObject?, cap: Int): Map<String, String> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, String>()
         val keys = o.keys()
-        while (keys.hasNext()) {
+        while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
             val v = o.optString(k).trim()
             if (v.isNotEmpty()) out[k] = v
@@ -364,9 +1368,9 @@ class SerieeRepository(context: Context) {
         return out
     }
 
-    private fun parseStringList(a: JSONArray?): List<String> {
+    private fun parseStringList(a: JSONArray?, cap: Int): List<String> {
         if (a == null) return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
+        return (0 until minOf(a.length(), cap)).mapNotNull { i ->
             a.optString(i).trim().takeIf { it.isNotEmpty() }
         }.distinct()
     }
@@ -394,6 +1398,7 @@ class SerieeRepository(context: Context) {
         put("description", m.description)
         put("source", m.source)
         put("sourceId", m.sourceId)
+        put("sourceTrusted", m.sourceTrusted)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -442,53 +1447,159 @@ class SerieeRepository(context: Context) {
         put("seasonRatings", seasonRatings)
     }
 
+    /** Seasons salvaged from one item plus how many nested entries were dropped. */
+    private data class ParsedSeasons(
+        val seasons: List<Season>,
+        val malformedEntries: Int
+    )
+
+    /**
+     * Parses nested seasons/episodes entry by entry (issue #156). A
+     * non-object season or episode, a non-array `seasons`/`episodes` value,
+     * or a non-numeric season/episode counter drops only that nested entry;
+     * every valid sibling survives. The result is normalized (sorted,
+     * duplicates merged) for issue #193. Range damage that older data may
+     * legitimately carry (negative progress/totals) is repaired by
+     * [normalizeSeasons], not counted as malformed.
+     */
+    private fun parseSeasons(o: JSONObject): ParsedSeasons {
+        if (!o.has("seasons") || o.isNull("seasons")) return ParsedSeasons(emptyList(), 0)
+        val arr = o.optJSONArray("seasons") ?: return ParsedSeasons(emptyList(), 1)
+        var malformed = 0
+        // Crafted/corrupt payloads can carry unbounded season and episode
+        // lists; cap them like the backup parser does (issue #195).
+        val seasons = ArrayList<Season>(minOf(arr.length(), BackupDataCaps.MAX_SEASONS))
+        for (i in 0 until minOf(arr.length(), BackupDataCaps.MAX_SEASONS)) {
+            val sj = arr.optJSONObject(i)
+            if (sj == null) {
+                malformed++
+                continue
+            }
+            if (listOf("number", "currentEp", "totalEp").any { sj.has(it) && sj.opt(it) !is Number }) {
+                malformed++
+                continue
+            }
+            val episodes = ArrayList<EpisodeFile>()
+            if (sj.has("episodes") && !sj.isNull("episodes")) {
+                val epsArr = sj.optJSONArray("episodes")
+                if (epsArr == null) {
+                    malformed++
+                } else {
+                    for (j in 0 until minOf(epsArr.length(), BackupDataCaps.MAX_EPISODE_FILES_PER_SEASON)) {
+                        val ej = epsArr.optJSONObject(j)
+                        if (ej == null || (ej.has("number") && ej.opt("number") !is Number)) {
+                            malformed++
+                        } else {
+                            episodes.add(
+                                EpisodeFile(
+                                    number = ej.optInt("number", j + 1)
+                                        .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
+                                    // Imported data must not smuggle
+                                    // non-content or own-FileProvider URIs
+                                    // into the player intent.
+                                    uri = sanitizeVideoUriString(ej.optString("uri")).orEmpty(),
+                                    displayName = ej.optString("displayName")
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            seasons.add(
+                Season(
+                    number = sj.optInt("number", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
+                    currentEp = sj.optInt("currentEp", 0)
+                        .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
+                    // Decoder repair (pre-existing): stored/restored totals
+                    // keep at least one episode, unlike in-memory zero-total
+                    // seasons that normalizeSeasons deliberately preserves.
+                    totalEp = sj.optInt("totalEp", 1)
+                        .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER),
+                    episodes = episodes
+                )
+            )
+        }
+        return ParsedSeasons(normalizeSeasons(seasons), malformed)
+    }
+
+    /**
+     * Strict decoder for the stored-library load path (issue #88, review
+     * finding 3). Unlike [fromJson] — which stays lenient for backup/import
+     * data — an entry whose required fields are invalid is rejected outright
+     * instead of being coerced, defaulted or given a synthesized id:
+     * - the id must be a non-blank string,
+     * - type/status, when present, must name a real enum entry,
+     * - the core counters (season, currentEp, totalEp), when present, must
+     *   be JSON numbers in range.
+     * Genuinely optional fields (everything the writer may omit for legacy
+     * entries) keep the lenient defaults of [fromJson].
+     */
+    private fun fromJsonOrNull(o: JSONObject): MediaItem? {
+        val id = (o.opt("id") as? String)?.trim().orEmpty()
+        if (id.isEmpty()) return null
+        if (o.has("type")) {
+            val typeName = o.opt("type") as? String ?: return null
+            if (MediaType.entries.none { it.name == typeName }) return null
+        }
+        if (o.has("status")) {
+            val statusName = o.opt("status") as? String ?: return null
+            if (WatchStatus.entries.none { it.name == statusName }) return null
+        }
+        for (key in listOf("season", "currentEp", "totalEp")) {
+            if (o.has(key) && o.opt(key) !is Number) return null
+        }
+        val season = (o.opt("season") as? Number)?.toInt() ?: 1
+        val currentEp = (o.opt("currentEp") as? Number)?.toInt() ?: 0
+        val totalEp = (o.opt("totalEp") as? Number)?.toInt() ?: 1
+        if (season < 1 || currentEp < 0 || totalEp < 1) return null
+        // Nested season/episode damage rejects the stored entry (issue
+        // #156): it is counted as skipped and the original payload is
+        // quarantined, rather than loading the item with its whole season
+        // list silently missing. The lenient decoder below salvages the
+        // valid seasons for backup/import and quarantine recovery.
+        if (parseSeasons(o).malformedEntries > 0) return null
+        return fromJson(o)
+    }
+
+    /**
+     * A stored/backup timestamp is only trusted inside a sane window
+     * (issue #195): positive and no further ahead than [maxFutureMs].
+     * Absurd values (e.g. [Long.MAX_VALUE], year 292278994) become null
+     * instead of reaching date formatters and exports.
+     */
+    private fun saneTimestamp(value: Long, now: Long, maxFutureMs: Long): Long? =
+        value.takeIf { it > 0L && it <= now + maxFutureMs }
+
     private fun fromJson(o: JSONObject): MediaItem {
+        val now = System.currentTimeMillis()
         val rel = o.optLong("releaseDate", -1L)
         val tagsArr = o.optJSONArray("tags")
         val parsedTags = if (tagsArr != null) {
-            (0 until tagsArr.length()).mapNotNull { i ->
+            (0 until minOf(tagsArr.length(), BackupDataCaps.MAX_TAGS)).mapNotNull { i ->
                 tagsArr.optString(i).trim().takeIf { it.isNotEmpty() }
             }
         } else {
             val tagsStr = o.optString("tags")
-            if (tagsStr.isNotBlank()) tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            else emptyList()
+            if (tagsStr.isNotBlank()) {
+                tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    .take(BackupDataCaps.MAX_TAGS)
+            } else emptyList()
         }
         val parsedRating = o.optInt("rating", 0).coerceIn(0, 5)
         val altTitlesArr = o.optJSONArray("altTitles")
         val parsedAltTitles = if (altTitlesArr != null) {
-            (0 until altTitlesArr.length()).mapNotNull { i ->
+            (0 until minOf(altTitlesArr.length(), BackupDataCaps.MAX_ALT_TITLES)).mapNotNull { i ->
                 altTitlesArr.optString(i).trim().takeIf { it.isNotEmpty() }
             }.distinctBy { it.lowercase() }
         } else emptyList()
-        val parsedSeasons: List<Season> = runCatching {
-            val arr = o.optJSONArray("seasons") ?: return@runCatching emptyList()
-            (0 until arr.length()).map { i ->
-                val sj = arr.getJSONObject(i)
-                val epsArr = sj.optJSONArray("episodes")
-                val eps = if (epsArr != null) {
-                    (0 until epsArr.length()).map { j ->
-                        val ej = epsArr.getJSONObject(j)
-                        EpisodeFile(
-                            number = ej.optInt("number", j + 1),
-                            uri = ej.optString("uri"),
-                            displayName = ej.optString("displayName")
-                        )
-                    }
-                } else emptyList()
-                Season(
-                    number = sj.optInt("number", 1),
-                    currentEp = sj.optInt("currentEp", 0),
-                    totalEp = sj.optInt("totalEp", 1),
-                    episodes = eps
-                )
-            }
-        }.getOrDefault(emptyList())
+        val parsedSeasons = parseSeasons(o).seasons
 
         val rawId = o.optString("id").trim()
         val safeId = rawId.ifEmpty { UUID.randomUUID().toString() }
-        val safeTotalEp = o.optInt("totalEp", 1).coerceAtLeast(1)
-        val safeCurrentEp = o.optInt("currentEp", 0).coerceAtLeast(0)
+        val safeTotalEp = o.optInt("totalEp", 1)
+            .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER)
+        val safeCurrentEp = o.optInt("currentEp", 0)
+            .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER)
 
         return MediaItem(
             id = safeId,
@@ -496,40 +1607,57 @@ class SerieeRepository(context: Context) {
             type = runCatching { MediaType.valueOf(o.optString("type")) }.getOrDefault(MediaType.Series),
             status = runCatching { WatchStatus.valueOf(o.optString("status")) }.getOrDefault(WatchStatus.Watching),
             poster = o.optString("poster"),
-            season = o.optInt("season", 1).coerceAtLeast(1),
+            season = o.optInt("season", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
             currentEp = safeCurrentEp,
             totalEp = safeTotalEp,
             pinned = o.optBoolean("pinned", false),
             streamUrl = o.optString("streamUrl"),
             videoPath = o.optString("videoPath"),
-            videoUri = o.optString("videoUri"),
-            releaseDate = if (rel > 0) rel else null,
+            videoUri = sanitizeVideoUriString(o.optString("videoUri")).orEmpty(),
+            releaseDate = saneTimestamp(rel, now, BackupDataCaps.MAX_FUTURE_DATE_MS),
             reminderEnabled = o.optBoolean("reminderEnabled", false),
             tags = parsedTags,
             rating = parsedRating,
-            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            updatedAt = saneTimestamp(o.optLong("updatedAt", now), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS) ?: now,
             seasons = parsedSeasons,
             description = o.optString("description"),
             source = o.optString("source"),
             sourceId = o.optString("sourceId"),
+            sourceTrusted = o.optBoolean("sourceTrusted", true),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
-            nextEpisode = o.optInt("nextEpisode", -1).takeIf { it > 0 },
-            nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1).takeIf { it > 0 },
-            nextAirAt = o.optLong("nextAirAt", -1L).takeIf { it > 0L },
-            lastAiredEpisode = o.optInt("lastAiredEpisode", -1).takeIf { it > 0 },
-            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1).takeIf { it > 0 },
-            lastAiredAt = o.optLong("lastAiredAt", -1L).takeIf { it > 0L },
-            airingCheckedAt = o.optLong("airingCheckedAt", 0L),
-            episodeRatings = parseIntMap(o.optJSONObject("episodeRatings")),
-            episodeNotes = parseStringMap(o.optJSONObject("episodeNotes")),
-            rewatchCount = o.optInt("rewatchCount", 0).coerceAtLeast(0),
-            lists = parseStringList(o.optJSONArray("lists")),
-            episodeDurationMin = o.optInt("episodeDurationMin", 0).coerceAtLeast(0),
+            nextEpisode = o.optInt("nextEpisode", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_EPISODE_NUMBER },
+            nextEpisodeSeason = o.optInt("nextEpisodeSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            nextAirAt = saneTimestamp(
+                o.optLong("nextAirAt", -1L), now, BackupDataCaps.MAX_FUTURE_DATE_MS
+            ),
+            lastAiredEpisode = o.optInt("lastAiredEpisode", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_EPISODE_NUMBER },
+            lastAiredEpisodeSeason = o.optInt("lastAiredEpisodeSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            lastAiredAt = saneTimestamp(
+                o.optLong("lastAiredAt", -1L), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS
+            ),
+            airingCheckedAt = saneTimestamp(
+                o.optLong("airingCheckedAt", 0L), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS
+            ) ?: 0L,
+            episodeRatings = parseIntMap(
+                o.optJSONObject("episodeRatings"), BackupDataCaps.MAX_EPISODE_RATINGS
+            ),
+            episodeNotes = parseStringMap(
+                o.optJSONObject("episodeNotes"), BackupDataCaps.MAX_EPISODE_NOTES
+            ),
+            rewatchCount = o.optInt("rewatchCount", 0)
+                .coerceIn(0, BackupDataCaps.MAX_REWATCH_COUNT),
+            lists = parseStringList(o.optJSONArray("lists"), BackupDataCaps.MAX_LISTS),
+            episodeDurationMin = o.optInt("episodeDurationMin", 0)
+                .coerceIn(0, BackupDataCaps.MAX_EPISODE_DURATION_MIN),
             shareComment = o.optString("shareComment").take(52),
             notificationsMuted = o.optBoolean("notificationsMuted", false),
-            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"))
+            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS)
         )
     }
 
@@ -546,15 +1674,20 @@ class SerieeRepository(context: Context) {
     private fun historyFromJson(o: JSONObject): WatchEvent? {
         val itemId = o.optString("itemId").trim()
         val watchedAt = o.optLong("watchedAt", 0L)
-        if (itemId.isEmpty() || watchedAt <= 0L) return null
+        // Future bound (issue #195): a giant watchedAt produces absurd
+        // dates downstream, and merely-future events would occupy the
+        // history cap ahead of real ones. Clock skew up to
+        // WatchHistoryRules.MAX_FUTURE_SKEW_MS stays welcome.
+        val latest = System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS
+        if (itemId.isEmpty() || watchedAt <= 0L || watchedAt > latest) return null
         return WatchEvent(
             itemId = itemId,
             title = o.optString("title"),
             type = runCatching { MediaType.valueOf(o.optString("type")) }
                 .getOrDefault(MediaType.Series),
-            season = o.optInt("season", 1).coerceAtLeast(0),
-            episode = o.optInt("episode", 1).coerceAtLeast(0),
-            count = o.optInt("count", 1).coerceAtLeast(1),
+            season = o.optInt("season", 1).coerceIn(0, BackupDataCaps.MAX_SEASON_NUMBER),
+            episode = o.optInt("episode", 1).coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER),
+            count = o.optInt("count", 1).coerceIn(1, BackupDataCaps.MAX_EVENT_COUNT),
             watchedAt = watchedAt
         )
     }
@@ -582,22 +1715,90 @@ class SerieeRepository(context: Context) {
         return root.toString(2)
     }
 
+    /** Item entries of one backup array, with the drops counted where they happen. */
+    private class ItemEntries(
+        val items: List<MediaItem>,
+        val malformed: Int,
+        val duplicates: Int,
+        val malformedSeasonEntries: Int
+    )
+
+    /**
+     * Parses item entries one by one — the same per-entry policy history uses —
+     * counting every drop at the point it happens:
+     * - an entry that is not a JSON object (or fails to parse) is *malformed*:
+     *   skipped instead of failing the whole restore;
+     * - an entry whose id an earlier entry already used is a *duplicate*:
+     *   dropped, first occurrence wins.
+     *
+     * Object entries with individually invalid fields are NOT skipped:
+     * [fromJson] repairs them with defaults (a fresh id when the id is missing
+     * or blank, default type/status for unknown values, clamped numbers,
+     * malformed nested seasons dropped while the item itself is kept), so they
+     * restore normally; dropped nested entries are counted separately in
+     * [ItemEntries.malformedSeasonEntries] instead of either item bucket.
+     */
+    private fun parseItemEntries(arr: JSONArray): ItemEntries {
+        // Refuse rather than truncate (issue #195): silently dropping
+        // titles past a cap would lose library data without a trace.
+        if (arr.length() > BackupDataCaps.MAX_ITEMS) {
+            throw BackupDataTooLargeException(
+                "Backup has ${arr.length()} items, over the ${BackupDataCaps.MAX_ITEMS} limit"
+            )
+        }
+        val seenIds = HashSet<String>()
+        val items = ArrayList<MediaItem>()
+        var malformed = 0
+        var duplicates = 0
+        var malformedSeasonEntries = 0
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            val item = obj?.let {
+                runCatching { fromJson(it).copy(airingCheckedAt = 0L) }.getOrNull()
+            }
+            when {
+                item == null -> malformed++
+                !seenIds.add(item.id) -> duplicates++
+                else -> {
+                    items.add(item)
+                    malformedSeasonEntries += parseSeasons(obj).malformedEntries
+                }
+            }
+        }
+        return ItemEntries(items, malformed, duplicates, malformedSeasonEntries)
+    }
+
+    /**
+     * A backup file is untrusted input: its AniList linkage must not drive
+     * outbound progress writes until the user re-imports their list from
+     * AniList (which re-confirms the IDs). Other sources only drive reads.
+     */
+    private fun markBackupLinkageUntrusted(items: List<MediaItem>): List<MediaItem> =
+        items.map { item ->
+            if (item.source.equals("AniList", ignoreCase = true) &&
+                (item.sourceId.toIntOrNull() ?: 0) > 0
+            ) item.copy(sourceTrusted = false) else item
+        }
+
     /**
      * Parses a backup without touching any storage. Callers apply [ParsedBackup.streak]
      * only after the rest of the restore has been validated and committed.
      */
     fun parseBackupJson(rawJson: String): ParsedBackup {
         val json = rawJson.trim()
+        // Reject absurd nesting up front: the org.json parser below is
+        // recursive, so a payload of nested brackets could exhaust the
+        // stack before it ever gets to fail as invalid JSON.
+        requireJsonDepthWithinCap(json)
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
+            val entries = parseItemEntries(arr)
             return ParsedBackup(
-                BackupPayload(
-                    items = (0 until arr.length())
-                        .map { fromJson(arr.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-                        .distinctBy { it.id },
-                    history = null
-                ),
-                streak = null
+                BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = null),
+                streak = null,
+                skippedMalformedItems = entries.malformed,
+                skippedDuplicateItems = entries.duplicates,
+                skippedMalformedSeasonEntries = entries.malformedSeasonEntries
             )
         }
         val root = JSONObject(json)
@@ -606,11 +1807,21 @@ class SerieeRepository(context: Context) {
             val daysArr = root.optJSONArray("watchDays")
             val days = mutableSetOf<String>()
             if (daysArr != null) for (i in 0 until daysArr.length()) days.add(daysArr.optString(i))
+            // A backup is untrusted input: clamp negative/huge counts,
+            // drop unparseable or far-future days, cap the watch-day set.
+            val clean = StreakRules.sanitize(
+                StreakState(
+                    streakDays = root.optInt("streakDays", 0),
+                    bestStreak = root.optInt("bestStreak", 0),
+                    lastWatchDay = root.optString("lastWatchDay"),
+                    watchDays = days,
+                )
+            )
             BackupStreak(
-                days = root.optInt("streakDays", 0),
-                best = root.optInt("bestStreak", 0),
-                lastWatchDay = root.optString("lastWatchDay"),
-                watchDays = days
+                days = clean.streakDays,
+                best = clean.bestStreak,
+                lastWatchDay = clean.lastWatchDay,
+                watchDays = clean.watchDays
             )
         } else {
             null
@@ -620,37 +1831,67 @@ class SerieeRepository(context: Context) {
             if (historyArr == null) {
                 emptyList()
             } else {
-                (0 until historyArr.length()).mapNotNull { i ->
-                    runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
+                if (historyArr.length() > BackupDataCaps.MAX_HISTORY_EVENTS) {
+                    throw BackupDataTooLargeException(
+                        "Backup has ${historyArr.length()} history events, " +
+                            "over the ${BackupDataCaps.MAX_HISTORY_EVENTS} limit"
+                    )
                 }
+                // Same duplicate-tuple guard as loadHistory (#199): an
+                // edited backup must not plant crashing history keys.
+                WatchHistoryRules.dedupe(
+                    (0 until historyArr.length()).mapNotNull { i ->
+                        runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
+                    }
+                )
             }
         } else {
             null
         }
         val itemsArray = root.optJSONArray("items") ?: JSONArray()
-        val items = (0 until itemsArray.length())
-            .map { fromJson(itemsArray.getJSONObject(it)).copy(airingCheckedAt = 0L) }
-            .distinctBy { it.id }
-        return ParsedBackup(BackupPayload(items = items, history = history), streak)
+        // Skip malformed entries one by one (the same policy history above
+        // already uses): a single bad entry must not fail the whole restore.
+        val entries = parseItemEntries(itemsArray)
+        return ParsedBackup(
+            BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = history),
+            streak,
+            skippedMalformedItems = entries.malformed,
+            skippedDuplicateItems = entries.duplicates,
+            skippedMalformedSeasonEntries = entries.malformedSeasonEntries
+        )
     }
 
-    /** Convenience wrapper for callers that only need the payload. */
-    fun importBackupJson(rawJson: String): BackupPayload {
-        val parsed = parseBackupJson(rawJson)
-        parsed.streak?.let { saveStreak(it.days, it.best, it.lastWatchDay, it.watchDays) }
-        return parsed.payload
-    }
+    /**
+     * Convenience wrapper for callers that only need the payload. Like
+     * [parseBackupJson] it touches no storage: the backup's streak is NOT
+     * applied here (it is only available from [parseBackupJson], for the
+     * caller to apply after the restore has been validated and committed),
+     * and neither are items or history written.
+     */
+    fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
     private companion object {
+        const val WRITER_THREAD_NAME = "seriee-writer"
+
+        /** One daemon thread serializes and writes queued snapshots in order. */
+        val writer = Executors.newSingleThreadExecutor { r ->
+            Thread(r, WRITER_THREAD_NAME).apply { isDaemon = true }
+        }
+        val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
+
         const val KEY_DATA = "seriee_data_v2"
+        const val KEY_DATA_CORRUPT = "seriee_data_corrupt_backup"
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
+        const val KEY_AUTO_BACKUP_FAILURES = "auto_backup_failure_count"
         const val KEY_THEME = "seriee_theme"
         const val KEY_THEME_MODE = "seriee_theme_mode"
         const val KEY_THEME_STYLE = "seriee_theme_style"
         const val KEY_NEO_TONE = "seriee_neo_tone"
         const val KEY_METRO_ACCENT = "seriee_metro_accent"
+        const val KEY_CYBER_ACCENT = "seriee_cyber_accent"
         const val KEY_CUSTOM_ACCENT = "custom_accent"
         const val KEY_CUSTOM_BG_START = "custom_background_start"
         const val KEY_CUSTOM_BG_END = "custom_background_end"
@@ -661,16 +1902,33 @@ class SerieeRepository(context: Context) {
         const val KEY_REDUCE_TRANSPARENCY = "seriee_reduce_transparency"
         const val KEY_BATTERY_AMOLED = "seriee_battery_amoled"
         const val KEY_APP_LOCK = "seriee_app_lock"
+        const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
+        const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
+        const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
+        const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
+        const val KEY_LENS_PROBE_VERDICT = "seriee_lens_probe_verdict"
+        const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
+        const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
         const val KEY_GRID = "seriee_grid"
         const val KEY_LANG = "seriee_lang"
+        const val KEY_UI_SIZE = "seriee_ui_size"
+        const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
+        const val KEY_START_TAB = "seriee_start_tab"
+        const val KEY_FAB_STYLE = "seriee_fab_style"
+        const val KEY_LAST_TAB = "seriee_last_tab"
+        const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
+        const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
+        const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"
         const val KEY_LAST_BACKUP_AT = "last_backup_at"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+        const val KEY_LAST_AIRING_REFRESH = "last_airing_refresh_at"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         const val KEY_PENDING_BACKUP_PROMPT = "pending_backup_prompt"
         const val KEY_BACKUP_PROMPTED_AT_COUNT = "backup_prompted_at_count"
@@ -681,5 +1939,6 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_WATCH_DAY = "last_watch_day"
         const val KEY_WATCH_DAYS = "watch_days"
         const val KEY_HISTORY = "watch_history_v1"
+        const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
     }
 }

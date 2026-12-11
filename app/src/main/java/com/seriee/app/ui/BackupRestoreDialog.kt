@@ -5,6 +5,7 @@ package com.seriee.app.ui
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,13 +35,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,17 +49,75 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.AutoBackupInterval
+import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+
+/**
+ * Secondary action in the backup sheet, drawn as a real button instead of a
+ * bare text link: a chip-tinted pill with centred primary text (a bordered
+ * Neo-Brutalist box on that theme). Callers give it fillMaxWidth for a
+ * full-width centred button, or weight(1f) inside a Row for an even split.
+ */
+@Composable
+private fun BackupActionButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    if (p.isNeoBrutalist) {
+        NeoBrutalistBox(
+            onClick = onClick,
+            role = Role.Button,
+            backgroundColor = NeoBrutalistColors.PureWhite,
+            borderColor = p.border,
+            shadowColor = NeoBrutalistColors.Black,
+            borderWidth = 2.5.dp,
+            shadowOffset = 4.dp,
+            cornerRadius = 8.dp,
+            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold,
+                color = NeoBrutalistColors.Black
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.chip)
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.primaryForeground
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,18 +128,22 @@ fun BackupRestoreDialog(
     val p = LocalPalette.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var replaceMode by remember { mutableStateOf(false) }
+    // Saveable: rotation before picking a file must not silently flip
+    // Replace back to Merge (issue #187).
+    var replaceMode by rememberSaveable { mutableStateOf(false) }
 
     // Export launcher
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            vm.exportBackup(context, uri).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                vm.exportBackup(context, uri).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
+                    onDismiss()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -91,11 +153,13 @@ fun BackupRestoreDialog(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            vm.exportFullBackup(context, uri).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                vm.exportFullBackup(context, uri).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
+                    onDismiss()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -105,10 +169,30 @@ fun BackupRestoreDialog(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) {
-            writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
-                Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            coroutineScope.launch {
+                writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    // Issue #118: export the collection as a CSV spreadsheet. Building and
+    // writing run on Dispatchers.IO inside writeCollectionCsv (issue #196);
+    // the launcher callback itself stays on the main thread.
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val items = vm.items
+            coroutineScope.launch {
+                writeCollectionCsv(context, uri, items).onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -137,13 +221,21 @@ fun BackupRestoreDialog(
         if (uri != null) {
             coroutineScope.launch {
                 vm.importBackup(context, uri, replace = replaceMode) { result ->
-                    result.onSuccess { count ->
-                        Toast.makeText(context, context.getString(R.string.restore_success, count), Toast.LENGTH_LONG).show()
+                    result.onSuccess { outcome ->
+                        if (outcome.skippedTotal > 0) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
+                        }
                         onDismiss()
                     }.onFailure { err ->
                         Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                     }
-                }
+                    }
             }
         }
     }
@@ -222,7 +314,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.Storage,
                             contentDescription = null,
-                            tint = p.primary,
+                            tint = p.primaryForeground,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -244,7 +336,7 @@ fun BackupRestoreDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = NeoBrutalistColors.Black)
@@ -252,7 +344,7 @@ fun BackupRestoreDialog(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center
@@ -289,7 +381,7 @@ fun BackupRestoreDialog(
                     Text(
                         stringResource(R.string.current_data, vm.items.size),
                         fontSize = 12.sp,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.text,
                         modifier = Modifier.weight(1f)
@@ -298,7 +390,7 @@ fun BackupRestoreDialog(
                         if (vm.streakDays > 0) stringResource(R.string.streak_days, vm.streakDays)
                         else stringResource(R.string.best_streak, vm.bestStreak),
                         fontSize = 11.sp,
-                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                         color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.muted
                     )
@@ -332,7 +424,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.reset_streak),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.danger,
+                                color = p.dangerForeground,
                                 modifier = Modifier.clickable {
                                     vm.resetStreak()
                                     Toast.makeText(context, context.getString(R.string.streak_reset_done), Toast.LENGTH_SHORT).show()
@@ -351,7 +443,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.FileDownload,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.primary,
+                            tint = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -421,7 +513,7 @@ fun BackupRestoreDialog(
                             Icon(
                                 Icons.Filled.FileDownload,
                                 contentDescription = null,
-                                tint = p.onAccent,
+                                tint = p.onPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -429,7 +521,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.save_backup_file),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.onAccent
+                                color = p.onPrimary
                             )
                         }
                     }
@@ -440,13 +532,12 @@ fun BackupRestoreDialog(
                         color = p.muted,
                         lineHeight = 17.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
-                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                            exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
-                        }) {
-                            Text(stringResource(R.string.backup_all_button), fontSize = 13.sp)
-                        }
+                    BackupActionButton(
+                        text = stringResource(R.string.backup_all_button),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                        exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
                     }
                     // Vetro P3d: PDF export of the collection, beside JSON backup.
                     Text(
@@ -456,14 +547,47 @@ fun BackupRestoreDialog(
                         lineHeight = 17.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
+                        BackupActionButton(
+                            text = stringResource(R.string.export_pdf_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                             pdfExportLauncher.launch("seriee_collection_$timeStamp.pdf")
-                        }) {
-                            Text(stringResource(R.string.export_pdf_button), fontSize = 13.sp)
                         }
-                        TextButton(onClick = { shareCollectionPdf(context, vm.items) }) {
-                            Text(stringResource(R.string.share_pdf_button), fontSize = 13.sp)
+                        BackupActionButton(
+                            text = stringResource(R.string.share_pdf_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            coroutineScope.launch { shareCollectionPdf(context, vm.items) }
+                        }
+                    }
+                    // Issue #118: CSV export of the collection, beside the PDF export.
+                    Text(
+                        stringResource(R.string.export_csv_desc),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 17.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackupActionButton(
+                            text = stringResource(R.string.export_csv_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                            csvExportLauncher.launch("seriee_collection_$timeStamp.csv")
+                        }
+                        BackupActionButton(
+                            text = stringResource(R.string.share_csv_button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            // File rendering is on Dispatchers.IO inside
+                            // shareCollectionCsv (issue #196).
+                            val items = vm.items
+                            coroutineScope.launch {
+                                shareCollectionCsv(context, items).onFailure { err ->
+                                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     }
                 }
@@ -500,8 +624,74 @@ fun BackupRestoreDialog(
                         fontSize = 12.sp,
                         color = p.muted
                     )
-                    TextButton(onClick = { autoBackupFolderLauncher.launch(null) }) {
-                        Text(stringResource(R.string.auto_backup_pick_folder))
+                    if (AutoBackupRules.shouldSurfaceFailure(vm.autoBackupFailureCount)) {
+                        Text(
+                            stringResource(R.string.auto_backup_failing),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.danger,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    BackupActionButton(
+                        text = stringResource(R.string.auto_backup_pick_folder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        autoBackupFolderLauncher.launch(null)
+                    }
+                    if (vm.autoBackupEnabled) {
+                        Text(
+                            stringResource(R.string.auto_backup_interval_title),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AutoBackupInterval.entries.forEach { option ->
+                                val isSelected = option == vm.autoBackupInterval
+                                val chipShape = RoundedCornerShape(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(chipShape)
+                                        .background(
+                                            when {
+                                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                                isSelected -> p.accentSoft
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .border(
+                                            BorderStroke(
+                                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                                when {
+                                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                                    isSelected -> p.accentForeground
+                                                    else -> p.border
+                                                }
+                                            ),
+                                            chipShape
+                                        )
+                                        .selectable(
+                                            selected = isSelected,
+                                            role = Role.RadioButton
+                                        ) { vm.updateAutoBackupInterval(option) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        stringResource(option.labelRes),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                                            else -> p.text
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -514,7 +704,7 @@ fun BackupRestoreDialog(
                         Icon(
                             Icons.Filled.FileUpload,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.success,
+                            tint = if (p.isNeoBrutalist) p.text else p.successForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -552,7 +742,7 @@ fun BackupRestoreDialog(
                         Text(
                             stringResource(R.string.restore_method),
                             fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontWeight = FontWeight.Bold,
                             color = p.text
                         )
@@ -579,7 +769,7 @@ fun BackupRestoreDialog(
                                 contentDescription = null,
                                 tint = when {
                                     p.isNeoBrutalist && !replaceMode -> NeoBrutalistColors.Black
-                                    !replaceMode -> p.primary
+                                    !replaceMode -> p.primaryForeground
                                     else -> p.muted
                                 },
                                 modifier = Modifier.size(18.dp)
@@ -622,7 +812,7 @@ fun BackupRestoreDialog(
                                 contentDescription = null,
                                 tint = when {
                                     p.isNeoBrutalist && replaceMode -> NeoBrutalistColors.Black
-                                    replaceMode -> p.warning
+                                    replaceMode -> p.warningForeground
                                     else -> p.muted
                                 },
                                 modifier = Modifier.size(18.dp)
@@ -701,7 +891,7 @@ fun BackupRestoreDialog(
                             Icon(
                                 Icons.Filled.FileUpload,
                                 contentDescription = null,
-                                tint = p.onAccent,
+                                tint = contrastOn(p.success),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -709,7 +899,7 @@ fun BackupRestoreDialog(
                                 stringResource(R.string.pick_backup_file),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.onAccent
+                                color = contrastOn(p.success)
                             )
                         }
                     }

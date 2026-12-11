@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
@@ -33,7 +35,8 @@ import java.util.Locale
 
 /**
  * F4: Weekly airing calendar. Groups every title with a known next-airing
- * time (plus Coming Soon releases) by local calendar day, soonest first.
+ * time (plus Coming Soon releases) by local calendar day, from today
+ * onward, soonest first.
  */
 @Composable
 fun CalendarScreen(
@@ -42,20 +45,20 @@ fun CalendarScreen(
     onOpen: (MediaItem) -> Unit
 ) {
     val p = LocalPalette.current
-    val zone = remember { ZoneId.systemDefault() }
-    val grouped = remember(list) {
-        val entries = list.mapNotNull { item ->
-            val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
-            val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-            Triple(date, at, item)
-        }.sortedWith(compareBy({ it.first }, { it.second }))
-        entries.groupBy { it.first }
-    }
-    val today = remember { LocalDate.now(zone) }
+    // Follow the shared ticking clock (which also re-reads on resume) so
+    // "today" rolls over at midnight and follows timezone changes, instead
+    // of freezing on whatever day the screen was first composed (issue #106).
+    val now = rememberNow()
+    val zone = ZoneId.systemDefault()
+    val state = remember(list, now, zone) { calendarState(list, now, zone) }
+    val today = state.today
+    val grouped = state.grouped
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
 
     LazyColumn(
+        // Saveable holder: scroll survives rotation/pager disposal (#187).
+        state = rememberLazyListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -94,13 +97,13 @@ fun CalendarScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
-            items(dayEntries, key = { "cal-${it.third.id}-${it.second}" }) { (_, at, item) ->
+            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }) { (_, at, item) ->
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = SerieeMotion.enterTween(),
-                            placementSpec = SerieeMotion.PlacementSpring,
-                            fadeOutSpec = SerieeMotion.exitTween()
+                            fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                            placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                            fadeOutSpec = motionSpec(SerieeMotion.exitTween())
                         )
                         .fillMaxWidth()
                         .clickable { onOpen(item) }
@@ -110,7 +113,14 @@ fun CalendarScreen(
                     Poster(item.poster, Modifier.size(width = 42.dp, height = 62.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.text)
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = p.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         val epLabel = if (item.nextEpisode != null) {
                             stringResource(R.string.calendar_episode_label, item.nextEpisode) +
                                 (item.nextEpisodeSeason?.let { season ->
@@ -122,7 +132,9 @@ fun CalendarScreen(
                         Text(
                             "$epLabel • ${Instant.ofEpochMilli(at).atZone(zone).format(timeFmt)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = p.muted
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -130,4 +142,49 @@ fun CalendarScreen(
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
+}
+
+/** Everything [CalendarScreen] renders for one clock reading. */
+internal data class CalendarState(
+    val today: LocalDate,
+    val grouped: Map<LocalDate, List<CalendarEntry>>
+)
+
+/**
+ * Derives the calendar's render state from a single clock reading: [today]
+ * is the local date of [nowMillis] in [zone], and the grouped entries keep
+ * only days from that today onward. Keeping the whole derivation in this
+ * one pure (list, now, zone) function is what lets tests prove "today"
+ * follows the ticking clock and the current zone instead of freezing at
+ * first composition (issue #106).
+ */
+internal fun calendarState(
+    list: List<MediaItem>,
+    nowMillis: Long,
+    zone: ZoneId
+): CalendarState {
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    return CalendarState(today, groupCalendarEntries(list, zone, today))
+}
+
+/** One calendar row: the local day it falls on, its exact instant, and the item. */
+internal data class CalendarEntry(val date: LocalDate, val at: Long, val item: MediaItem)
+
+/**
+ * Groups upcoming airings and releases by local day, soonest first. Days
+ * before [today] are dropped — the calendar only looks forward, so elapsed
+ * releases do not pile up in the tab forever (issue #105).
+ */
+internal fun groupCalendarEntries(
+    list: List<MediaItem>,
+    zone: ZoneId,
+    today: LocalDate
+): Map<LocalDate, List<CalendarEntry>> {
+    val entries = list.mapNotNull { item ->
+        val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
+        val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        CalendarEntry(date, at, item)
+    }.filter { !it.date.isBefore(today) }
+        .sortedWith(compareBy({ it.date }, { it.at }))
+    return entries.groupBy { it.date }
 }

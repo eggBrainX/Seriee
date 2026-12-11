@@ -22,6 +22,8 @@ data class Insights(
     val ratingCounts: List<Int> = List(6) { 0 },
     val topTags: List<Pair<String, Int>> = emptyList(),
     val estimatedMinutes: Int = 0,
+    val seriesEstimatedMinutes: Int = 0,
+    val movieEstimatedMinutes: Int = 0,
     val dailyCounts: Map<LocalDate, Int> = emptyMap(),
     val recent: List<WatchEvent> = emptyList(),
     /** Vetro P3b: finished vs dropped counts per genre (tags act as genres). */
@@ -51,6 +53,7 @@ object InsightsCalculator {
     const val ACTIVITY_DAYS = 84L
     const val RECENT_LIMIT = 10
     const val MINUTES_PER_EPISODE = 24
+    const val MINUTES_PER_MOVIE = 90
 
     fun calculate(
         items: List<MediaItem>,
@@ -64,9 +67,13 @@ object InsightsCalculator {
         // Titles that have not started yet keep their default episode 0 (a
         // freshly fetched multi-season show often lands in Coming Soon while a
         // new season airs), so they must not look watched in the hero stats.
+        // Long sums clamped back to Int (issue #195): crafted progress or
+        // history counts must saturate instead of overflowing into
+        // negative totals.
         val watchedEpisodes = items
             .filter { it.type == MediaType.Series && it.status.countsProgress() }
-            .sumOf { it.watchedEpisodes }
+            .sumOf { it.watchedEpisodes.toLong() }
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val moviesWatched = items.count {
             it.type == MediaType.Movie && it.status.countsProgress() && it.watchedEpisodes > 0
         }
@@ -75,6 +82,18 @@ object InsightsCalculator {
 
         val ratingCounts = MutableList(6) { 0 }
         ratings.forEach { ratingCounts[it]++ }
+
+        val seriesEstimatedMinutes = items
+            .filter { it.type == MediaType.Series && it.status.countsProgress() }
+            .sumOf {
+                it.watchedEpisodes.toLong() *
+                    (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_EPISODE)
+            }
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val movieEstimatedMinutes = items
+            .filter { it.type == MediaType.Movie && it.status.countsProgress() && it.watchedEpisodes > 0 }
+            .sumOf { (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_MOVIE).toLong() }
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         return Insights(
             totalTitles = items.size,
@@ -92,14 +111,16 @@ object InsightsCalculator {
             },
             ratingCounts = ratingCounts,
             topTags = topTags(items),
-            estimatedMinutes = items
-                .filter { it.type == MediaType.Series && it.status.countsProgress() }
-                .sumOf { it.watchedEpisodes * (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_EPISODE) },
+            estimatedMinutes = (seriesEstimatedMinutes.toLong() + movieEstimatedMinutes)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            seriesEstimatedMinutes = seriesEstimatedMinutes,
+            movieEstimatedMinutes = movieEstimatedMinutes,
             dailyCounts = dailyCounts(history, watchDays, now, zone),
             recent = history.sortedByDescending { it.watchedAt }.take(RECENT_LIMIT),
             genreOutcomes = genreOutcomes(items),
             episodesLast90Days = episodesSince(history, now - 90L * 86_400_000L),
-            episodesAllTime = history.sumOf { it.count.coerceAtLeast(1) },
+            episodesAllTime = history.sumOf { it.count.coerceAtLeast(1).toLong() }
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             monthlyCounts = monthlyCounts(history, now, zone)
         )
     }
@@ -127,7 +148,9 @@ object InsightsCalculator {
     }
 
     private fun episodesSince(history: List<WatchEvent>, cutoff: Long): Int =
-        history.filter { it.watchedAt >= cutoff }.sumOf { it.count.coerceAtLeast(1) }
+        history.filter { it.watchedAt >= cutoff }
+            .sumOf { it.count.coerceAtLeast(1).toLong() }
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /** Episode counts bucketed by month for the 6 months ending in the current one. */
     private fun monthlyCounts(
@@ -141,9 +164,16 @@ object InsightsCalculator {
             "%04d-%02d".format(month.year, month.monthValue) to 0
         }.toMutableMap()
         history.forEach { event ->
-            val date = Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            // Absurd timestamps are dropped at parse (issue #195); guard
+            // anyway so one in memory cannot crash the Insights tab.
+            val date = runCatching {
+                Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            }.getOrNull() ?: return@forEach
             val key = "%04d-%02d".format(date.year, date.monthValue)
-            if (key in counts) counts[key] = (counts[key] ?: 0) + event.count.coerceAtLeast(1)
+            if (key in counts) {
+                counts[key] = ((counts[key] ?: 0).toLong() + event.count.coerceAtLeast(1))
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
         }
         return months.map { month ->
             val key = "%04d-%02d".format(month.year, month.monthValue)
@@ -189,9 +219,12 @@ object InsightsCalculator {
         val counts = mutableMapOf<LocalDate, Int>()
 
         history.forEach { event ->
-            val date = Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            val date = runCatching {
+                Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            }.getOrNull() ?: return@forEach
             if (!date.isBefore(start) && !date.isAfter(today)) {
-                counts[date] = (counts[date] ?: 0) + event.count.coerceAtLeast(1)
+                counts[date] = ((counts[date] ?: 0).toLong() + event.count.coerceAtLeast(1))
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
         }
 

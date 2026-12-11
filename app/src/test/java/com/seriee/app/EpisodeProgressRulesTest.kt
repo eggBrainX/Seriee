@@ -254,4 +254,27 @@ class EpisodeProgressRulesTest {
         assertFalse(EpisodeProgressRules.canDecrement(seasonal))
         assertNull(EpisodeProgressRules.decrement(seasonal))
     }
+
+    @Test
+    fun multiSeason_outOfOrderAndDuplicateSeasonsAdvanceBySeasonNumber() {
+        val item = series(
+            currentEp = 15,
+            totalEp = 25,
+            seasons = listOf(
+                Season(number = 2, currentEp = 3, totalEp = 12),
+                Season(number = 1, currentEp = 10, totalEp = 12),
+                Season(number = 1, currentEp = 11, totalEp = 13),
+            ),
+        )
+
+        val result = EpisodeProgressRules.increment(item, now = 1L)!!
+
+        assertEquals(1, result.season)
+        assertEquals(12, result.episode)
+        assertEquals(listOf(1, 2), result.item.seasons.map { it.number })
+        assertEquals(12, result.item.seasons[0].currentEp)
+        assertEquals(13, result.item.seasons[0].totalEp)
+        assertEquals(15, result.item.currentEp)
+        assertEquals(25, result.item.totalEp)
+    }
 }

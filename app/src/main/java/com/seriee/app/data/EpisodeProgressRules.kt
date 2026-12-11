@@ -49,9 +49,12 @@ object EpisodeProgressRules {
         }
 
         if (item.seasons.isNotEmpty()) {
-            val index = item.seasons.indexOfFirst { it.currentEp < it.totalEp }
+            // Defensive normalization (issue #193): active-season selection
+            // is by season number, never by stored list position.
+            val seasons = normalizeSeasons(item.seasons)
+            val index = seasons.indexOfFirst { it.currentEp < it.totalEp }
             if (index < 0) return null
-            val newSeasons = item.seasons.mapIndexed { i, season ->
+            val newSeasons = seasons.mapIndexed { i, season ->
                 if (i == index) season.copy(currentEp = (season.currentEp + 1).coerceAtMost(season.totalEp)) else season
             }
             val watched = newSeasons.sumOf { it.currentEp }
@@ -112,9 +115,10 @@ object EpisodeProgressRules {
         }
 
         if (item.seasons.isNotEmpty()) {
-            val index = item.seasons.indexOfLast { it.currentEp > 0 }
+            val seasons = normalizeSeasons(item.seasons)
+            val index = seasons.indexOfLast { it.currentEp > 0 }
             if (index < 0) return null
-            val newSeasons = item.seasons.mapIndexed { i, season ->
+            val newSeasons = seasons.mapIndexed { i, season ->
                 if (i == index) season.copy(currentEp = (season.currentEp - 1).coerceAtLeast(0)) else season
             }
             val watched = newSeasons.sumOf { it.currentEp }

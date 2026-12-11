@@ -206,6 +206,17 @@ internal data class TvmazeSchedule(
 )
 
 /**
+ * TVMaze show IDs are positive integers. Anything else (path traversal,
+ * query smuggling, blanks) can only come from imported data and must never
+ * be interpolated into a request URL.
+ */
+internal fun validTvmazeShowId(showId: String): String? {
+    val trimmed = showId.trim()
+    if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
+    return trimmed.takeIf { (it.toLongOrNull() ?: 0L) > 0L }
+}
+
+/**
  * Pure schedule parsing of a TVMaze `GET /shows/{id}/episodes` payload.
  * - Episodes with `season <= 0` (specials) do not count toward season counts.
  * - An episode is **aired** when its `airstamp` parses and is `<= now`;
@@ -385,10 +396,13 @@ class MetadataRepository {
      * refresher retries next open instead of clearing stored values.
      */
     suspend fun fetchTvmazeAiring(showId: String): AiringInfo? = withContext(Dispatchers.IO) {
+        // sourceId can arrive via imported data; only a plain positive
+        // numeric ID may be interpolated into the URL path.
+        val safeShowId = validTvmazeShowId(showId) ?: return@withContext null
         try {
-            val show = getJson("https://api.tvmaze.com/shows/$showId")
+            val show = getJson("https://api.tvmaze.com/shows/$safeShowId")
             val schedule = parseTvmazeSchedule(
-                getJsonArray("https://api.tvmaze.com/shows/$showId/episodes"),
+                getJsonArray("https://api.tvmaze.com/shows/$safeShowId/episodes"),
                 System.currentTimeMillis(),
             )
             tvmazeAiring(show.optString("status"), schedule)
@@ -559,11 +573,14 @@ class MetadataRepository {
         return list
     }
 
-    private fun fetchTvmazeEpisodes(showId: String): TvmazeSchedule =
-        parseTvmazeSchedule(
-            getJsonArray("https://api.tvmaze.com/shows/$showId/episodes"),
+    private fun fetchTvmazeEpisodes(showId: String): TvmazeSchedule {
+        val safeShowId = validTvmazeShowId(showId)
+            ?: return TvmazeSchedule(emptyList(), 0, null, null, null)
+        return parseTvmazeSchedule(
+            getJsonArray("https://api.tvmaze.com/shows/$safeShowId/episodes"),
             System.currentTimeMillis(),
         )
+    }
 
     private fun searchTmdb(query: String, key: String, region: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
@@ -787,6 +804,11 @@ class MetadataRepository {
         }
     }
 
+    /**
+     * Reads the response body. [HttpURLConnection.getErrorStream] is null
+     * when the server sent no error body, so error responses must not
+     * dereference it blindly (that NPE masked the real HTTP status).
+     */
     private fun getJson(urlStr: String): JSONObject {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
@@ -794,10 +816,10 @@ class MetadataRepository {
         conn.readTimeout = 15000
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONObject(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonObject(text)
     }
 
     private fun getJsonArray(urlStr: String): JSONArray {
@@ -807,10 +829,10 @@ class MetadataRepository {
         conn.readTimeout = 15000
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONArray(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonArray(text)
     }
 
     private fun postJson(urlStr: String, body: JSONObject): JSONObject {
@@ -824,9 +846,9 @@ class MetadataRepository {
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = stream?.use { it.readBoundedText() }.orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
-        return JSONObject(text)
+        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
+        return parseUntrustedJsonObject(text)
     }
 }

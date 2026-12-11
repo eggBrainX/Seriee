@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.ThemePreset
 import com.seriee.app.data.ThemePresetCodec
 import org.junit.Assert.assertEquals
@@ -111,11 +112,90 @@ class CustomThemePaletteTest {
     }
 
     @Test
+    fun `preview palette honours reduce transparency`() {
+        val glass = previewPalette(AppThemeMode.Dark, AppThemeStyle.Liquid, systemDark = true)
+        val flat = previewPalette(
+            AppThemeMode.Dark, AppThemeStyle.Liquid,
+            systemDark = true, reduceTransparency = true
+        )
+
+        assertTrue(glass.isGlass)
+        assertFalse(flat.isGlass)
+        assertFalse(flat.isLiquidGlass)
+        assertEquals(1f, flat.card.alpha, 0.001f)
+    }
+
+    @Test
+    fun `cyber preview follows the previewed mode`() {
+        val dark = previewPalette(AppThemeMode.Dark, AppThemeStyle.Cyber, systemDark = true)
+        val light = previewPalette(AppThemeMode.Light, AppThemeStyle.Cyber, systemDark = false)
+
+        assertFalse(dark.isLight)
+        assertTrue(light.isLight)
+        assertEquals(CyberColors.Void, dark.bg)
+        assertEquals(CyberColors.PaperBg, light.bg)
+        // Light accent is the ink-darkened neon, not the raw neon.
+        assertTrue(light.accent.luminance() < dark.accent.luminance())
+    }
+
+    @Test
     fun `older theme codes default the new fields to off`() {
         val legacy = "seriee-theme:1;mode=Dark;style=Custom;accent=FFFFDE59;bg1=FF101828;bg2=FF7C2A64;gradient=1;flat=0"
         val decoded = ThemePresetCodec.decode(legacy)
 
         assertFalse(decoded!!.glass)
         assertFalse(decoded.highContrast)
+    }
+
+    @Test
+    fun `popup container keeps an alpha floor over a custom background image`() {
+        // Worst case from #184: Custom glass + image at minimum surface
+        // opacity drops elevated to ~0.31 alpha; popups float over
+        // arbitrary content with no blur/dim, so their container must not.
+        // hasImage verifies the file exists, so the fixture must be real.
+        val image = java.io.File.createTempFile("seriee-bg", ".jpg")
+        try {
+            val p = palette(
+                CustomThemeColors(
+                    accent = accent,
+                    backgroundStart = darkBackground,
+                    glass = true,
+                    extras = CustomThemeExtras(
+                        imagePath = image.absolutePath,
+                        imageEnabled = true,
+                        surfaceOpacity = 0.25f
+                    )
+                )
+            )
+            assertTrue(p.elevated.alpha < 0.35f)
+            assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
+        } finally {
+            image.delete()
+        }
+    }
+
+    @Test
+    fun `popup container is opaque for built-in glass and unchanged elsewhere`() {
+        for (style in listOf(AppThemeStyle.Frost, AppThemeStyle.Liquid)) {
+            val p = resolvePalette(AppThemeMode.Dark, style)
+            assertTrue(p.isGlass)
+            assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
+        }
+        // Non-glass styles keep their solid surface exactly.
+        val classic = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Classic)
+        assertEquals(classic.surface, classic.popupContainerColor())
+        val neo = resolvePalette(AppThemeMode.Dark, AppThemeStyle.NeoBrutalism)
+        assertEquals(neo.surface, neo.popupContainerColor())
+    }
+
+    @Test
+    fun `reduce transparency popup container stays the flattened surface`() {
+        val p = palette(
+            CustomThemeColors(accent = accent, backgroundStart = darkBackground, glass = true),
+            reduceTransparency = true
+        )
+        assertFalse(p.isGlass)
+        assertEquals(p.surface, p.popupContainerColor())
+        assertEquals(1f, p.popupContainerColor().alpha, 0.01f)
     }
 }

@@ -2,15 +2,14 @@ package com.seriee.app.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,9 +36,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
@@ -65,15 +68,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.data.WatchStatus
+import com.seriee.app.ui.lens.LensStyle
+import com.seriee.app.ui.lens.LensSupported
+import com.seriee.app.ui.lens.LocalLensBackdrop
+import com.seriee.app.ui.lens.liquidLens
 
 object SerieeType {
     val display = androidx.compose.ui.text.TextStyle(
@@ -189,6 +200,65 @@ object SerieeMotion {
 }
 
 /**
+ * Reduce Motion gate for animation specs (#183): with the setting on, every
+ * spec routed through here collapses to [snap], so state changes land
+ * instantly instead of animating. The pure form exists for non-composable
+ * lambdas (e.g. AnimatedContent transitionSpec) that capture the flag first;
+ * [motionSpec] is the composable convenience used at call sites.
+ */
+internal fun <T> motionSpecOrSnap(
+    reduceMotion: Boolean,
+    spec: FiniteAnimationSpec<T>
+): FiniteAnimationSpec<T> = if (reduceMotion) snap() else spec
+
+@Composable
+internal fun <T> motionSpec(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    motionSpecOrSnap(LocalReduceMotion.current, spec)
+
+/**
+ * Indeterminate progress that stops moving under Reduce Motion: the Material
+ * indicators spin/sweep forever, so the reduced form is the same indicator
+ * frozen as a static determinate arc/bar (mirroring Cyber's static variant).
+ */
+@Composable
+internal fun SerieeCircularProgress(
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    strokeWidth: Dp? = null
+) {
+    if (LocalReduceMotion.current) {
+        CircularProgressIndicator(
+            progress = { 0.75f },
+            modifier = modifier,
+            color = color ?: androidx.compose.material3.MaterialTheme.colorScheme.primary,
+            strokeWidth = strokeWidth ?: 4.dp
+        )
+    } else if (color != null && strokeWidth != null) {
+        CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = strokeWidth)
+    } else {
+        CircularProgressIndicator(modifier = modifier)
+    }
+}
+
+@Composable
+internal fun SerieeLinearProgress(
+    modifier: Modifier = Modifier,
+    color: Color,
+    trackColor: Color
+) {
+    if (LocalReduceMotion.current) {
+        LinearProgressIndicator(
+            progress = { 0.5f },
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor
+        )
+    } else {
+        LinearProgressIndicator(modifier = modifier, color = color, trackColor = trackColor)
+    }
+}
+
+/**
  * Uniform tactile press feedback: a slight scale-down while pressed, released
  * with the shared press spring. Draw-phase only (graphicsLayer), so it never
  * costs a re-layout.
@@ -201,7 +271,7 @@ fun Modifier.pressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = SerieeMotion.PressSpring,
+        animationSpec = motionSpec(SerieeMotion.PressSpring),
         label = "pressScale"
     )
     return this.graphicsLayer {
@@ -223,14 +293,15 @@ fun Modifier.staggeredEntrance(index: Int): Modifier {
         delayMillis = index.coerceAtMost(8) * 30,
         easing = SerieeMotion.EaseOutExpo
     )
+    val reduceMotion = LocalReduceMotion.current
     val alpha by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = spec,
+        targetValue = if (shown || reduceMotion) 1f else 0f,
+        animationSpec = motionSpec(spec),
         label = "entranceAlpha"
     )
     val rise by animateFloatAsState(
-        targetValue = if (shown) 0f else 1f,
-        animationSpec = spec,
+        targetValue = if (shown || reduceMotion) 0f else 1f,
+        animationSpec = motionSpec(spec),
         label = "entranceRise"
     )
     return this.graphicsLayer {
@@ -261,6 +332,13 @@ fun statusColor(status: WatchStatus): Color {
         WatchStatus.OnHold -> p.reminder
         WatchStatus.Dropped -> p.danger
     }
+}
+
+/** AA text/icon variant of [statusColor] for labels on palette surfaces. */
+@Composable
+fun statusForegroundColor(status: WatchStatus): Color {
+    val p = LocalPalette.current
+    return accessibleForeground(statusColor(status), p.foregroundBackgrounds())
 }
 
 /** Specular highlight used on glass borders so they catch the light. */
@@ -309,10 +387,24 @@ fun Modifier.liquidGlass(
         return@composed this.neoBrutalist(
             backgroundColor = bgColor,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = if (withBorder) 2.5.dp else 0.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp
+        )
+    }
+
+    // Cyber: every card, chip, button and field becomes a chamfered neon panel.
+    // A caller tint (e.g. the primary CTA) is the panel fill, so a solid-accent
+    // button turns into a glowing neon slab with no extra code at the call site.
+    if (p.isCyber) {
+        val fill = (tint ?: p.card).let { if (it.alpha < 0.999f) it.compositeOver(p.bg) else it }
+        return@composed this.cyberPanel(
+            p = p,
+            shape = shape,
+            fill = fill,
+            elevated = elevated,
+            withBorder = withBorder
         )
     }
 
@@ -324,6 +416,34 @@ fun Modifier.liquidGlass(
     }
     val surface = if (p.isGlass) resolvedTint.compositeOver(p.bg.copy(alpha = 0.35f)) else resolvedTint
 
+    // Real liquid glass (API 33+): when the Liquid style is active and the
+    // root is recording a backdrop layer, surfaces become AGSL lenses over
+    // that backdrop instead of flat translucent tints. Frost and the other
+    // glass styles keep the translucent rendering below, as does everything
+    // on API < 33, in separate windows (sheets/dialogs get no backdrop), or
+    // before the backdrop has been laid out (e.g. the welcome flow).
+    val lensBackdrop = LocalLensBackdrop.current
+    if (p.isLiquidGlass && lensBackdrop != null && lensBackdrop.size != IntSize.Zero && LensSupported) {
+        val baseStyle = when {
+            elevated -> LensStyle.Bar
+            blurRadius <= 10.dp -> LensStyle.Chip
+            else -> LensStyle.Card
+        }
+        // A caller-supplied tint (e.g. the primary CTA) survives as the
+        // lens's body colour at reduced strength.
+        val style = tint?.let { baseStyle.copy(bodyTint = it.copy(alpha = it.alpha * 0.45f)) } ?: baseStyle
+        return@composed this
+            .then(if (elevated) Modifier.shadow(8.dp, shape, clip = false) else Modifier)
+            .liquidLens(
+                backdrop = lensBackdrop,
+                shape = shape,
+                style = style,
+                fallbackSurface = surface,
+                fallback = { clip(shape).background(surface) }
+            )
+            .clip(shape)
+    }
+
     this
         .then(
             if (elevated && p.isGlass) Modifier.shadow(8.dp, shape, clip = false) else Modifier
@@ -333,9 +453,24 @@ fun Modifier.liquidGlass(
         .then(
             if (p.isGlass && withHighlight) {
                 Modifier.drawWithCache {
+                    // Liquid surfaces get a stronger specular sheen than
+                    // plain glass — that highlight is what reads as the
+                    // liquid "refraction" over the drifting gradient.
+                    val sheenTop = when {
+                        p.isLiquidGlass && p.isLight -> 0.52f
+                        p.isLiquidGlass -> 0.22f
+                        p.isLight -> 0.34f
+                        else -> 0.14f
+                    }
+                    val sheenMid = when {
+                        p.isLiquidGlass && p.isLight -> 0.10f
+                        p.isLiquidGlass -> 0.04f
+                        p.isLight -> 0.06f
+                        else -> 0.02f
+                    }
                     val sheen = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (p.isLight) 0.34f else 0.14f),
-                        0.45f to Color.White.copy(alpha = if (p.isLight) 0.06f else 0.02f),
+                        0f to Color.White.copy(alpha = sheenTop),
+                        0.45f to Color.White.copy(alpha = sheenMid),
                         1f to Color.Transparent
                     )
                     onDrawBehind {
@@ -362,11 +497,13 @@ fun Modifier.glassChrome(
 ): Modifier = composed {
     // Metro chrome is a flat solid bar: no border, no shadow, no glass.
     if (p.isMetro) return@composed this.background(p.surface)
+    // Cyber chrome is a solid console bar with a bright edge and a stronger halo.
+    if (p.isCyber) return@composed this.cyberPanel(p, shape, p.surface, elevated = true)
     if (p.isNeoBrutalist) {
         return@composed this.neoBrutalist(
             backgroundColor = p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp
@@ -412,6 +549,32 @@ fun LiquidSheetHost(
         }
         return
     }
+    if (p.isCyber) {
+        // Sheets and dialogs live in their own window, so they carry their own
+        // little backdrop: a solid console panel with a neon rail along the top.
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(p.surface)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(p.accent.copy(alpha = 0.12f), Color.Transparent),
+                            endY = size.height.coerceAtMost(180.dp.toPx())
+                        )
+                    )
+                    drawLine(
+                        color = p.accentForeground,
+                        start = Offset.Zero,
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
+        ) {
+            content()
+        }
+        return
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -452,97 +615,128 @@ fun LiquidSheetHost(
 /**
  * Full-screen backdrop.
  *
- * The cached base gradient + luminous orbs live on [modifier] (the captured
- * [LayerBackdrop]) so glass cards never re-blur every idle frame. When
+ * The cached base gradient + luminous orbs + the Custom background image
+ * live on [modifier] (the captured [LayerBackdrop]) so glass cards never
+ * re-blur every idle frame — and so the AGSL lens refracts the user's
+ * photo, not just the gradient under it. When
  * [SeriePalette.animatedGradient] is active, a lightweight GPU-translated glow
- * layer drifts smoothly above it without invalidating the backdrop cache.
+ * layer drifts smoothly above the recorded layer without invalidating
+ * the backdrop cache (the glow is deliberately not sampled by the lens).
  */
 @Composable
 fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
+    if (p.isCyber) {
+        CyberBackdrop(p, modifier)
+        return
+    }
     val gradient = p.gradient
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(p.bg)
-                .then(
-                    if (gradient != null && !p.isNeoBrutalist) {
-                        Modifier.drawWithCache {
-                            val linear = Brush.linearGradient(colors = gradient)
-                            val orbA = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        p.primary.copy(alpha = if (p.isLight) 0.28f else 0.32f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.22f, size.height * 0.16f),
-                                    radius = size.width * 0.65f
-                                )
-                            } else null
-                            val orbB = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        p.accent.copy(alpha = if (p.isLight) 0.22f else 0.24f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.82f, size.height * 0.50f),
-                                    radius = size.width * 0.60f
-                                )
-                            } else null
-                            val orbC = if (p.isGlass) {
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        (gradient.lastOrNull() ?: p.accent).copy(
-                                            alpha = if (p.isLight) 0.26f else 0.30f
+        // Recorded lens source: gradient/orbs plus the Custom background
+        // image, so lens surfaces refract the photo the user actually
+        // sees instead of looking like opaque gradient patches over it.
+        Box(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(p.bg)
+                    .then(
+                        if (gradient != null && !p.isNeoBrutalist) {
+                            Modifier.drawWithCache {
+                                val linear = Brush.linearGradient(colors = gradient)
+                                val orbA = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            // Liquid light gets stronger glows: the
+                                            // lens needs colour behind it or every
+                                            // surface reads as flat grey.
+                                            p.primary.copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.40f
+                                                    p.isLight -> 0.28f
+                                                    else -> 0.32f
+                                                }
+                                            ),
+                                            Color.Transparent
                                         ),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.38f, size.height * 0.86f),
-                                    radius = size.width * 0.70f
-                                )
-                            } else null
-                            onDrawBehind {
-                                drawRect(linear)
-                                orbA?.let {
-                                    drawCircle(
-                                        brush = it,
                                         center = Offset(size.width * 0.22f, size.height * 0.16f),
                                         radius = size.width * 0.65f
                                     )
-                                }
-                                orbB?.let {
-                                    drawCircle(
-                                        brush = it,
+                                } else null
+                                val orbB = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            p.accent.copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.32f
+                                                    p.isLight -> 0.22f
+                                                    else -> 0.24f
+                                                }
+                                            ),
+                                            Color.Transparent
+                                        ),
                                         center = Offset(size.width * 0.82f, size.height * 0.50f),
                                         radius = size.width * 0.60f
                                     )
-                                }
-                                orbC?.let {
-                                    drawCircle(
-                                        brush = it,
+                                } else null
+                                val orbC = if (p.isGlass) {
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            (gradient.lastOrNull() ?: p.accent).copy(
+                                                alpha = when {
+                                                    p.isLiquidGlass && p.isLight -> 0.36f
+                                                    p.isLight -> 0.26f
+                                                    else -> 0.30f
+                                                }
+                                            ),
+                                            Color.Transparent
+                                        ),
                                         center = Offset(size.width * 0.38f, size.height * 0.86f),
                                         radius = size.width * 0.70f
                                     )
+                                } else null
+                                onDrawBehind {
+                                    drawRect(linear)
+                                    orbA?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.22f, size.height * 0.16f),
+                                            radius = size.width * 0.65f
+                                        )
+                                    }
+                                    orbB?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.82f, size.height * 0.50f),
+                                            radius = size.width * 0.60f
+                                        )
+                                    }
+                                    orbC?.let {
+                                        drawCircle(
+                                            brush = it,
+                                            center = Offset(size.width * 0.38f, size.height * 0.86f),
+                                            radius = size.width * 0.70f
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    } else Modifier
-                )
-        )
-
-        ThemeBackdropImage()
-
-        if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass) {
-            val transition = rememberInfiniteTransition(label = "liquidBackground")
-            val drift by transition.animateFloat(
-                initialValue = -1f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 14_000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "liquidDrift"
+                        } else Modifier
+                    )
             )
+
+            ThemeBackdropImage()
+        }
+
+        if (gradient != null && !p.isNeoBrutalist && p.animatedGradient && p.isGlass && !LocalReduceMotion.current) {
+            // The glow drifts once when the palette appears, then settles:
+            // an endless transition keeps the frame clock (and the GPU)
+            // busy for as long as the app is open, for a slow +/-8% shift of
+            // a soft glow. The layer lives outside the recorded backdrop
+            // either way, so glass surfaces are unaffected.
+            val driftAnim = remember(p) { Animatable(-1f) }
+            LaunchedEffect(p) {
+                driftAnim.animateTo(1f, tween(durationMillis = 14_000, easing = LinearEasing))
+            }
+            val drift = driftAnim.value
             Box(
                 Modifier
                     .fillMaxSize()
@@ -605,10 +799,16 @@ fun SerieeSurface(
             p.isNeoBrutalist && level > 0 -> modifier.neoBrutalist(
                 backgroundColor = bg,
                 borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
+                shadowColor = p.border,
                 borderWidth = 2.5.dp,
                 shadowOffset = 4.dp,
                 cornerRadius = 8.dp
+            )
+            level > 0 && p.isCyber -> modifier.cyberPanel(
+                p = p,
+                shape = shape,
+                fill = bg,
+                elevated = level >= 2
             )
             level > 0 && p.isGlass -> modifier.liquidGlass(
                 shape = shape,
@@ -635,6 +835,44 @@ fun SectionHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    if (p.isCyber) {
+        // Terminal comment header: `// TITLE` with a `> subtitle` prompt line.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "//",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.accentForeground
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        title.uppercase(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (subtitle != null) {
+                    Text(
+                        "> $subtitle",
+                        fontSize = 11.sp,
+                        color = p.muted
+                    )
+                }
+            }
+            trailing?.invoke()
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -654,7 +892,7 @@ fun SectionHeader(
                 Text(
                     subtitle,
                     fontSize = 11.sp,
-                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = p.muted
                 )
@@ -673,14 +911,22 @@ fun IconPillButton(
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
+    // 48dp hit area around the unchanged visual face (#186), following the
+    // GoalStepButton precedent: the face keeps its size, taps land on the
+    // surrounding box.
     if (p.isNeoBrutalist) {
+      Box(
+        modifier = modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription?.let { this.contentDescription = it } },
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
-            modifier = modifier.size(44.dp),
-            onClick = onClick,
-            role = Role.Button,
+            modifier = Modifier.size(44.dp),
             backgroundColor = NeoBrutalistColors.OffWhite,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.dp,
             shadowOffset = 3.dp,
             cornerRadius = 8.dp,
@@ -695,6 +941,7 @@ fun IconPillButton(
                 modifier = Modifier.size(18.dp)
             )
         }
+      }
         return
     }
     if (p.isMetro) {
@@ -704,25 +951,32 @@ fun IconPillButton(
         val ring = tint ?: p.text
         Box(
             modifier = modifier
-                .size(38.dp)
-                .metroTilt(metroInteraction)
-                .clip(TrueCircleShape)
-                .background(if (metroPressed) ring else Color.Transparent)
-                .border(2.dp, ring, TrueCircleShape)
+                .size(48.dp)
                 .clickable(
                     interactionSource = metroInteraction,
                     indication = null,
                     role = Role.Button,
                     onClick = onClick
-                ),
+                )
+                .semantics { contentDescription?.let { this.contentDescription = it } },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                icon,
-                contentDescription = contentDescription,
-                tint = if (metroPressed) p.bg else ring,
-                modifier = Modifier.size(18.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .metroTilt(metroInteraction)
+                    .clip(TrueCircleShape)
+                    .background(if (metroPressed) ring else Color.Transparent)
+                    .border(2.dp, ring, TrueCircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (metroPressed) p.bg else ring,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         return
     }
@@ -730,11 +984,23 @@ fun IconPillButton(
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "iconPillScale"
     )
     Box(
         modifier = modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription?.let { this.contentDescription = it } },
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
+        modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
                 scaleX = pressScale
@@ -750,16 +1016,11 @@ fun IconPillButton(
                 refractionHeight = 8.dp,
                 refractionAmount = 14.dp,
                 chromaticAberration = false
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
             ),
         contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint ?: p.text.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      ) {
+        Icon(icon, contentDescription = null, tint = tint ?: p.text.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      }
     }
 }
 
@@ -794,7 +1055,7 @@ fun SettingRow(
             Text(
                 value,
                 fontSize = 11.sp,
-                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                 color = p.muted,
                 maxLines = 1,
@@ -824,7 +1085,7 @@ fun RadioCard(
             role = Role.RadioButton,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 3.dp,
             cornerRadius = 8.dp,
@@ -865,7 +1126,7 @@ fun RadioCard(
         } else {
             p.chip
         },
-        animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "radioTint"
     )
     val cardShape = SerieeShape.field
@@ -876,7 +1137,7 @@ fun RadioCard(
             .background(tintColor)
             .border(
                 width = if (selected) 1.dp else if (p.isGlass) 0.75.dp else 1.dp,
-                color = if (selected) p.primary.copy(alpha = 0.65f) else p.border,
+                color = if (selected) p.primaryForeground else p.border,
                 shape = cardShape
             )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -886,7 +1147,7 @@ fun RadioCard(
         Icon(
             imageVector = if (selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (selected) p.primary else p.muted,
+            tint = if (selected) p.primaryForeground else p.muted,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(10.dp))
@@ -908,7 +1169,7 @@ fun SegmentedTabs(
     if (labels.isEmpty()) return
     val animatedIndex by animateFloatAsState(
         targetValue = selected.coerceIn(0, labels.lastIndex).toFloat(),
-        animationSpec = SerieeMotion.SleekSpring,
+        animationSpec = motionSpec(SerieeMotion.SleekSpring),
         label = "segmentedTabIndex"
     )
 
@@ -918,7 +1179,7 @@ fun SegmentedTabs(
             .neoBrutalist(
                 backgroundColor = p.chip,
                 borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
+                shadowColor = p.border,
                 borderWidth = 2.5.dp,
                 shadowOffset = 3.dp,
                 cornerRadius = 8.dp
@@ -937,16 +1198,19 @@ fun SegmentedTabs(
                         val tabWidth = size.width / labels.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
+                        // Face stays 34dp tall inside the 48dp hit row (#186).
+                        val faceHeight = 34.dp.toPx().coerceAtMost(size.height)
+                        val faceTop = (size.height - faceHeight) / 2f
                         drawRoundRect(
                             color = NeoBrutalistColors.Yellow,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner
                         )
                         drawRoundRect(
                             color = NeoBrutalistColors.Black,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 2.dp.toPx())
                         )
@@ -958,7 +1222,7 @@ fun SegmentedTabs(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .height(48.dp)
                             .clip(pillShape)
                             .selectable(selected = active, role = Role.Tab) { onSelect(index) },
                         contentAlignment = Alignment.Center
@@ -996,18 +1260,21 @@ fun SegmentedTabs(
                 .drawBehind {
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    // Face stays 36dp tall inside the 48dp hit row (#186).
+                    val faceHeight = 36.dp.toPx().coerceAtMost(size.height)
+                    val faceTop = (size.height - faceHeight) / 2f
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
-                        topLeft = Offset(left, 0f),
-                        size = Size(tabWidth, size.height),
+                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
+                        topLeft = Offset(left, faceTop),
+                        size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
                     )
                     if (p.isGlass) {
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.45f),
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 0.75.dp.toPx())
                         )
@@ -1018,14 +1285,14 @@ fun SegmentedTabs(
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 val textColor by animateColorAsState(
-                    targetValue = if (active) p.onAccent else p.muted,
-                    animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                    targetValue = if (active) p.onPrimaryAccent else p.muted,
+                    animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                     label = "segText_$index"
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(48.dp)
                         .clip(SerieeShape.pill)
                         .selectable(
                             selected = active,
@@ -1041,6 +1308,167 @@ fun SegmentedTabs(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = textColor,
                         maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** True when the user turned on Reduce motion (Look & Feel settings). */
+val LocalReduceMotion = compositionLocalOf { false }
+
+/**
+ * Icon-only sibling of [SegmentedTabs]: the same sliding pill, but each
+ * tab shows an icon instead of a text label. Used for the appearance
+ * mode (system / light / dark), whose symbols are self-explanatory; the
+ * [contentDescriptions] keep every tab nameable for TalkBack.
+ */
+@Composable
+fun SegmentedIconTabs(
+    icons: List<ImageVector>,
+    contentDescriptions: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    if (icons.isEmpty()) return
+    val animatedIndex by animateFloatAsState(
+        targetValue = selected.coerceIn(0, icons.lastIndex).toFloat(),
+        animationSpec = motionSpec(SerieeMotion.SleekSpring),
+        label = "segmentedIconTabIndex"
+    )
+
+    if (p.isNeoBrutalist) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .neoBrutalist(
+                    backgroundColor = p.chip,
+                    borderColor = p.border,
+                    shadowColor = p.border,
+                    borderWidth = 2.5.dp,
+                    shadowOffset = 3.dp,
+                    cornerRadius = 8.dp
+                )
+                .padding(4.dp)
+        ) {
+            val pillShape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        val tabWidth = size.width / icons.size
+                        val left = tabWidth * animatedIndex
+                        val corner = CornerRadius(6.dp.toPx())
+                        // Face stays 34dp tall inside the 48dp hit row (#186).
+                        val faceHeight = 34.dp.toPx().coerceAtMost(size.height)
+                        val faceTop = (size.height - faceHeight) / 2f
+                        drawRoundRect(
+                            color = NeoBrutalistColors.Yellow,
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = NeoBrutalistColors.Black,
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
+                            cornerRadius = corner,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                icons.forEachIndexed { index, icon ->
+                    val active = index == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(pillShape)
+                            .selectable(selected = active, role = Role.Tab) { onSelect(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = contentDescriptions.getOrNull(index),
+                            tint = NeoBrutalistColors.Black,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val containerTint = if (p.isGlass) {
+        if (p.isLight) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f)
+    } else p.chip
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SerieeShape.pill)
+            .background(containerTint)
+            .themedBorder(p, SerieeShape.pill, width = if (p.isGlass) 0.75.dp else 1.dp)
+            .padding(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val tabWidth = size.width / icons.size
+                    val left = tabWidth * animatedIndex
+                    // Face stays 36dp tall inside the 48dp hit row (#186).
+                    val faceHeight = 36.dp.toPx().coerceAtMost(size.height)
+                    val faceTop = (size.height - faceHeight) / 2f
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
+                        topLeft = Offset(left, faceTop),
+                        size = Size(tabWidth, faceHeight),
+                        cornerRadius = corner
+                    )
+                    if (p.isGlass) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.45f),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
+                            cornerRadius = corner,
+                            style = Stroke(width = 0.75.dp.toPx())
+                        )
+                    }
+                }
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            icons.forEachIndexed { index, icon ->
+                val active = index == selected
+                val iconTint by animateColorAsState(
+                    targetValue = if (active) p.onPrimaryAccent else p.muted,
+                    animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+                    label = "segIcon_$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(SerieeShape.pill)
+                        .selectable(
+                            selected = active,
+                            role = Role.Tab,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = contentDescriptions.getOrNull(index),
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1067,7 +1495,7 @@ fun PrimaryButton(
             role = Role.Button,
             backgroundColor = if (enabled) NeoBrutalistColors.Yellow else p.chip,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1090,7 +1518,7 @@ fun PrimaryButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "primaryBtnScale"
     )
     val tintColor = if (enabled) {
@@ -1122,8 +1550,8 @@ fun PrimaryButton(
                     Modifier.background(
                         Brush.horizontalGradient(
                             listOf(
-                                p.primary.copy(alpha = if (p.isGlass) 0.68f else 1f),
-                                p.accent.copy(alpha = if (p.isGlass) 0.68f else 1f)
+                                p.primaryGradientFill.copy(alpha = if (p.isGlass) 0.68f else 1f),
+                                p.accentGradientFill.copy(alpha = if (p.isGlass) 0.68f else 1f)
                             )
                         )
                     )
@@ -1140,10 +1568,11 @@ fun PrimaryButton(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text,
+            if (p.isCyber) text.uppercase() else text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = if (enabled) p.onAccent else p.muted,
+            letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
+            color = if (enabled) (if (gradient) p.onPrimaryAccent else p.onPrimary) else p.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1166,7 +1595,7 @@ fun SecondaryButton(
             role = Role.Button,
             backgroundColor = p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1187,7 +1616,7 @@ fun SecondaryButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = SerieeMotion.SnappySpring,
+        animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "secondaryBtnScale"
     )
     Box(
@@ -1218,7 +1647,13 @@ fun SecondaryButton(
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+        Text(
+            if (p.isCyber) text.uppercase() else text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
+            color = p.text
+        )
     }
 }
 
@@ -1230,7 +1665,8 @@ fun EmptyState(
     ctaLabel: String? = null,
     onCta: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    mascot: Boolean = false
+    mascot: Boolean = false,
+    notFound: Boolean = false
 ) {
     val p = LocalPalette.current
     Column(
@@ -1241,7 +1677,9 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (p.isNeoBrutalist) {
-            if (mascot) {
+            if (notFound) {
+                NotFoundCat(Modifier.size(170.dp))
+            } else if (mascot) {
                 SerieeMascot()
             } else {
                 Box(
@@ -1250,7 +1688,7 @@ fun EmptyState(
                         .neoBrutalist(
                             backgroundColor = NeoBrutalistColors.SkyBlue,
                             borderColor = p.border,
-                            shadowColor = NeoBrutalistColors.Black,
+                            shadowColor = p.border,
                             borderWidth = 2.5.dp,
                             shadowOffset = 4.dp,
                             cornerRadius = 8.dp
@@ -1270,7 +1708,7 @@ fun EmptyState(
                     role = Role.Button,
                     backgroundColor = NeoBrutalistColors.Yellow,
                     borderColor = p.border,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.5.dp,
                     shadowOffset = 4.dp,
                     cornerRadius = 8.dp,
@@ -1288,7 +1726,9 @@ fun EmptyState(
             }
             return
         }
-        if (mascot) {
+        if (notFound) {
+            NotFoundCat(Modifier.size(170.dp))
+        } else if (mascot) {
             SerieeMascot()
         } else {
             Box(
@@ -1306,7 +1746,7 @@ fun EmptyState(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
+                Icon(icon, contentDescription = null, tint = p.accentForeground, modifier = Modifier.size(28.dp))
             }
         }
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.text, textAlign = TextAlign.Center)
@@ -1328,7 +1768,7 @@ fun EmptyState(
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(ctaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                Text(ctaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
             }
         }
     }
@@ -1341,16 +1781,39 @@ fun SheetDragHandle() {
     Box(
         Modifier
             .padding(top = 12.dp, bottom = 6.dp)
-            .size(width = if (p.isNeoBrutalist) 48.dp else 40.dp, height = if (p.isNeoBrutalist) 6.dp else 5.dp)
-            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 2.dp else 50.dp))
+            .size(
+                width = when {
+                    p.isNeoBrutalist -> 48.dp
+                    p.isCyber -> 36.dp
+                    else -> 40.dp
+                },
+                height = when {
+                    p.isNeoBrutalist -> 6.dp
+                    p.isCyber -> 3.dp
+                    else -> 5.dp
+                }
+            )
+            .clip(if (p.isCyber) RectangleShape else RoundedCornerShape(if (p.isNeoBrutalist) 2.dp else 50.dp))
             .background(
                 when {
+                    p.isCyber -> p.accent
                     p.isNeoBrutalist -> p.border
                     p.isGlass -> Color.White.copy(alpha = if (p.isLight) 0.7f else 0.35f)
                     else -> p.border
                 }
             )
     )
+}
+
+/**
+ * [Brush.horizontalGradient] needs at least two stops when no explicit
+ * colorStops are given. Callers legitimately pass a single brand colour for a
+ * solid bar (e.g. the weekly-goal bar), so expand one colour into two
+ * identical stops; an empty list falls back to the theme pair.
+ */
+internal fun progressGradientColors(colors: List<Color>?, primary: Color, accent: Color): List<Color> {
+    val base = colors?.takeIf { it.isNotEmpty() } ?: listOf(primary, accent)
+    return if (base.size == 1) listOf(base[0], base[0]) else base
 }
 
 @Composable
@@ -1369,21 +1832,31 @@ fun GradientProgressBar(
             fillColor = colors?.firstOrNull() ?: p.success,
             trackColor = track ?: p.chip,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             height = height ?: 13.dp
+        )
+        return
+    }
+    if (p.isCyber) {
+        CyberProgressBar(
+            fraction = fraction,
+            modifier = modifier,
+            colors = colors,
+            track = track,
+            height = height
         )
         return
     }
     val clamped = fraction.coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = SerieeMotion.SmoothSpring,
+        animationSpec = motionSpec(SerieeMotion.SmoothSpring),
         label = "progressFill"
     )
     val resolvedTrack = track ?: if (p.isGlass) {
         if (p.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
     } else p.chip
-    val fillColors = colors ?: listOf(p.primary, p.accent)
+    val fillColors = progressGradientColors(colors, p.primary, p.accent)
     val pillShape = RoundedCornerShape(50)
     Box(
         modifier = modifier
@@ -1442,14 +1915,41 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (status == WatchStatus.Completed) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = contrastOn(color), modifier = Modifier.size(10.dp))
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
                     stringResource(status.labelRes).uppercase(),
                     style = MetroLabelStyle,
                     fontSize = 10.sp,
-                    color = Color.White
+                    color = contrastOn(color)
+                )
+            }
+        }
+        return
+    }
+    if (p.isCyber) {
+        // A status LED tag: dim fill, neon outline, tracked caps. Sharp 3dp notch.
+        val tagShape = RoundedCornerShape(5.dp)
+        Box(
+            modifier = modifier
+                .clip(tagShape)
+                .background(color.copy(alpha = 0.14f))
+                .border(1.dp, color.copy(alpha = 0.75f), tagShape)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (status == WatchStatus.Completed) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.foregroundOnTint(color, 0.14f), modifier = Modifier.size(10.dp))
+                    Spacer(Modifier.width(3.dp))
+                }
+                Text(
+                    stringResource(status.labelRes).uppercase(),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = p.foregroundOnTint(color, 0.14f),
+                    maxLines = 1
                 )
             }
         }
@@ -1467,14 +1967,14 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (status == WatchStatus.Completed) {
-                Icon(Icons.Filled.Check, contentDescription = null, tint = color, modifier = Modifier.size(10.dp))
+                Icon(Icons.Filled.Check, contentDescription = null, tint = p.foregroundOnTint(color, if (p.isGlass) 0.22f else 0.16f), modifier = Modifier.size(10.dp))
                 Spacer(Modifier.width(3.dp))
             }
             Text(
                 stringResource(status.labelRes),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = color
+                color = p.foregroundOnTint(color, if (p.isGlass) 0.22f else 0.16f)
             )
         }
     }

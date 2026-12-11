@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path
+    <!-- Shareable debug logs/bug reports live in cache: never backed up,
+         and the system may purge them like any other share artifact. -->
+    <cache-path
         name="debug_logs"
         path="logs/" />
     <cache-path

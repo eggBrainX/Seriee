@@ -16,9 +16,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,12 +49,17 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
@@ -59,12 +69,15 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +86,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -85,16 +101,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -104,10 +124,13 @@ import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.StartTab
+import com.seriee.app.data.FabStyle
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language }
+private enum class MenuPage { Root, Language, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -137,7 +160,19 @@ internal val gradientPresets = listOf(
     GradientPreset(Color(0xFF64748B), Color(0xFF0F172A), R.string.theme_gradient_slate_black)
 )
 
-/** Localised TalkBack name for each Metro accent swatch. */
+/** Localised TalkBack name for each Cyber neon accent swatch. */
+private val CyberAccent.labelRes: Int
+    get() = when (this) {
+        CyberAccent.Cyan -> R.string.cyber_accent_cyan
+        CyberAccent.Matrix -> R.string.cyber_accent_matrix
+        CyberAccent.Magenta -> R.string.cyber_accent_magenta
+        CyberAccent.Violet -> R.string.cyber_accent_violet
+        CyberAccent.Amber -> R.string.cyber_accent_amber
+        CyberAccent.Crimson -> R.string.cyber_accent_crimson
+        CyberAccent.Lime -> R.string.cyber_accent_lime
+        CyberAccent.Azure -> R.string.cyber_accent_azure
+    }
+
 private val MetroAccent.labelRes: Int
     get() = when (this) {
         MetroAccent.Lime -> R.string.metro_accent_lime
@@ -186,20 +221,42 @@ fun SerieeThemeMenu(
 ) {
     val p = LocalPalette.current
     val systemDark = isSystemInDarkTheme()
+    // Tall enough for the whole Look & Feel page: the old 560 dp cap
+    // kept the lower settings below the fold no matter how compact the
+    // content got, so the cap rises together with the compact layout.
     val maxHeight = minOf(
-        560.dp,
-        LocalConfiguration.current.screenHeightDp.dp * 0.72f
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
     ).coerceAtLeast(120.dp)
+
+    // Display-size preview state: while the slider is dragged, only the
+    // preview sample inside the page follows the thumb (see UiSizeRow);
+    // the ViewModel value — which rescales the whole app — is committed
+    // once, when the thumb is released. Reset on every open, so an
+    // interrupted drag never leaves a stale preview behind.
+    var previewPercent by remember { mutableStateOf(vm.uiScalePercent) }
+    LaunchedEffect(expanded) {
+        if (expanded) previewPercent = vm.uiScalePercent
+    }
 
     DropdownMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            // Accessibility/keyboard slider adjustment may change the value
+            // without ever firing onValueChangeFinished; committing a
+            // differing preview on dismiss keeps that path from silently
+            // discarding the change.
+            if (previewPercent != vm.uiScalePercent) {
+                vm.setUiScalePercent(previewPercent)
+            }
+            onDismiss()
+        },
         shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(24.dp),
-        containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface,
+        containerColor = p.popupContainerColor(),
         tonalElevation = 0.dp,
         shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
         border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
-        modifier = Modifier.width(312.dp)
+        modifier = Modifier.width(336.dp)
     ) {
         ThemePage(
             vm = vm,
@@ -209,7 +266,10 @@ fun SerieeThemeMenu(
             onCustomize = {
                 onDismiss()
                 onOpenStudio()
-            }
+            },
+            previewPercent = previewPercent,
+            onPreviewChange = { previewPercent = it },
+            onPreviewFinished = { vm.setUiScalePercent(previewPercent) }
         )
     }
 }
@@ -222,7 +282,19 @@ private data class OverflowBackdropSpec(
     val shape: Shape
 )
 
-private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
+private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec {
+    val spec = overflowBackdropSpecForStyle(p)
+    // Reduce transparency: no window blur and a fully opaque card, whatever
+    // the style would otherwise do. The dim stays — it is a scrim, not a
+    // translucent material, and it keeps the menu readable.
+    return if (p.reduceTransparency) {
+        spec.copy(blurRadius = 0.dp, cardAlpha = 1f)
+    } else {
+        spec
+    }
+}
+
+private fun overflowBackdropSpecForStyle(p: SeriePalette): OverflowBackdropSpec = when {
     // Frost: the strongest blur, and the card itself turns translucent so the
     // frosted backdrop shows through it.
     p.isGlass -> OverflowBackdropSpec(
@@ -237,6 +309,13 @@ private fun overflowBackdropSpec(p: SeriePalette): OverflowBackdropSpec = when {
         dimAmount = 0.45f,
         cardAlpha = 1f,
         shape = RoundedCornerShape(0.dp)
+    )
+    // Cyber is a solid console panel: no blur, a deep dim, chamfered corners.
+    p.isCyber -> OverflowBackdropSpec(
+        blurRadius = 0.dp,
+        dimAmount = 0.55f,
+        cardAlpha = 1f,
+        shape = RoundedCornerShape(14.dp)
     )
     // Neo-Brutalism is flat and solid too: no blur, its usual corners and border.
     p.isNeoBrutalist -> OverflowBackdropSpec(
@@ -279,7 +358,7 @@ private fun OverflowPopupBackdrop(spec: OverflowBackdropSpec) {
             originalDimAmount = window.attributes.dimAmount
             originalBackground = window.decorView.getBackground()
             window.setBackgroundDrawable(ColorDrawable(Color.Transparent.toArgb()))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.setBackgroundBlurRadius(blurRadiusPx)
                 window.attributes = window.attributes.apply { blurBehindRadius = blurRadiusPx }
@@ -319,8 +398,19 @@ fun SerieeOverflowMenu(
     onCheckUpdates: () -> Unit
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var page by remember { mutableStateOf(MenuPage.Root) }
+    // Same height cap as the Look & Feel page: on short screens
+    // (landscape, split-screen, large font scale) the root page's rows
+    // would otherwise clip below the dialog window with no way to reach
+    // them, so every page caps at 90% of the screen height and scrolls.
+    // Popup content renders at window density, so screenHeightDp is the
+    // right basis for the cap.
+    val maxHeight = minOf(
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
+    ).coerceAtLeast(120.dp)
 
     LaunchedEffect(expanded) {
         if (expanded) page = MenuPage.Root
@@ -364,12 +454,21 @@ fun SerieeOverflowMenu(
             targetState = page,
             label = "menuPage",
             transitionSpec = {
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                    durationMillis = 220,
-                    easing = SerieeMotion.EaseOutExpo
+                val slideSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 220,
+                        easing = SerieeMotion.EaseOutExpo
+                    )
                 )
-                val fadeInSpec = tween<Float>(durationMillis = 190, easing = SerieeMotion.StandardEasing)
-                val fadeOutSpec = tween<Float>(durationMillis = 130, easing = SerieeMotion.StandardEasing)
+                val fadeInSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<Float>(durationMillis = 190, easing = SerieeMotion.StandardEasing)
+                )
+                val fadeOutSpec = motionSpecOrSnap(
+                    reduceMotion,
+                    tween<Float>(durationMillis = 130, easing = SerieeMotion.StandardEasing)
+                )
                 val transition = if (targetState.ordinal > initialState.ordinal) {
                     (slideInHorizontally(slideSpec) { it / 4 } + fadeIn(fadeInSpec)) togetherWith
                         (slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut(fadeOutSpec))
@@ -380,18 +479,31 @@ fun SerieeOverflowMenu(
                 transition using SizeTransform(
                     clip = true,
                     sizeAnimationSpec = { _, _ ->
-                        tween(durationMillis = 220, easing = SerieeMotion.EaseOutExpo)
+                        motionSpecOrSnap(
+                            reduceMotion,
+                            tween(durationMillis = 220, easing = SerieeMotion.EaseOutExpo)
+                        )
                     }
                 )
             }
         ) { current ->
             when (current) {
-                MenuPage.Root -> Column {
+                MenuPage.Root -> Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     SettingRow(
                         icon = Icons.Filled.Translate,
                         title = stringResource(R.string.language),
                         value = stringResource(vm.language.labelRes)
                     ) { page = MenuPage.Language }
+                    SettingRow(
+                        icon = Icons.Filled.Tab,
+                        title = stringResource(R.string.start_tab_title),
+                        value = stringResource(vm.startTab.labelRes)
+                    ) { page = MenuPage.StartTab }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SettingRow(
                         icon = Icons.Filled.CloudDownload,
@@ -410,7 +522,7 @@ fun SerieeOverflowMenu(
                     SettingRow(
                         icon = Icons.Filled.Key,
                         title = stringResource(R.string.api_keys),
-                        tint = if (p.isNeoBrutalist) p.text else p.primary
+                        tint = if (p.isNeoBrutalist) p.text else p.primaryForeground
                     ) {
                         onDismiss()
                         onApiKeys()
@@ -422,6 +534,10 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onCheckUpdates()
                     }
+                    SettingRow(
+                        icon = Icons.Filled.Science,
+                        title = stringResource(R.string.experimental_features)
+                    ) { page = MenuPage.Experiments }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     Row(
                         modifier = Modifier
@@ -456,7 +572,7 @@ fun SerieeOverflowMenu(
                         ) {
                             Text(
                                 stringResource(R.string.new_badge),
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
@@ -521,12 +637,37 @@ fun SerieeOverflowMenu(
                         // fire it a second time and stack two verification prompts.
                         switchHandlesClick = false
                     )
+                    if (vm.appLockEnabled) {
+                        AppLockTimeoutRow(
+                            selected = vm.appLockTimeout,
+                            onSelect = vm::setAppLockTimeout
+                        )
+                    }
+                    SwitchRow(
+                        title = stringResource(R.string.settings_haptics),
+                        subtitle = stringResource(R.string.settings_haptics_desc),
+                        checked = vm.hapticsEnabled,
+                        onCheckedChange = vm::setHapticsEnabled
+                    )
                 }
 
+                MenuPage.StartTab -> StartTabPage(
+                    maxHeight = maxHeight,
+                    selected = vm.startTab,
+                    onBack = { page = MenuPage.Root },
+                    onSelect = vm::setStartTab
+                )
                 MenuPage.Language -> LanguagePage(
+                    maxHeight = maxHeight,
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
+                )
+
+                MenuPage.Experiments -> ExperimentsPage(
+                    maxHeight = maxHeight,
+                    vm = vm,
+                    onBack = { page = MenuPage.Root }
                 )
             }
         }
@@ -597,8 +738,8 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
 internal fun SectionLabel(text: String) {
     val p = LocalPalette.current
     Text(
-        text = if (p.isNeoBrutalist) text.uppercase() else text,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        text = if (p.isNeoBrutalist || p.isCyber) text.uppercase() else text,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontSize = 10.sp,
         fontWeight = FontWeight.ExtraBold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
@@ -612,7 +753,10 @@ private fun ThemePage(
     systemDark: Boolean,
     maxHeight: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
-    onCustomize: () -> Unit
+    onCustomize: () -> Unit,
+    previewPercent: Int,
+    onPreviewChange: (Int) -> Unit,
+    onPreviewFinished: () -> Unit
 ) {
     val p = LocalPalette.current
     val custom = CustomThemeColors(
@@ -634,93 +778,135 @@ private fun ThemePage(
 
         SectionLabel(stringResource(R.string.theme_appearance))
         Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-            SegmentedTabs(
-                labels = AppThemeMode.entries.map { stringResource(it.labelRes) },
+            // Symbols only: the three modes read fine as icons (system =
+            // half-and-half, light = sun, dark = moon). The text labels
+            // stay as content descriptions so TalkBack still names them.
+            SegmentedIconTabs(
+                icons = listOf(
+                    Icons.Filled.SettingsBrightness,
+                    Icons.Filled.LightMode,
+                    Icons.Filled.DarkMode
+                ),
+                contentDescriptions = AppThemeMode.entries.map { stringResource(it.labelRes) },
                 selected = vm.themeMode.ordinal,
                 onSelect = { index -> vm.setThemeMode(AppThemeMode.entries[index]) }
             )
         }
 
         SectionLabel(stringResource(R.string.theme_style))
-        AppThemeStyle.entries.forEach { style ->
-            val isSelected = style == vm.themeStyle
-            val selectedBg by animateColorAsState(
-                targetValue = when {
-                    !isSelected -> Color.Transparent
-                    p.isNeoBrutalist -> NeoBrutalistColors.Yellow
-                    p.isMetro -> p.accent
-                    else -> p.accentSoft
-                },
-                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
-                label = "themeRowBg_${style.name}"
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .background(selectedBg)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.RadioButton
-                    ) {
-                        vm.setThemeStyle(style)
-                        // Custom is an editor, not a dead end: selecting it opens
-                        // the colour/surface controls straight away.
-                        if (style == AppThemeStyle.Custom) onCustomize()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ThemeSwatch(
-                    mode = vm.themeMode,
-                    style = style,
-                    systemDark = systemDark,
-                    custom = custom
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(style.labelRes),
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = when {
-                            p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
-                            p.isNeoBrutalist -> p.text
-                            p.isMetro && isSelected -> p.onAccent
-                            isSelected -> p.accent
-                            else -> p.text
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Four-column grid of vertical cells (swatch over name):
+            // even the two-column grid left this page tall enough that
+            // the switches below stayed hidden until a scroll. A cell
+            // now carries swatch + name only; the selected style's
+            // description sits under the grid, and its extra controls
+            // (Metro accents, Neo tones, the Custom editor) open below.
+            AppThemeStyle.entries.chunked(4).forEach { rowStyles ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowStyles.forEach { style ->
+                        val isSelected = style == vm.themeStyle
+                        val selectedBg by animateColorAsState(
+                            targetValue = when {
+                                !isSelected -> Color.Transparent
+                                p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                p.isMetro -> p.accent
+                                else -> p.accentSoft
+                            },
+                            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+                            label = "themeCellBg_${style.name}"
+                        )
+                        val cellShape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 14.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 70.dp)
+                                .clip(cellShape)
+                                .background(selectedBg)
+                                .border(
+                                    BorderStroke(
+                                        if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                        when {
+                                            p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                            isSelected -> p.accentForeground
+                                            else -> p.border
+                                        }
+                                    ),
+                                    cellShape
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton
+                                ) {
+                                    vm.setThemeStyle(style)
+                                    // Custom is an editor, not a dead end: selecting it opens
+                                    // the colour/surface controls straight away.
+                                    if (style == AppThemeStyle.Custom) onCustomize()
+                                }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                ThemeSwatch(
+                                    mode = vm.themeMode,
+                                    style = style,
+                                    systemDark = systemDark,
+                                    custom = custom,
+                                    reduceTransparency = vm.reduceTransparency
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    stringResource(style.labelRes),
+                                    fontSize = 10.sp,
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = when {
+                                        p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
+                                        p.isNeoBrutalist -> p.text
+                                        p.isMetro && isSelected -> p.onAccent
+                                        isSelected -> p.accentForeground
+                                        else -> p.text
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = when {
+                                        p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                        p.isMetro -> p.onAccent
+                                        else -> p.accentForeground
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(14.dp)
+                                )
+                            }
                         }
-                    )
-                    Text(
-                        stringResource(style.descriptionRes),
-                        fontSize = 10.sp,
-                        color = when {
-                            p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black.copy(alpha = 0.78f)
-                            p.isMetro && isSelected -> p.onAccent.copy(alpha = 0.85f)
-                            else -> p.muted
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isSelected) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = when {
-                            p.isNeoBrutalist -> NeoBrutalistColors.Black
-                            p.isMetro -> p.onAccent
-                            else -> p.accent
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
+                    }
+                    repeat(4 - rowStyles.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
-            if (style == AppThemeStyle.Metro && isSelected) {
+            Text(
+                stringResource(vm.themeStyle.descriptionRes),
+                fontSize = 11.sp,
+                color = p.muted,
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+            )
+            if (vm.themeStyle == AppThemeStyle.Metro) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 58.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                        .padding(start = 2.dp, top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
@@ -729,25 +915,31 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Twenty accents, seven per row.
-                    MetroAccent.entries.chunked(7).forEach { rowAccents ->
+                    // Twenty accents, four per row so each swatch keeps a
+                    // 48dp hit area (#186).
+                    MetroAccent.entries.chunked(4).forEach { rowAccents ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             rowAccents.forEach { accent ->
                                 val accentSelected = accent == vm.metroAccent
                                 val accentLabel = stringResource(accent.labelRes)
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    // Colour swatches have no text, so name them for TalkBack.
+                                    .semantics { contentDescription = accentLabel }
+                                    .selectable(
+                                        selected = accentSelected,
+                                        role = Role.RadioButton
+                                    ) { vm.setMetroAccent(accent) },
+                                contentAlignment = Alignment.Center
+                              ) {
                                 Box(
                                     modifier = Modifier
                                         .size(30.dp)
                                         .background(accent.color)
                                         .then(
                                             if (accentSelected) Modifier.border(2.dp, p.text) else Modifier
-                                        )
-                                        // Colour swatches have no text, so name them for TalkBack.
-                                        .semantics { contentDescription = accentLabel }
-                                        .selectable(
-                                            selected = accentSelected,
-                                            role = Role.RadioButton
-                                        ) { vm.setMetroAccent(accent) },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (accentSelected) {
@@ -759,16 +951,17 @@ private fun ThemePage(
                                         )
                                     }
                                 }
+                              }
                             }
                         }
                     }
                 }
             }
-            if (style == AppThemeStyle.NeoBrutalism && isSelected) {
+            if (vm.themeStyle == AppThemeStyle.NeoBrutalism) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 58.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+                        .padding(start = 2.dp, top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
@@ -777,11 +970,24 @@ private fun ThemePage(
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeoTone.entries.forEach { tone ->
+                    NeoTone.entries.chunked(3).forEach { rowTones ->
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowTones.forEach { tone ->
                             val toneSelected = tone == vm.neoTone
                             val toneLabel = stringResource(tone.labelRes)
                             val toneShape = RoundedCornerShape(6.dp)
+                          Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                // Unselected swatches have no visible text, so without
+                                // this TalkBack announces a nameless radio button.
+                                .semantics { contentDescription = toneLabel }
+                                .selectable(
+                                    selected = toneSelected,
+                                    role = Role.RadioButton
+                                ) { vm.setNeoTone(tone) },
+                            contentAlignment = Alignment.Center
+                          ) {
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -793,14 +999,7 @@ private fun ThemePage(
                                         shadowOffset = if (toneSelected) 0.dp else 2.dp,
                                         cornerRadius = 6.dp
                                     )
-                                    .clip(toneShape)
-                                    // Unselected swatches have no visible text, so without
-                                    // this TalkBack announces a nameless radio button.
-                                    .semantics { contentDescription = toneLabel }
-                                    .selectable(
-                                        selected = toneSelected,
-                                        role = Role.RadioButton
-                                    ) { vm.setNeoTone(tone) },
+                                    .clip(toneShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (toneSelected) {
@@ -812,23 +1011,92 @@ private fun ThemePage(
                                     )
                                 }
                             }
+                          }
+                        }
+                      }
+                    }
+                }
+            }
+            if (vm.themeStyle == AppThemeStyle.Cyber) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_cyber_accent),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.text
+                    )
+                    // Eight neons, four per row. Each swatch shows its duotone partner as a corner chip.
+                    CyberAccent.entries.chunked(4).forEach { rowAccents ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowAccents.forEach { accent ->
+                                val accentSelected = accent == vm.cyberAccent
+                                val accentLabel = stringResource(accent.labelRes)
+                                val swatchShape = CutCornerShape(
+                                    topStart = 8.dp,
+                                    topEnd = 0.dp,
+                                    bottomEnd = 8.dp,
+                                    bottomStart = 0.dp
+                                )
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    // Colour swatches have no text, so name them for TalkBack.
+                                    .semantics { contentDescription = accentLabel }
+                                    .selectable(
+                                        selected = accentSelected,
+                                        role = Role.RadioButton
+                                    ) { vm.setCyberAccent(accent) },
+                                contentAlignment = Alignment.Center
+                              ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(swatchShape)
+                                        .background(accent.color)
+                                        .then(
+                                            if (accentSelected) Modifier.border(2.dp, p.text, swatchShape) else Modifier
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .size(width = 12.dp, height = 4.dp)
+                                            .background(accent.pair)
+                                    )
+                                    if (accentSelected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = cyberContrastOn(accent.color),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                              }
+                            }
                         }
                     }
                 }
             }
-            if (style == AppThemeStyle.Custom) {
+            if (vm.themeStyle == AppThemeStyle.Custom) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clickable(onClick = onCustomize)
-                        .padding(start = 58.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                        .padding(start = 2.dp, top = 2.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Filled.Palette,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) p.text else p.accent,
+                        tint = if (p.isNeoBrutalist) p.text else p.accentForeground,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -836,7 +1104,7 @@ private fun ThemePage(
                         stringResource(R.string.theme_customize),
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                        color = if (p.isNeoBrutalist) p.text else p.accent
+                        color = if (p.isNeoBrutalist) p.text else p.accentForeground
                     )
                 }
             }
@@ -845,20 +1113,290 @@ private fun ThemePage(
         HorizontalDivider(
             color = p.border,
             thickness = if (p.isNeoBrutalist) 2.dp else 1.dp,
-            modifier = Modifier.padding(top = 6.dp)
+            modifier = Modifier.padding(top = 2.dp)
         )
         SwitchRow(
             title = stringResource(R.string.theme_reduce_transparency),
             subtitle = stringResource(R.string.theme_reduce_transparency_desc),
             checked = vm.reduceTransparency,
-            onCheckedChange = vm::setReduceTransparency
+            onCheckedChange = vm::setReduceTransparency,
+            compact = true
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_reduce_motion),
+            subtitle = stringResource(R.string.settings_reduce_motion_desc),
+            checked = vm.reduceMotion,
+            onCheckedChange = vm::setReduceMotion,
+            compact = true
         )
         SwitchRow(
             title = stringResource(R.string.theme_battery_amoled),
             subtitle = stringResource(R.string.theme_battery_amoled_desc),
             checked = vm.batterySaverAmoled,
-            onCheckedChange = vm::setBatterySaverAmoled
+            onCheckedChange = vm::setBatterySaverAmoled,
+            compact = true
         )
+        SwitchRow(
+            title = stringResource(R.string.settings_hide_status_bar),
+            subtitle = stringResource(R.string.settings_hide_status_bar_desc),
+            checked = vm.hideStatusBar,
+            onCheckedChange = vm::setHideStatusBar,
+            compact = true
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_hide_nav_bar),
+            subtitle = stringResource(R.string.settings_hide_nav_bar_desc),
+            checked = vm.hideNavigationBar,
+            onCheckedChange = vm::setHideNavigationBar,
+            compact = true
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_keep_screen_on),
+            subtitle = stringResource(R.string.settings_keep_screen_on_desc),
+            checked = vm.keepScreenOn,
+            onCheckedChange = vm::setKeepScreenOn,
+            compact = true
+        )
+        UiSizeRow(
+            percent = previewPercent,
+            onSelect = onPreviewChange,
+            onFinished = onPreviewFinished
+        )
+        FabStyleRow(
+            selected = vm.fabStyle,
+            onSelect = vm::setFabStyle
+        )
+    }
+}
+
+/**
+ * Add-button picker: one live preview per [FabStyle] — each preview is
+ * the real button at small size, so tapping one plays its tap
+ * animation and selects it in the same gesture.
+ */
+@Composable
+private fun FabStyleRow(
+    selected: FabStyle,
+    onSelect: (FabStyle) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_fab_style),
+                fontSize = 13.sp,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                color = p.text
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(selected.labelRes),
+                fontSize = 11.sp,
+                color = p.muted
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            FabStyle.entries.forEach { style ->
+                FabPreviewCell(
+                    style = style,
+                    selected = style == selected,
+                    onSelect = { onSelect(style) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FabPreviewCell(
+    style: FabStyle,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    val p = LocalPalette.current
+    val styleLabel = stringResource(
+        R.string.fab_style_content_desc,
+        stringResource(style.labelRes)
+    )
+    Box(
+        Modifier
+            // 48dp: six cells must fit the 336dp popup minus row padding
+            // (304dp); at 52dp they totalled 312dp and the last cell squeezed.
+            .size(48.dp)
+            .semantics(mergeDescendants = true) { contentDescription = styleLabel }
+            .selectable(
+                selected = selected,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onSelect
+            )
+            .background(
+                if (selected) p.accentSoft else Color.Transparent,
+                RoundedCornerShape(14.dp)
+            )
+            .then(
+                if (selected) Modifier.border(2.dp, p.accentForeground, RoundedCornerShape(14.dp))
+                else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // The cell itself is the accessible radio button (style name +
+        // selected state above); the live preview keeps its tap animation
+        // but contributes no semantics of its own, so TalkBack never hears
+        // a generic "Add" for a style choice.
+        Box(Modifier.clearAndSetSemantics {}) {
+            SerieeAddButton(
+                style = style,
+                modifier = Modifier.size(44.dp),
+                onClick = onSelect
+            )
+        }
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = p.accentForeground,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(15.dp)
+                    .background(p.surface, CircleShape)
+                    .padding(1.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Display-size slider: 85–125% in 5% steps. While the thumb moves,
+ * [onSelect] only updates the preview percent: the sample card below
+ * the slider re-renders at that size, and nothing else re-measures.
+ * [onFinished] commits the value to the ViewModel on release, and the
+ * whole interface rescales once, from MainActivity's root density.
+ */
+@Composable
+private fun UiSizeRow(
+    percent: Int,
+    onSelect: (Int) -> Unit,
+    onFinished: () -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_ui_size),
+                fontSize = 13.sp,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "$percent%",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (p.isNeoBrutalist) p.text else p.accentForeground
+            )
+        }
+        Text(
+            stringResource(R.string.settings_ui_size_desc),
+            fontSize = 10.sp,
+            color = p.muted,
+            lineHeight = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Slider(
+            value = percent.toFloat(),
+            onValueChange = { onSelect(it.roundToInt()) },
+            onValueChangeFinished = onFinished,
+            valueRange = 85f..125f,
+            steps = 7,
+            colors = if (p.isNeoBrutalist) {
+                SliderDefaults.colors(
+                    thumbColor = NeoBrutalistColors.Black,
+                    activeTrackColor = NeoBrutalistColors.Black,
+                    inactiveTrackColor = p.chip
+                )
+            } else {
+                SliderDefaults.colors(
+                    thumbColor = p.accentForeground,
+                    activeTrackColor = p.accentForeground,
+                    inactiveTrackColor = p.chip
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        // Live preview sample: a miniature card rendered at the preview
+        // density. The popup window runs on its own density — a
+        // provider around the DropdownMenu cannot reach its content —
+        // and scaling the whole page would resize the slider under the
+        // finger, so the preview lives in this fixed-size, clipped
+        // sample instead. Only this small subtree re-measures while
+        // the thumb moves.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.chip)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = baseDensity.density * (percent / 100f),
+                    fontScale = baseDensity.fontScale
+                )
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(width = 30.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(p.accentSoft)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_ui_size_preview),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.text,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(p.border)
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.6f)
+                                    .fillMaxHeight()
+                                    .background(p.accent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -869,14 +1407,16 @@ internal fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     /** Set false when [onCheckedChange] must be invoked exactly once (e.g. it opens a prompt). */
-    switchHandlesClick: Boolean = true
+    switchHandlesClick: Boolean = true,
+    /** Tighter padding and a single-line subtitle; used where many rows must fit one screen. */
+    compact: Boolean = false
 ) {
     val p = LocalPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -886,7 +1426,14 @@ internal fun SwitchRow(
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
                 color = p.text
             )
-            Text(subtitle, fontSize = 10.sp, color = p.muted, lineHeight = 14.sp)
+            Text(
+                subtitle,
+                fontSize = 10.sp,
+                color = p.muted,
+                lineHeight = 14.sp,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Spacer(Modifier.width(10.dp))
         Switch(
@@ -914,12 +1461,18 @@ internal fun SwitchRow(
     }
 }
 
+/** Preview shapes are built explicitly so a swatch shows its own style's
+ * corners, not the active Metro-square / Cyber-chamfer shim. */
+private fun PreviewShape(radius: androidx.compose.ui.unit.Dp) =
+    androidx.compose.foundation.shape.RoundedCornerShape(radius)
+
 @Composable
 private fun ThemeSwatch(
     mode: AppThemeMode,
     style: AppThemeStyle,
     systemDark: Boolean,
-    custom: CustomThemeColors
+    custom: CustomThemeColors,
+    reduceTransparency: Boolean = false
 ) {
     val dark = when (mode) {
         AppThemeMode.System -> systemDark
@@ -927,46 +1480,131 @@ private fun ThemeSwatch(
         AppThemeMode.Dark -> true
     }
     val dynamicScheme = rememberMaterialYouScheme(style == AppThemeStyle.MaterialYou, dark)
-    val palette = previewPalette(mode, style, systemDark, custom, dynamicScheme)
+    val palette = previewPalette(
+        mode, style, systemDark, custom, dynamicScheme, reduceTransparency
+    )
     if (style == AppThemeStyle.NeoBrutalism) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .neoBrutalist(
                     backgroundColor = palette.bg,
                     borderColor = NeoBrutalistColors.Black,
                     shadowColor = NeoBrutalistColors.Black,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
-                    cornerRadius = 6.dp
+                    cornerRadius = 8.dp
                 )
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(3.dp)
-                    .size(10.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .size(11.dp)
+                    .clip(PreviewShape(3.dp))
                     .background(NeoBrutalistColors.Yellow)
-                    .border(1.5.dp, NeoBrutalistColors.Black, RoundedCornerShape(3.dp))
+                    .border(1.5.dp, NeoBrutalistColors.Black, PreviewShape(3.dp))
+            )
+        }
+        return
+    }
+    if (style == AppThemeStyle.Cyber) {
+        // A chamfered tile with an accent rail and a duotone corner chip,
+        // coloured from the preview palette so Light mode shows the pale
+        // blueprint variant (paper + ink accent), not the dark void.
+        val tile = CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(tile)
+                .background(palette.bg)
+                .border(1.dp, palette.accent.copy(alpha = 0.9f), tile)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 7.dp, top = 6.dp)
+                    .size(width = 12.dp, height = 2.dp)
+                    .background(palette.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .size(7.dp)
+                    .background(cyberPair(palette))
             )
         }
         return
     }
     if (style == AppThemeStyle.Metro) {
-        // A flat tile with a single accent square, outlined so white-on-white stays visible.
+        // Flat accent tiles, outlined so white-on-white stays visible.
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .background(palette.bg)
                 .border(1.dp, LocalPalette.current.muted.copy(alpha = 0.6f))
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-                    .size(11.dp)
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .background(MetroColors.accent.copy(alpha = 0.55f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .size(13.dp)
                     .background(MetroColors.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(8.dp)
+                    .background(MetroColors.accent.copy(alpha = 0.75f))
+            )
+        }
+        return
+    }
+    if (style == AppThemeStyle.Custom) {
+        // An artist's palette: this style is the user's own mix of colours.
+        Canvas(Modifier.size(32.dp)) {
+            drawRoundRect(
+                color = palette.card,
+                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx())
+            )
+            drawRoundRect(
+                color = palette.text.copy(alpha = 0.28f),
+                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = Color(0xFFC69868),
+                radius = size.minDimension * 0.34f,
+                center = Offset(size.width * 0.50f, size.height * 0.48f)
+            )
+            drawCircle(
+                color = palette.accent,
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.38f, size.height * 0.34f)
+            )
+            drawCircle(
+                color = Color(0xFFE95A82),
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.62f, size.height * 0.32f)
+            )
+            drawCircle(
+                color = Color(0xFFF9BC05),
+                radius = size.minDimension * 0.10f,
+                center = Offset(size.width * 0.33f, size.height * 0.58f)
+            )
+            drawCircle(
+                color = palette.card,
+                radius = size.minDimension * 0.09f,
+                center = Offset(size.width * 0.63f, size.height * 0.60f)
             )
         }
         return
@@ -974,29 +1612,69 @@ private fun ThemeSwatch(
     val brush = when {
         mode == AppThemeMode.System -> Brush.linearGradient(
             listOf(
-                previewPalette(AppThemeMode.Light, style, false, custom, dynamicScheme).bg,
-                previewPalette(AppThemeMode.Dark, style, true, custom, dynamicScheme).bg
+                previewPalette(
+                    AppThemeMode.Light, style, false, custom, dynamicScheme, reduceTransparency
+                ).bg,
+                previewPalette(
+                    AppThemeMode.Dark, style, true, custom, dynamicScheme, reduceTransparency
+                ).bg
             )
         )
         palette.gradient != null -> Brush.linearGradient(palette.gradient)
         else -> Brush.linearGradient(listOf(palette.bg, palette.card))
     }
     val outline = if (palette.isLight) palette.text.copy(alpha = 0.28f) else palette.border
+    val swatchShape = PreviewShape(9.dp)
     Box(
         modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
+            .size(32.dp)
+            .clip(swatchShape)
             .background(brush)
-            .border(1.dp, outline, CircleShape)
+            .border(1.dp, outline, swatchShape)
     ) {
+        if (palette.isGlass) {
+            // A soft diagonal sheen so the glass styles read as glass.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.38f), Color.Transparent)
+                        )
+                    )
+            )
+        }
+        // Two little text lines, like a tiny card preview.
+        Column(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 5.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(width = 13.dp, height = 3.5.dp)
+                    .clip(PreviewShape(2.dp))
+                    .background(palette.text.copy(alpha = 0.30f))
+            )
+            Box(
+                Modifier
+                    .size(width = 9.dp, height = 3.5.dp)
+                    .clip(PreviewShape(2.dp))
+                    .background(palette.text.copy(alpha = 0.30f))
+            )
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)
-                .size(8.dp)
-                .clip(CircleShape)
+                .size(9.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(palette.accent)
-                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .border(
+                    1.dp, Color.White.copy(alpha = 0.35f),
+                    androidx.compose.foundation.shape.CircleShape
+                )
         )
     }
 }
@@ -1012,7 +1690,7 @@ internal fun CodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1043,7 +1721,7 @@ internal fun HexColorField(
         Text(
             label,
             fontSize = 10.sp,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.Bold,
             color = p.muted
         )
@@ -1072,12 +1750,15 @@ internal fun HexColorField(
                     text = clean
                     if (clean.length == 6) {
                         clean.toLongOrNull(16)?.let { value ->
-                            onColorChange(Color(0xFF000000L or value))
+                            // Keep the token's alpha: hex edits the hue, not
+                            // the translucency of card/border surfaces.
+                            onColorChange(Color(0xFF000000L or value).copy(alpha = color.alpha))
                         }
                     }
                 },
                 modifier = Modifier.weight(1f),
                 placeholder = stringResource(R.string.theme_hex_placeholder),
+                label = label,
                 keyboardType = KeyboardType.Ascii
             )
         }
@@ -1150,7 +1831,7 @@ internal fun ThemePreview(palette: SeriePalette) {
                     Text(
                         stringResource(R.string.theme_preview_chip),
                         fontSize = 8.sp,
-                        fontFamily = if (useNeo) FontFamily.Monospace else FontFamily.Default,
+                        fontFamily = if (useNeo || palette.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = FontWeight.Bold,
                         color = if (useNeo) NeoBrutalistColors.Black else palette.accent
                     )
@@ -1204,13 +1885,149 @@ internal fun ThemePreview(palette: SeriePalette) {
 }
 
 @Composable
+private fun AppLockTimeoutRow(
+    selected: AppLockTimeout,
+    onSelect: (AppLockTimeout) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.app_lock_timeout_title),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppLockTimeout.entries.forEach { option ->
+                val isSelected = option == selected
+                val pillShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .background(
+                            when {
+                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                isSelected -> p.accentSoft
+                                else -> Color.Transparent
+                            }
+                        )
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                when {
+                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                    isSelected -> p.accentForeground
+                                    else -> p.border
+                                }
+                            ),
+                            pillShape
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton
+                        ) { onSelect(option) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(option.labelRes),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                            else -> p.text
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartTabPage(
+    maxHeight: Dp,
+    selected: StartTab,
+    onBack: () -> Unit,
+    onSelect: (StartTab) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        MenuHeader(stringResource(R.string.start_tab_title), onBack)
+        StartTab.entries.forEach { option ->
+            val isSelected = option == selected
+            val rowBg by animateColorAsState(
+                targetValue = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                    isSelected -> p.accentSoft
+                    else -> Color.Transparent
+                },
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+                label = "startTabBg_${option.name}"
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .background(rowBg)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton
+                    ) { onSelect(option) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(option.labelRes),
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                        else -> p.text
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LanguagePage(
+    maxHeight: Dp,
     selected: AppLanguage,
     onBack: () -> Unit,
     onLanguage: (AppLanguage) -> Unit
 ) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
         MenuHeader(stringResource(R.string.language), onBack)
         AppLanguage.entries.forEach { option ->
             val isSelected = option == selected
@@ -1220,7 +2037,7 @@ private fun LanguagePage(
                     isSelected -> p.accentSoft
                     else -> Color.Transparent
                 },
-                animationSpec = tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing),
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                 label = "langBg_${option.name}"
             )
             Row(
@@ -1241,7 +2058,7 @@ private fun LanguagePage(
                     fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = when {
                         isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                        isSelected -> p.accent
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                         else -> p.text
                     },
                     modifier = Modifier.weight(1f)
@@ -1250,11 +2067,33 @@ private fun LanguagePage(
                     Icon(
                         Icons.Filled.Check,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accent,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExperimentsPage(
+    maxHeight: Dp,
+    vm: SerieeViewModel,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        MenuHeader(stringResource(R.string.experimental_features), onBack)
+        SwitchRow(
+            title = stringResource(R.string.experimental_120hz_title),
+            subtitle = stringResource(R.string.experimental_120hz_desc),
+            checked = vm.experimental120Hz,
+            onCheckedChange = vm::setExperimental120Hz
+        )
     }
 }

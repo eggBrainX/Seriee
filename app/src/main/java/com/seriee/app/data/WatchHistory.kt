@@ -1,5 +1,9 @@
 package com.seriee.app.data
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
 /**
  * A compact log of explicit watch actions.
  *
@@ -18,18 +22,66 @@ data class WatchEvent(
     val watchedAt: Long
 )
 
+/** One local day of watch history: the date plus its events, newest first. */
+data class WatchDayGroup(
+    val date: LocalDate,
+    val events: List<WatchEvent>
+)
+
 /** Caps and retention for [WatchEvent] storage. Pure so it is JVM-testable. */
 object WatchHistoryRules {
     const val MAX_EVENTS = 500
     const val RETENTION_DAYS = 365
 
+    /**
+     * How far ahead of the device clock a watch event may be dated before it
+     * counts as corrupt/crafted rather than clock skew (issue #195). A
+     * backup made on a device whose clock ran fast still restores; anything
+     * further out is dropped at parse and by [trim], so future-dated events
+     * cannot occupy the [MAX_EVENTS] cap or reach date formatters that throw
+     * on absurd epoch values.
+     */
+    const val MAX_FUTURE_SKEW_MS = 7L * 86_400_000L
+
+    /**
+     * Drops duplicate (item, season, episode, watchedAt) tuples, keeping the
+     * first occurrence. [trim] has always distinct-ed on append, but stored
+     * history from an older version or an edited backup can still carry
+     * duplicates into the UI, where the tuple doubles as the LazyColumn key
+     * — a duplicate key crashes the full history view (#199). Every entry
+     * point that does not pass through [trim] applies this instead.
+     */
+    fun dedupe(events: List<WatchEvent>): List<WatchEvent> =
+        events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> {
         val cutoff = now - RETENTION_DAYS * 86_400_000L
-        return events
-            .filter { it.watchedAt >= cutoff }
-            .sortedByDescending { it.watchedAt }
-            .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
-            .take(MAX_EVENTS)
+        val latest = now + MAX_FUTURE_SKEW_MS
+        return dedupe(
+            events
+                .filter { it.watchedAt in cutoff..latest }
+                .sortedByDescending { it.watchedAt }
+        ).take(MAX_EVENTS)
+    }
+
+    /**
+     * Resolves the history after restoring a backup.
+     *
+     * A null [imported] history means the backup predates the history field:
+     * it carries no opinion about history, so the current history is kept in
+     * both replace and merge mode (the same policy an absent streak already
+     * had). An explicitly present history — including an empty one — is
+     * authoritative in replace mode and unioned in merge mode.
+     */
+    fun restore(
+        current: List<WatchEvent>,
+        imported: List<WatchEvent>?,
+        replace: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ): List<WatchEvent> = when {
+        imported == null -> trim(current, now)
+        replace -> trim(imported, now)
+        else -> trim(current + imported, now)
     }
 
     /** Appends an event and applies the usual trim/retention rules. */
@@ -38,6 +90,32 @@ object WatchHistoryRules {
         event: WatchEvent,
         now: Long = System.currentTimeMillis(),
     ): List<WatchEvent> = trim(events + event, now)
+
+    /**
+     * Groups [events] by local day in [zone] for the full history view:
+     * newest day first, newest event first inside each day. The input does
+     * not need to be pre-sorted.
+     */
+    fun groupByDay(
+        events: List<WatchEvent>,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): List<WatchDayGroup> = dedupe(events)
+        .sortedByDescending { it.watchedAt }
+        // Defence in depth (issue #195): parse bounds watchedAt, but an
+        // event already in memory with an absurd timestamp (Long.MAX_VALUE
+        // lands in year 292278994 — no throw, just nonsense) degrades to
+        // "not shown" instead of heading the history list.
+        .mapNotNull { event ->
+            runCatching {
+                Instant.ofEpochMilli(event.watchedAt).atZone(zone).toLocalDate()
+            }.getOrNull()
+                ?.takeIf { date -> date.year in 1..9999 }
+                ?.let { date -> date to event }
+        }
+        .groupBy({ it.first }, { it.second })
+        .entries
+        .sortedByDescending { it.key }
+        .map { (date, dayEvents) -> WatchDayGroup(date, dayEvents) }
 
     /**
      * Undoes one logged watch of [season]/[episode] for [itemId]: the most
@@ -63,5 +141,37 @@ object WatchHistoryRules {
         } else {
             events.filterIndexed { i, _ -> i != index }
         }
+    }
+
+    /**
+     * Undoes [count] logged watches for [itemId] in [season], newest first:
+     * the mirror of a backward progress jump, which un-logs as many counts
+     * as the forward jump logged. Counts are taken across as many of the
+     * item's recent events in that season as needed (a jump logged as one
+     * multi-count event, or many single +1 events); other items and seasons
+     * are untouched, and asking for more than was logged simply removes
+     * everything that matches. Without this, jumping 0→10, back to 0 and
+     * forward again would count the same episodes twice in weekly-goal and
+     * Insights totals.
+     */
+    fun removeForJump(
+        events: List<WatchEvent>,
+        itemId: String,
+        season: Int,
+        count: Int,
+    ): List<WatchEvent> {
+        if (count <= 0) return events
+        var remaining = count
+        val kept = ArrayList<WatchEvent>(events.size)
+        for (event in events) {
+            if (remaining == 0 || event.itemId != itemId || event.season != season) {
+                kept.add(event)
+                continue
+            }
+            val taken = minOf(remaining, event.count)
+            remaining -= taken
+            if (event.count > taken) kept.add(event.copy(count = event.count - taken))
+        }
+        return kept
     }
 }

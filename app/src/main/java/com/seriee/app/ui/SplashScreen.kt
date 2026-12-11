@@ -14,7 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -41,20 +43,41 @@ import kotlinx.coroutines.launch
 @Composable
 fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
 
     val composition by rememberLottieComposition(LottieCompositionSpec.Asset("splash_logo.json"))
-    val lottieState = animateLottieCompositionAsState(composition = composition, iterations = 1)
+    val lottieState = animateLottieCompositionAsState(
+        composition = composition,
+        iterations = 1,
+        // Reduce Motion (#183): Egi's logo rests on its final frame instead
+        // of playing; the artwork itself is untouched.
+        isPlaying = !reduceMotion
+    )
 
     val letters = remember { "Seriee".map { Animatable(0f) } }
+    // The logo gets its full moment. Two guards: Lottie's state reports
+    // isAtEnd before its composition has even loaded (initial iteration ==
+    // iterations and progress == endProgress == 0), and on a fast first
+    // install the library load finishes in a few ms — without both guards
+    // the splash handed over instantly and the logo flashed past unseen.
+    var minTimeElapsed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         launch {
             delay(500)
-            letters.forEachIndexed { i, anim ->
-                launch {
-                    delay(i * 55L)
-                    anim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f))
+            if (reduceMotion) {
+                letters.forEach { it.snapTo(1f) }
+            } else {
+                letters.forEachIndexed { i, anim ->
+                    launch {
+                        delay(i * 55L)
+                        anim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f))
+                    }
                 }
             }
+        }
+        launch {
+            delay(1800)
+            minTimeElapsed = true
         }
         // Safety net: never trap the user (or a test) on the splash if the
         // Lottie composition fails to load or finish.
@@ -63,11 +86,8 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             onFinished()
         }
     }
-    LaunchedEffect(lottieState.isAtEnd) {
-        if (lottieState.isAtEnd) {
-            delay(300)
-            onFinished()
-        }
+    LaunchedEffect(lottieState.isAtEnd, composition, minTimeElapsed, reduceMotion) {
+        if (composition != null && (lottieState.isAtEnd || reduceMotion) && minTimeElapsed) onFinished()
     }
 
     Column(
@@ -79,7 +99,7 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         LottieAnimation(
             composition = composition,
-            progress = { lottieState.progress },
+            progress = { if (reduceMotion) 1f else lottieState.progress },
             modifier = Modifier.size(272.dp)
         )
         Spacer(Modifier.height(10.dp))

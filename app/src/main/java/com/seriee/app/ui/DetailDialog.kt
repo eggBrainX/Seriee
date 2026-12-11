@@ -2,13 +2,16 @@ package com.seriee.app.ui
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -20,10 +23,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,6 +55,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -73,6 +80,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +95,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,13 +116,14 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
+import com.seriee.app.data.seasonKey
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DetailDialog(
     item: MediaItem,
@@ -133,20 +146,49 @@ fun DetailDialog(
     onUpdateStatus: ((WatchStatus) -> Unit)? = null
 ) {
     val p = LocalPalette.current
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var selectedSeasonIdx by remember { mutableIntStateOf(0) }
+    // Saveable (keyed per title) so rotation/process death keep the
+    // selected season, open editor and drafts instead of resetting the
+    // sheet to season 0 with the editor closed (issue #187).
+    var selectedSeasonIdx by rememberSaveable(item.id) { mutableIntStateOf(0) }
 
     var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var noteEditTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var newListOpen by remember { mutableStateOf(false) }
+    // Pair isn't saveable by default; persist it as a two-int list.
+    val episodeTargetSaver = listSaver<Pair<Int, Int>?, Int>(
+        save = { target -> target?.let { listOf(it.first, it.second) } ?: emptyList() },
+        restore = { saved -> if (saved.size == 2) saved[0] to saved[1] else null }
+    )
+    var episodeEditTarget by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
+    // Editor drafts hoisted here (not inside the conditional dialog) so
+    // they survive recreation with the target, while opening the editor
+    // always re-seeds them from the stored values — a cancelled draft
+    // never resurrects on the next open.
+    var episodeNoteDraft by rememberSaveable(item.id) { mutableStateOf("") }
+    var episodeRatingDraft by rememberSaveable(item.id) { mutableIntStateOf(0) }
+    fun openEpisodeEditor(seasonNo: Int, epNo: Int) {
+        val key = episodeKey(seasonNo, epNo)
+        episodeNoteDraft = item.episodeNotes[key] ?: ""
+        episodeRatingDraft = item.episodeRatings[key] ?: 0
+        episodeEditTarget = seasonNo to epNo
+    }
+    fun closeEpisodeEditor() {
+        episodeEditTarget = null
+        episodeNoteDraft = ""
+        episodeRatingDraft = 0
+    }
+    var newListOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var newListName by rememberSaveable(item.id) { mutableStateOf("") }
     // Vetro P1a: share-card draft state (comment + card mode).
-    var shareCommentDraft by remember(item.id) { mutableStateOf(item.shareComment) }
+    var shareCommentDraft by rememberSaveable(item.id) { mutableStateOf(item.shareComment) }
     var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
-    var sharePopupOpen by remember { mutableStateOf(false) }
+    var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by remember(item.id) { mutableStateOf(false) }
@@ -225,7 +267,7 @@ fun DetailDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -238,10 +280,10 @@ fun DetailDialog(
                     } else {
                         Box(
                             Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(p.chip)
-                                .clickable(onClick = onDismiss),
+                                .clickable(role = Role.Button, onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = p.muted, modifier = Modifier.size(18.dp))
@@ -319,7 +361,7 @@ fun DetailDialog(
                                 Text(
                                     stringResource(item.type.labelRes),
                                     fontSize = 11.sp,
-                                    fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else headerAccent
                                 )
@@ -328,8 +370,9 @@ fun DetailDialog(
                                 Box {
                                     Row(
                                         Modifier
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .clickable { statusMenuOpen = true },
+                                            .clickable(role = Role.Button) { statusMenuOpen = true },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         StatusBadge(item.status)
@@ -380,7 +423,7 @@ fun DetailDialog(
                                         stringResource(R.string.filter_ongoing),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = p.info
+                                        color = p.infoForeground
                                     )
                                 }
                             }
@@ -399,7 +442,7 @@ fun DetailDialog(
                                     stringResource(R.string.episode_colon, item.watchedEpisodes, item.totalEpisodes)
                                 },
                                 fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.text,
                                 maxLines = 1
@@ -410,7 +453,7 @@ fun DetailDialog(
                                     Text(
                                         stringResource(R.string.season_format, active.number),
                                         fontSize = 12.sp,
-                                        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted
                                     )
@@ -446,19 +489,21 @@ fun DetailDialog(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .align(Alignment.End)
-                                        .width(180.dp)
+                                        .widthIn(max = 180.dp)
+                                        .fillMaxWidth()
                                         .clip(RoundedCornerShape(50))
                                         .background(
                                             if (item.reminderEnabled) p.reminder
                                             else p.reminder.copy(alpha = 0.15f)
                                         )
-                                        .clickable { reminderPopupOpen = true }
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { reminderPopupOpen = true }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Icon(
                                         Icons.Filled.Alarm,
                                         contentDescription = stringResource(R.string.alarm_reminder_button),
-                                        tint = if (item.reminderEnabled) Color.White else p.reminder,
+                                        tint = if (item.reminderEnabled) contrastOn(p.reminder) else p.reminderForeground,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
@@ -468,15 +513,19 @@ fun DetailDialog(
                                         } else {
                                             stringResource(R.string.alarm_reminder_button)
                                         },
-                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        transitionSpec = {
+                                            fadeIn(motionSpecOrSnap(reduceMotion, tween(300))) togetherWith
+                                                fadeOut(motionSpecOrSnap(reduceMotion, tween(300)))
+                                        },
                                         label = "alarmReminderLabel"
                                     ) { labelText ->
                                         Text(
                                             labelText,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (item.reminderEnabled) Color.White else p.reminder,
-                                            maxLines = 1
+                                            color = if (item.reminderEnabled) contrastOn(p.reminder) else p.reminderForeground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -493,16 +542,18 @@ fun DetailDialog(
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .align(Alignment.End)
-                                    .width(180.dp)
+                                    .widthIn(max = 180.dp)
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(50))
                                     .background(p.primary)
-                                    .clickable { sharePopupOpen = true }
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) { sharePopupOpen = true }
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.Share,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = p.onPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
@@ -510,7 +561,9 @@ fun DetailDialog(
                                     stringResource(R.string.share_card_share),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = p.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -547,7 +600,7 @@ fun DetailDialog(
                                 if (item.notificationsMuted) R.string.detail_notifications_muted
                                 else R.string.detail_notifications_on
                             ),
-                            tint = if (item.notificationsMuted) p.muted else p.reminder,
+                            tint = if (item.notificationsMuted) p.muted else p.reminderForeground,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -569,7 +622,7 @@ fun DetailDialog(
                         Icon(
                             Icons.Filled.HourglassTop,
                             contentDescription = null,
-                            tint = p.reminder,
+                            tint = p.reminderForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -637,10 +690,13 @@ fun DetailDialog(
                             ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.primary,
+                            color = p.primaryForeground,
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .clickable { descriptionExpanded = !descriptionExpanded }
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) {
+                                    descriptionExpanded = !descriptionExpanded
+                                }
+                                .padding(horizontal = 4.dp, vertical = 12.dp)
                         )
                     }
                 }
@@ -649,8 +705,13 @@ fun DetailDialog(
                 // season switcher) above a paged grid of round buttons for
                 // the active season; tapping one jumps progress to that
                 // episode via onSelectEpisode. The switcher drives the same
-                // selectedSeasonIdx state the rest of the sheet uses. No
-                // ratings or notes here by design.
+                // selectedSeasonIdx state the rest of the sheet uses. Under
+                // the header sits the active season's own star rating, and
+                // the grid surfaces stored per-episode data: a star marker
+                // for a rated episode, a dot for one with a note.
+                // Long-pressing a grid button (or the chip under the grid,
+                // for the current episode) opens the per-episode editor
+                // with that episode's star row and note field.
                 if (item.type == MediaType.Series && seasons.isNotEmpty() && onSelectEpisode != null) {
                     val activeSeason = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                     if (activeSeason != null) {
@@ -695,6 +756,35 @@ fun DetailDialog(
                                 }
                             }
                         }
+                        // #115: the active season's own star rating, kept
+                        // with the season switcher above. Stored per season
+                        // (seasonRatings), independent of the title rating.
+                        if (onSeasonRating != null) {
+                            Spacer(Modifier.height(6.dp))
+                            // Stacked (#165): label + stars + word label in
+                            // one Row needs ~415dp and squeezed the fifth
+                            // star under 48dp on a 360dp phone. The season
+                            // label gets its own line and the rating word
+                            // sits under the stars.
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    stringResource(R.string.season_rating_label),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.muted
+                                )
+                                StarRatingBar(
+                                    rating = item.seasonRatings[
+                                        seasonKey(activeSeason.number)
+                                    ] ?: 0,
+                                    onRatingChange = { rating ->
+                                        onSeasonRating(activeSeason.number, rating)
+                                    },
+                                    starSize = 20.dp,
+                                    labelBelow = true
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         // Paged grid: at most 20 episode buttons at a time,
                         // with a < range / total > pager underneath when the
@@ -725,13 +815,50 @@ fun DetailDialog(
                             for (ep in pageFirstEp..pageLastEp) {
                                 val watched = ep <= activeSeason.currentEp
                                 val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
+                                // #115: stored per-episode data surfaced on
+                                // the button itself — a star for a rated
+                                // episode, a dot for one carrying a note.
+                                val epKey = episodeKey(activeSeason.number, ep)
+                                val epRating = item.episodeRatings[epKey] ?: 0
+                                val epHasNote = !item.episodeNotes[epKey].isNullOrBlank()
+                                // #199: the star/dot markers are visual
+                                // only, so the button itself announces
+                                // rating/note state to TalkBack.
+                                val episodeDesc = buildString {
+                                    append(
+                                        stringResource(R.string.detail_episode_desc, ep)
+                                    )
+                                    if (epRating > 0) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_rated_desc,
+                                                epRating
+                                            )
+                                        )
+                                    }
+                                    if (epHasNote) {
+                                        append(", ")
+                                        append(
+                                            stringResource(
+                                                R.string.detail_episode_noted_desc
+                                            )
+                                        )
+                                    }
+                                }
+                                // #199: grow the circle with the system
+                                // font scale so the number + marker row
+                                // cannot clip at large fonts (identical
+                                // 40/32dp at font scale 1.0).
+                                val fontScale = LocalDensity.current.fontScale
+                                    .coerceIn(1f, 1.3f)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size((40f * fontScale).dp)
                                         .then(
                                             if (isCurrent) {
-                                                Modifier.border(2.dp, p.primary, CircleShape)
+                                                Modifier.border(2.dp, p.primaryForeground, CircleShape)
                                             } else {
                                                 Modifier
                                             }
@@ -740,7 +867,10 @@ fun DetailDialog(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(if (isCurrent) 32.dp else 40.dp)
+                                            .size(
+                                                ((if (isCurrent) 32f else 40f) *
+                                                    fontScale).dp
+                                            )
                                             .clip(CircleShape)
                                             .background(if (watched) p.primary else p.chip)
                                             .then(
@@ -750,14 +880,74 @@ fun DetailDialog(
                                                     Modifier
                                                 }
                                             )
-                                            .clickable { onSelectEpisode?.invoke(activeSeason.number, ep) }
+                                            .combinedClickable(
+                                                onLongClickLabel = stringResource(
+                                                    R.string.detail_episode_edit_action
+                                                ),
+                                                onLongClick = if (
+                                                    onEpisodeRating != null || onEpisodeNote != null
+                                                ) {
+                                                    {
+                                                        openEpisodeEditor(
+                                                            activeSeason.number, ep
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onClick = {
+                                                    onSelectEpisode?.invoke(activeSeason.number, ep)
+                                                }
+                                            )
+                                            .semantics {
+                                                contentDescription = episodeDesc
+                                            }
                                     ) {
-                                        Text(
-                                            "$ep",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (watched) Color.White else p.muted
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                "$ep",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (watched) p.onPrimary else p.muted,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            if (epRating > 0 || epHasNote) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    if (epRating > 0) {
+                                                        Icon(
+                                                            Icons.Filled.Star,
+                                                            contentDescription = null,
+                                                            tint = if (watched) {
+                                                                p.onPrimary
+                                                            } else {
+                                                                p.starForeground
+                                                            },
+                                                            modifier = Modifier.size(8.dp)
+                                                        )
+                                                    }
+                                                    if (epHasNote) {
+                                                        Box(
+                                                            Modifier
+                                                                .size(4.dp)
+                                                                .clip(CircleShape)
+                                                                .background(
+                                                                    if (watched) {
+                                                                        p.onPrimary
+                                                                    } else {
+                                                                        p.muted
+                                                                    }
+                                                                )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -787,6 +977,46 @@ fun DetailDialog(
                                     icon = Icons.Filled.ChevronRight,
                                     enabled = safeEpisodePage < episodePageCount - 1,
                                     onClick = { episodePage = safeEpisodePage + 1 }
+                                )
+                            }
+                        }
+                        // F1 + #115: episode editor entry point for the
+                        // season's current episode (tap a grid button first
+                        // to make another episode current, or long-press a
+                        // grid button to edit that one directly). The chip
+                        // label gains a check once that episode has a note,
+                        // and the note text itself is shown under the chip
+                        // so it can be read without opening the editor.
+                        if (onEpisodeNote != null &&
+                            activeSeason.currentEp in 1..totalEp.coerceAtLeast(1)
+                        ) {
+                            val noteEp = activeSeason.currentEp
+                            val noteText = item.episodeNotes[
+                                episodeKey(activeSeason.number, noteEp)
+                            ]
+                            val hasNote = !noteText.isNullOrBlank()
+                            Spacer(Modifier.height(10.dp))
+                            DetailHeaderChip(
+                                text = stringResource(
+                                    if (hasNote) {
+                                        R.string.detail_note_saved
+                                    } else {
+                                        R.string.detail_note_short
+                                    }
+                                ) + " • S${activeSeason.number}E$noteEp",
+                                icon = Icons.Filled.StickyNote2,
+                                onClick = {
+                                    openEpisodeEditor(activeSeason.number, noteEp)
+                                }
+                            )
+                            if (hasNote) {
+                                Text(
+                                    noteText!!,
+                                    fontSize = 12.sp,
+                                    color = p.muted,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
                                 )
                             }
                         }
@@ -840,7 +1070,7 @@ fun DetailDialog(
                         Icon(
                             Icons.Filled.CheckCircle,
                             contentDescription = null,
-                            tint = p.accent,
+                            tint = p.accentForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -870,9 +1100,9 @@ fun DetailDialog(
                         }
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     showWatchedPrompt = false
                                     pendingWatchedEpisode = null
                                 },
@@ -939,18 +1169,18 @@ fun DetailDialog(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Public, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Public, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 item.streamUrl,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.primary,
+                                color = p.primaryForeground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1001,7 +1231,7 @@ fun DetailDialog(
                                         Text(
                                             stringResource(R.string.season_format, s.number),
                                             fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                            color = if (isSel) p.onAccent else p.muted
+                                            color = if (isSel) p.onPrimary else p.muted
                                         )
                                     }
                                 }
@@ -1019,15 +1249,19 @@ fun DetailDialog(
                             }
                             val totalEpSafe = season.totalEp.coerceAtLeast(1)
                             val epListState = rememberLazyListState()
-                            // Start at current episode instead of E1.
-                            LaunchedEffect(season.number, season.currentEp, totalEpSafe) {
+                            // Start at the current episode instead of E1 —
+                            // but only when the sheet opens or the season
+                            // changes. Keying this effect on currentEp made
+                            // the row re-scroll after every episode change
+                            // made from inside this very picker.
+                            LaunchedEffect(item.id, season.number) {
                                 val targetIdx = (season.currentEp - 1).coerceIn(0, (totalEpSafe - 1).coerceAtLeast(0))
                                 epListState.scrollToItem(targetIdx)
                             }
                             Text(
                                 stringResource(R.string.select_episode_title),
                                 fontSize = 11.sp,
-                                fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
                                 color = p.muted
                             )
@@ -1100,7 +1334,7 @@ fun DetailDialog(
                                             Text(
                                                 "E$ep",
                                                 fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                                color = if (isCurrent) p.onAccent else if (file != null) p.text else p.muted
+                                                color = if (isCurrent) p.onPrimary else if (file != null) p.text else p.muted
                                             )
                                         }
                                     }
@@ -1113,7 +1347,7 @@ fun DetailDialog(
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                color = if (p.isNeoBrutalist) p.text else p.primary,
+                                color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1125,7 +1359,7 @@ fun DetailDialog(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                            color = if (p.isNeoBrutalist) p.text else p.primary,
+                            color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1185,7 +1419,9 @@ fun DetailDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 3.dp,
                             cornerRadius = 8.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.Delete, null, tint = NeoBrutalistColors.Black, modifier = Modifier.size(16.dp))
@@ -1208,7 +1444,9 @@ fun DetailDialog(
                             borderWidth = 2.5.dp,
                             shadowOffset = 4.dp,
                             cornerRadius = 8.dp,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 stringResource(R.string.edit_details),
@@ -1221,14 +1459,15 @@ fun DetailDialog(
                     } else {
                         Row(
                             Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { confirmDelete = true }
-                                .padding(8.dp),
+                                .clickable(role = Role.Button) { confirmDelete = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Delete, null, tint = p.danger, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Delete, null, tint = p.dangerForeground, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.delete), fontSize = 12.sp, color = p.danger)
+                            Text(stringResource(R.string.delete), fontSize = 12.sp, color = p.dangerForeground)
                         }
                         Box(
                             Modifier
@@ -1240,10 +1479,11 @@ fun DetailDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = onEdit)
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button, onClick = onEdit)
                                 .padding(horizontal = 20.dp, vertical = 11.dp)
                         ) {
-                            Text(stringResource(R.string.edit_details), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onAccent)
+                            Text(stringResource(R.string.edit_details), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onPrimary)
                         }
                     }
                 }
@@ -1251,29 +1491,81 @@ fun DetailDialog(
         }
     }
 
-    // F1: episode note editor.
-    noteEditTarget?.let { (seasonNo, epNo) ->
+    // F1 + #115: per-episode editor — the episode's star rating and note
+    // in one dialog. Opened from the chip under the grid (current episode)
+    // or by long-pressing any episode grid button. Both fields are drafts
+    // until Save, so Cancel leaves the stored values untouched; tapping
+    // the selected star again clears the rating (StarRatingBar semantics,
+    // and the ViewModel treats 0 / blank as "remove").
+    episodeEditTarget?.let { (seasonNo, epNo) ->
         val key = episodeKey(seasonNo, epNo)
-        var noteText by remember(noteEditTarget) { mutableStateOf(item.episodeNotes[key] ?: "") }
         AlertDialog(
-            onDismissRequest = { noteEditTarget = null },
-            title = { Text(stringResource(R.string.detail_note_dialog_title, seasonNo, epNo)) },
+            onDismissRequest = { closeEpisodeEditor() },
+            // Themed like the sibling dialogs (share/reminder/list):
+            // palette surface + text colours instead of stock Material,
+            // so Neo/Cyber/glass don't fall back to a default dialog.
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = {
+                Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
+            },
             text = {
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text(stringResource(R.string.detail_note_label)) },
-                    minLines = 2
-                )
+                Column {
+                    if (onEpisodeRating != null) {
+                        Text(
+                            stringResource(R.string.detail_episode_your_rating),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted
+                        )
+                        StarRatingBar(
+                            rating = episodeRatingDraft,
+                            onRatingChange = { episodeRatingDraft = it },
+                            starSize = 28.dp,
+                            labelBelow = true
+                        )
+                    }
+                    if (onEpisodeNote != null) {
+                        if (onEpisodeRating != null) {
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        OutlinedTextField(
+                            value = episodeNoteDraft,
+                            onValueChange = { episodeNoteDraft = it },
+                            label = { Text(stringResource(R.string.detail_note_label)) },
+                            minLines = 2,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = p.primary,
+                                unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                                focusedTextColor = p.text,
+                                unfocusedTextColor = p.text
+                            )
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    onEpisodeNote?.invoke(seasonNo, epNo, noteText)
-                    noteEditTarget = null
-                }) { Text(stringResource(R.string.save)) }
+                    if (onEpisodeRating != null &&
+                        episodeRatingDraft != (item.episodeRatings[key] ?: 0)
+                    ) {
+                        onEpisodeRating(seasonNo, epNo, episodeRatingDraft)
+                    }
+                    // #199: like the rating, only save the note when it
+                    // actually changed — an unchanged Save must not trigger
+                    // a full library commit. The ViewModel trims on save,
+                    // so compare trimmed text.
+                    if (episodeNoteDraft.trim() != (item.episodeNotes[key] ?: "").trim()) {
+                        onEpisodeNote?.invoke(seasonNo, epNo, episodeNoteDraft)
+                    }
+                    closeEpisodeEditor()
+                }) { Text(stringResource(R.string.save), color = p.primary) }
             },
             dismissButton = {
-                TextButton(onClick = { noteEditTarget = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { closeEpisodeEditor() }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
             }
         )
     }
@@ -1336,7 +1628,7 @@ fun DetailDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.primary,
+                            focusedBorderColor = p.primaryForeground,
                             unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
                             focusedTextColor = p.text,
                             unfocusedTextColor = p.text
@@ -1400,7 +1692,7 @@ fun DetailDialog(
                     enabled = !sharePreparing,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = p.primary,
-                        contentColor = p.onAccent
+                        contentColor = p.onPrimary
                     )
                 ) {
                     Text(stringResource(R.string.share_card_share), fontSize = 12.sp)
@@ -1441,7 +1733,7 @@ fun DetailDialog(
                             contentDescription = null,
                             tint = when {
                                 p.isNeoBrutalist -> p.text
-                                item.reminderEnabled -> p.reminder
+                                item.reminderEnabled -> p.reminderForeground
                                 else -> p.muted
                             },
                             modifier = Modifier.size(18.dp)
@@ -1453,7 +1745,7 @@ fun DetailDialog(
                             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
                             color = when {
                                 p.isNeoBrutalist -> p.text
-                                item.reminderEnabled -> p.reminder
+                                item.reminderEnabled -> p.reminderForeground
                                 else -> p.muted
                             }
                         )
@@ -1471,7 +1763,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.CalendarMonth,
                                 contentDescription = stringResource(R.string.calendar),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1561,7 +1853,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.CalendarMonth,
                                 contentDescription = stringResource(R.string.calendar),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1581,7 +1873,7 @@ fun DetailDialog(
                             Icon(
                                 Icons.Filled.EditCalendar,
                                 contentDescription = stringResource(R.string.change_date),
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1628,7 +1920,7 @@ fun DetailDialog(
                                         if (item.reminderEnabled) stringResource(R.string.turn_off_alarm) else stringResource(R.string.turn_on_alarm),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (item.reminderEnabled) p.muted else p.reminder
+                                        color = if (item.reminderEnabled) p.muted else p.reminderForeground
                                     )
                                 }
                             }
@@ -1676,7 +1968,7 @@ fun DetailDialog(
                                         stringResource(R.string.test_alarm_now),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = p.primary
+                                        color = p.primaryForeground
                                     )
                                 }
                             }
@@ -1699,7 +1991,7 @@ fun DetailDialog(
                                 Icon(
                                     Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    tint = p.warning,
+                                    tint = p.warningForeground,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -1755,7 +2047,7 @@ fun DetailDialog(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(p.chip)
                         .clickable { posterPreviewOpen = false },
@@ -1805,7 +2097,7 @@ fun DetailDialog(
                                 Icon(
                                     Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = p.primary,
+                                    tint = p.primaryForeground,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1818,6 +2110,7 @@ fun DetailDialog(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 listPopupOpen = false
+                                newListName = ""
                                 newListOpen = true
                             }
                             .padding(horizontal = 8.dp, vertical = 10.dp)
@@ -1826,7 +2119,7 @@ fun DetailDialog(
                             stringResource(R.string.detail_new_list_short),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.primary
+                            color = p.primaryForeground
                         )
                     }
                 }
@@ -1842,26 +2135,41 @@ fun DetailDialog(
 
     // F6: create a new custom list and add this title to it.
     if (newListOpen) {
-        var listName by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { newListOpen = false },
+            onDismissRequest = {
+                newListOpen = false
+                newListName = ""
+            },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_new_list_title)) },
             text = {
                 OutlinedTextField(
-                    value = listName,
-                    onValueChange = { listName = it },
+                    value = newListName,
+                    onValueChange = { newListName = it },
                     label = { Text(stringResource(R.string.detail_list_name_label)) },
-                    singleLine = true
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.primary,
+                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                        focusedTextColor = p.text,
+                        unfocusedTextColor = p.text
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (listName.isNotBlank()) onToggleList?.invoke(listName.trim())
+                    if (newListName.isNotBlank()) onToggleList?.invoke(newListName.trim())
                     newListOpen = false
-                }) { Text(stringResource(R.string.detail_create)) }
+                    newListName = ""
+                }) { Text(stringResource(R.string.detail_create), color = p.primary) }
             },
             dismissButton = {
-                TextButton(onClick = { newListOpen = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = {
+                    newListOpen = false
+                    newListName = ""
+                }) { Text(stringResource(R.string.cancel), color = p.muted) }
             }
         )
     }
@@ -1892,7 +2200,7 @@ fun DetailDialog(
                     TextButton(onClick = {
                         confirmDelete = false
                         onDelete()
-                    }) { Text(stringResource(R.string.delete), color = p.danger) }
+                    }) { Text(stringResource(R.string.delete), color = p.dangerForeground) }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel), color = p.muted) }
@@ -1908,7 +2216,7 @@ private fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
         fontSize = 11.sp,
-        fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
         fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
         color = if (p.isNeoBrutalist) p.text else p.muted,
         letterSpacing = 1.sp,
@@ -1969,15 +2277,27 @@ private fun DetailHeaderChip(
     onClick: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    // Clickable chips get a 48dp hit height around the 36dp face (#186);
+    // display-only chips keep their compact height.
+    Box(
         modifier = modifier
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
             .background(p.chip)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp)
-    ) {
+      ) {
         if (icon != null) {
             Icon(
                 icon,
@@ -1994,6 +2314,7 @@ private fun DetailHeaderChip(
             color = p.text,
             maxLines = 1
         )
+      }
     }
 }
 
@@ -2045,47 +2366,61 @@ private fun PosterRatingStars(
     val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.star else p.muted
 
     Column(Modifier.width(112.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(Modifier.fillMaxWidth()) {
             for (i in 1..5) {
                 val isFilled = i <= rating
+                val starDescription = stringResource(R.string.rating_content_desc, i, 5)
+                // The tap target takes an equal share of the poster's width
+                // and the full 48.dp height; the 20x28.dp visual star stays
+                // flush with the poster's edges (first star left, last star
+                // right), exactly as before.
                 Box(
                     modifier = Modifier
-                        .size(width = 20.dp, height = 28.dp)
-                        .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
-                        .then(
-                            if (p.isNeoBrutalist && isFilled) {
-                                Modifier
-                                    .background(NeoBrutalistColors.Yellow)
-                                    .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                            } else Modifier
-                        )
+                        .weight(1f)
+                        .height(48.dp)
                         .clickable(enabled = onRatingChange != null) {
                             if (onRatingChange != null) {
                                 onRatingChange(if (rating == i) 0 else i)
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                        }
+                        .semantics { contentDescription = starDescription },
+                    contentAlignment = when (i) {
+                        1 -> Alignment.CenterStart
+                        5 -> Alignment.CenterEnd
+                        else -> Alignment.Center
+                    }
                 ) {
-                    Icon(
-                        imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = stringResource(R.string.rating_content_desc, i, 5),
-                        tint = if (isFilled) {
-                            if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
-                        } else {
-                            p.muted.copy(alpha = 0.45f)
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 20.dp, height = 28.dp)
+                            .clip(if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape)
+                            .then(
+                                if (p.isNeoBrutalist && isFilled) {
+                                    Modifier
+                                        .background(NeoBrutalistColors.Yellow)
+                                        .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = null,
+                            tint = if (isFilled) {
+                                if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.star
+                            } else {
+                                p.muted.copy(alpha = 0.45f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = labelText,
-            fontFamily = if (p.isNeoBrutalist) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
             fontSize = 12.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = labelColor,
