@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Smoother theme switching**: changing style or light/dark mode now
+  cross-fades the whole screen over ~340 ms — colours morph on one shared
+  clock while a snapshot of the outgoing theme fades above the new one,
+  so shapes, typography and the backdrop no longer hard-cut underneath.
+  Accent picks and Theme Studio colour tweaks keep their colour-only
+  fade, and Reduce Motion still switches instantly.
+
 ### Fixed
 
 - **Touch targets**: small controls across the app now have at least a
