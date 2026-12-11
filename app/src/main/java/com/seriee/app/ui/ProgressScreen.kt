@@ -501,7 +501,7 @@ fun ProgressScreen(
                                 Icon(
                                     imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
                                     contentDescription = null,
-                                    tint = if (progressLocked) p.onAccent else p.muted,
+                                    tint = if (progressLocked) p.onPrimary else p.muted,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -712,7 +712,7 @@ fun ProgressScreen(
                         contentDescription = stringResource(
                             if (progressLocked) R.string.unlock_progress else R.string.lock_progress
                         ),
-                        tint = if (progressLocked) p.primary else p.text,
+                        tint = if (progressLocked) p.primaryForeground else p.text,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -844,7 +844,7 @@ private fun ProgressCard(
                             else stringResource(R.string.movie),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = statusColor(item.status)
+                            color = statusForegroundColor(item.status)
                         )
                     }
                     Text(
@@ -890,7 +890,7 @@ private fun ProgressCard(
                             Icon(
                                 Icons.Filled.HourglassTop,
                                 contentDescription = null,
-                                tint = if (p.isNeoBrutalist) p.text else p.reminder,
+                                tint = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -899,7 +899,7 @@ private fun ProgressCard(
                                 fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) p.text else p.reminder
+                                color = if (p.isNeoBrutalist) p.text else p.reminderForeground
                             )
                         }
                         Box(
@@ -917,7 +917,7 @@ private fun ProgressCard(
                                 fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder
+                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminderForeground
                             )
                         }
                     }
@@ -1061,7 +1061,7 @@ private fun ProgressCard(
                         Icon(
                             imageVector = if (item.reminderEnabled) Icons.Filled.NotificationsActive else Icons.Filled.Alarm,
                             contentDescription = stringResource(R.string.reminder),
-                            tint = if (item.reminderEnabled) p.warning else p.muted,
+                            tint = if (item.reminderEnabled) p.warningForeground else p.muted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1097,7 +1097,7 @@ private fun ProgressCard(
                             .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
                         contentAlignment = Alignment.Center
                       ) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primary else p.muted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primaryForeground else p.muted, modifier = Modifier.size(18.dp))
                       }
                     }
                 } else {
@@ -1108,7 +1108,7 @@ private fun ProgressCard(
                             .background(p.success.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.success, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.completed), tint = p.successForeground, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1235,7 +1235,7 @@ private fun StepperMinusButton(
             Icon(
                 Icons.Filled.Remove,
                 contentDescription = stringResource(R.string.remove_one_episode),
-                tint = if (enabled) p.primary else p.muted,
+                tint = if (enabled) p.primaryForeground else p.muted,
                 modifier = Modifier.size(18.dp)
             )
           }
@@ -1406,7 +1406,7 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
         val face = if (p.isLiquidGlass) {
             Modifier.liquidGlass(
                 shape = shape,
-                tint = p.primary,
+                tint = p.primaryForeground,
                 blurRadius = 10.dp,
                 refractionHeight = 8.dp,
                 refractionAmount = 12.dp,
@@ -1425,7 +1425,7 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
                 label,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = p.onAccent
+                color = p.onPrimary
             )
         }
     }
@@ -1450,7 +1450,7 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
             Icon(
                 Icons.Filled.Whatshot,
                 contentDescription = stringResource(R.string.streak_label),
-                tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminder,
+                tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminderForeground,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1520,7 +1520,7 @@ private fun StreakDays(watchDays: Set<String>, now: Long) {
                         width = if (p.isNeoBrutalist) (if (date == today) 2.5.dp else 2.dp) else 1.dp,
                         color = when {
                             p.isNeoBrutalist -> p.border
-                            date == today -> p.reminder
+                            date == today -> p.reminderForeground
                             else -> Color.Transparent
                         },
                         shape = dayShape

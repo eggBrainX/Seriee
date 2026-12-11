@@ -378,14 +378,14 @@ fun ThemeStudioDialog(
                                 Icon(
                                     Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    tint = p.warning,
+                                    tint = p.warningForeground,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     stringResource(R.string.theme_accent_low_contrast),
                                     fontSize = 10.sp,
-                                    color = p.warning
+                                    color = p.warningForeground
                                 )
                             }
                         }
@@ -559,9 +559,9 @@ private fun ActionChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
-            SerieeCircularProgress(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accent)
+            SerieeCircularProgress(Modifier.size(14.dp), strokeWidth = 2.dp, color = p.accentForeground)
         } else {
-            Icon(icon, null, tint = if (enabled) p.accent else p.muted, modifier = Modifier.size(15.dp))
+            Icon(icon, null, tint = if (enabled) p.accentForeground else p.muted, modifier = Modifier.size(15.dp))
         }
         Spacer(Modifier.width(6.dp))
         Text(
@@ -650,8 +650,8 @@ private fun StudioSlider(
             onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = p.accent,
-                activeTrackColor = p.accent,
+                thumbColor = p.accentForeground,
+                activeTrackColor = p.accentForeground,
                 inactiveTrackColor = p.chip
             )
         )

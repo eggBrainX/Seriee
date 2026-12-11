@@ -334,6 +334,13 @@ fun statusColor(status: WatchStatus): Color {
     }
 }
 
+/** AA text/icon variant of [statusColor] for labels on palette surfaces. */
+@Composable
+fun statusForegroundColor(status: WatchStatus): Color {
+    val p = LocalPalette.current
+    return accessibleForeground(statusColor(status), p.foregroundBackgrounds())
+}
+
 /** Specular highlight used on glass borders so they catch the light. */
 private fun SeriePalette.specularColors(): List<Color> {
     val strong = if (isLight) 0.92f else 0.42f
@@ -380,7 +387,7 @@ fun Modifier.liquidGlass(
         return@composed this.neoBrutalist(
             backgroundColor = bgColor,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = if (withBorder) 2.5.dp else 0.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp
@@ -496,7 +503,7 @@ fun Modifier.glassChrome(
         return@composed this.neoBrutalist(
             backgroundColor = p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp
@@ -557,7 +564,7 @@ fun LiquidSheetHost(
                         )
                     )
                     drawLine(
-                        color = p.accent,
+                        color = p.accentForeground,
                         start = Offset.Zero,
                         end = Offset(size.width, 0f),
                         strokeWidth = 2.dp.toPx()
@@ -792,7 +799,7 @@ fun SerieeSurface(
             p.isNeoBrutalist && level > 0 -> modifier.neoBrutalist(
                 backgroundColor = bg,
                 borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
+                shadowColor = p.border,
                 borderWidth = 2.5.dp,
                 shadowOffset = 4.dp,
                 cornerRadius = 8.dp
@@ -840,7 +847,7 @@ fun SectionHeader(
                         "//",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = p.accent
+                        color = p.accentForeground
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -919,7 +926,7 @@ fun IconPillButton(
             modifier = Modifier.size(44.dp),
             backgroundColor = NeoBrutalistColors.OffWhite,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.dp,
             shadowOffset = 3.dp,
             cornerRadius = 8.dp,
@@ -1078,7 +1085,7 @@ fun RadioCard(
             role = Role.RadioButton,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 3.dp,
             cornerRadius = 8.dp,
@@ -1130,7 +1137,7 @@ fun RadioCard(
             .background(tintColor)
             .border(
                 width = if (selected) 1.dp else if (p.isGlass) 0.75.dp else 1.dp,
-                color = if (selected) p.primary.copy(alpha = 0.65f) else p.border,
+                color = if (selected) p.primaryForeground else p.border,
                 shape = cardShape
             )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -1140,7 +1147,7 @@ fun RadioCard(
         Icon(
             imageVector = if (selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (selected) p.primary else p.muted,
+            tint = if (selected) p.primaryForeground else p.muted,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(10.dp))
@@ -1172,7 +1179,7 @@ fun SegmentedTabs(
             .neoBrutalist(
                 backgroundColor = p.chip,
                 borderColor = p.border,
-                shadowColor = NeoBrutalistColors.Black,
+                shadowColor = p.border,
                 borderWidth = 2.5.dp,
                 shadowOffset = 3.dp,
                 cornerRadius = 8.dp
@@ -1258,7 +1265,7 @@ fun SegmentedTabs(
                     val faceTop = (size.height - faceHeight) / 2f
                     val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
+                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
                         topLeft = Offset(left, faceTop),
                         size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
@@ -1278,7 +1285,7 @@ fun SegmentedTabs(
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 val textColor by animateColorAsState(
-                    targetValue = if (active) p.onAccent else p.muted,
+                    targetValue = if (active) p.onPrimaryAccent else p.muted,
                     animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                     label = "segText_$index"
                 )
@@ -1340,7 +1347,7 @@ fun SegmentedIconTabs(
                 .neoBrutalist(
                     backgroundColor = p.chip,
                     borderColor = p.border,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.5.dp,
                     shadowOffset = 3.dp,
                     cornerRadius = 8.dp
@@ -1420,7 +1427,7 @@ fun SegmentedIconTabs(
                     val faceTop = (size.height - faceHeight) / 2f
                     val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
+                        brush = Brush.horizontalGradient(listOf(p.primaryGradientFill, p.accentGradientFill)),
                         topLeft = Offset(left, faceTop),
                         size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
@@ -1440,7 +1447,7 @@ fun SegmentedIconTabs(
             icons.forEachIndexed { index, icon ->
                 val active = index == selected
                 val iconTint by animateColorAsState(
-                    targetValue = if (active) p.onAccent else p.muted,
+                    targetValue = if (active) p.onPrimaryAccent else p.muted,
                     animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
                     label = "segIcon_$index"
                 )
@@ -1488,7 +1495,7 @@ fun PrimaryButton(
             role = Role.Button,
             backgroundColor = if (enabled) NeoBrutalistColors.Yellow else p.chip,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1543,8 +1550,8 @@ fun PrimaryButton(
                     Modifier.background(
                         Brush.horizontalGradient(
                             listOf(
-                                p.primary.copy(alpha = if (p.isGlass) 0.68f else 1f),
-                                p.accent.copy(alpha = if (p.isGlass) 0.68f else 1f)
+                                p.primaryGradientFill.copy(alpha = if (p.isGlass) 0.68f else 1f),
+                                p.accentGradientFill.copy(alpha = if (p.isGlass) 0.68f else 1f)
                             )
                         )
                     )
@@ -1565,7 +1572,7 @@ fun PrimaryButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
-            color = if (enabled) p.onAccent else p.muted,
+            color = if (enabled) (if (gradient) p.onPrimaryAccent else p.onPrimary) else p.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1588,7 +1595,7 @@ fun SecondaryButton(
             role = Role.Button,
             backgroundColor = p.surface,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1681,7 +1688,7 @@ fun EmptyState(
                         .neoBrutalist(
                             backgroundColor = NeoBrutalistColors.SkyBlue,
                             borderColor = p.border,
-                            shadowColor = NeoBrutalistColors.Black,
+                            shadowColor = p.border,
                             borderWidth = 2.5.dp,
                             shadowOffset = 4.dp,
                             cornerRadius = 8.dp
@@ -1701,7 +1708,7 @@ fun EmptyState(
                     role = Role.Button,
                     backgroundColor = NeoBrutalistColors.Yellow,
                     borderColor = p.border,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.5.dp,
                     shadowOffset = 4.dp,
                     cornerRadius = 8.dp,
@@ -1739,7 +1746,7 @@ fun EmptyState(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
+                Icon(icon, contentDescription = null, tint = p.accentForeground, modifier = Modifier.size(28.dp))
             }
         }
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = p.text, textAlign = TextAlign.Center)
@@ -1761,7 +1768,7 @@ fun EmptyState(
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(ctaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                Text(ctaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
             }
         }
     }
@@ -1825,7 +1832,7 @@ fun GradientProgressBar(
             fillColor = colors?.firstOrNull() ?: p.success,
             trackColor = track ?: p.chip,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             height = height ?: 13.dp
         )
         return
@@ -1908,14 +1915,14 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (status == WatchStatus.Completed) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = contrastOn(color), modifier = Modifier.size(10.dp))
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
                     stringResource(status.labelRes).uppercase(),
                     style = MetroLabelStyle,
                     fontSize = 10.sp,
-                    color = Color.White
+                    color = contrastOn(color)
                 )
             }
         }
@@ -1933,7 +1940,7 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (status == WatchStatus.Completed) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = color, modifier = Modifier.size(10.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.foregroundOnTint(color, 0.14f), modifier = Modifier.size(10.dp))
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
@@ -1941,7 +1948,7 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = color,
+                    color = p.foregroundOnTint(color, 0.14f),
                     maxLines = 1
                 )
             }
@@ -1960,14 +1967,14 @@ fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (status == WatchStatus.Completed) {
-                Icon(Icons.Filled.Check, contentDescription = null, tint = color, modifier = Modifier.size(10.dp))
+                Icon(Icons.Filled.Check, contentDescription = null, tint = p.foregroundOnTint(color, if (p.isGlass) 0.22f else 0.16f), modifier = Modifier.size(10.dp))
                 Spacer(Modifier.width(3.dp))
             }
             Text(
                 stringResource(status.labelRes),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = color
+                color = p.foregroundOnTint(color, if (p.isGlass) 0.22f else 0.16f)
             )
         }
     }

@@ -138,18 +138,27 @@ data class NeoBrutalistColorScheme(
     val textMuted: Color,
     val isLight: Boolean
 ) {
-    fun toMaterialColorScheme(): ColorScheme = if (isLight) {
-        lightColorScheme(
-            primary = accentYellow,
-            onPrimary = NeoBrutalistColors.Black,
+    /**
+     * Material scheme: the pop colours stay bright as container fills with
+     * black text, while the dual-use primary/secondary/tertiary/error tokens
+     * take ink-darkened (light) or lightened (dark) AA foreground variants —
+     * raw Yellow/Mint/Pink as text on Cream managed only 1.30-1.98:1.
+     */
+    fun toMaterialColorScheme(): ColorScheme {
+        val backgrounds = listOf(background, surface, backgroundAlt)
+        val inverseSurface = if (isLight) NeoBrutalistColors.Black else NeoBrutalistColors.Cream
+        val scheme = if (isLight) lightColorScheme() else darkColorScheme()
+        return scheme.copy(
+            primary = accessibleForeground(accentYellow, backgrounds),
+            onPrimary = contrastOn(accessibleForeground(accentYellow, backgrounds)),
             primaryContainer = accentYellow,
             onPrimaryContainer = NeoBrutalistColors.Black,
-            secondary = accentBlue,
-            onSecondary = NeoBrutalistColors.Black,
+            secondary = accessibleForeground(accentBlue, backgrounds),
+            onSecondary = contrastOn(accessibleForeground(accentBlue, backgrounds)),
             secondaryContainer = accentBlue,
             onSecondaryContainer = NeoBrutalistColors.Black,
-            tertiary = accentPink,
-            onTertiary = NeoBrutalistColors.Black,
+            tertiary = accessibleForeground(accentPink, backgrounds),
+            onTertiary = contrastOn(accessibleForeground(accentPink, backgrounds)),
             tertiaryContainer = accentPink,
             onTertiaryContainer = NeoBrutalistColors.Black,
             background = background,
@@ -159,57 +168,18 @@ data class NeoBrutalistColorScheme(
             surfaceVariant = backgroundAlt,
             onSurfaceVariant = textMuted,
             surfaceTint = Color.Transparent,
-            error = danger,
-            onError = NeoBrutalistColors.Black,
+            error = accessibleForeground(danger, backgrounds),
+            onError = contrastOn(accessibleForeground(danger, backgrounds)),
             errorContainer = danger,
             onErrorContainer = NeoBrutalistColors.Black,
             outline = border,
             outlineVariant = border,
-            inverseSurface = NeoBrutalistColors.Black,
+            inverseSurface = inverseSurface,
             inverseOnSurface = background,
-            inversePrimary = accentYellow,
-            scrim = NeoBrutalistColors.Black.copy(alpha = 0.65f),
-            surfaceBright = surface,
-            surfaceDim = backgroundAlt,
-            surfaceContainerLowest = background,
-            surfaceContainerLow = surface,
-            surfaceContainer = surface,
-            surfaceContainerHigh = backgroundAlt,
-            surfaceContainerHighest = backgroundAlt
-        )
-    } else {
-        darkColorScheme(
-            primary = accentYellow,
-            onPrimary = NeoBrutalistColors.Black,
-            primaryContainer = accentYellow,
-            onPrimaryContainer = NeoBrutalistColors.Black,
-            secondary = accentBlue,
-            onSecondary = NeoBrutalistColors.Black,
-            secondaryContainer = accentBlue,
-            onSecondaryContainer = NeoBrutalistColors.Black,
-            tertiary = accentPink,
-            onTertiary = NeoBrutalistColors.Black,
-            tertiaryContainer = accentPink,
-            onTertiaryContainer = NeoBrutalistColors.Black,
-            background = background,
-            onBackground = textPrimary,
-            surface = surface,
-            onSurface = textPrimary,
-            surfaceVariant = backgroundAlt,
-            onSurfaceVariant = textMuted,
-            surfaceTint = Color.Transparent,
-            error = danger,
-            onError = NeoBrutalistColors.Black,
-            errorContainer = danger,
-            onErrorContainer = NeoBrutalistColors.Black,
-            outline = border,
-            outlineVariant = border,
-            inverseSurface = textPrimary,
-            inverseOnSurface = background,
-            inversePrimary = NeoBrutalistColors.Black,
-            scrim = NeoBrutalistColors.Black.copy(alpha = 0.75f),
-            surfaceBright = backgroundAlt,
-            surfaceDim = background,
+            inversePrimary = accessibleForeground(accentYellow, listOf(inverseSurface)),
+            scrim = NeoBrutalistColors.Black.copy(alpha = if (isLight) 0.65f else 0.75f),
+            surfaceBright = if (isLight) surface else backgroundAlt,
+            surfaceDim = if (isLight) backgroundAlt else background,
             surfaceContainerLowest = background,
             surfaceContainerLow = surface,
             surfaceContainer = surface,
@@ -217,6 +187,53 @@ data class NeoBrutalistColorScheme(
             surfaceContainerHighest = backgroundAlt
         )
     }
+}
+
+/**
+ * Material scheme from the resolved palette, so Custom high-contrast keeps
+ * the user's accent (the static schemes above only know the Neo tones).
+ * Same split: bright pop fills in containers, AA foreground variants in the
+ * dual-use tokens, cream outline on dark surfaces.
+ */
+internal fun neoColorScheme(p: SeriePalette): ColorScheme {
+    val inverseSurface = if (p.isLight) NeoBrutalistColors.Black else NeoBrutalistColors.Cream
+    val scheme = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return scheme.copy(
+        primary = p.primaryForeground,
+        onPrimary = contrastOn(p.primaryForeground),
+        primaryContainer = p.primary,
+        onPrimaryContainer = p.onPrimary,
+        secondary = p.accentForeground,
+        onSecondary = contrastOn(p.accentForeground),
+        secondaryContainer = p.accent,
+        onSecondaryContainer = p.onAccent,
+        tertiary = p.infoForeground,
+        onTertiary = contrastOn(p.infoForeground),
+        tertiaryContainer = p.info,
+        onTertiaryContainer = contrastOn(p.info),
+        background = p.bg,
+        onBackground = p.text,
+        surface = p.surface,
+        onSurface = p.text,
+        surfaceVariant = p.chip,
+        onSurfaceVariant = p.muted,
+        surfaceTint = Color.Transparent,
+        error = p.dangerForeground,
+        onError = contrastOn(p.dangerForeground),
+        errorContainer = p.danger,
+        onErrorContainer = contrastOn(p.danger),
+        outline = p.border,
+        outlineVariant = p.border,
+        scrim = NeoBrutalistColors.Black.copy(alpha = if (p.isLight) 0.65f else 0.75f),
+        inverseSurface = inverseSurface,
+        inverseOnSurface = if (p.isLight) NeoBrutalistColors.Cream else NeoBrutalistColors.Black,
+        inversePrimary = accessibleForeground(p.primary, listOf(inverseSurface)),
+        surfaceContainerLowest = p.bg,
+        surfaceContainerLow = p.surface,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.elevated,
+        surfaceContainerHighest = p.chip
+    )
 }
 
 val NeoBrutalistLightColorScheme: NeoBrutalistColorScheme get() = NeoBrutalistColorScheme(
@@ -244,8 +261,10 @@ val NeoBrutalistDarkColorScheme: NeoBrutalistColorScheme get() = NeoBrutalistCol
     accentPink = NeoBrutalistColors.Pink,
     accentMint = NeoBrutalistColors.Mint,
     danger = NeoBrutalistColors.CoralRed,
-    border = NeoBrutalistColors.Black,
-    shadow = NeoBrutalistColors.Black,
+    // Cream, not black: the hard outline/shadow must read on dark surfaces
+    // (black on DarkBackground was 1.16:1 — the signature edge vanished).
+    border = NeoBrutalistColors.Cream,
+    shadow = NeoBrutalistColors.Cream,
     textPrimary = NeoBrutalistColors.Cream,
     textMuted = NeoBrutalistColors.DarkMuted,
     isLight = false

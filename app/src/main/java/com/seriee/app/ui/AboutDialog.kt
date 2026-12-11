@@ -83,7 +83,7 @@ fun AboutDialog(
                                 "S",
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -303,7 +303,7 @@ private fun LinkRow(label: String, url: String) {
                 label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = p.primary,
+                color = p.primaryForeground,
                 modifier = Modifier.weight(1f)
             )
             Icon(

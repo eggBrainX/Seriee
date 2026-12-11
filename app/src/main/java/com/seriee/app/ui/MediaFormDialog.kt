@@ -719,8 +719,8 @@ fun MediaFormDialog(
                                     .clickable(enabled = !fetchLoading) { doFetch() }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                if (fetchLoading) SerieeCircularProgress(color = p.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onAccent, modifier = Modifier.size(16.dp))
+                                if (fetchLoading) SerieeCircularProgress(color = p.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onPrimary, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -733,7 +733,7 @@ fun MediaFormDialog(
                         )
                     }
                     fetchError?.let {
-                        Text(it, color = p.danger, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
+                        Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
                     }
                     if (hasSearched && !fetchLoading && fetchError == null && fetchResults.isEmpty()) {
                         Text(stringResource(R.string.fetch_no_results), fontSize = 12.sp, color = p.muted)
@@ -813,7 +813,7 @@ fun MediaFormDialog(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(p.primary.copy(alpha = 0.2f))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primary) }
+                                ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground) }
                             }
                         }
                     }
@@ -886,8 +886,8 @@ fun MediaFormDialog(
                                 unfocusedTextColor = p.text,
                                 focusedContainerColor = p.bg,
                                 unfocusedContainerColor = p.bg,
-                                cursorColor = p.primary,
-                                focusedBorderColor = p.primary,
+                                cursorColor = p.primaryForeground,
+                                focusedBorderColor = p.primaryForeground,
                                 unfocusedBorderColor = p.border
                             )
                         )
@@ -1006,7 +1006,7 @@ fun MediaFormDialog(
                                     contentDescription = null,
                                     tint = when {
                                         p.isNeoBrutalist -> p.text
-                                        reminderEnabled -> p.reminder
+                                        reminderEnabled -> p.reminderForeground
                                         else -> p.muted
                                     },
                                     modifier = Modifier.size(20.dp)
@@ -1118,9 +1118,9 @@ fun MediaFormDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = p.reminder, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = p.reminderForeground, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.pick_release_date), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.reminder)
+                                        Text(stringResource(R.string.pick_release_date), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1199,7 +1199,7 @@ fun MediaFormDialog(
                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Filled.EditCalendar, contentDescription = stringResource(R.string.change_date), tint = p.reminder, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Filled.EditCalendar, contentDescription = stringResource(R.string.change_date), tint = p.reminderForeground, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(ReminderScheduler.formatReleaseDate(context, releaseDate), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
@@ -1211,7 +1211,7 @@ fun MediaFormDialog(
                                                     .background(p.reminder.copy(alpha = 0.2f))
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
-                                                Text(ReminderScheduler.timeUntilRelease(context, releaseDate), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.reminder)
+                                                Text(ReminderScheduler.timeUntilRelease(context, releaseDate), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
                                             }
                                         }
                                     }
@@ -1407,7 +1407,7 @@ fun MediaFormDialog(
                                                                 .toMutableList()
                                                     }
                                                     .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.danger) }
+                                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
                                         }
                                     }
                                 }
@@ -1575,7 +1575,7 @@ fun MediaFormDialog(
                                                 Text(
                                                     stringResource(R.string.episode_missing_only),
                                                     fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = if (chipSelected) p.onAccent else p.muted
+                                                    color = if (chipSelected) p.onPrimary else p.muted
                                                 )
                                             }
                                         }
@@ -1716,14 +1716,14 @@ fun MediaFormDialog(
                                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
                                                 }
                                             }
                                         }
                                     }
 
                                     if (pageEps.isEmpty() && showMissingOnly) {
-                                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.success)
+                                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.successForeground)
                                     } else {
                                         // Only the visible page is composed — 50 rows max even for 1000+ ep shows.
                                         pageEps.forEach { ep ->
@@ -1799,7 +1799,7 @@ fun MediaFormDialog(
                                         .padding(horizontal = 12.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.FolderOpen, null, tint = p.primary, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.FolderOpen, null, tint = p.primaryForeground, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(stringResource(R.string.pick_file), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                                 }
@@ -1808,7 +1808,7 @@ fun MediaFormDialog(
                     }
                 }
 
-                error?.let { Text(it, color = p.danger, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
+                error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
                 val performSave = {
                     error = null
@@ -1956,7 +1956,7 @@ fun MediaFormDialog(
                                 )
                                 .clickable(onClick = performSave)
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
-                        ) { Text(stringResource(R.string.save), color = p.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                        ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
@@ -2125,7 +2125,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
             file?.displayName ?: stringResource(R.string.episode_missing),
             fontSize = 11.sp,
             fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-            color = if (file != null) p.success else p.muted,
+            color = if (file != null) p.successForeground else p.muted,
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
@@ -2135,7 +2135,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                 fontSize = 9.sp,
                 fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                color = p.success,
+                color = p.successForeground,
                 modifier = Modifier.padding(end = 6.dp)
             )
         }
@@ -2170,7 +2170,7 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                     )
                     .clickable(onClick = onPick)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) { Text(if (file != null) "✓" else "+", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (file != null) p.success else p.primary) }
+            ) { Text(if (file != null) "✓" else "+", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (file != null) p.successForeground else p.primaryForeground) }
         }
     }
 }
@@ -2210,6 +2210,6 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
                 )
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onAccent else p.muted) }
+        ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onPrimary else p.muted) }
     }
 }

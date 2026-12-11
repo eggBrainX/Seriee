@@ -223,33 +223,32 @@ class ThemeCodeResetSchemeTest {
             )
         )
         val scheme = schemeFor(p)
-        assertEquals(accent, scheme.primary)
+        // #230: dual-use tokens take the AA foreground variant; the raw
+        // accent stays in the container fills.
+        assertEquals(p.primaryForeground, scheme.primary)
         assertEquals(accent, scheme.primaryContainer)
-        assertEquals(accent, scheme.inversePrimary)
+        assertTrue(contrastRatio(scheme.inversePrimary, scheme.inverseSurface) >= 4.5f)
         assertEquals(bg, scheme.background)
         assertEquals(p.text, scheme.onBackground)
         assertEquals(p.surface, scheme.surface)
     }
 
     @Test
-    fun `genuine neo scheme keeps stock tokens and gains inverse and bright-dim`() {
+    fun `genuine neo scheme keeps pop containers and gains AA inverse tokens`() {
         val light = schemeFor(resolvePalette(AppThemeMode.Light, AppThemeStyle.NeoBrutalism))
-        assertEquals(NeoBrutalistColors.Yellow, light.primary)
+        // #230: primary is the AA foreground variant, the pop colour stays
+        // as the container fill.
+        assertEquals(NeoBrutalistColors.Yellow, light.primaryContainer)
         assertEquals(NeoBrutalistColors.Black, light.inverseSurface)
         assertEquals(NeoBrutalistColors.Cream, light.inverseOnSurface)
-        assertEquals(NeoBrutalistColors.Yellow, light.inversePrimary)
-        assertEquals(NeoBrutalistColors.OffWhite, light.surfaceBright)
-        assertEquals(NeoBrutalistColors.Cream, light.surfaceDim)
+        assertTrue(contrastRatio(light.inversePrimary, light.inverseSurface) >= 4.5f)
         assertNotEquals(lightColorScheme().inverseSurface, light.inverseSurface)
-        assertNotEquals(lightColorScheme().surfaceBright, light.surfaceBright)
 
         val dark = schemeFor(resolvePalette(AppThemeMode.Dark, AppThemeStyle.NeoBrutalism))
         assertEquals(NeoBrutalistColors.Cream, dark.inverseSurface)
-        assertEquals(NeoBrutalistColors.DarkBackground, dark.inverseOnSurface)
-        assertEquals(NeoBrutalistColors.DarkElevated, dark.surfaceBright)
-        assertEquals(NeoBrutalistColors.DarkBackground, dark.surfaceDim)
+        assertEquals(NeoBrutalistColors.Black, dark.inverseOnSurface)
+        assertTrue(contrastRatio(dark.inversePrimary, dark.inverseSurface) >= 4.5f)
         assertNotEquals(darkColorScheme().inverseSurface, dark.inverseSurface)
-        assertNotEquals(darkColorScheme().surfaceDim, dark.surfaceDim)
     }
 
     @Test
@@ -272,10 +271,10 @@ class ThemeCodeResetSchemeTest {
 
         val metroLight = resolvePalette(AppThemeMode.Light, AppThemeStyle.Metro)
         assertEquals(metroLight.info, schemeFor(metroLight).tertiaryContainer)
-        assertEquals(Color.White, schemeFor(metroLight).onTertiaryContainer)
+        assertEquals(contrastOn(metroLight.info), schemeFor(metroLight).onTertiaryContainer)
 
         val metroDark = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Metro)
         assertEquals(metroDark.info, schemeFor(metroDark).tertiaryContainer)
-        assertEquals(Color.White, schemeFor(metroDark).onTertiaryContainer)
+        assertEquals(contrastOn(metroDark.info), schemeFor(metroDark).onTertiaryContainer)
     }
 }

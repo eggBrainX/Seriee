@@ -528,6 +528,14 @@ dialog is generated from the `changelog_*` strings in
   discarded, the add-button picker cells fit the popup, and Theme Studio
   colour picking no longer fights the scroll column, forces translucent
   tokens opaque, or hides the hex field behind the keyboard.
+- **Theme colours now meet WCAG AA contrast**: text on accent/primary fills
+  is chosen by computed contrast (black wins on bright fills such as Liquid
+  Dark's accent, 2.26:1 → 9.27:1), accent and signal colours get dedicated
+  foreground variants so bright Metro/Neo/Cyber fills stay bright while
+  their text and icon forms clear 4.5:1, Liquid Light signal colours are
+  darkened, Custom themes classify saturated backgrounds by computed
+  contrast (dark text on green/amber instead of near-white at ~2:1), and
+  the Neo-Brutalism dark outline turns cream so it stays visible.
 
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made

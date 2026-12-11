@@ -522,7 +522,7 @@ fun SerieeOverflowMenu(
                     SettingRow(
                         icon = Icons.Filled.Key,
                         title = stringResource(R.string.api_keys),
-                        tint = if (p.isNeoBrutalist) p.text else p.primary
+                        tint = if (p.isNeoBrutalist) p.text else p.primaryForeground
                     ) {
                         onDismiss()
                         onApiKeys()
@@ -830,7 +830,7 @@ private fun ThemePage(
                                         if (p.isNeoBrutalist) 2.dp else 1.dp,
                                         when {
                                             p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                            isSelected -> p.accent
+                                            isSelected -> p.accentForeground
                                             else -> p.border
                                         }
                                     ),
@@ -868,7 +868,7 @@ private fun ThemePage(
                                         p.isNeoBrutalist && isSelected -> NeoBrutalistColors.Black
                                         p.isNeoBrutalist -> p.text
                                         p.isMetro && isSelected -> p.onAccent
-                                        isSelected -> p.accent
+                                        isSelected -> p.accentForeground
                                         else -> p.text
                                     },
                                     maxLines = 1,
@@ -882,7 +882,7 @@ private fun ThemePage(
                                     tint = when {
                                         p.isNeoBrutalist -> NeoBrutalistColors.Black
                                         p.isMetro -> p.onAccent
-                                        else -> p.accent
+                                        else -> p.accentForeground
                                     },
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -1096,7 +1096,7 @@ private fun ThemePage(
                     Icon(
                         Icons.Filled.Palette,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) p.text else p.accent,
+                        tint = if (p.isNeoBrutalist) p.text else p.accentForeground,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -1104,7 +1104,7 @@ private fun ThemePage(
                         stringResource(R.string.theme_customize),
                         fontSize = 12.sp,
                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                        color = if (p.isNeoBrutalist) p.text else p.accent
+                        color = if (p.isNeoBrutalist) p.text else p.accentForeground
                     )
                 }
             }
@@ -1244,7 +1244,7 @@ private fun FabPreviewCell(
                 RoundedCornerShape(14.dp)
             )
             .then(
-                if (selected) Modifier.border(2.dp, p.accent, RoundedCornerShape(14.dp))
+                if (selected) Modifier.border(2.dp, p.accentForeground, RoundedCornerShape(14.dp))
                 else Modifier
             ),
         contentAlignment = Alignment.Center
@@ -1264,7 +1264,7 @@ private fun FabPreviewCell(
             Icon(
                 Icons.Filled.Check,
                 contentDescription = null,
-                tint = p.accent,
+                tint = p.accentForeground,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(15.dp)
@@ -1306,7 +1306,7 @@ private fun UiSizeRow(
                 "$percent%",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (p.isNeoBrutalist) p.text else p.accent
+                color = if (p.isNeoBrutalist) p.text else p.accentForeground
             )
         }
         Text(
@@ -1331,8 +1331,8 @@ private fun UiSizeRow(
                 )
             } else {
                 SliderDefaults.colors(
-                    thumbColor = p.accent,
-                    activeTrackColor = p.accent,
+                    thumbColor = p.accentForeground,
+                    activeTrackColor = p.accentForeground,
                     inactiveTrackColor = p.chip
                 )
             },
@@ -1922,7 +1922,7 @@ private fun AppLockTimeoutRow(
                                 if (p.isNeoBrutalist) 2.dp else 1.dp,
                                 when {
                                     p.isNeoBrutalist -> NeoBrutalistColors.Black
-                                    isSelected -> p.accent
+                                    isSelected -> p.accentForeground
                                     else -> p.border
                                 }
                             ),
@@ -1941,7 +1941,7 @@ private fun AppLockTimeoutRow(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                            isSelected -> p.accent
+                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                             else -> p.text
                         },
                         maxLines = 1
@@ -1996,7 +1996,7 @@ private fun StartTabPage(
                     fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = when {
                         isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                        isSelected -> p.accent
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                         else -> p.text
                     },
                     modifier = Modifier.weight(1f)
@@ -2005,7 +2005,7 @@ private fun StartTabPage(
                     Icon(
                         Icons.Filled.Check,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accent,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2058,7 +2058,7 @@ private fun LanguagePage(
                     fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                     color = when {
                         isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
-                        isSelected -> p.accent
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                         else -> p.text
                     },
                     modifier = Modifier.weight(1f)
@@ -2067,7 +2067,7 @@ private fun LanguagePage(
                     Icon(
                         Icons.Filled.Check,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accent,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
                         modifier = Modifier.size(18.dp)
                     )
                 }

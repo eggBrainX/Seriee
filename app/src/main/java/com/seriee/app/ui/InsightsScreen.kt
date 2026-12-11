@@ -229,7 +229,7 @@ fun InsightsScreen(
                         confirmClear = false
                         onClearHistory()
                     }) {
-                        Text(stringResource(R.string.insights_clear_history_confirm), color = p.danger)
+                        Text(stringResource(R.string.insights_clear_history_confirm), color = p.dangerForeground)
                     }
                 },
                 dismissButton = {
@@ -513,7 +513,7 @@ private fun StatusCard(insights: Insights) {
                             val shadowPx = 2.dp.toPx()
                             val radiusPx = 6.dp.toPx()
                             drawRoundRect(
-                                color = NeoBrutalistColors.Black,
+                                color = p.border,
                                 topLeft = Offset(shadowPx, shadowPx),
                                 size = size,
                                 cornerRadius = CornerRadius(radiusPx, radiusPx)
@@ -641,7 +641,7 @@ private fun RatingsCard(insights: Insights) {
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = null,
-                        tint = if (p.isNeoBrutalist) p.text else p.star,
+                        tint = if (p.isNeoBrutalist) p.text else p.starForeground,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
@@ -734,14 +734,14 @@ private fun AdvancedInsightsCard(insights: Insights) {
                             "${outcome.finished} ${stringResource(R.string.insights_finished_short)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.success
+                            color = p.successForeground
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             "${outcome.dropped} ${stringResource(R.string.insights_dropped_short)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.danger
+                            color = p.dangerForeground
                         )
                     }
                 }
@@ -1021,7 +1021,7 @@ private fun HeatCell(
             .size(size)
             .clip(shape)
             .background(if (count <= 0) p.chip else p.primary.copy(alpha = alpha))
-            .then(if (isToday) Modifier.border(1.dp, p.primary, shape) else Modifier)
+            .then(if (isToday) Modifier.border(1.dp, p.primaryForeground, shape) else Modifier)
     )
 }
 
@@ -1083,7 +1083,7 @@ private fun RecentActivityCard(
                                     stringResource(R.string.insights_clear_history),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = p.danger
+                                    color = p.dangerForeground
                                 )
                             }
                         }
@@ -1118,7 +1118,7 @@ private fun RecentActivityCard(
                             stringResource(R.string.insights_history_see_all),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = p.primary
+                            color = p.primaryForeground
                         )
                     }
                 }

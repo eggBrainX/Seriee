@@ -766,7 +766,7 @@ fun SerieeApp(
                         Icon(
                             Icons.Rounded.Backup,
                             contentDescription = null,
-                            tint = p.accent,
+                            tint = p.accentForeground,
                             modifier = Modifier.size(20.dp)
                         )
                         Column(Modifier.weight(1f)) {
@@ -1104,7 +1104,7 @@ private fun LibraryIssueBanner(
         Icon(
             Icons.Filled.WarningAmber,
             contentDescription = null,
-            tint = p.accent,
+            tint = p.accentForeground,
             modifier = Modifier.size(20.dp)
         )
         Column(Modifier.weight(1f)) {
@@ -1348,10 +1348,10 @@ private fun SerieeTopBar(
                         } else if (p.isCyber) {
                             Modifier
                                 .background(p.chip)
-                                .border(1.5.dp, p.accent, logoShape)
+                                .border(1.5.dp, p.accentForeground, logoShape)
                         } else {
                             Modifier
-                                .background(Brush.linearGradient(listOf(p.primary, p.accent)))
+                                .background(Brush.linearGradient(listOf(p.primaryGradientFill, p.accentGradientFill)))
                                 .then(
                                     if (p.isGlass) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.5f), logoShape)
                                     else Modifier
@@ -1366,7 +1366,7 @@ private fun SerieeTopBar(
                     tint = when {
                         p.isNeoBrutalist -> NeoBrutalistColors.Black
                         p.isCyber -> p.accent
-                        else -> Color.White
+                        else -> p.onPrimaryAccent
                     },
                     modifier = Modifier.size(24.dp)
                 )
@@ -1392,7 +1392,7 @@ private fun SerieeTopBar(
                         )
                     )
                     Spacer(Modifier.width(4.dp))
-                    CyberCursor(color = p.accent, width = 8.dp, height = 16.dp)
+                    CyberCursor(color = p.accentForeground, width = 8.dp, height = 16.dp)
                 }
             } else {
             Text(
@@ -1730,7 +1730,7 @@ private fun SerieeNavBar(
                         p.isNeoBrutalist && selected -> NeoBrutalistColors.Black
                         p.isNeoBrutalist -> p.text
                         p.isLiquidGlass && p.isLight && selected -> p.text
-                        selected -> p.onAccent
+                        selected -> p.onPrimary
                         else -> p.text.copy(alpha = 0.78f)
                     }
                     // Seriee.2 nav delight: the active tab's icon pops to

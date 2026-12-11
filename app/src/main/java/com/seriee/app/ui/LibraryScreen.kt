@@ -447,7 +447,7 @@ fun LibraryScreen(
                             .neoBrutalist(
                                 backgroundColor = p.surface,
                                 borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
+                                shadowColor = p.border,
                                 borderWidth = 2.5.dp,
                                 shadowOffset = 4.dp,
                                 cornerRadius = 8.dp
@@ -786,7 +786,7 @@ fun LibraryScreen(
                             activeFilterCount.toString(),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = p.onAccent
+                            color = p.onPrimary
                         )
                     }
                 }
@@ -878,7 +878,7 @@ private fun ViewToggle(
         label = "toggleBg"
     )
     val iconColor by animateColorAsState(
-        targetValue = if (selected) p.onAccent else p.muted,
+        targetValue = if (selected) p.onPrimary else p.muted,
         animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
         label = "toggleTint"
     )
@@ -1069,7 +1069,7 @@ private fun GridItem(
                             Icon(
                                 Icons.Filled.HourglassTop,
                                 contentDescription = null,
-                                tint = p.reminder,
+                                tint = p.reminderForeground,
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(Modifier.width(3.dp))
@@ -1108,7 +1108,7 @@ private fun GridItem(
                     modifier = Modifier.size(32.dp),
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else NeoBrutalistColors.PureWhite,
                     borderColor = NeoBrutalistColors.Black,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
                     cornerRadius = 6.dp,
@@ -1172,7 +1172,7 @@ private fun GridItem(
             onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,
@@ -1313,7 +1313,7 @@ private fun ListItem(
                         if (item.pinned) {
                             Icon(
                                 Icons.Filled.PushPin, contentDescription = null,
-                                tint = if (p.isNeoBrutalist) p.text else p.star,
+                                tint = if (p.isNeoBrutalist) p.text else p.starForeground,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -1344,7 +1344,7 @@ private fun ListItem(
                         Icon(
                             Icons.Filled.HourglassTop,
                             contentDescription = null,
-                            tint = if (p.isNeoBrutalist) p.text else p.reminder,
+                            tint = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -1353,7 +1353,7 @@ private fun ListItem(
                             fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                             fontSize = 12.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                            color = if (p.isNeoBrutalist) p.text else p.reminder,
+                            color = if (p.isNeoBrutalist) p.text else p.reminderForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1422,7 +1422,7 @@ private fun ListItem(
                     modifier = Modifier.size(40.dp),
                     backgroundColor = if (item.pinned) NeoBrutalistColors.Yellow else p.chip,
                     borderColor = p.border,
-                    shadowColor = NeoBrutalistColors.Black,
+                    shadowColor = p.border,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
                     cornerRadius = 6.dp,
@@ -1445,7 +1445,7 @@ private fun ListItem(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (item.status == WatchStatus.ComingSoon && item.reminderEnabled) {
-                            Icon(Icons.Filled.NotificationsActive, null, tint = badgeColor, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Filled.NotificationsActive, null, tint = p.foregroundOnTint(badgeColor, 0.14f), modifier = Modifier.size(12.dp))
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(
@@ -1453,7 +1453,7 @@ private fun ListItem(
                             else stringResource(item.status.labelRes),
                             fontSize = 11.sp,
                             fontWeight = if (item.status == WatchStatus.ComingSoon) FontWeight.Bold else FontWeight.Medium,
-                            color = badgeColor
+                            color = p.foregroundOnTint(badgeColor, 0.14f)
                         )
                     }
                 }
@@ -1466,7 +1466,7 @@ private fun ListItem(
                 ) {
                     Icon(
                         Icons.Filled.PushPin, contentDescription = stringResource(R.string.pin),
-                        tint = if (item.pinned) p.star else p.muted,
+                        tint = if (item.pinned) p.starForeground else p.muted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1493,7 +1493,7 @@ private fun ListItem(
             onClick = if (onQuickStatus != null) null else onClick,
             backgroundColor = p.card,
             borderColor = p.border,
-            shadowColor = NeoBrutalistColors.Black,
+            shadowColor = p.border,
             borderWidth = 2.5.dp,
             shadowOffset = 4.dp,
             cornerRadius = 8.dp,

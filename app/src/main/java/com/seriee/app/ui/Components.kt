@@ -191,7 +191,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val textColor by animateColorAsState(
         targetValue = when {
             selected && p.isLiquidGlass && p.isLight -> p.text
-            selected -> p.onAccent
+            selected -> p.onPrimary
             else -> p.text.copy(alpha = 0.84f)
         },
         animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
@@ -386,7 +386,7 @@ fun SField(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     disabledContainerColor = Color.Transparent,
-                    cursorColor = p.primary,
+                    cursorColor = p.primaryForeground,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
@@ -436,8 +436,8 @@ fun SField(
             unfocusedTextColor = p.text,
             focusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
             unfocusedContainerColor = if (p.isGlass) Color.Transparent else p.bg,
-            cursorColor = p.primary,
-            focusedBorderColor = p.primary,
+            cursorColor = p.primaryForeground,
+            focusedBorderColor = p.primaryForeground,
             unfocusedBorderColor = p.border,
             focusedPlaceholderColor = p.muted,
             unfocusedPlaceholderColor = p.muted,
@@ -603,7 +603,7 @@ fun StarRatingBar(
     labelBelow: Boolean = false
 ) {
     val p = LocalPalette.current
-    val starColor = p.star
+    val starColor = accessibleForeground(p.star, p.foregroundBackgrounds(), minRatio = 3f)
     val labelText = when (rating) {
         5 -> stringResource(R.string.rating_masterpiece)
         4 -> stringResource(R.string.rating_great)
@@ -612,7 +612,7 @@ fun StarRatingBar(
         1 -> stringResource(R.string.rating_poor)
         else -> stringResource(R.string.rating_none)
     }
-    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) starColor else p.muted
+    val labelColor = if (p.isNeoBrutalist) p.text else if (rating > 0) p.starForeground else p.muted
 
     // Width-aware (#165): the five 48dp touch boxes need 256dp with the
     // usual 4dp gaps (240dp with none), and the word label needs ~90dp
@@ -823,7 +823,7 @@ fun GenreTagBadge(
             text = tag,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = accent,
+            color = p.foregroundOnTint(accent, if (p.isGlass) 0.18f else 0.14f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -987,7 +987,7 @@ fun TagInputField(
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(stringResource(R.string.add), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onAccent)
+                                Text(stringResource(R.string.add), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
                             }
                         }
                     } else null,
@@ -1000,8 +1000,8 @@ fun TagInputField(
                         unfocusedTextColor = p.text,
                         focusedContainerColor = p.bg,
                         unfocusedContainerColor = p.bg,
-                        cursorColor = p.primary,
-                        focusedBorderColor = p.primary,
+                        cursorColor = p.primaryForeground,
+                        focusedBorderColor = p.primaryForeground,
                         unfocusedBorderColor = p.border,
                         focusedPlaceholderColor = p.muted,
                         unfocusedPlaceholderColor = p.muted
@@ -1072,13 +1072,13 @@ fun TagInputField(
                                     tag,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = p.primary
+                                    color = p.primaryForeground
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = stringResource(R.string.remove_tag, tag),
-                                    tint = p.primary,
+                                    tint = p.primaryForeground,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -1180,7 +1180,7 @@ fun TagInputField(
                                 Text(
                                     label,
                                     fontSize = 11.sp,
-                                    color = if (isSelected) p.onAccent else p.muted,
+                                    color = if (isSelected) p.onPrimary else p.muted,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
                             }

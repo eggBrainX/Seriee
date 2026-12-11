@@ -196,7 +196,7 @@ fun DiscoverScreen(
                                 .heightIn(min = 48.dp)
                                 .liquidGlass(
                                     shape = CircleShape,
-                                    tint = if (alreadyAdded) p.chip else p.primary
+                                    tint = if (alreadyAdded) p.chip else p.primaryForeground
                                 )
                                 .clickable(
                                     enabled = !alreadyAdded,
@@ -211,7 +211,7 @@ fun DiscoverScreen(
                                 ),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (alreadyAdded) p.muted else p.onAccent
+                                color = if (alreadyAdded) p.muted else p.onPrimary
                             )
                         }
                     } else {
@@ -224,7 +224,7 @@ fun DiscoverScreen(
                                 stringResource(
                                     if (alreadyAdded) R.string.discover_already_added else R.string.discover_add
                                 ),
-                                color = if (alreadyAdded) p.muted else p.onAccent
+                                color = if (alreadyAdded) p.muted else p.onPrimary
                             )
                         }
                     }
