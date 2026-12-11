@@ -59,6 +59,12 @@ object PosterStore {
                     input.copyTo(output)
                 }
             } ?: return null
+            // Strip embedded metadata (EXIF GPS, timestamps, XMP, comments)
+            // before the poster is stored: full backups zip posters/
+            // verbatim, so whatever survives import is shared with the
+            // backup. Oversized gallery photos are also shrunk here. If the
+            // metadata cannot be removed, refuse the poster rather than
+            // store it as-is.
             val stored = normalizePoster(dest)
             if (stored == null) {
                 dest.delete()
