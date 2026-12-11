@@ -1727,6 +1727,7 @@ internal fun HexColorField(
                 },
                 modifier = Modifier.weight(1f),
                 placeholder = stringResource(R.string.theme_hex_placeholder),
+                label = label,
                 keyboardType = KeyboardType.Ascii
             )
         }

@@ -858,7 +858,6 @@ private fun ActivityCard(insights: Insights) {
             (0 until 7).map { day -> gridStart.plusDays(week * 7L + day) }
         }
     }
-    val formatter = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
     val totalInWindow = insights.dailyCounts.values.sum()
     val activityTotal = pluralStringResource(
         R.plurals.insights_episode_count,
@@ -873,7 +872,17 @@ private fun ActivityCard(insights: Insights) {
                 subtitle = stringResource(R.string.insights_activity_subtitle)
             )
 
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // One summary node for TalkBack instead of 84 individually
+            // described cells (#200); the grid itself is decorative once
+            // the total is announced.
+            val heatmapSummary = stringResource(R.string.insights_activity_title) +
+                ", " + stringResource(R.string.insights_activity_subtitle) +
+                ". " + activityTotal
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics { contentDescription = heatmapSummary }
+            ) {
                 val cell = ((maxWidth - 55.dp) / 12f).coerceIn(10.dp, 22.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
@@ -883,16 +892,19 @@ private fun ActivityCard(insights: Insights) {
                         weeks.forEachIndexed { index, week ->
                             val monday = week.first()
                             val previous = weeks.getOrNull(index - 1)?.first()
-                            Box(Modifier.size(cell)) {
+                            // Fixed label height; the text may overflow the
+                            // cell width visibly instead of clipping (#200).
+                            Box(Modifier.width(cell).height(14.dp)) {
                                 if (previous == null || previous.month != monday.month) {
                                     Text(
                                         monday.month.getDisplayName(TextStyle.SHORT, locale),
                                         fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 7.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Clip
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -912,9 +924,12 @@ private fun ActivityCard(insights: Insights) {
                                         gridStart.plusDays(day.toLong()).dayOfWeek
                                             .getDisplayName(TextStyle.NARROW, locale),
                                         fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 8.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
-                                        color = p.muted
+                                        color = p.muted,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -928,12 +943,7 @@ private fun ActivityCard(insights: Insights) {
                                         HeatCell(
                                             count = count,
                                             isToday = date == today,
-                                            size = cell,
-                                            description = stringResource(
-                                                R.string.insights_heatmap_cell,
-                                                date.format(formatter),
-                                                count
-                                            )
+                                            size = cell
                                         )
                                     }
                                 }
@@ -963,8 +973,7 @@ private fun ActivityCard(insights: Insights) {
 private fun HeatCell(
     count: Int,
     isToday: Boolean,
-    size: Dp,
-    description: String
+    size: Dp
 ) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
@@ -985,7 +994,6 @@ private fun HeatCell(
                     color = p.border,
                     shape = shape
                 )
-                .semantics { contentDescription = description }
         )
         return
     }
@@ -1003,7 +1011,6 @@ private fun HeatCell(
             .clip(shape)
             .background(if (count <= 0) p.chip else p.primary.copy(alpha = alpha))
             .then(if (isToday) Modifier.border(1.dp, p.primary, shape) else Modifier)
-            .semantics { contentDescription = description }
     )
 }
 

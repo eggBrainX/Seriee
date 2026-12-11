@@ -154,6 +154,19 @@ internal fun clampedYearRange(
 internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
     selected?.takeIf { sel -> available.any { it.equals(sel, ignoreCase = true) } }
 
+/**
+ * Display label for a stored year filter, or null when no year filter is
+ * active. 0f is the unbounded sentinel per side. Used when the data bounds
+ * collapse to a single year (or vanish), where no RangeSlider can be shown
+ * but the stored filter can still hide dated titles (#200).
+ */
+internal fun yearFilterLabel(yearMin: Float, yearMax: Float): String? = when {
+    yearMin == 0f && yearMax == 0f -> null
+    yearMin != 0f && yearMax != 0f -> "${yearMin.toInt()} – ${yearMax.toInt()}"
+    yearMin != 0f -> "${yearMin.toInt()} –"
+    else -> "– ${yearMax.toInt()}"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -570,6 +583,34 @@ fun LibraryScreen(
                             steps = (bounds.second - bounds.first - 1).coerceAtLeast(0),
                             modifier = Modifier.fillMaxWidth()
                         )
+                    } else {
+                        // Bounds collapsed to one year (or no dated titles):
+                        // no slider can render, but a stored year filter can
+                        // still hide dated titles. Keep the filter visible
+                        // and clearable instead of trapping the user (#200).
+                        val activeYearLabel = yearFilterLabel(yearMin, yearMax)
+                        if (activeYearLabel != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    stringResource(R.string.filter_year_range),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    activeYearLabel,
+                                    fontSize = 12.sp,
+                                    color = p.muted
+                                )
+                                TextButton(onClick = {
+                                    yearMin = 0f
+                                    yearMax = 0f
+                                }) {
+                                    Text(stringResource(R.string.clear))
+                                }
+                            }
+                        }
                     }
                 }
             }

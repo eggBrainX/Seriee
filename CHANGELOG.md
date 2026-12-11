@@ -470,6 +470,18 @@ dialog is generated from the `changelog_*` strings in
   re-rolls; and shared exports (CSV/PDF, share cards, debug logs, bug
   reports) use unique file names pruned after a day, so a previous
   recipient can never re-read a newer export through an old grant.
+- **UI small-items polish**: the Progress filtered-empty state gains the
+  same "Clear filters" action Library already had; a stored Library year
+  filter stays visible and clearable when the library's years collapse to
+  one (previously the slider vanished while the filter kept hiding dated
+  titles); form fields now announce their visible label to TalkBack
+  instead of only their placeholder; the Insights activity heatmap is a
+  single TalkBack summary instead of 84 cells, and its month/day labels
+  no longer clip; Welcome slides scroll with a capped illustration on
+  short or landscape screens instead of clipping; Calendar, Discover and
+  notification-centre titles ellipsize instead of clipping or wrapping
+  without bound; and the detail description More/Less toggle is a proper
+  button with a full-size touch target.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

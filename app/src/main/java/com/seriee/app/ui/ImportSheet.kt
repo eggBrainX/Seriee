@@ -283,7 +283,8 @@ fun ImportSheet(
                                         username = it
                                         localErrorRes = null
                                     },
-                                    placeholder = stringResource(R.string.import_anilist_hint)
+                                    placeholder = stringResource(R.string.import_anilist_hint),
+                                    label = stringResource(R.string.import_anilist_username)
                                 )
                                 Text(
                                     stringResource(R.string.import_anilist_privacy),

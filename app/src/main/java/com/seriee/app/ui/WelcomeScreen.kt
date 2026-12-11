@@ -19,15 +19,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -211,10 +214,18 @@ fun WelcomeScreen(onFinish: () -> Unit) {
 private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, breathe: Float) {
     val p = LocalPalette.current
     val clamped = abs(offset).coerceIn(0f, 1f)
+    // Scrollable with a capped illustration height so landscape, short
+    // screens and large font scales cannot clip the copy between the
+    // Skip row, dots and button (#200). When everything fits, the
+    // min-height column still centres it exactly as before.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val illustrationHeight = minOf(maxWidth * 0.75f, maxHeight * 0.42f)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .verticalScroll(rememberScrollState())
+            .heightIn(min = maxHeight)
+            .padding(horizontal = 32.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -222,7 +233,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f)
+                .height(illustrationHeight)
                 .graphicsLayer {
                     alpha = 1f - clamped
                     translationX = -offset * 56f
@@ -274,6 +285,7 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 textAlign = TextAlign.Center
             )
         }
+    }
     }
 }
 

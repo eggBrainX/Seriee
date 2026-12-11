@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -687,7 +689,7 @@ fun MediaFormDialog(
                 ) {
                     FieldLabel(stringResource(R.string.fetch_metadata_title))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SField(fetchQuery, { fetchQuery = it }, placeholder = stringResource(R.string.fetch_search_hint), modifier = Modifier.weight(1f))
+                        SField(fetchQuery, { fetchQuery = it }, placeholder = stringResource(R.string.fetch_search_hint), label = stringResource(R.string.fetch_metadata_title), modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
@@ -829,7 +831,7 @@ fun MediaFormDialog(
                                 seasonsDraft = listOf(only.copy(number = detected)).toMutableList()
                             }
                         }
-                    }, placeholder = stringResource(R.string.title_placeholder))
+                    }, placeholder = stringResource(R.string.title_placeholder), label = stringResource(R.string.title_label))
                 }
 
                 // Description
@@ -848,10 +850,12 @@ fun MediaFormDialog(
                                     cornerRadius = 8.dp
                                 )
                         ) {
+                            val descriptionLabel = stringResource(R.string.description_label)
                             TextField(
                                 value = description,
                                 onValueChange = { description = it },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
+                                    .semantics { contentDescription = descriptionLabel },
                                 minLines = 2,
                                 placeholder = { Text("", fontSize = 14.sp) },
                                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
@@ -867,10 +871,12 @@ fun MediaFormDialog(
                             )
                         }
                     } else {
+                        val descriptionLabel = stringResource(R.string.description_label)
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { contentDescription = descriptionLabel },
                             minLines = 2,
                             placeholder = { Text("", fontSize = 14.sp) },
                             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
@@ -1223,7 +1229,7 @@ fun MediaFormDialog(
                         PosterSourceChip(stringResource(R.string.poster_source_storage), selected = posterIsStorage) { posterIsStorage = true }
                     }
                     if (!posterIsStorage) {
-                        SField(poster, { poster = it }, placeholder = "https://...", keyboardType = KeyboardType.Uri)
+                        SField(poster, { poster = it }, placeholder = "https://...", label = stringResource(R.string.poster_url_optional), keyboardType = KeyboardType.Uri)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (poster.isNotBlank()) {
@@ -1410,13 +1416,13 @@ fun MediaFormDialog(
                                         FieldLabel(stringResource(R.string.current_episode))
                                         SField(draft.currentEpStr, { v ->
                                             upsertDraft(sIdx, draft.copy(currentEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, keyboardType = KeyboardType.Number)
+                                        }, label = stringResource(R.string.current_episode), keyboardType = KeyboardType.Number)
                                     }
                                     Column(Modifier.weight(1f)) {
                                         FieldLabel(stringResource(R.string.total_episodes))
                                         SField(draft.totalEpStr, { v ->
                                             upsertDraft(sIdx, draft.copy(totalEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, keyboardType = KeyboardType.Number)
+                                        }, label = stringResource(R.string.total_episodes), keyboardType = KeyboardType.Number)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1739,7 +1745,7 @@ fun MediaFormDialog(
 
                 Column {
                     FieldLabel(stringResource(R.string.streaming_link_optional))
-                    SField(streamUrl, { streamUrl = it }, placeholder = "https://www.netflix.com/title/...", keyboardType = KeyboardType.Uri)
+                    SField(streamUrl, { streamUrl = it }, placeholder = "https://www.netflix.com/title/...", label = stringResource(R.string.streaming_link_optional), keyboardType = KeyboardType.Uri)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.preset), fontSize = 11.sp, color = p.muted)
@@ -1753,7 +1759,7 @@ fun MediaFormDialog(
                     Column {
                         FieldLabel(stringResource(R.string.offline_file_optional))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SField(videoPath, { videoPath = it }, placeholder = stringResource(R.string.video_name_placeholder), modifier = Modifier.weight(1f))
+                            SField(videoPath, { videoPath = it }, placeholder = stringResource(R.string.video_name_placeholder), label = stringResource(R.string.offline_file_optional), modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
                             if (p.isNeoBrutalist) {
                                 NeoBrutalistBox(

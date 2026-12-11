@@ -531,7 +531,12 @@ fun ProgressScreen(
                         } else {
                             stringResource(R.string.no_shows)
                         },
-                        hint = stringResource(R.string.empty_progress_hint),
+                        hint = stringResource(R.string.empty_library_filters_hint),
+                        ctaLabel = stringResource(R.string.clear_filters),
+                        onCta = {
+                            query = ""
+                            filter = LibraryFilter.All
+                        },
                         notFound = true,
                         modifier = Modifier.padding(top = 20.dp)
                     )

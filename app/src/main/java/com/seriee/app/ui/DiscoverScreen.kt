@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -166,14 +167,22 @@ fun DiscoverScreen(
                             r.title,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium,
-                            color = p.text
+                            color = p.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val meta = listOfNotNull(
                             r.year.takeIf { it.isNotBlank() },
                             r.tags.take(3).joinToString(", ").takeIf { it.isNotBlank() }
                         ).joinToString(" • ")
                         if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.bodySmall, color = p.muted)
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))

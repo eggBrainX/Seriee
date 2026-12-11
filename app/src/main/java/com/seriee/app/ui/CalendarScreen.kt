@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
@@ -109,7 +110,14 @@ fun CalendarScreen(
                     Poster(item.poster, Modifier.size(width = 42.dp, height = 62.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.text)
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = p.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         val epLabel = if (item.nextEpisode != null) {
                             stringResource(R.string.calendar_episode_label, item.nextEpisode) +
                                 (item.nextEpisodeSeason?.let { season ->
@@ -121,7 +129,9 @@ fun CalendarScreen(
                         Text(
                             "$epLabel • ${Instant.ofEpochMilli(at).atZone(zone).format(timeFmt)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = p.muted
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

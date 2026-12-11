@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Unit tests for the Library year RangeSlider value clamping (#111). */
@@ -57,6 +58,22 @@ class YearRangeClampTest {
         val range = clampedYearRange(1980f, 0f, bounds)
         assertEquals(1990f, range.start, 0f)
         assertEquals(2024f, range.endInclusive, 0f)
+    }
+
+    @Test
+    fun yearFilterLabelIsNullWhenUnbounded() {
+        assertNull(yearFilterLabel(0f, 0f))
+    }
+
+    @Test
+    fun yearFilterLabelFormatsBothSides() {
+        assertEquals("2010 – 2015", yearFilterLabel(2010f, 2015f))
+    }
+
+    @Test
+    fun yearFilterLabelFormatsOneSidedSentinels() {
+        assertEquals("2010 –", yearFilterLabel(2010f, 0f))
+        assertEquals("– 2015", yearFilterLabel(0f, 2015f))
     }
 
     @Test
