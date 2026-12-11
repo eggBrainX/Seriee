@@ -133,6 +133,40 @@ class WatchHistoryRulesTest {
     }
 
     @Test
+    fun restore_absentHistoryKeepsCurrentInReplaceMode() {
+        // Issue #157: a pre-history backup (history == null) must not wipe
+        // the current history on a replace-restore.
+        val current = listOf(
+            event(episode = 2, watchedAt = now),
+            event(episode = 1, watchedAt = now - day)
+        )
+
+        val result = WatchHistoryRules.restore(current, imported = null, replace = true, now = now)
+
+        assertEquals(listOf(2, 1), result.map { it.episode })
+    }
+
+    @Test
+    fun restore_absentHistoryKeepsCurrentInMergeMode() {
+        val current = listOf(event(episode = 1, watchedAt = now))
+
+        val result = WatchHistoryRules.restore(current, imported = null, replace = false, now = now)
+
+        assertEquals(listOf(1), result.map { it.episode })
+    }
+
+    @Test
+    fun restore_explicitEmptyHistoryClearsInReplaceMode() {
+        // An explicit empty history is authoritative: the backup really
+        // recorded no history, so replace clears it.
+        val current = listOf(event(episode = 1, watchedAt = now))
+
+        val result = WatchHistoryRules.restore(current, imported = emptyList(), replace = true, now = now)
+
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
     fun removeForJump_partialJumpOnlyLowersTheCount() {
         val events = listOf(event(episode = 10, count = 10, watchedAt = now))
 
@@ -173,6 +207,26 @@ class WatchHistoryRulesTest {
 
         assertEquals(events, WatchHistoryRules.removeForJump(events, "a", 1, 0))
         assertEquals(events, WatchHistoryRules.removeForJump(events, "a", 1, -3))
+    }
+
+    @Test
+    fun restore_replaceUsesImportedHistoryOnly() {
+        val current = listOf(event(episode = 1, watchedAt = now))
+        val imported = listOf(event(itemId = "b", episode = 7, watchedAt = now - day))
+
+        val result = WatchHistoryRules.restore(current, imported, replace = true, now = now)
+
+        assertEquals(listOf("b"), result.map { it.itemId })
+    }
+
+    @Test
+    fun restore_mergeUnionsCurrentAndImported() {
+        val current = listOf(event(episode = 1, watchedAt = now))
+        val imported = listOf(event(itemId = "b", episode = 7, watchedAt = now - day))
+
+        val result = WatchHistoryRules.restore(current, imported, replace = false, now = now)
+
+        assertEquals(listOf("a", "b"), result.map { it.itemId })
     }
 
     @Test

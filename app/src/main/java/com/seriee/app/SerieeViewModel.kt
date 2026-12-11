@@ -1671,11 +1671,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             mergedImported + items.filterNot { it.id in importedIds }
                         }).distinctBy { it.id }
-                        val restoredHistory = if (replace) {
-                            WatchHistoryRules.trim(prepared.parsed.payload.history ?: emptyList())
-                        } else {
-                            WatchHistoryRules.trim(history + (prepared.parsed.payload.history ?: emptyList()))
-                        }
+                        // A backup without a history field (pre-history
+                        // format) keeps the current history, like an absent
+                        // streak; only an explicit history replaces or merges.
+                        val restoredHistory = WatchHistoryRules.restore(
+                            current = history,
+                            imported = prepared.parsed.payload.history,
+                            replace = replace
+                        )
 
                         var dataCommitted = false
                         val extras = try {

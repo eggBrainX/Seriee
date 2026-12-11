@@ -121,6 +121,21 @@ class SerieeRepositoryBackupRestoreTest {
     }
 
     @Test
+    fun `backup without history field parses history as absent`() {
+        // Issue #157: absent must stay distinguishable from explicitly
+        // empty so restore can keep the current history (like streak).
+        val json = """{"version":2,"items":[${itemJson("1")}]}"""
+        assertNull(repo.parseBackupJson(json).payload.history)
+    }
+
+    @Test
+    fun `backup with explicit empty history parses as empty not absent`() {
+        val json = """{"version":4,"items":[${itemJson("1")}],"history":[]}"""
+        val history = repo.parseBackupJson(json).payload.history
+        assertTrue(history != null && history.isEmpty())
+    }
+
+    @Test
     fun `object entry with invalid fields is repaired not skipped`() {
         // Missing id, unknown type/status, out-of-range totalEp, malformed
         // nested seasons: fromJson repairs all of these, so the entry
