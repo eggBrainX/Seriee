@@ -281,6 +281,16 @@ dialog is generated from the `changelog_*` strings in
   saveable state. A tag typed into the tag field but not yet added is also
   kept across rotation, counts as an unsaved change, and is committed when
   the form is saved instead of being silently dropped.
+- **Episode reminders actually arm, survive reboots, and stop when they
+  should**: a title added from Discover/metadata carries a premiere date
+  in the past, and that past date used to win over the future next-episode
+  date when picking the alarm time — so the reminder silently never
+  armed. Reminders and the daily widget refresh are now also re-armed
+  after a reboot or app update, a fired reminder refreshes the title's
+  airing state and re-arms for the next episode instead of firing once,
+  and alarms are cancelled when a title is completed, dropped, muted,
+  reminder-disabled, or removed by a backup restore instead of firing as
+  ghosts.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
