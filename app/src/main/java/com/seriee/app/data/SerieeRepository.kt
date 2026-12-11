@@ -1099,7 +1099,12 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
     }
 
-    /** True once posters from older versions were shrunk (see PosterStore.downscaleExisting). */
+    /**
+     * True once posters from older versions were shrunk and stripped of
+     * embedded metadata (see PosterStore.downscaleExisting). The v2 key
+     * re-runs the pass once so posters imported before metadata stripping
+     * existed are cleaned too.
+     */
     fun loadPostersDownscaled(): Boolean = prefs.safeGetBoolean(KEY_POSTERS_DOWNSCALED, false)
     fun savePostersDownscaled(done: Boolean) {
         prefs.edit().putBoolean(KEY_POSTERS_DOWNSCALED, done).apply()
@@ -1721,7 +1726,7 @@ class SerieeRepository(context: Context) {
         const val KEY_OMDB = "omdb_api_key"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
-        const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v1"
+        const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"
         const val KEY_LAST_BACKUP_AT = "last_backup_at"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"

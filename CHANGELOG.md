@@ -352,6 +352,16 @@ dialog is generated from the `changelog_*` strings in
   samples the Custom background image now, instead of refracting only
   the gradient under it.
 
+- **Picked poster photos no longer keep their EXIF metadata**: a gallery
+  photo used as a poster used to be stored as-is unless it was large
+  enough to be downscaled, so small JPEGs and all HEIC/GIF/BMP posters
+  kept their EXIF GPS coordinates and timestamps — and full backups zip
+  the posters folder verbatim, sharing that metadata with the backup.
+  Posters are now stripped of embedded metadata at import (losslessly
+  for JPEG/PNG/WebP, by conversion to JPEG/PNG for the other formats,
+  with EXIF rotation baked into the pixels), a poster whose metadata
+  cannot be removed is refused instead of stored, and a one-time pass
+  cleans posters imported by older versions.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that
