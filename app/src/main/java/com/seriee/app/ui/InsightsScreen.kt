@@ -1040,7 +1040,7 @@ private fun RecentActivityCard(
                                 shadowOffset = 2.dp,
                                 cornerRadius = 6.dp,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.heightIn(min = 44.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(

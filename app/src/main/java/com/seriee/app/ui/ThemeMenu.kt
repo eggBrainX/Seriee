@@ -905,25 +905,31 @@ private fun ThemePage(
                         fontWeight = FontWeight.Medium,
                         color = p.text
                     )
-                    // Twenty accents, seven per row.
-                    MetroAccent.entries.chunked(7).forEach { rowAccents ->
+                    // Twenty accents, four per row so each swatch keeps a
+                    // 48dp hit area (#186).
+                    MetroAccent.entries.chunked(4).forEach { rowAccents ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             rowAccents.forEach { accent ->
                                 val accentSelected = accent == vm.metroAccent
                                 val accentLabel = stringResource(accent.labelRes)
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    // Colour swatches have no text, so name them for TalkBack.
+                                    .semantics { contentDescription = accentLabel }
+                                    .selectable(
+                                        selected = accentSelected,
+                                        role = Role.RadioButton
+                                    ) { vm.setMetroAccent(accent) },
+                                contentAlignment = Alignment.Center
+                              ) {
                                 Box(
                                     modifier = Modifier
                                         .size(30.dp)
                                         .background(accent.color)
                                         .then(
                                             if (accentSelected) Modifier.border(2.dp, p.text) else Modifier
-                                        )
-                                        // Colour swatches have no text, so name them for TalkBack.
-                                        .semantics { contentDescription = accentLabel }
-                                        .selectable(
-                                            selected = accentSelected,
-                                            role = Role.RadioButton
-                                        ) { vm.setMetroAccent(accent) },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (accentSelected) {
@@ -935,6 +941,7 @@ private fun ThemePage(
                                         )
                                     }
                                 }
+                              }
                             }
                         }
                     }
@@ -953,11 +960,24 @@ private fun ThemePage(
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeoTone.entries.forEach { tone ->
+                    NeoTone.entries.chunked(3).forEach { rowTones ->
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowTones.forEach { tone ->
                             val toneSelected = tone == vm.neoTone
                             val toneLabel = stringResource(tone.labelRes)
                             val toneShape = RoundedCornerShape(6.dp)
+                          Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                // Unselected swatches have no visible text, so without
+                                // this TalkBack announces a nameless radio button.
+                                .semantics { contentDescription = toneLabel }
+                                .selectable(
+                                    selected = toneSelected,
+                                    role = Role.RadioButton
+                                ) { vm.setNeoTone(tone) },
+                            contentAlignment = Alignment.Center
+                          ) {
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -969,14 +989,7 @@ private fun ThemePage(
                                         shadowOffset = if (toneSelected) 0.dp else 2.dp,
                                         cornerRadius = 6.dp
                                     )
-                                    .clip(toneShape)
-                                    // Unselected swatches have no visible text, so without
-                                    // this TalkBack announces a nameless radio button.
-                                    .semantics { contentDescription = toneLabel }
-                                    .selectable(
-                                        selected = toneSelected,
-                                        role = Role.RadioButton
-                                    ) { vm.setNeoTone(tone) },
+                                    .clip(toneShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (toneSelected) {
@@ -988,7 +1001,9 @@ private fun ThemePage(
                                     )
                                 }
                             }
+                          }
                         }
+                      }
                     }
                 }
             }
@@ -1017,6 +1032,17 @@ private fun ThemePage(
                                     bottomEnd = 8.dp,
                                     bottomStart = 0.dp
                                 )
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    // Colour swatches have no text, so name them for TalkBack.
+                                    .semantics { contentDescription = accentLabel }
+                                    .selectable(
+                                        selected = accentSelected,
+                                        role = Role.RadioButton
+                                    ) { vm.setCyberAccent(accent) },
+                                contentAlignment = Alignment.Center
+                              ) {
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
@@ -1024,13 +1050,7 @@ private fun ThemePage(
                                         .background(accent.color)
                                         .then(
                                             if (accentSelected) Modifier.border(2.dp, p.text, swatchShape) else Modifier
-                                        )
-                                        // Colour swatches have no text, so name them for TalkBack.
-                                        .semantics { contentDescription = accentLabel }
-                                        .selectable(
-                                            selected = accentSelected,
-                                            role = Role.RadioButton
-                                        ) { vm.setCyberAccent(accent) },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
@@ -1048,6 +1068,7 @@ private fun ThemePage(
                                         )
                                     }
                                 }
+                              }
                             }
                         }
                     }
@@ -1057,7 +1078,7 @@ private fun ThemePage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clickable(onClick = onCustomize)
                         .padding(start = 2.dp, top = 2.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1640,7 +1661,7 @@ internal fun CodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

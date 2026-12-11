@@ -374,14 +374,19 @@ fun ProgressScreen(
                             leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             trailing = if (query.isNotBlank()) {
                                 {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.clear_search),
+                                    Box(
                                         modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable { query = "" },
-                                        tint = if (p.isNeoBrutalist) p.text else p.muted
-                                    )
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" },
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear_search),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
                                 }
                             } else null,
                             modifier = Modifier
@@ -591,14 +596,19 @@ fun ProgressScreen(
                         leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         trailing = if (query.isNotBlank()) {
                             {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.clear_search),
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { query = "" },
-                                    tint = if (p.isNeoBrutalist) p.text else p.muted
-                                )
+                                Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(role = Role.Button) { query = "" },
+                                                                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.clear_search),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (p.isNeoBrutalist) p.text else p.muted
+                                        )
+                                    }
                             }
                         } else null,
                         modifier = Modifier
@@ -987,11 +997,18 @@ private fun ProgressCard(
                         }
                     }
                     item.watchedEpisodes < item.totalEpisodes -> {
+                      Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                enabled = !progressLocked && EpisodeProgressRules.canIncrement(item),
+                                onClick = onIncrement
+                            ),
+                        contentAlignment = Alignment.Center
+                      ) {
                         NeoBrutalistBox(
                             modifier = Modifier.size(44.dp),
-                            onClick = onIncrement,
-                            enabled = !progressLocked && EpisodeProgressRules.canIncrement(item),
-                            role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
                             shadowColor = NeoBrutalistColors.Black,
@@ -1007,6 +1024,7 @@ private fun ProgressCard(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+                      }
                     }
                     else -> {
                         Box(
@@ -1053,13 +1071,7 @@ private fun ProgressCard(
                     val incEnabled = !progressLocked && EpisodeProgressRules.canIncrement(item)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .graphicsLayer {
-                                scaleX = incScale
-                                scaleY = incScale
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip)
+                            .size(48.dp)
                             .clickable(
                                 interactionSource = incInteraction,
                                 indication = null,
@@ -1069,7 +1081,19 @@ private fun ProgressCard(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
+                      Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .graphicsLayer {
+                                scaleX = incScale
+                                scaleY = incScale
+                            }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (incEnabled) p.primary.copy(alpha = 0.2f) else p.chip),
+                        contentAlignment = Alignment.Center
+                      ) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_one_episode), tint = if (incEnabled) p.primary else p.muted, modifier = Modifier.size(18.dp))
+                      }
                     }
                 } else {
                     Box(
@@ -1148,11 +1172,14 @@ private fun StepperMinusButton(
 ) {
     val p = LocalPalette.current
     if (neoBrutalist) {
+      Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
             modifier = Modifier.size(44.dp),
-            onClick = onClick,
-            enabled = enabled,
-            role = Role.Button,
             backgroundColor = p.chip,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -1168,6 +1195,7 @@ private fun StepperMinusButton(
                 modifier = Modifier.size(20.dp)
             )
         }
+      }
     } else {
         val decInteraction = remember { MutableInteractionSource() }
         val decPressed by decInteraction.collectIsPressedAsState()
@@ -1178,13 +1206,7 @@ private fun StepperMinusButton(
         )
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .graphicsLayer {
-                    scaleX = decScale
-                    scaleY = decScale
-                }
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip)
+                .size(48.dp)
                 .clickable(
                     interactionSource = decInteraction,
                     indication = null,
@@ -1194,12 +1216,24 @@ private fun StepperMinusButton(
                 ),
             contentAlignment = Alignment.Center
         ) {
+          Box(
+            modifier = Modifier
+                .size(36.dp)
+                .graphicsLayer {
+                    scaleX = decScale
+                    scaleY = decScale
+                }
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (enabled) p.primary.copy(alpha = 0.2f) else p.chip),
+            contentAlignment = Alignment.Center
+          ) {
             Icon(
                 Icons.Filled.Remove,
                 contentDescription = stringResource(R.string.remove_one_episode),
                 tint = if (enabled) p.primary else p.muted,
                 modifier = Modifier.size(18.dp)
             )
+          }
         }
     }
 }

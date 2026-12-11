@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -901,11 +903,19 @@ fun IconPillButton(
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
+    // 48dp hit area around the unchanged visual face (#186), following the
+    // GoalStepButton precedent: the face keeps its size, taps land on the
+    // surrounding box.
     if (p.isNeoBrutalist) {
+      Box(
+        modifier = modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription?.let { this.contentDescription = it } },
+        contentAlignment = Alignment.Center
+      ) {
         NeoBrutalistBox(
-            modifier = modifier.size(44.dp),
-            onClick = onClick,
-            role = Role.Button,
+            modifier = Modifier.size(44.dp),
             backgroundColor = NeoBrutalistColors.OffWhite,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -923,6 +933,7 @@ fun IconPillButton(
                 modifier = Modifier.size(18.dp)
             )
         }
+      }
         return
     }
     if (p.isMetro) {
@@ -932,25 +943,32 @@ fun IconPillButton(
         val ring = tint ?: p.text
         Box(
             modifier = modifier
-                .size(38.dp)
-                .metroTilt(metroInteraction)
-                .clip(TrueCircleShape)
-                .background(if (metroPressed) ring else Color.Transparent)
-                .border(2.dp, ring, TrueCircleShape)
+                .size(48.dp)
                 .clickable(
                     interactionSource = metroInteraction,
                     indication = null,
                     role = Role.Button,
                     onClick = onClick
-                ),
+                )
+                .semantics { contentDescription?.let { this.contentDescription = it } },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                icon,
-                contentDescription = contentDescription,
-                tint = if (metroPressed) p.bg else ring,
-                modifier = Modifier.size(18.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .metroTilt(metroInteraction)
+                    .clip(TrueCircleShape)
+                    .background(if (metroPressed) ring else Color.Transparent)
+                    .border(2.dp, ring, TrueCircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (metroPressed) p.bg else ring,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         return
     }
@@ -963,6 +981,18 @@ fun IconPillButton(
     )
     Box(
         modifier = modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription?.let { this.contentDescription = it } },
+        contentAlignment = Alignment.Center
+    ) {
+      Box(
+        modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
                 scaleX = pressScale
@@ -978,16 +1008,11 @@ fun IconPillButton(
                 refractionHeight = 8.dp,
                 refractionAmount = 14.dp,
                 chromaticAberration = false
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
             ),
         contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint ?: p.text.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      ) {
+        Icon(icon, contentDescription = null, tint = tint ?: p.text.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      }
     }
 }
 
@@ -1165,16 +1190,19 @@ fun SegmentedTabs(
                         val tabWidth = size.width / labels.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
+                        // Face stays 34dp tall inside the 48dp hit row (#186).
+                        val faceHeight = 34.dp.toPx().coerceAtMost(size.height)
+                        val faceTop = (size.height - faceHeight) / 2f
                         drawRoundRect(
                             color = NeoBrutalistColors.Yellow,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner
                         )
                         drawRoundRect(
                             color = NeoBrutalistColors.Black,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 2.dp.toPx())
                         )
@@ -1186,7 +1214,7 @@ fun SegmentedTabs(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .height(48.dp)
                             .clip(pillShape)
                             .selectable(selected = active, role = Role.Tab) { onSelect(index) },
                         contentAlignment = Alignment.Center
@@ -1224,18 +1252,21 @@ fun SegmentedTabs(
                 .drawBehind {
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    // Face stays 36dp tall inside the 48dp hit row (#186).
+                    val faceHeight = 36.dp.toPx().coerceAtMost(size.height)
+                    val faceTop = (size.height - faceHeight) / 2f
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
-                        topLeft = Offset(left, 0f),
-                        size = Size(tabWidth, size.height),
+                        topLeft = Offset(left, faceTop),
+                        size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
                     )
                     if (p.isGlass) {
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.45f),
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 0.75.dp.toPx())
                         )
@@ -1253,7 +1284,7 @@ fun SegmentedTabs(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(48.dp)
                         .clip(SerieeShape.pill)
                         .selectable(
                             selected = active,
@@ -1323,16 +1354,19 @@ fun SegmentedIconTabs(
                         val tabWidth = size.width / icons.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
+                        // Face stays 34dp tall inside the 48dp hit row (#186).
+                        val faceHeight = 34.dp.toPx().coerceAtMost(size.height)
+                        val faceTop = (size.height - faceHeight) / 2f
                         drawRoundRect(
                             color = NeoBrutalistColors.Yellow,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner
                         )
                         drawRoundRect(
                             color = NeoBrutalistColors.Black,
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 2.dp.toPx())
                         )
@@ -1344,7 +1378,7 @@ fun SegmentedIconTabs(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .height(48.dp)
                             .clip(pillShape)
                             .selectable(selected = active, role = Role.Tab) { onSelect(index) },
                         contentAlignment = Alignment.Center
@@ -1380,18 +1414,21 @@ fun SegmentedIconTabs(
                 .drawBehind {
                     val tabWidth = size.width / icons.size
                     val left = tabWidth * animatedIndex
-                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(size.height / 2f)
+                    // Face stays 36dp tall inside the 48dp hit row (#186).
+                    val faceHeight = 36.dp.toPx().coerceAtMost(size.height)
+                    val faceTop = (size.height - faceHeight) / 2f
+                    val corner = if (p.isMetro || p.isCyber) CornerRadius.Zero else CornerRadius(faceHeight / 2f)
                     drawRoundRect(
                         brush = Brush.horizontalGradient(listOf(p.primary, p.accent)),
-                        topLeft = Offset(left, 0f),
-                        size = Size(tabWidth, size.height),
+                        topLeft = Offset(left, faceTop),
+                        size = Size(tabWidth, faceHeight),
                         cornerRadius = corner
                     )
                     if (p.isGlass) {
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.45f),
-                            topLeft = Offset(left, 0f),
-                            size = Size(tabWidth, size.height),
+                            topLeft = Offset(left, faceTop),
+                            size = Size(tabWidth, faceHeight),
                             cornerRadius = corner,
                             style = Stroke(width = 0.75.dp.toPx())
                         )
@@ -1409,7 +1446,7 @@ fun SegmentedIconTabs(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(48.dp)
                         .clip(SerieeShape.pill)
                         .selectable(
                             selected = active,

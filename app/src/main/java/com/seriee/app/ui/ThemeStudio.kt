@@ -274,6 +274,16 @@ fun ThemeStudioDialog(
                                     val selected = start.value == vm.customBackgroundStart.value &&
                                         end.value == vm.customBackgroundEnd.value
                                     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 9.dp)
+                                  Box(
+                                    modifier = Modifier
+                                        .size(width = 52.dp, height = 48.dp)
+                                        .semantics { contentDescription = label }
+                                        .selectable(selected = selected, role = Role.RadioButton) {
+                                            vm.setCustomGradient(true)
+                                            vm.setCustomBackground(start, end)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                  ) {
                                     Box(
                                         modifier = Modifier
                                             .size(width = 52.dp, height = 30.dp)
@@ -284,12 +294,8 @@ fun ThemeStudioDialog(
                                                 if (selected) p.text else p.border,
                                                 shape
                                             )
-                                            .semantics { contentDescription = label }
-                                            .selectable(selected = selected, role = Role.RadioButton) {
-                                                vm.setCustomGradient(true)
-                                                vm.setCustomBackground(start, end)
-                                            }
                                     )
+                                  }
                                 }
                             }
                         }
@@ -305,6 +311,15 @@ fun ThemeStudioDialog(
                                 val label = stringResource(preset.labelRes)
                                 val selected = preset.color.value == vm.customAccent.value
                                 val shape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else CircleShape
+                              Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = label }
+                                    .selectable(selected = selected, role = Role.RadioButton) {
+                                        vm.setCustomAccent(preset.color)
+                                    },
+                                contentAlignment = Alignment.Center
+                              ) {
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
@@ -318,11 +333,7 @@ fun ThemeStudioDialog(
                                                 else -> Color.Transparent
                                             },
                                             shape
-                                        )
-                                        .semantics { contentDescription = label }
-                                        .selectable(selected = selected, role = Role.RadioButton) {
-                                            vm.setCustomAccent(preset.color)
-                                        },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (selected) {
@@ -334,6 +345,7 @@ fun ThemeStudioDialog(
                                         )
                                     }
                                 }
+                              }
                             }
                         }
                         ColorRow(
@@ -477,7 +489,7 @@ private fun StudioHeader(onClose: () -> Unit) {
         )
         Box(
             Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(p.chip)
                 .clickable(role = Role.Button, onClick = onClose),
@@ -668,6 +680,7 @@ private fun ColorRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(role = Role.Button) { onExpand(if (open) null else id) }
+                .heightIn(min = 48.dp)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -696,7 +709,7 @@ private fun ColorRow(
             if (overridden && onReset != null) {
                 Box(
                     Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button) { onReset() },
                     contentAlignment = Alignment.Center

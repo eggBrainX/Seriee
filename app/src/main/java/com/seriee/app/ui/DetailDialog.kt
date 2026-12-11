@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -234,7 +236,7 @@ fun DetailDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -247,10 +249,10 @@ fun DetailDialog(
                     } else {
                         Box(
                             Modifier
-                                .size(32.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(p.chip)
-                                .clickable(onClick = onDismiss),
+                                .clickable(role = Role.Button, onClick = onDismiss),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = p.muted, modifier = Modifier.size(18.dp))
@@ -337,8 +339,9 @@ fun DetailDialog(
                                 Box {
                                     Row(
                                         Modifier
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .clickable { statusMenuOpen = true },
+                                            .clickable(role = Role.Button) { statusMenuOpen = true },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         StatusBadge(item.status)
@@ -462,7 +465,8 @@ fun DetailDialog(
                                             if (item.reminderEnabled) p.reminder
                                             else p.reminder.copy(alpha = 0.15f)
                                         )
-                                        .clickable { reminderPopupOpen = true }
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { reminderPopupOpen = true }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Icon(
@@ -511,7 +515,8 @@ fun DetailDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(50))
                                     .background(p.primary)
-                                    .clickable { sharePopupOpen = true }
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) { sharePopupOpen = true }
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Icon(
@@ -656,8 +661,9 @@ fun DetailDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = p.primary,
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .clickable { descriptionExpanded = !descriptionExpanded }
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { descriptionExpanded = !descriptionExpanded }
+                                .padding(top = 4.dp, bottom = 4.dp)
                         )
                     }
                 }
@@ -1021,9 +1027,9 @@ fun DetailDialog(
                         }
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     showWatchedPrompt = false
                                     pendingWatchedEpisode = null
                                 },
@@ -1340,7 +1346,9 @@ fun DetailDialog(
                             borderWidth = 2.dp,
                             shadowOffset = 3.dp,
                             cornerRadius = 8.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.Delete, null, tint = NeoBrutalistColors.Black, modifier = Modifier.size(16.dp))
@@ -1363,7 +1371,9 @@ fun DetailDialog(
                             borderWidth = 2.5.dp,
                             shadowOffset = 4.dp,
                             cornerRadius = 8.dp,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp)
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 stringResource(R.string.edit_details),
@@ -1376,9 +1386,10 @@ fun DetailDialog(
                     } else {
                         Row(
                             Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { confirmDelete = true }
-                                .padding(8.dp),
+                                .clickable(role = Role.Button) { confirmDelete = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.Delete, null, tint = p.danger, modifier = Modifier.size(16.dp))
@@ -1395,7 +1406,8 @@ fun DetailDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = onEdit)
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button, onClick = onEdit)
                                 .padding(horizontal = 20.dp, vertical = 11.dp)
                         ) {
                             Text(stringResource(R.string.edit_details), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.onAccent)
@@ -1950,7 +1962,7 @@ fun DetailDialog(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(p.chip)
                         .clickable { posterPreviewOpen = false },
@@ -2164,15 +2176,27 @@ private fun DetailHeaderChip(
     onClick: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    // Clickable chips get a 48dp hit height around the 36dp face (#186);
+    // display-only chips keep their compact height.
+    Box(
         modifier = modifier
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
             .background(p.chip)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp)
-    ) {
+      ) {
         if (icon != null) {
             Icon(
                 icon,
@@ -2189,6 +2213,7 @@ private fun DetailHeaderChip(
             color = p.text,
             maxLines = 1
         )
+      }
     }
 }
 

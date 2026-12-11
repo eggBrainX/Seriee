@@ -206,7 +206,7 @@ fun ImportSheet(
                             borderWidth = 2.dp,
                             shadowOffset = 2.dp,
                             cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -219,7 +219,7 @@ fun ImportSheet(
                     } else {
                         Box(
                             Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { close() },
                             contentAlignment = Alignment.Center

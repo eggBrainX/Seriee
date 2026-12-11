@@ -107,7 +107,7 @@ fun ChangelogDialog(
                                 borderWidth = 2.dp,
                                 shadowOffset = 2.dp,
                                 cornerRadius = 6.dp,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -120,7 +120,7 @@ fun ChangelogDialog(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(p.chip)
                                     .clickable(onClick = onDismiss),

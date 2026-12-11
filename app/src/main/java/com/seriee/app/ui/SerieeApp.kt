@@ -746,6 +746,7 @@ fun SerieeApp(
                         },
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = p.accent,
                             contentColor = p.onAccent
@@ -759,7 +760,7 @@ fun SerieeApp(
                     }
                     IconButton(
                         onClick = { vm.dismissBackupReminder() },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Filled.Close,
@@ -1414,7 +1415,12 @@ private fun Modifier.tallerBy(extraPx: Float): Modifier = layout { measurable, c
 
 /** Slot weight per tab: 1 at rest, 2 on the page the pager is sitting on. */
 private fun navSlotWeights(position: Float, count: Int): FloatArray =
-    FloatArray(count) { i -> 1f + (1f - abs(position - i)).coerceIn(0f, 1f) }
+    // Active expansion is capped at 0.55 (was 1.0) so inactive slots get
+    // closer to the 48dp touch target (#186): at 360dp they grow from
+    // ~40.7dp to ~44dp. A full 48dp for all five plus the FAB reserve
+    // cannot fit a 360dp (or 125%-scaled) width, so this is the closest
+    // the layout allows without dropping the label reveal.
+    FloatArray(count) { i -> 1f + 0.55f * (1f - abs(position - i)).coerceIn(0f, 1f) }
 
 /** How far a single tab label is revealed, 0..1. */
 private fun navLabelReveal(position: Float, index: Int): Float =
