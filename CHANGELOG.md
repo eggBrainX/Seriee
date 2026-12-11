@@ -291,6 +291,12 @@ dialog is generated from the `changelog_*` strings in
   and alarms are cancelled when a title is completed, dropped, muted,
   reminder-disabled, or removed by a backup restore instead of firing as
   ghosts.
+- **Interrupting a tab tap no longer desyncs the tab state**: tapping a
+  distant tab and grabbing the pager mid-animation to settle on a
+  different page left the internal tab pointing at the abandoned target,
+  so the add button could stay hidden on Progress (or appear where it
+  shouldn't) until the next swipe. When scrolling stops, the tab now
+  resyncs to the page the pager actually settled on.
 - **A damaged library entry can no longer wipe the library**: the saved
   library used to be parsed all-or-nothing, so one malformed entry made
   the whole collection load as empty — and the next edit then saved that

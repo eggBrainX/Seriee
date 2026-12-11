@@ -140,6 +140,33 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Tab state while the pager reports [currentPage] mid-scroll, as
+ * (tab, tapTargetPage). An in-flight tap target wins: a far tap teleports
+ * beside its target before animating, so currentPage briefly passes
+ * through a page the user did not pick, and following it would flash
+ * tab-gated UI (FAB visibility) on/off for the intermediate page.
+ * Reaching the target clears it; with no tap in flight the tab simply
+ * follows the pager (genuine user swipe).
+ */
+internal fun pagerTabOnPageChanged(tapTargetPage: Int?, currentPage: Int): Pair<Int, Int?> =
+    if (tapTargetPage == null) {
+        currentPage to null
+    } else {
+        tapTargetPage to tapTargetPage.takeIf { it != currentPage }
+    }
+
+/**
+ * Tab state once scrolling fully stops, as (tab, tapTargetPage): wherever
+ * the pager actually settled, with any tap target dropped. If the user
+ * grabbed the pager mid tap-animation and settled on a different page,
+ * [pagerTabOnPageChanged] kept `tab` pinned to the tap target the whole
+ * way; resyncing here keeps tab-gated UI (FAB visibility) on the visible
+ * page instead of the abandoned target.
+ */
+internal fun pagerTabOnScrollStopped(settledPage: Int): Pair<Int, Int?> =
+    settledPage to null
+
 @Composable
 fun SerieeApp(
     vm: SerieeViewModel,
@@ -316,19 +343,27 @@ fun SerieeApp(
         // Follow the tap target instead; otherwise `tab` (which gates FAB
         // visibility) would flash on/off for the intermediate page — e.g.
         // jumping to Insights from Discover would pop the FAB in and out.
-        tab = tapTargetPage ?: pagerState.currentPage
-        if (tapTargetPage == null) {
-            tickForPage(pagerState.currentPage)
-        } else if (pagerState.currentPage == tapTargetPage) {
-            tapTargetPage = null
-        }
+        val wasSwipe = tapTargetPage == null
+        val (newTab, newTarget) =
+            pagerTabOnPageChanged(tapTargetPage, pagerState.currentPage)
+        tab = newTab
+        tapTargetPage = newTarget
+        if (wasSwipe) tickForPage(pagerState.currentPage)
     }
 
     // When scrolling fully stops, any tap target is stale (arrived, or the
     // user grabbed the pager mid-flight); clear it so later swipes tick
-    // normally again. This effect never ticks itself.
+    // normally again, and resync `tab` to the settled page — after an
+    // interrupted tap it still holds the abandoned target, which would
+    // leave FAB visibility gated on a page that is not on screen. This
+    // effect never ticks itself.
     LaunchedEffect(pagerState.isScrollInProgress) {
-        if (!pagerState.isScrollInProgress) tapTargetPage = null
+        if (!pagerState.isScrollInProgress) {
+            val (newTab, newTarget) =
+                pagerTabOnScrollStopped(pagerState.settledPage)
+            tab = newTab
+            tapTargetPage = newTarget
+        }
     }
 
     val goToTab: (Int) -> Unit = { index ->
