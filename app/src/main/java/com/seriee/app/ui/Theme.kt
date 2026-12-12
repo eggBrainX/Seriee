@@ -1018,15 +1018,21 @@ internal fun schemeFor(p: SeriePalette): ColorScheme {
     )
 }
 
-/** Cross-fades every colour token so switching themes never hard-cuts. */
+/**
+ * Cross-fades every colour token so switching themes never hard-cuts.
+ * All tokens (gradient stops and the accent-derived primary/accent
+ * included) share the one [ThemeTransition] spec, in lock-step with the
+ * snapshot cross-fade in [ThemeSnapshotCrossfade] that covers the parts
+ * which cannot lerp (shapes, type, backdrop structure).
+ */
 @Composable
 private fun SeriePalette.animatedColors(reduceMotion: Boolean): SeriePalette {
     // Reduce Motion (#183): theme switches land instantly, no cross-fade.
     val spec = motionSpecOrSnap(
         reduceMotion,
         tween<Color>(
-            durationMillis = SerieeMotion.quick,
-            easing = SerieeMotion.StandardEasing
+            durationMillis = ThemeTransition.DURATION_MS,
+            easing = ThemeTransition.Easing
         )
     )
 
@@ -1122,6 +1128,13 @@ fun SerieeTheme(
     reduceTransparency: Boolean = false,
     reduceMotion: Boolean = false,
     batterySaverAmoled: Boolean = false,
+    /**
+     * Snapshot cross-fade on theme change. The caller disables it while
+     * the app is locked or the library has not loaded, so a frozen frame
+     * of library content can never sit above the lock gate. Reduce Motion
+     * disables it regardless.
+     */
+    themeTransitionEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -1210,9 +1223,20 @@ fun SerieeTheme(
                 p.isMetro -> MetroShapes
                 p.isCyber -> CyberShapes
                 else -> Shapes()
-            },
-            content = content
-        )
+            }
+        ) {
+            ThemeSnapshotCrossfade(
+                transitionKey = themeTransitionKey(
+                    style = effectiveStyle,
+                    mode = mode,
+                    isDark = isDark,
+                    palette = target,
+                    backdropPath = backdrop?.path
+                ),
+                enabled = themeTransitionEnabled && !reduceMotion,
+                content = content
+            )
+        }
     }
 }
 
