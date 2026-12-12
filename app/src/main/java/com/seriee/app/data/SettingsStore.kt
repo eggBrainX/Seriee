@@ -16,35 +16,100 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.MutablePreferences
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
  * Synchronous [SharedPreferences] over an in-memory snapshot, persisted
- * through the given callbacks. Reads come from the snapshot (type-checked
- * exactly like the framework implementation, so wrong-typed values throw
- * [ClassCastException] and the repository's `safeGet*` helpers degrade to
- * defaults). Writes update the snapshot synchronously — read-your-writes
- * like `apply()` — and persist asynchronously, or synchronously for
- * `commit()`. Change listeners are not fired: nothing in the app
- * registers one (verified by grep), and the snapshot is only ever mutated
- * through editors created here.
+ * through the given blocking callback. Reads come from the snapshot
+ * (type-checked exactly like the framework implementation, so
+ * wrong-typed values throw [ClassCastException] and the repository's
+ * `safeGet*` helpers degrade to defaults). Writes update the snapshot
+ * synchronously — read-your-writes like `apply()` — and persist
+ * asynchronously, or synchronously for `commit()`. Change listeners are
+ * not fired: nothing in the app registers one (verified by grep), and
+ * the snapshot is only ever mutated through editors created here.
+ *
+ * Persists are strictly ordered by edit generation: every flush is
+ * stamped under [lock] and handed to a single persist thread, and a
+ * snapshot whose generation has already been superseded by a successful
+ * newer persist is dropped instead of written. An older `apply()` can
+ * therefore never roll back a newer `apply()` or `commit()` on disk,
+ * however the calling threads race to enqueue. `commit()` waits for its
+ * own persist (behind any earlier queued ones); a `commit()` issued
+ * from the persist thread itself runs inline instead of deadlocking,
+ * and if that inline newer write lands while an older write is still in
+ * flight, the older write re-persists the latest snapshot afterwards so
+ * the disk never ends on the stale one.
+ *
+ * [onFlush] runs under [lock] on every flush with the editor's explicit
+ * puts/removals/clear, in generation order. SecretStore uses it to drop
+ * preserved unreadable ciphertext exactly when the user overwrites or
+ * deletes that key.
  */
 internal class SnapshotSharedPreferences(
     initial: Map<String, Any?>,
-    private val persistAsync: (Map<String, Any?>) -> Unit,
-    private val persistSync: (Map<String, Any?>) -> Boolean,
+    private val persist: (Map<String, Any?>) -> Boolean,
+    private val onFlush: (puts: Set<String>, removals: Set<String>, cleared: Boolean) -> Unit =
+        { _, _, _ -> },
 ) : SharedPreferences {
 
     private val lock = Any()
     private val values: MutableMap<String, Any> =
         LinkedHashMap(initial.filterValues { it != null }.mapValues { it.value!! })
 
-    private fun snapshotCopy(): Map<String, Any?> = synchronized(lock) { LinkedHashMap(values) }
+    /** Generation of the most recent flush; guarded by [lock]. */
+    private var latestGeneration = 0L
+
+    /** Newest generation known durable; guarded by [lock]. */
+    private var highestPersistedGeneration = 0L
+
+    @Volatile
+    private var persistThread: Thread? = null
+
+    private val persistExecutor by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "seriee-snapshot-persist").apply {
+                isDaemon = true
+                persistThread = this
+            }
+        }
+    }
+
+    /**
+     * Writes [snapshot] unless a newer generation is already durable.
+     * Runs on the persist thread (or inline on it for a reentrant
+     * commit), so writes never overlap except for that reentrant case,
+     * which the rewrite loop at the end repairs.
+     */
+    private fun runPersist(generation: Long, snapshot: Map<String, Any?>): Boolean {
+        var gen = generation
+        var snap = snapshot
+        var force = false
+        while (true) {
+            synchronized(lock) {
+                if (!force && gen <= highestPersistedGeneration) return true
+            }
+            if (!runCatching { persist(snap) }.getOrDefault(false)) return false
+            val rewrite = synchronized(lock) {
+                if (gen > highestPersistedGeneration) highestPersistedGeneration = gen
+                // A newer generation was persisted inline while this
+                // older write was in flight, so this write landed last
+                // and the disk is stale: rewrite the latest snapshot.
+                if (latestGeneration > gen && highestPersistedGeneration >= latestGeneration) {
+                    latestGeneration to LinkedHashMap<String, Any?>(values)
+                } else {
+                    null
+                }
+            }
+            if (rewrite == null) return true
+            gen = rewrite.first
+            snap = rewrite.second
+            force = true
+        }
+    }
 
     override fun getAll(): MutableMap<String, *> = synchronized(lock) { LinkedHashMap(values) }
 
@@ -98,10 +163,16 @@ internal class SnapshotSharedPreferences(
         private var clearAll = false
 
         override fun putString(key: String, value: String?): SharedPreferences.Editor =
-            apply { if (value == null) removals.add(key) else { puts[key] = value; removals.remove(key) } }
+            apply {
+                if (value == null) { puts.remove(key); removals.add(key) }
+                else { puts[key] = value; removals.remove(key) }
+            }
 
         override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor =
-            apply { if (values == null) removals.add(key) else { puts[key] = HashSet(values); removals.remove(key) } }
+            apply {
+                if (values == null) { puts.remove(key); removals.add(key) }
+                else { puts[key] = HashSet(values); removals.remove(key) }
+            }
 
         override fun putInt(key: String, value: Int): SharedPreferences.Editor =
             apply { puts[key] = value; removals.remove(key) }
@@ -120,20 +191,35 @@ internal class SnapshotSharedPreferences(
 
         override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
 
-        private fun flushToMemory() = synchronized(lock) {
+        /** Applies the edit to memory and stamps it with the next generation, atomically. */
+        private fun flushToMemory(): Pair<Long, Map<String, Any?>> = synchronized(lock) {
             if (clearAll) values.clear()
             values.keys.removeAll(removals)
             values.putAll(puts)
+            onFlush(puts.keys.toSet(), removals.toSet(), clearAll)
+            ++latestGeneration to LinkedHashMap<String, Any?>(values)
         }
 
         override fun apply() {
-            flushToMemory()
-            persistAsync(snapshotCopy())
+            val (generation, snapshot) = flushToMemory()
+            persistExecutor.execute { runPersist(generation, snapshot) }
         }
 
         override fun commit(): Boolean {
-            flushToMemory()
-            return persistSync(snapshotCopy())
+            val (generation, snapshot) = flushToMemory()
+            // Already on the persist thread (reentrant edit from inside
+            // a persist): queueing and waiting would deadlock.
+            if (Thread.currentThread() === persistThread) {
+                return runPersist(generation, snapshot)
+            }
+            return try {
+                persistExecutor.submit(Callable { runPersist(generation, snapshot) }).get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 }
@@ -287,7 +373,6 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             dataStore: DataStore<Preferences>,
             legacy: SharedPreferences?,
         ): SettingsStore {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val current = runBlocking { dataStore.data.first() }
             val snapshot: MutableMap<String, Any?>
             // Legacy entries present at creation merge over the snapshot
@@ -326,18 +411,9 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             }
             val prefs = SnapshotSharedPreferences(
                 initial = snapshot,
-                persistAsync = { snap ->
-                    scope.launch {
-                        runCatching {
-                            dataStore.edit { edited ->
-                                edited.clear()
-                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
-                                edited[booleanPreferencesKey(MIGRATED_KEY)] = true
-                            }
-                        }
-                    }
-                },
-                persistSync = { snap ->
+                // Blocking whole-snapshot write; SnapshotSharedPreferences
+                // runs it on its single persist thread in edit order.
+                persist = { snap ->
                     runCatching {
                         runBlocking {
                             dataStore.edit { edited ->

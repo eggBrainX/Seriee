@@ -12,15 +12,10 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.seriee.app.BuildConfig
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.security.KeyStore
@@ -55,9 +50,16 @@ import javax.crypto.spec.GCMParameterSpec
  * ([isPlaintextFallback]) and surfaced as a warning in the API-key
  * settings rather than happening silently. A DataStore file written in
  * encrypted mode is never misread as plaintext when the Keystore later
- * becomes unavailable: its values are treated as absent, exactly as the
- * old EncryptedSharedPreferences fallback lost access to encrypted
- * entries.
+ * becomes unavailable: its values read as absent, but their ciphertext
+ * is preserved verbatim across later saves (likewise any single entry
+ * that fails to decrypt), so a transient Keystore/decrypt failure
+ * cannot permanently erase secrets that might recover. Only an
+ * explicit overwrite, removal, or clear of that same key drops the
+ * preserved ciphertext. New values saved while preserved ciphertext
+ * exists but no key is available are stored under a
+ * [PLAIN_ENTRY_PREFIX] entry name — readable as plaintext, never
+ * mistaken for ciphertext — and are re-encrypted under their real name
+ * on the first persist after the key returns.
  */
 internal object SecretStore {
 
@@ -70,7 +72,8 @@ internal object SecretStore {
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Entry-name prefix for plaintext values saved while ciphertext is preserved. */
+    internal const val PLAIN_ENTRY_PREFIX = "__seriee_plain__:"
 
     /**
      * Resolved stores, keyed by the plaintext prefs object — the same
@@ -163,33 +166,27 @@ internal object SecretStore {
 
         val dataStore = dataStore(appContext)
         val stored = runBlocking { dataStore.data.first() }
-        val mode = stored[stringPreferencesKey(MODE_KEY)]
-        val initial = mutableMapOf<String, Any?>()
-        val modeEncrypted = mode == MODE_ENCRYPTED
-        if (key != null || mode != MODE_ENCRYPTED) {
-            for ((prefKey, value) in stored.asMap()) {
-                if (prefKey.name == MODE_KEY) continue
-                val raw = value as? String ?: continue
-                val decoded = if (key != null && modeEncrypted) {
-                    runCatching { decrypt(key, raw) }.getOrNull()
-                } else {
-                    raw
-                }
-                if (decoded != null) initial[prefKey.name] = decoded
-            }
-        } else if (BuildConfig.DEBUG) {
-            Log.w(TAG, "Encrypted secrets present but Keystore unavailable; treating them as absent")
+        val loaded = loadSecrets(
+            stored.asMap().entries.associate { it.key.name to it.value },
+            key,
+        )
+        if (loaded.unreadable.isNotEmpty() && BuildConfig.DEBUG) {
+            // Count only — never key names or values.
+            Log.w(TAG, "${loaded.unreadable.size} stored secret entries unreadable; ciphertext preserved")
         }
+        val unreadable = UnreadableSecretEntries(loaded.unreadable)
 
         val store = SnapshotSharedPreferences(
-            initial = initial,
-            persistAsync = { snap ->
-                ioScope.launch { runCatching { persistSecrets(dataStore, snap, key) } }
+            initial = loaded.initial,
+            // Blocking whole-snapshot write; SnapshotSharedPreferences
+            // runs it on its single persist thread in edit order.
+            persist = { snap ->
+                runCatching {
+                    runBlocking { persistSecrets(dataStore, snap, key, unreadable) }
+                    true
+                }.getOrDefault(false)
             },
-            persistSync = { snap ->
-                runCatching { runBlocking { persistSecrets(dataStore, snap, key) }; true }
-                    .getOrDefault(false)
-            },
+            onFlush = unreadable::onFlush,
         )
 
         migrateLegacy(appContext, plain, keys, store)
@@ -273,20 +270,114 @@ internal object SecretStore {
         null
     }
 
+    /** Result of reading the stored file: readable values plus preserved raw entries. */
+    internal class LoadedSecrets(
+        val initial: Map<String, Any?>,
+        /** Stored entry name to raw value, kept verbatim across persists. */
+        val unreadable: Map<String, Any>,
+    )
+
+    /**
+     * Splits the stored file into readable values and unreadable raw
+     * entries. Encrypted-mode entries are readable only when [key] is
+     * present and decryption succeeds; a missing key, a decrypt failure,
+     * or a non-string value makes the entry unreadable (preserved, not
+     * dropped). [PLAIN_ENTRY_PREFIX] entries are plaintext by
+     * construction and win over ciphertext for the same key, because
+     * they were saved explicitly while the ciphertext was unreadable.
+     */
+    internal fun loadSecrets(stored: Map<String, Any?>, key: SecretKey?): LoadedSecrets {
+        val modeEncrypted = stored[MODE_KEY] == MODE_ENCRYPTED
+        val initial = mutableMapOf<String, Any?>()
+        val plainEntries = mutableMapOf<String, String>()
+        val unreadable = mutableMapOf<String, Any>()
+        for ((name, value) in stored) {
+            if (name == MODE_KEY || value == null) continue
+            if (name.startsWith(PLAIN_ENTRY_PREFIX)) {
+                if (value is String) plainEntries[name.removePrefix(PLAIN_ENTRY_PREFIX)] = value
+                else unreadable[name] = value
+                continue
+            }
+            val decoded = when {
+                value !is String -> null
+                modeEncrypted && key == null -> null
+                modeEncrypted -> runCatching { decrypt(key!!, value) }.getOrNull()
+                else -> value
+            }
+            if (decoded != null) initial[name] = decoded else unreadable[name] = value
+        }
+        for ((name, value) in plainEntries) {
+            initial[name] = value
+            unreadable.remove(name)
+        }
+        return LoadedSecrets(initial, unreadable)
+    }
+
+    /**
+     * Builds the full stored entry set for [snapshot]: preserved
+     * [unreadable] entries verbatim (unless the snapshot now holds that
+     * key, i.e. it was explicitly overwritten), snapshot values
+     * encrypted when [key] is present, and the mode marker. Without a
+     * key but with preserved ciphertext, the mode stays encrypted and
+     * snapshot values go under [PLAIN_ENTRY_PREFIX] names so they are
+     * never misread as ciphertext; with nothing preserved, the plain
+     * fallback writes plain mode as before.
+     */
+    internal fun buildSecretEntries(
+        snapshot: Map<String, Any?>,
+        key: SecretKey?,
+        unreadable: Map<String, Any>,
+    ): Map<String, Any> {
+        val entries = LinkedHashMap<String, Any>()
+        val snapshotKeys = snapshot.filterValues { it is String }.keys
+        val retained = unreadable.filterKeys { storedName ->
+            storedName.removePrefix(PLAIN_ENTRY_PREFIX) !in snapshotKeys
+        }
+        entries.putAll(retained)
+        val mixedPlain = key == null && retained.isNotEmpty()
+        for ((entryKey, value) in snapshot) {
+            val text = value as? String ?: continue
+            entries[if (mixedPlain) PLAIN_ENTRY_PREFIX + entryKey else entryKey] =
+                if (key != null) encrypt(key, text) else text
+        }
+        entries[MODE_KEY] = if (key != null || mixedPlain) MODE_ENCRYPTED else MODE_PLAIN
+        return entries
+    }
+
+    /**
+     * Preserved unreadable entries, dropped only by an explicit
+     * overwrite/removal/clear of the same key. [onFlush] is called by
+     * SnapshotSharedPreferences in edit-generation order at flush time
+     * (not persist time), so a queued older persist can never resurrect
+     * an entry a newer edit already deleted, and vice versa.
+     */
+    internal class UnreadableSecretEntries(initial: Map<String, Any>) {
+        private val lock = Any()
+        private val entries = LinkedHashMap(initial)
+
+        fun onFlush(puts: Set<String>, removals: Set<String>, cleared: Boolean) {
+            synchronized(lock) {
+                if (cleared) entries.clear()
+                for (key in removals + puts) {
+                    entries.remove(key)
+                    entries.remove(PLAIN_ENTRY_PREFIX + key)
+                }
+            }
+        }
+
+        fun snapshot(): Map<String, Any> = synchronized(lock) { LinkedHashMap(entries) }
+    }
+
     private suspend fun persistSecrets(
         dataStore: DataStore<Preferences>,
         snapshot: Map<String, Any?>,
         key: SecretKey?,
+        unreadable: UnreadableSecretEntries,
     ) {
+        val entries = buildSecretEntries(snapshot, key, unreadable.snapshot())
         dataStore.edit { edited ->
             edited.clear()
-            for ((entryKey, value) in snapshot) {
-                val text = value as? String ?: continue
-                edited[stringPreferencesKey(entryKey)] =
-                    if (key != null) encrypt(key, text) else text
-            }
-            edited[stringPreferencesKey(MODE_KEY)] =
-                if (key != null) MODE_ENCRYPTED else MODE_PLAIN
+            entries.forEach { (entryKey, value) -> edited.putTyped(entryKey, value) }
         }
     }
 

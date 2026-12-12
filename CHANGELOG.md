@@ -56,6 +56,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Settings and secrets can no longer roll back or vanish after a
+  Keystore hiccup**: settings and API-key saves are now persisted
+  strictly in the order they were made, so a slow earlier save can no
+  longer overwrite a newer one (including a deleted or rotated secret
+  coming back) after a restart. If encrypted secrets temporarily
+  cannot be read — Keystore unavailable or an entry failing to decrypt
+  — saving another key now preserves the unreadable entries instead of
+  erasing them, so they recover when the Keystore does; only
+  explicitly overwriting, deleting, or clearing that same key removes
+  it.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
