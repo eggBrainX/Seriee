@@ -173,6 +173,8 @@ internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String?
     if (current == null || current < 0 || current > total) return "current"
     return null
 }
+
+/**
  * Drops episode files that can never render (issue #281): numbers below 1
  * (e.g. an S01E00 pick) or above the season total after the total was
  * shrunk. Without this they were saved unreachable and could become the
@@ -286,6 +288,8 @@ fun MediaFormDialog(
     val comingSoonNeedsDateMsg = stringResource(R.string.coming_soon_needs_date)
     val seasonTotalInvalidTemplate = stringResource(R.string.season_total_invalid)
     val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
+    val duplicateMsg = stringResource(R.string.duplicate_media)
+    val folderNoVideosMsg = stringResource(R.string.folder_no_videos)
     val scope = rememberCoroutineScope()
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
@@ -512,7 +516,7 @@ fun MediaFormDialog(
                     pickerBusy = false
                     Toast.makeText(
                         context,
-                        context.getString(R.string.folder_no_videos),
+                        folderNoVideosMsg,
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -1431,7 +1435,15 @@ fun MediaFormDialog(
 
                 error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+                if (pickerBusy) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SerieeCircularProgress(color = p.primaryForeground, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.picker_merging), fontSize = 12.sp, color = p.muted)
+                    }
+                }
+
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = { requestDismiss() },
