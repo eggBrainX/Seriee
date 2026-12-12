@@ -125,6 +125,13 @@ dialog is generated from the `changelog_*` strings in
   with a way to remove it, re-picking the folder retries right away, and
   the copy now states auto-backup is JSON-only (poster/theme images need
   the full .zip backup).
+- **Fetch metadata no longer overwrites the form silently**: applying a
+  search result now asks for confirmation (with a summary of what will
+  change) whenever data already typed in the form would be replaced,
+  empty fetched descriptions no longer erase a typed description, and
+  local seasons missing from the result keep their progress and episode
+  files. Editing the search query clears stale results, and searching
+  with an empty query now says so instead of doing nothing.
 
 ### Changed
 
