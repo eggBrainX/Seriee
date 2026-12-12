@@ -441,10 +441,14 @@ object ImportMapper {
          * entry: when both sides carry ids from the *same* source and
          * they differ, they are different entries even if the title
          * matches. Cross-source ids (AniList import vs MAL linkage) and
-         * missing ids keep the fallback.
+         * missing ids keep the fallback. So does an *untrusted* local
+         * linkage (arrived in a backup, #173): its id may simply be
+         * wrong, and the title match is the recovery path — trust is
+         * still only restored when the row confirms the id.
          */
         private fun titleFallbackAllowed(local: MediaItem, imported: MediaItem): Boolean {
             if (local.sourceId.isBlank() || imported.sourceId.isBlank()) return true
+            if (!local.sourceTrusted) return true
             if (!local.source.equals(imported.source, ignoreCase = true)) return true
             return local.sourceId.trim() == imported.sourceId.trim()
         }
