@@ -102,6 +102,13 @@ dialog is generated from the `changelog_*` strings in
   in dark mode; the description now says so (EN + ID) and the switch is
   disabled with an explanation in styles/modes where it cannot take
   effect.
+- **Episode/movie file picking is safer**: while picked files are being
+  added the form shows progress and Save/dismiss wait, so a pick cannot
+  be lost by saving early; a folder with no usable videos now says so
+  (and `.mkv` files served as generic binary are recognised). Assigned
+  episode and movie files can be cleared, orphan episode entries
+  (E0 / above the season total) are pruned on save, and the picker
+  target season survives process death.
 
 ### Changed
 

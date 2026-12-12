@@ -329,6 +329,10 @@
     <string name="file_not_picked">File belum dipilih untuk episode ini</string>
     <string name="remove_season">Hapus Season %1$d</string>
     <string name="episode_picked_ok">Terisi</string>
+    <string name="picker_merging">Menambahkan file pilihan…</string>
+    <string name="folder_no_videos">Tidak ada file video di folder itu. File di subfolder tidak ikut.</string>
+    <string name="clear_episode_file">Hapus file episode %1$d</string>
+    <string name="clear_file">Hapus file</string>
     <string name="episode_list_show">Tampilkan episode (%1$d)</string>
     <string name="episode_list_hide">Sembunyikan episode</string>
     <string name="episode_picked_summary">Terisi %1$d / %2$d</string>

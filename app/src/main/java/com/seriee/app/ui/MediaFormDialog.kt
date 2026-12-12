@@ -53,7 +53,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -174,6 +173,15 @@ internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String?
     if (current == null || current < 0 || current > total) return "current"
     return null
 }
+ * Drops episode files that can never render (issue #281): numbers below 1
+ * (e.g. an S01E00 pick) or above the season total after the total was
+ * shrunk. Without this they were saved unreachable and could become the
+ * item's first file URI.
+ */
+internal fun pruneOrphanEpisodes(
+    episodes: Map<Int, EpisodeFile>,
+    total: Int
+): Map<Int, EpisodeFile> = episodes.filterKeys { it in 1..total }
 
 /**
  * Encodes the form signature as one unambiguous string so the *initial*
@@ -374,8 +382,14 @@ fun MediaFormDialog(
     // (that call throws and is swallowed, leaving no grant after reboot).
     // When null, [files] came from OpenMultipleDocuments()/OpenDocument() and each URI
     // can and must take its own persistable grant.
+    // True while picked files are being resolved/merged (issue #280):
+    // Save and dismiss are blocked so the pick cannot be thrown away by
+    // saving before the merge lands.
+    var pickerBusy by remember { mutableStateOf(false) }
+
     fun mergePicked(files: List<Uri>, targetSeasonIdx: Int = 0, persistTreeUri: Uri? = null) {
         if (files.isEmpty()) return
+        pickerBusy = true
         val knownTitles = (listOf(title) + altTitles).filter { it.isNotBlank() }
         // 100s/1000s of files: resolver queries + permission grants are IPC — keep off main thread.
         scope.launch {
@@ -421,6 +435,7 @@ fun MediaFormDialog(
                 }
             }
             seasonsDraft = newDrafts.sortedBy { it.number }.toMutableList()
+            pickerBusy = false
         }
     }
 
@@ -447,12 +462,12 @@ fun MediaFormDialog(
         }
     }
 
-    val multiPickerTarget = remember { mutableIntStateOf(0) }
+    var multiPickerTarget by rememberSaveable { mutableStateOf(0) }
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) mergePicked(uris, multiPickerTarget.intValue)
+        if (uris.isNotEmpty()) mergePicked(uris, multiPickerTarget)
     }
 
-    val folderPickerTarget = remember { mutableIntStateOf(0) }
+    var folderPickerTarget by rememberSaveable { mutableStateOf(0) }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             // Persist the picker-returned tree URI BEFORE enumerating/saving descendants.
@@ -463,7 +478,8 @@ fun MediaFormDialog(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
             // Enumerate video files off the main thread (folders can hold 1000+ files).
-            val target = folderPickerTarget.intValue
+            val target = folderPickerTarget
+            pickerBusy = true
             scope.launch {
                 val files = withContext(Dispatchers.IO) {
                     val out = mutableListOf<Uri>()
@@ -472,8 +488,16 @@ fun MediaFormDialog(
                         context.contentResolver.query(children, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
                             while (cursor.moveToNext()) {
                                 val docId = if (!cursor.isNull(0)) cursor.getString(0) else null
+                                val name = if (!cursor.isNull(1)) cursor.getString(1) else null
                                 val mime = if (!cursor.isNull(2)) cursor.getString(2) else null
-                                if (!docId.isNullOrBlank() && mime != null && mime.startsWith("video/")) {
+                                // Some providers serve .mkv as octet-stream.
+                                val videoByName = name != null && listOf(
+                                    ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts"
+                                ).any { name.endsWith(it, ignoreCase = true) }
+                                if (!docId.isNullOrBlank() &&
+                                    (mime?.startsWith("video/") == true ||
+                                        (mime == "application/octet-stream" && videoByName))
+                                ) {
                                     out.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, docId))
                                 }
                             }
@@ -482,7 +506,16 @@ fun MediaFormDialog(
                     out
                 }
                 // Pass the persisted tree URI so mergePicked skips per-child persist attempts.
-                if (files.isNotEmpty()) mergePicked(files, target, persistTreeUri = uri)
+                if (files.isNotEmpty()) {
+                    mergePicked(files, target, persistTreeUri = uri)
+                } else {
+                    pickerBusy = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.folder_no_videos),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -646,12 +679,13 @@ fun MediaFormDialog(
     var pendingTypeChange by remember { mutableStateOf<MediaType?>(null) }
     var showDuplicateConfirm by remember { mutableStateOf(false) }
     fun requestDismiss() {
+        if (pickerBusy) return
         if (isDirtyNow()) showDiscardConfirm = true else onDismiss()
     }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
-            target != SheetValue.Hidden || !isDirtyNow()
+            target != SheetValue.Hidden || (!pickerBusy && !isDirtyNow())
         }
     )
 
@@ -1296,16 +1330,20 @@ fun MediaFormDialog(
                         gotoEpBySeason = gotoEpBySeason,
                         episodeListOpenBySeason = episodeListOpenBySeason,
                         onPickFolder = { sIdx ->
-                            folderPickerTarget.intValue = sIdx
+                            folderPickerTarget = sIdx
                             folderPicker.launch(null)
                         },
                         onPickFiles = { sIdx ->
-                            multiPickerTarget.intValue = sIdx
+                            multiPickerTarget = sIdx
                             multiPicker.launch(arrayOf("video/*"))
                         },
                         onPickEpisodeFile = { sIdx, ep ->
                             manualTarget = sIdx to ep
                             picker.launch(arrayOf("video/*"))
+                        },
+                        onClearEpisodeFile = { sIdx, ep ->
+                            val d = seasonsDraft.getOrNull(sIdx)
+                            if (d != null) upsertDraft(sIdx, d.copy(episodes = d.episodes - ep))
                         }
                     )
                 }
@@ -1376,6 +1414,18 @@ fun MediaFormDialog(
                                 }
                             }
                         }
+                        if (videoUri.isNotBlank() || videoPath.isNotBlank()) {
+                            TextButton(onClick = {
+                                videoUri = ""
+                                videoPath = ""
+                            }) {
+                                Text(
+                                    stringResource(R.string.clear_file),
+                                    color = p.dangerForeground,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1385,6 +1435,7 @@ fun MediaFormDialog(
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = { requestDismiss() },
+                            enabled = !pickerBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.OffWhite,
                             borderColor = p.border,
@@ -1404,6 +1455,7 @@ fun MediaFormDialog(
                         }
                         NeoBrutalistBox(
                             onClick = { performSave() },
+                            enabled = !pickerBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -1432,7 +1484,7 @@ fun MediaFormDialog(
                                     refractionAmount = 14.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = { requestDismiss() })
+                                .clickable(enabled = !pickerBusy, onClick = { requestDismiss() })
                                 .padding(horizontal = 20.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.cancel), color = p.text.copy(alpha = 0.8f), fontSize = 14.sp) }
 
@@ -1446,7 +1498,7 @@ fun MediaFormDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = { performSave() })
+                                .clickable(enabled = !pickerBusy, onClick = { performSave() })
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1719,7 +1771,8 @@ private fun MediaFormSeasonsSection(
     episodeListOpenBySeason: SnapshotStateMap<Int, Boolean>,
     onPickFolder: (Int) -> Unit,
     onPickFiles: (Int) -> Unit,
-    onPickEpisodeFile: (Int, Int) -> Unit
+    onPickEpisodeFile: (Int, Int) -> Unit,
+    onClearEpisodeFile: (Int, Int) -> Unit
 ) {
     val p = LocalPalette.current
     var seasonsDraft by seasonsDraftState
@@ -2205,6 +2258,9 @@ private fun MediaFormSeasonsSection(
                                 file = draft.episodes[ep],
                                 onPick = {
                                     onPickEpisodeFile(sIdx, ep)
+                                },
+                                onClear = {
+                                    onClearEpisodeFile(sIdx, ep)
                                 }
                             )
                         }
@@ -2347,7 +2403,7 @@ private fun EpisodePagerButton(label: String, enabled: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
+private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit, onClear: () -> Unit) {
     val p = LocalPalette.current
     Row(
         modifier = Modifier
@@ -2389,6 +2445,23 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                 color = p.successForeground,
                 modifier = Modifier.padding(end = 6.dp)
             )
+        }
+        if (file != null) {
+            val clearDesc = stringResource(R.string.clear_episode_file, ep)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onClear)
+                    .semantics { contentDescription = clearDesc }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = p.dangerForeground,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
         val assignLabel = stringResource(
             if (file != null) R.string.episode_replace_file else R.string.episode_assign_file, ep
