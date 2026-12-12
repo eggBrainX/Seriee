@@ -30,10 +30,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,19 +91,22 @@ fun WelcomeScreen(onFinish: () -> Unit) {
     val scope = rememberCoroutineScope()
     val lastIndex = welcomePages.lastIndex
     val isLast = pagerState.currentPage == lastIndex
-    // Fractional pager position: currentPage is where the pager rests,
-    // the offset fraction carries the in-flight swipe.
-    val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    // The fractional pager position is deliberately NOT read here: reading
+    // currentPageOffsetFraction in composition recomposed the whole screen
+    // on every swipe frame. Each page reads it inside its graphicsLayer
+    // blocks (draw phase) instead — see WelcomePageContent.
 
     // Shared gentle float + breathing zoom for every slide's illustration.
     // Reduce Motion (#183): the illustration rests still and no infinite
     // transition runs at all.
     val reduceMotion = LocalReduceMotion.current
+    // Kept as State<Float> (not delegated) so the values are only read in
+    // the pages' graphicsLayer blocks, never in composition.
     val (bob, breathe) = if (reduceMotion) {
-        0f to 1.06f
+        remember { mutableFloatStateOf(0f) } to remember { mutableFloatStateOf(1.06f) }
     } else {
         val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")
-        val bobAnim by floatAnim.animateFloat(
+        val bobAnim = floatAnim.animateFloat(
             initialValue = -7f,
             targetValue = 7f,
             animationSpec = infiniteRepeatable(
@@ -108,7 +115,7 @@ fun WelcomeScreen(onFinish: () -> Unit) {
             ),
             label = "welcomeBob"
         )
-        val breatheAnim by floatAnim.animateFloat(
+        val breatheAnim = floatAnim.animateFloat(
             initialValue = 1.03f,
             targetValue = 1.09f,
             animationSpec = infiniteRepeatable(
@@ -184,7 +191,9 @@ fun WelcomeScreen(onFinish: () -> Unit) {
             ) { index ->
                 WelcomePageContent(
                     page = welcomePages[index],
-                    offset = if (reduceMotion) 0f else position - index,
+                    index = index,
+                    pagerState = pagerState,
+                    reduceMotion = reduceMotion,
                     bob = bob,
                     breathe = breathe
                 )
@@ -217,9 +226,21 @@ fun WelcomeScreen(onFinish: () -> Unit) {
 }
 
 @Composable
-private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, breathe: Float) {
+private fun WelcomePageContent(
+    page: WelcomePage,
+    index: Int,
+    pagerState: PagerState,
+    reduceMotion: Boolean,
+    bob: State<Float>,
+    breathe: State<Float>
+) {
     val p = LocalPalette.current
-    val clamped = abs(offset).coerceIn(0f, 1f)
+    // Fractional offset from this page, read only inside graphicsLayer
+    // blocks below: snapshot reads there invalidate the layer, not the
+    // composition, so swiping/bobbing never recomposes the page.
+    fun offset(): Float =
+        if (reduceMotion) 0f
+        else (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
     // Scrollable with a capped illustration height so landscape, short
     // screens and large font scales cannot clip the copy between the
     // Skip row, dots and button (#200). When everything fits, the
@@ -241,9 +262,11 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 .fillMaxWidth()
                 .height(illustrationHeight)
                 .graphicsLayer {
+                    val offset = offset()
+                    val clamped = abs(offset).coerceIn(0f, 1f)
                     alpha = 1f - clamped
                     translationX = -offset * 56f
-                    translationY = bob
+                    translationY = bob.value
                     val scale = 1f - 0.05f * clamped
                     scaleX = scale
                     scaleY = scale
@@ -259,8 +282,8 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = breathe
-                        scaleY = breathe
+                        scaleX = breathe.value
+                        scaleY = breathe.value
                     },
                 contentScale = ContentScale.Crop
             )
@@ -268,7 +291,8 @@ private fun WelcomePageContent(page: WelcomePage, offset: Float, bob: Float, bre
         Spacer(Modifier.height(40.dp))
         Column(
             modifier = Modifier.graphicsLayer {
-                alpha = 1f - clamped
+                val offset = offset()
+                alpha = 1f - abs(offset).coerceIn(0f, 1f)
                 translationY = offset * 90f
             },
             horizontalAlignment = Alignment.CenterHorizontally

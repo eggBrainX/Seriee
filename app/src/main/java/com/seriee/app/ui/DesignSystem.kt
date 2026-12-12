@@ -634,7 +634,11 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
         // Recorded lens source: gradient/orbs plus the Custom background
         // image, so lens surfaces refract the photo the user actually
         // sees instead of looking like opaque gradient patches over it.
-        Box(modifier = modifier.fillMaxSize()) {
+        // Own layer (like CyberBackdrop): the static gradient/orbs/photo
+        // raster is cached instead of being replayed into every scroll
+        // frame above it. The lens still records this content — photo
+        // included — whenever the palette or image actually changes.
+        Box(modifier = modifier.fillMaxSize().graphicsLayer()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -732,15 +736,21 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
             // busy for as long as the app is open, for a slow +/-8% shift of
             // a soft glow. The layer lives outside the recorded backdrop
             // either way, so glass surfaces are unaffected.
-            val driftAnim = remember(p) { Animatable(-1f) }
-            LaunchedEffect(p) {
+            // Keyed on the structural flags, not the whole palette: during
+            // a theme cross-fade the palette is a new value every frame,
+            // and keying on it restarted the 14 s drift on every one of
+            // those frames. The drift value itself is read inside the
+            // graphicsLayer block below (draw phase), so animating it
+            // never recomposes this subtree.
+            val driftAnim = remember(p.isLight, p.isGlass, p.isLiquidGlass) { Animatable(-1f) }
+            LaunchedEffect(p.isLight, p.isGlass, p.isLiquidGlass) {
                 driftAnim.animateTo(1f, tween(durationMillis = 14_000, easing = LinearEasing))
             }
-            val drift = driftAnim.value
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val drift = driftAnim.value
                         translationX = size.width * 0.08f * drift
                         translationY = size.height * 0.04f * drift
                     }
