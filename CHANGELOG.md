@@ -24,6 +24,16 @@ dialog is generated from the `changelog_*` strings in
   card-sized `medium` image instead of the multi-megapixel `original`,
   and the airing refresh fetches TVMaze shows four at a time instead
   of sequentially.
+- **Backdrop rendering cost**: the glass/photo backdrop now sits in its
+  own cached layer (like Cyber already did) instead of being replayed
+  into every scroll frame, and a custom background photo's blur is baked
+  into the bitmap once — cached by photo and blur amount — instead of a
+  full-screen GPU blur. The Welcome slides and the Liquid glow drift
+  also read their animation values in the draw phase, so swiping and
+  drifting no longer recompose those screens every frame. Reduce Motion
+  and Reduce Transparency behaviour is unchanged; the photo blur now
+  also works on Android versions below 12, where it previously did
+  nothing.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
