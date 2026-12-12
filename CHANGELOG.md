@@ -17,6 +17,14 @@ dialog is generated from the `changelog_*` strings in
   their render effect while scrolling instead of recreating it as they
   move. Cards lose the backdrop refraction; everything else about the
   Liquid look is unchanged.
+- **Background efficiency**: unchanged episode reminders are no longer
+  cancelled and re-armed on every app open (and the sweep runs off the
+  main thread), poster pruning only scans the poster folder when the
+  referenced posters actually change, widget refreshes skip the library
+  snapshot load entirely when no widget is placed and no longer arm the
+  daily refresh alarm for widgets that do not exist, repeat metadata
+  fetches revalidate with ETag/Last-Modified instead of re-downloading,
+  and debug-log persistence coalesces bursts into one write.
 
 - **Smoother theme switching**: changing style or light/dark mode now
   cross-fades the whole screen over ~340 ms — colours morph on one shared

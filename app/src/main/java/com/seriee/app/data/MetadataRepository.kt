@@ -1012,13 +1012,31 @@ class MetadataRepository {
      * before the typed parser sees the text.
      */
     private fun getJsonText(urlStr: String): String {
+        val cached = HttpConditionalCache.get(urlStr)
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
+        // Conditional revalidation for repeat metadata GETs (TVMaze in
+        // particular): a 304 reuses the previously bounded body instead
+        // of downloading it again. Credentialed URLs are never cached.
+        cached?.etag?.let { conn.setRequestProperty("If-None-Match", it) }
+        cached?.lastModified?.let { conn.setRequestProperty("If-Modified-Since", it) }
         val code = conn.responseCode
+        if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
+            conn.disconnect()
+            return cached.body
+        }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.use { it.readBoundedText() }.orEmpty()
+        if (code in 200..299) {
+            HttpConditionalCache.put(
+                urlStr,
+                conn.getHeaderField("ETag"),
+                conn.getHeaderField("Last-Modified"),
+                text,
+            )
+        }
         conn.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
         return text

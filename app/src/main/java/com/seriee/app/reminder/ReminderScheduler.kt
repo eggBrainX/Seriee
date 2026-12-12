@@ -19,6 +19,7 @@ import com.seriee.app.debug.AppLogger
 import com.seriee.app.ui.findActivity
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** The single future timestamp an item's alarm should use, if any. */
 internal fun reminderTarget(item: MediaItem, now: Long): Long? {
@@ -35,6 +36,28 @@ internal fun reminderTarget(item: MediaItem, now: Long): Long? {
 
 object ReminderScheduler {
     const val CHANNEL_ID = "seriee_reminders"
+
+    /**
+     * What the currently armed alarm for an item looks like. Re-arming an
+     * unchanged reminder (every app open used to cancel + re-set every
+     * alarm on the main thread) is skipped when the desired state matches
+     * and the PendingIntent still exists — the existence check keeps this
+     * honest after a force-stop, which cancels alarms and PendingIntents
+     * behind our back. Exactness is part of the state so granting the
+     * exact-alarm permission re-arms with the stronger alarm type.
+     */
+    private data class ArmedReminder(
+        val target: Long,
+        val title: String,
+        val type: String,
+        val episode: Int?,
+        val exact: Boolean,
+    )
+
+    private val armedReminders = ConcurrentHashMap<String, ArmedReminder>()
+
+    @Volatile
+    private var channelEnsured = false
 
     /** True when the OS allows exact alarms (always true before Android 12). */
     fun canScheduleExactAlarms(context: Context): Boolean {
@@ -77,29 +100,70 @@ object ReminderScheduler {
         // are on. The same goes for reminder-disabled, completed and
         // dropped titles: cancel any stale alarm instead of silently
         // returning, so every call site (restore, status change, import)
-        // stays consistent
-        // even when the item's flags flipped since the alarm was armed.
+        // stays consistent even when the item's flags flipped since the
+        // alarm was armed.
         if (item.notificationsMuted || !item.reminderEnabled ||
             item.status == WatchStatus.Completed || item.status == WatchStatus.Dropped
         ) {
             cancelReminder(context, item.id)
             return
         }
-        // Re-arming drops the old time first, so a refreshed air date or a
-        // source that reports "finished" cannot leave a stale alarm behind.
-        cancelReminder(context, item.id)
-        val target = reminderTarget(item, System.currentTimeMillis()) ?: return
-
-        createNotificationChannel(context)
-
+        val target = reminderTarget(item, System.currentTimeMillis())
+        if (target == null) {
+            // No future air/release date: drop any stale alarm so a source
+            // that reports "finished" cannot leave one behind.
+            cancelReminder(context, item.id)
+            return
+        }
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        val episode = if (item.status != WatchStatus.ComingSoon &&
+            target == item.nextAirAt
+        ) {
+            item.nextEpisode
+        } else {
+            null
+        }
+        val desired = ArmedReminder(target, item.title, item.type.name, episode, exact)
+        if (armedReminders[item.id] == desired &&
+            existingReminderPendingIntent(context, item.id) != null
+        ) {
+            // Already armed exactly like this in this process; the
+            // cancel + setExact binder round-trips would change nothing.
+            return
+        }
+
+        if (!channelEnsured) {
+            createNotificationChannel(context)
+            channelEnsured = true
+        }
+        // Drop the legacy (no data URI) alarm from before reminders were
+        // data-qualified, so an upgrade cannot leave a duplicate behind.
+        // A changed alarm also drops its previous arming first; a first
+        // arming in this process relies on setExact replacing any alarm
+        // with the same PendingIntent identity atomically.
+        if (armedReminders.containsKey(item.id)) {
+            cancelPending(
+                context,
+                alarmManager,
+                Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(item.id) },
+                item.id.hashCode(),
+            )
+        }
+        cancelPending(
+            context,
+            alarmManager,
+            Intent(context, ReminderReceiver::class.java),
+            item.id.hashCode(),
+        )
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             data = reminderUri(item.id)
             putExtra(ReminderReceiver.EXTRA_ID, item.id)
             putExtra(ReminderReceiver.EXTRA_TITLE, item.title)
             putExtra(ReminderReceiver.EXTRA_TYPE, item.type.name)
-            if (item.status != WatchStatus.ComingSoon && target == item.nextAirAt && item.nextEpisode != null) {
-                putExtra(ReminderReceiver.EXTRA_EPISODE, item.nextEpisode)
+            if (episode != null) {
+                putExtra(ReminderReceiver.EXTRA_EPISODE, episode)
             }
         }
         val pendingIntent = PendingIntent.getBroadcast(
@@ -110,21 +174,28 @@ object ReminderScheduler {
         )
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pendingIntent)
-                } else {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pendingIntent)
-                }
-            } else {
+            if (exact) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pendingIntent)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pendingIntent)
             }
+            armedReminders[item.id] = desired
         } catch (e: SecurityException) {
             alarmManager.set(AlarmManager.RTC_WAKEUP, target, pendingIntent)
+            armedReminders[item.id] = desired.copy(exact = false)
         }
     }
 
+    private fun existingReminderPendingIntent(context: Context, itemId: String): PendingIntent? =
+        PendingIntent.getBroadcast(
+            context,
+            itemId.hashCode(),
+            Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(itemId) },
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+
     fun cancelReminder(context: Context, itemId: String) {
+        armedReminders.remove(itemId)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         // Cancel the current (data-qualified) alarm and the legacy one scheduled
         // before reminders carried a data URI, so upgrades don't leave stale alarms.
@@ -200,30 +271,43 @@ object ReminderScheduler {
         }
     }
 
+    /**
+     * SimpleDateFormat construction parses the pattern and clones locale
+     * symbols, and these formatters run inside card/detail composition.
+     * Cache one per pattern per thread (SimpleDateFormat is not
+     * thread-safe), rebuilt when the default locale changes.
+     */
+    private val formatters = ThreadLocal<MutableMap<String, Pair<Locale, SimpleDateFormat>>>()
+
+    private fun formatter(pattern: String): SimpleDateFormat {
+        val locale = Locale.getDefault()
+        val map = formatters.get() ?: mutableMapOf<String, Pair<Locale, SimpleDateFormat>>()
+            .also { formatters.set(it) }
+        val cached = map[pattern]
+        if (cached != null && cached.first == locale) return cached.second
+        return SimpleDateFormat(pattern, locale).also { map[pattern] = locale to it }
+    }
+
     fun formatReleaseDate(context: Context, ts: Long?): String {
         if (ts == null || ts <= 0) return context.getString(R.string.date_not_set)
-        val sdf = SimpleDateFormat("EEEE, dd MMM yyyy • HH:mm", Locale.getDefault())
-        return sdf.format(ts)
+        return formatter("EEEE, dd MMM yyyy • HH:mm").format(ts)
     }
 
     fun formatShortDate(context: Context, ts: Long?): String {
         if (ts == null || ts <= 0) return ""
-        val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-        return sdf.format(ts)
+        return formatter("dd MMM yyyy").format(ts)
     }
 
     /** Same as [formatShortDate] but with a time component ("dd MMM yyyy, HH:mm"). */
     fun formatShortDateTime(context: Context, ts: Long?): String {
         if (ts == null || ts <= 0) return ""
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-        return sdf.format(ts)
+        return formatter("dd MMM yyyy, HH:mm").format(ts)
     }
 
     /** "dd MMM HH:mm" — the card/widget suffix shape (no year). */
     fun formatShortDateSuffix(context: Context, ts: Long?): String {
         if (ts == null || ts <= 0) return ""
-        val sdf = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-        return sdf.format(ts)
+        return formatter("dd MMM HH:mm").format(ts)
     }
 
     fun timeUntilRelease(
