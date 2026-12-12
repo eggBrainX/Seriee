@@ -293,7 +293,7 @@ fun ProgressScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "progress-header") {
+        item(key = "progress-header", contentType = "header") {
             Column(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -325,7 +325,7 @@ fun ProgressScreen(
         // row so the controls stay reachable while the list scrolls. The
         // opaque background matches the screen, so cards slide cleanly
         // underneath instead of showing through.
-        stickyHeader(key = "progress-controls") {
+        stickyHeader(key = "progress-controls", contentType = "controls") {
             val searchFocusRequester = remember { FocusRequester() }
             LaunchedEffect(searchExpanded) {
                 if (searchExpanded) searchFocusRequester.requestFocus()
@@ -512,7 +512,7 @@ fun ProgressScreen(
         }
 
         if (filtered.isEmpty()) {
-            item(key = "progress-empty") {
+            item(key = "progress-empty", contentType = "empty") {
                 if (query.isBlank() && list.isEmpty()) {
                     EmptyState(
                         icon = Icons.Filled.LiveTv,
@@ -543,7 +543,11 @@ fun ProgressScreen(
                 }
             }
         } else {
-            items(filtered, key = { it.id }, contentType = { it.type }) { item ->
+            // One content type for every card: the card structure is the
+            // same whatever the media type, so a single reuse pool
+            // recycles compositions instead of partitioning by type
+            // (same as Library, PR #247).
+            items(filtered, key = { it.id }, contentType = { "progress" }) { item ->
                 ProgressCard(
                     item = item,
                     now = now,
@@ -551,10 +555,15 @@ fun ProgressScreen(
                     onIncrement = { onStep(item, true) },
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
+                    // Placement only, matching Library (#247): a fade spec
+                    // runs for every card a fling composes, putting an
+                    // alpha layer animation on each entering row.
+                    // Placement still animates genuine data changes
+                    // (pin/filter/sort/step).
                     modifier = Modifier.animateItem(
-                        fadeInSpec = motionSpec(SerieeMotion.enterTween()),
-                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                                fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                        fadeInSpec = null,
+                        placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                        fadeOutSpec = null
                     )
                 )
             }

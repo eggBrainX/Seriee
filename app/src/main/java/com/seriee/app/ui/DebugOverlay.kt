@@ -164,7 +164,7 @@ fun DebugOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    itemsIndexed(displayed) { idx, entry ->
+                    itemsIndexed(displayed, contentType = { _, _ -> "log" }) { idx, entry ->
                         LogRow(
                             entry = entry,
                             expanded = expandedIndex == idx,

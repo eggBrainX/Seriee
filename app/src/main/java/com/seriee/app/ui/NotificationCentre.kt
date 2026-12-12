@@ -119,7 +119,7 @@ fun NotificationCentreDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (airing.isNotEmpty()) {
-                        item(key = "nc-airing-head") {
+                        item(key = "nc-airing-head", contentType = "head") {
                             Text(
                                 stringResource(R.string.notification_centre_airing),
                                 fontSize = 13.sp,
@@ -128,12 +128,12 @@ fun NotificationCentreDialog(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         }
-                        items(airing, key = { "airing-${it.item.id}" }) { entry ->
+                        items(airing, key = { "airing-${it.item.id}" }, contentType = { "row" }) { entry ->
                             NotificationRow(entry) { onOpen(entry.item.id) }
                         }
                     }
                     if (quiet.isNotEmpty()) {
-                        item(key = "nc-quiet-head") {
+                        item(key = "nc-quiet-head", contentType = "head") {
                             Text(
                                 stringResource(R.string.notification_centre_quiet),
                                 fontSize = 13.sp,
@@ -142,7 +142,7 @@ fun NotificationCentreDialog(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         }
-                        items(quiet, key = { "quiet-${it.item.id}" }) { entry ->
+                        items(quiet, key = { "quiet-${it.item.id}" }, contentType = { "row" }) { entry ->
                             NotificationRow(entry) { onOpen(entry.item.id) }
                         }
                     }

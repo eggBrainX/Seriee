@@ -119,7 +119,7 @@ fun InsightsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "insights-header") {
+        item(key = "insights-header", contentType = "insights-header") {
             Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     stringResource(R.string.insights_title),
@@ -143,7 +143,7 @@ fun InsightsScreen(
         }
 
         if (list.isEmpty()) {
-            item(key = "insights-empty") {
+            item(key = "insights-empty", contentType = "insights-empty") {
                 EmptyState(
                     icon = Icons.Filled.Insights,
                     title = stringResource(R.string.empty_library_title),
@@ -154,7 +154,7 @@ fun InsightsScreen(
                 )
             }
             if (insights.recent.isNotEmpty()) {
-                item(key = "insights-empty-recent") {
+                item(key = "insights-empty-recent", contentType = "insights-empty-recent") {
                     RecentActivityCard(
                         insights = insights,
                         items = list,
@@ -166,16 +166,16 @@ fun InsightsScreen(
                 }
             }
         } else {
-            item(key = "insights-hero") { HeroCard(insights) }
-            item(key = "insights-tiles") { QuickTiles(insights) }
-            item(key = "insights-status") { StatusCard(insights) }
-            item(key = "insights-ratings") { RatingsCard(insights) }
+            item(key = "insights-hero", contentType = "insights-hero") { HeroCard(insights) }
+            item(key = "insights-tiles", contentType = "insights-tiles") { QuickTiles(insights) }
+            item(key = "insights-status", contentType = "insights-status") { StatusCard(insights) }
+            item(key = "insights-ratings", contentType = "insights-ratings") { RatingsCard(insights) }
             if (insights.topTags.isNotEmpty()) {
-                item(key = "insights-tags") { TagsCard(insights) }
+                item(key = "insights-tags", contentType = "insights-tags") { TagsCard(insights) }
             }
-            item(key = "insights-activity") { ActivityCard(insights) }
-            item(key = "insights-advanced") { AdvancedInsightsCard(insights) }
-            item(key = "insights-recent") {
+            item(key = "insights-activity", contentType = "insights-activity") { ActivityCard(insights) }
+            item(key = "insights-advanced", contentType = "insights-advanced") { AdvancedInsightsCard(insights) }
+            item(key = "insights-recent", contentType = "insights-recent") {
                 RecentActivityCard(
                     insights = insights,
                     items = list,
@@ -185,7 +185,7 @@ fun InsightsScreen(
                     onSeeAll = { showAllHistory = true }
                 )
             }
-            item(key = "insights-footer") {
+            item(key = "insights-footer", contentType = "insights-footer") {
                 Text(
                     stringResource(R.string.insights_watch_time_note),
                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,

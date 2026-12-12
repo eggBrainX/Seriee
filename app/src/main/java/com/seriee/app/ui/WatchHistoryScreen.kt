@@ -292,7 +292,7 @@ fun WatchHistoryView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 groups.forEach { group ->
-                    stickyHeader(key = "history-day-${group.date}") {
+                    stickyHeader(key = "history-day-${group.date}", contentType = "day") {
                         // Floating themed pill (like the Progress sticky
                         // controls) instead of a full-width opaque band,
                         // so the backdrop stays visible around it while
@@ -321,7 +321,8 @@ fun WatchHistoryView(
                         group.events,
                         key = { event ->
                             "history-${event.itemId}-${event.season}-${event.episode}-${event.watchedAt}"
-                        }
+                        },
+                        contentType = { "event" }
                     ) { event ->
                         WatchEventRow(
                             event = event,
