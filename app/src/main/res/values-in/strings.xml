@@ -384,6 +384,7 @@
     <string name="widget_random_from">Dari Rencana Tontonmu</string>
     <string name="widget_random_roll">Putar dadu</string>
     <string name="widget_random_empty">Rencana Tontonmu kosong</string>
+    <string name="widget_random_locked">Buka kunci Seriee untuk mengacak lagi</string>
     <string name="widget_random_only_one">Hanya ada satu judul di Rencana Tontonmu — tambah lagi untuk memutar ulang</string>
 
     <string name="widget_continue_description">Lanjutkan judul yang terakhir kamu tonton</string>

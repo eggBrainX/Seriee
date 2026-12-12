@@ -50,23 +50,26 @@ class ContinueWatchingWidgetProvider : SerieeWidgetBase() {
         val sub = if (item.type == MediaType.Movie) {
             context.getString(R.string.type_movie)
         } else {
-            val season = item.effectiveSeasons.firstOrNull { it.number == item.season }
-                ?: item.effectiveSeasons.lastOrNull()
-            val nextEp = ((season?.currentEp ?: item.currentEp) + 1)
-                .coerceAtMost(season?.totalEp ?: item.totalEp)
-            context.getString(R.string.widget_episode_short, item.season, nextEp)
+            val (seasonNo, nextEp) = WidgetData.nextEpisodeLabel(item)
+            context.getString(R.string.widget_episode_short, seasonNo, nextEp)
         }
         views.setTextViewText(R.id.continue_sub, sub)
-        val lastAt = WidgetData.lastWatchedAt(snapshot.history, item.id) ?: item.updatedAt
-        views.setTextViewText(
-            R.id.continue_last,
-            context.getString(
-                R.string.widget_last_watched,
-                DateUtils.getRelativeTimeSpanString(
-                    lastAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
-                ).toString(),
-            ),
-        )
+        // No history event means we do not know when it was last
+        // watched; updatedAt is edit time and must not pose as watch
+        // time (issue #290), so the label hides instead.
+        val lastAt = WidgetData.lastWatchedAt(snapshot.history, item.id)
+        views.setViewVisibility(R.id.continue_last, if (lastAt == null) View.GONE else View.VISIBLE)
+        if (lastAt != null) {
+            views.setTextViewText(
+                R.id.continue_last,
+                context.getString(
+                    R.string.widget_last_watched,
+                    DateUtils.getRelativeTimeSpanString(
+                        lastAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
+                    ).toString(),
+                ),
+            )
+        }
         views.setImageViewBitmap(
             R.id.continue_progress,
             progressBitmap(WidgetData.seasonFraction(item), palette, dpPx(context, 300f), dpPx(context, 8f)),

@@ -60,7 +60,16 @@ object UpdateChecker {
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.setRequestProperty("User-Agent", "Seriee-Android")
         if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-        val text = conn.inputStream.use { it.readBoundedText() }
+        parseRelease(conn.inputStream.use { it.readBoundedText() })
+    }.getOrNull()
+
+    /**
+     * Parses a GitHub latest-release payload. An APK asset without a
+     * download URL yields `apkUrl = null` (not `""`), so the release
+     * page fallback in the update dialog still applies (issue #290);
+     * a later APK asset with a URL wins over an earlier URL-less one.
+     */
+    internal fun parseRelease(text: String): UpdateInfo? {
         val root = decodeNetworkJson<GithubReleaseDto>(text)
         val tag = root.tag_name.orEmpty().trim()
         if (tag.isBlank()) return null
@@ -70,17 +79,20 @@ object UpdateChecker {
                 // #338: only a pinned GitHub HTTPS download URL is
                 // ever handed to ACTION_VIEW; anything else (including
                 // a blank URL) falls back to the release page.
-                apk = asset.browser_download_url?.takeIf { isTrustedUpdateUrl(it) }
-                break
+                // #290: keep looking for a later APK asset that has one.
+                apk = asset.browser_download_url?.trim()?.takeIf {
+                    it.isNotBlank() && isTrustedUpdateUrl(it)
+                }
+                if (apk != null) break
             }
         }
-        UpdateInfo(
+        return UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),
             notes = root.body.orEmpty().trim(),
             pageUrl = root.html_url?.takeIf { isTrustedUpdateUrl(it) } ?: RELEASES_PAGE_URL,
             apkUrl = apk
         )
-    }.getOrNull()
+    }
 
     /**
      * Positive when [candidate] is newer than [current], 0 when equal,

@@ -385,6 +385,7 @@
     <string name="widget_random_from">From your Plan to Watch</string>
     <string name="widget_random_roll">Roll the dice</string>
     <string name="widget_random_empty">Your Plan to Watch is empty</string>
+    <string name="widget_random_locked">Unlock Seriee to re-roll</string>
     <string name="widget_random_only_one">Only one title in Plan to Watch — add more to roll again</string>
 
     <string name="widget_continue_description">Jump back into the title you watched most recently</string>

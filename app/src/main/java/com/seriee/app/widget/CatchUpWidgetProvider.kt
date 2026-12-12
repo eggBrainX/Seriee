@@ -66,8 +66,11 @@ class CatchUpWidgetProvider : SerieeWidgetBase() {
             views.setTextColor(titleIds[i], palette.text.toArgb())
             views.setTextColor(subIds[i], palette.muted.toArgb())
             views.setTextViewText(titleIds[i], item.title)
-            val airedEpisode = item.lastAiredEpisode ?: item.nextEpisode ?: 0
-            val airedAt = item.lastAiredAt ?: item.nextAirAt ?: System.currentTimeMillis()
+            // The already-aired episode, never the future nextEpisode
+            // fallback that could label an unaired episode (issue #290).
+            val aired = WidgetData.airedEpisodeOf(item, System.currentTimeMillis())
+            val airedEpisode = aired?.episode ?: 0
+            val airedAt = aired?.airAt ?: System.currentTimeMillis()
             val sub = context.getString(
                 R.string.widget_catchup_row,
                 airedEpisode,

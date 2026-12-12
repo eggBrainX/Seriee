@@ -51,6 +51,15 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
         runCatching {
             val manager = AppWidgetManager.getInstance(appContext)
             val snapshot = loadWidgetSnapshot(appContext)
+            if (snapshot.locked) {
+                // The empty locked snapshot must not erase the pick or
+                // claim the plan list is empty (issue #290).
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(appContext, R.string.widget_random_locked, Toast.LENGTH_SHORT).show()
+                }
+                manager.updateAppWidget(appWidgetId, render(appContext, manager, appWidgetId, snapshot))
+                return@runCatching
+            }
             val plan = WidgetData.planToWatch(snapshot.items)
             val current = readPick(appContext, appWidgetId)
             // One freshly seeded Random per re-roll; never re-seeded.
@@ -89,8 +98,10 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
 
         val plan = WidgetData.planToWatch(snapshot.items)
-        // Re-render keeps this instance's persisted pick; only choose when missing/stale.
-        val pick = currentOrChosenPick(context, appWidgetId, plan)
+        // While locked the snapshot is empty by design: render the
+        // neutral empty state without touching the persisted pick, so
+        // the same title is still there after unlock (issue #290).
+        val pick = if (snapshot.locked) null else currentOrChosenPick(context, appWidgetId, plan)
 
         setEmpty(views, pick == null, R.id.widget_empty, R.id.random_content)
         if (pick == null) {
