@@ -5,7 +5,7 @@
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Material 3](https://img.shields.io/badge/UI-Material%203-6750A4)
-![Version](https://img.shields.io/badge/version-0.6.0-blue)
+![Version](https://img.shields.io/badge/version-0.7.0-blue)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/eggBrainX/Seriee/actions/workflows/ci.yml/badge.svg)](https://github.com/eggBrainX/Seriee/actions/workflows/ci.yml)
 
@@ -98,8 +98,8 @@ Open the project in Android Studio and run the `app` configuration, or use the c
 Release signing and publishing are maintainer tasks; see [docs/RELEASING.md](docs/RELEASING.md). Release builds stay unsigned until `keystore.properties` exists (see `keystore.properties.example`). The version has a single source of truth in [`app/build.gradle.kts`](app/build.gradle.kts):
 
 ```kotlin
-versionCode = 18
-versionName = "0.6.0"
+versionCode = 19
+versionName = "0.7.0"
 ```
 
 Both values reach Kotlin through `BuildConfig` for the changelog and About UI — never hardcode them elsewhere.
