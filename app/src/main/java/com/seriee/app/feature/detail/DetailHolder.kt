@@ -34,7 +34,7 @@ internal class DetailHolder(
     /** F1: set (or clear, with blank text) the note for one episode. */
     fun setEpisodeNote(id: String, season: Int, episode: Int, note: String) {
         val key = episodeKey(season, episode)
-        val trimmed = note.trim()
+        val trimmed = note.trim().take(com.seriee.app.data.MAX_EPISODE_NOTE_CHARS)
         commitItems(itemsProvider().map { m ->
             if (m.id != id) m else {
                 val next = if (trimmed.isNotEmpty()) m.episodeNotes + (key to trimmed) else m.episodeNotes - key

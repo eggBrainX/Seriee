@@ -678,4 +678,113 @@ class ImportMergeTest {
         assertEquals(17, row.currentEp)
         assertEquals(25, row.totalEp)
     }
+
+    @Test
+    fun `importing season 1 does not move an unfinished active season`() {
+        // User is rewatching season 2; a season-1 entry must not yank the
+        // active season back to the first unfinished one.
+        val local = item(
+            "local-x", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 15, totalEp = 36,
+            seasons = listOf(Season(1, 10, 12), Season(2, 5, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = item(
+            "anilist-1", title = "X", sourceId = "1", season = 1,
+            currentEp = 12, totalEp = 12, status = WatchStatus.Completed
+        )
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(2, merged.single().season)
+        assertEquals(listOf(Season(1, 12, 12), Season(2, 5, 24)), merged.single().seasons)
+    }
+
+    @Test
+    fun `flat counter never exceeds the flat total after season merge`() {
+        val local = item(
+            "anilist-1", season = 1, currentEp = 50, totalEp = 24,
+            seasons = listOf(Season(1, 12, 12), Season(2, 3, 12)),
+            status = WatchStatus.Watching
+        )
+        val imported = item("anilist-1", season = 1, currentEp = 12, totalEp = 12)
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(24, merged.single().totalEp)
+        assertEquals(24, merged.single().currentEp)
+    }
+
+    @Test
+    fun `preview accumulates per-season entries like merge`() {
+        val local = item(
+            "local-x", title = "X", source = "", sourceId = "",
+            season = 2, currentEp = 13, totalEp = 36,
+            seasons = listOf(Season(1, 10, 12), Season(2, 3, 24)),
+            status = WatchStatus.Watching
+        )
+        val imported = listOf(
+            item("anilist-1", title = "X", sourceId = "1", season = 1,
+                currentEp = 12, totalEp = 12, status = WatchStatus.Completed),
+            // Same season-1 entry again under another id: after the first
+            // merge it changes nothing, so preview must call it unchanged.
+            item("anilist-1b", title = "X", sourceId = "1", season = 1,
+                currentEp = 12, totalEp = 12, status = WatchStatus.Completed)
+        )
+        val preview = ImportMapper.preview(imported, listOf(local))
+        val (_, result) = ImportMapper.merge(imported, listOf(local))
+        assertEquals(result.updated, preview.updatedCount)
+        assertEquals(result.skipped, preview.unchangedCount)
+        assertEquals(1, preview.updatedCount)
+        assertEquals(1, preview.unchangedCount)
+    }
+
+    @Test
+    fun `renamed local title matches through altTitles`() {
+        val local = item(
+            "local-1", title = "My Custom Name", source = "", sourceId = "",
+            currentEp = 3
+        ).copy(altTitles = listOf("Original Romaji Title"))
+        val imported = item(
+            "anilist-9", title = "Original Romaji Title", sourceId = "9", currentEp = 7
+        )
+        val (merged, result) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(0, result.added)
+        assertEquals(1, merged.size)
+        assertEquals(7, merged.single().currentEp)
+        assertEquals("My Custom Name", merged.single().title)
+    }
+
+    @Test
+    fun `title fallback refuses a same-source remake with a different id`() {
+        val local = item(
+            "anilist-100", title = "Fruits Basket", sourceId = "100", currentEp = 26, totalEp = 26,
+            status = WatchStatus.Completed
+        )
+        val remake = item(
+            "anilist-200", title = "Fruits Basket", sourceId = "200", currentEp = 5, totalEp = 25,
+            status = WatchStatus.Watching
+        )
+        val (merged, result) = ImportMapper.merge(listOf(remake), listOf(local))
+        assertEquals(1, result.added)
+        assertEquals(2, merged.size)
+        assertEquals(26, merged.first { it.id == "anilist-100" }.currentEp)
+    }
+
+    @Test
+    fun `same numeric id across types disambiguates by type`() {
+        // TMDB movie 123 and TV 123 share the numeric id space.
+        val movie = item(
+            "local-movie", title = "Some Movie", source = "TMDB", sourceId = "123",
+            type = MediaType.Movie, currentEp = 1, totalEp = 1
+        )
+        val show = item(
+            "local-show", title = "Some Show", source = "TMDB", sourceId = "123",
+            type = MediaType.Series, currentEp = 3, totalEp = 12
+        )
+        val importedShow = item(
+            "imported", title = "Some Show", source = "TMDB", sourceId = "123",
+            type = MediaType.Series, currentEp = 8, totalEp = 12
+        )
+        val (merged, result) = ImportMapper.merge(listOf(importedShow), listOf(movie, show))
+        assertEquals(0, result.added)
+        assertEquals(8, merged.first { it.id == "local-show" }.currentEp)
+        assertEquals(1, merged.first { it.id == "local-movie" }.currentEp)
+    }
 }

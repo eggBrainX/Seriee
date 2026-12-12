@@ -1795,14 +1795,24 @@ class SerieeRepository(context: Context) {
     fun saveBackupPromptedAtCount(v: Int) =
         prefs.edit().putInt(KEY_BACKUP_PROMPTED_AT_COUNT, v).apply()
 
-    private fun parseIntMap(o: JSONObject?, cap: Int): Map<String, Int> {
+    /**
+     * Rating maps from a backup: keys must be canonical episode/season
+     * keys (junk keys used to persist and re-export forever) and values
+     * 1..5. [canonicalKey] returns the normalised key or null to drop.
+     */
+    private fun parseIntMap(
+        o: JSONObject?,
+        cap: Int,
+        canonicalKey: (String) -> String?
+    ): Map<String, Int> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, Int>()
         val keys = o.keys()
         while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
+            val canonical = canonicalKey(k) ?: continue
             val v = o.optInt(k, 0)
-            if (v in 1..5) out[k] = v
+            if (v in 1..5) out[canonical] = v
         }
         return out
     }
@@ -1813,8 +1823,9 @@ class SerieeRepository(context: Context) {
         val keys = o.keys()
         while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
-            val v = o.optString(k).trim()
-            if (v.isNotEmpty()) out[k] = v
+            val (season, episode) = parseEpisodeKey(k) ?: continue
+            val v = o.optString(k).trim().take(MAX_EPISODE_NOTE_CHARS)
+            if (v.isNotEmpty()) out[episodeKey(season, episode)] = v
         }
         return out
     }
@@ -2097,7 +2108,7 @@ class SerieeRepository(context: Context) {
             ) ?: 0L,
             episodeRatings = parseIntMap(
                 o.optJSONObject("episodeRatings"), BackupDataCaps.MAX_EPISODE_RATINGS
-            ),
+            ) { key -> parseEpisodeKey(key)?.let { (s, e) -> episodeKey(s, e) } },
             episodeNotes = parseStringMap(
                 o.optJSONObject("episodeNotes"), BackupDataCaps.MAX_EPISODE_NOTES
             ),
@@ -2108,7 +2119,9 @@ class SerieeRepository(context: Context) {
                 .coerceIn(0, BackupDataCaps.MAX_EPISODE_DURATION_MIN),
             shareComment = o.optString("shareComment").take(52),
             notificationsMuted = o.optBoolean("notificationsMuted", false),
-            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS)
+            seasonRatings = parseIntMap(
+                o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
         )
     }
 

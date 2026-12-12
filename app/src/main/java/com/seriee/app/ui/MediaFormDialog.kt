@@ -84,6 +84,7 @@ import com.seriee.app.data.MediaType
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.PosterStore
+import com.seriee.app.data.pruneEpisodeData
 import com.seriee.app.data.Season
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchStatus
@@ -1230,7 +1231,7 @@ fun MediaFormDialog(
                                     .filter { it.isNotBlank() }
                                     .distinctBy { it.lowercase() },
                                 updatedAt = System.currentTimeMillis()
-                            )
+                            ).pruneEpisodeData()
                         )
                     }
                 }
