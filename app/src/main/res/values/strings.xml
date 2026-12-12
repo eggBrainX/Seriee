@@ -337,6 +337,10 @@
     <string name="file_not_picked">File not picked for this episode</string>
     <string name="remove_season">Remove Season %1$d</string>
     <string name="episode_picked_ok">Picked</string>
+    <string name="picker_merging">Adding picked files…</string>
+    <string name="folder_no_videos">No video files found in that folder. Files in subfolders are not included.</string>
+    <string name="clear_episode_file">Clear file for episode %1$d</string>
+    <string name="clear_file">Clear file</string>
     <string name="episode_list_show">Show episodes (%1$d)</string>
     <string name="episode_list_hide">Hide episodes</string>
     <string name="episode_picked_summary">Picked %1$d / %2$d</string>
