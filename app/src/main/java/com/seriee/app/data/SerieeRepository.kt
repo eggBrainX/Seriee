@@ -470,7 +470,15 @@ class SerieeRepository(context: Context) {
                 if (removeItemsKey) editor.remove(KEY_DATA)
                 if (removeHistoryKey) editor.remove(KEY_HISTORY)
                 editor.apply()
-                if (issue != null) noteStoredIssue(issue) else refreshIssueFromQuarantine()
+                // A successful (re)try also clears the issue an earlier
+                // failed attempt surfaced, unless a quarantine or a
+                // protected row still awaits the user's decision.
+                noteStoredIssue(
+                    issue ?: issueFor(
+                        unrecoverable = false,
+                        skippedEntries = ws.protectedItemIds?.size ?: 0,
+                    )
+                )
                 ws.legacyImported = true
             } catch (e: Exception) {
                 // Retryable: legacyImported stays false and the keys stay
