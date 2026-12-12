@@ -59,6 +59,11 @@ dialog is generated from the `changelog_*` strings in
   read just the rows/columns they need instead of parsing the whole
   library, and locked widgets no longer load the library only to
   discard it for their empty state.
+- **Media form typing**: the add/edit form no longer re-encodes every
+  episode file and recomposes the whole sheet on each keystroke — the
+  discard-protection signature is now checked only when a dismiss is
+  attempted, and the fetch, title/description and seasons sections are
+  separate composables so typing recomposes only its own section.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
