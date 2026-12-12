@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -830,6 +831,7 @@ fun LibraryScreen(
                         shape = RoundedCornerShape(50.dp),
                         tint = p.surface
                     )
+                    .heightIn(min = 48.dp)
                     .clickable(role = Role.Button) { filtersCollapsed = false }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -938,6 +940,7 @@ private fun ViewToggle(
                     role = Role.RadioButton,
                     onClick = onClick
                 )
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .padding(8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -965,6 +968,7 @@ private fun ViewToggle(
                 role = Role.RadioButton,
                 onClick = onClick
             )
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .padding(8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1166,7 +1170,7 @@ private fun GridItem(
                         .align(if (item.status == WatchStatus.ComingSoon) Alignment.BottomEnd else Alignment.BottomStart)
                         .padding(4.dp)
                         // Vetro P3c: tap the score to change it in place.
-                        .clickable { onRate() }
+                        .clickable(role = Role.Button) { onRate() }
                 )
             }
             if (p.isNeoBrutalist) {
@@ -1189,7 +1193,7 @@ private fun GridItem(
                 ) {
                     Icon(
                         Icons.Filled.PushPin,
-                        contentDescription = stringResource(R.string.pin),
+                        contentDescription = stringResource(if (item.pinned) R.string.unpin else R.string.pin),
                         tint = NeoBrutalistColors.Black,
                         modifier = Modifier.size(14.dp)
                     )
@@ -1216,7 +1220,7 @@ private fun GridItem(
                   ) {
                     Icon(
                         Icons.Filled.PushPin,
-                        contentDescription = stringResource(R.string.pin),
+                        contentDescription = stringResource(if (item.pinned) R.string.unpin else R.string.pin),
                         tint = if (item.pinned) p.star else Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.size(14.dp)
                     )
@@ -1507,7 +1511,7 @@ private fun ListItem(
                 ) {
                     Icon(
                         Icons.Filled.PushPin,
-                        contentDescription = stringResource(R.string.pin),
+                        contentDescription = stringResource(if (item.pinned) R.string.unpin else R.string.pin),
                         tint = if (item.pinned) NeoBrutalistColors.Black else p.text,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1542,7 +1546,7 @@ private fun ListItem(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Filled.PushPin, contentDescription = stringResource(R.string.pin),
+                        Icons.Filled.PushPin, contentDescription = stringResource(if (item.pinned) R.string.unpin else R.string.pin),
                         tint = if (item.pinned) p.starForeground else p.muted,
                         modifier = Modifier.size(18.dp)
                     )

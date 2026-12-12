@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -2205,7 +2206,8 @@ fun DetailDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { onToggleList?.invoke(name) }
+                                .heightIn(min = 48.dp)
+                                .toggleable(value = isMember, role = Role.Checkbox) { onToggleList?.invoke(name) }
                                 .padding(horizontal = 8.dp, vertical = 10.dp)
                         ) {
                             Text(

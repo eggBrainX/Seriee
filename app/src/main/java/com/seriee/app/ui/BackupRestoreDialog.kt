@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +34,9 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,7 +56,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,6 +149,28 @@ fun BackupRestoreDialog(
     // document pickers / share sheets. Set before launching, cleared when
     // the picker returns (including cancel) or the share finishes.
     var exportBusy by remember { mutableStateOf(false) }
+
+    var confirmResetStreak by rememberSaveable { mutableStateOf(false) }
+
+    if (confirmResetStreak) {
+        AlertDialog(
+            onDismissRequest = { confirmResetStreak = false },
+            containerColor = p.surface,
+            title = { Text(stringResource(R.string.reset_streak_confirm), color = p.text) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetStreak = false
+                    vm.resetStreak()
+                    Toast.makeText(context, context.getString(R.string.streak_reset_done), Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.reset_streak), color = p.dangerForeground) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetStreak = false }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
 
     // Export launcher
     val exportLauncher = rememberLauncherForActivityResult(
@@ -422,10 +450,8 @@ fun BackupRestoreDialog(
                         Spacer(Modifier.width(8.dp))
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
-                                onClick = {
-                                    vm.resetStreak()
-                                    Toast.makeText(context, context.getString(R.string.streak_reset_done), Toast.LENGTH_SHORT).show()
-                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = { confirmResetStreak = true },
                                 role = Role.Button,
                                 backgroundColor = NeoBrutalistColors.CoralRed,
                                 borderColor = p.border,
@@ -449,10 +475,10 @@ fun BackupRestoreDialog(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = p.dangerForeground,
-                                modifier = Modifier.clickable {
-                                    vm.resetStreak()
-                                    Toast.makeText(context, context.getString(R.string.streak_reset_done), Toast.LENGTH_SHORT).show()
-                                }
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) { confirmResetStreak = true }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp)
                             )
                         }
                     }
@@ -651,9 +677,11 @@ fun BackupRestoreDialog(
                             color = p.text,
                             modifier = Modifier.weight(1f)
                         )
+                        val autoBackupLabel = stringResource(R.string.auto_backup_title)
                         Switch(
                             checked = vm.autoBackupEnabled,
-                            onCheckedChange = { vm.updateAutoBackupEnabled(it) }
+                            onCheckedChange = { vm.updateAutoBackupEnabled(it) },
+                            modifier = Modifier.semantics { contentDescription = autoBackupLabel }
                         )
                     }
                     Text(
@@ -722,6 +750,7 @@ fun BackupRestoreDialog(
                                             selected = isSelected,
                                             role = Role.RadioButton
                                         ) { vm.updateAutoBackupInterval(option) }
+                                        .heightIn(min = 48.dp)
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -782,6 +811,7 @@ fun BackupRestoreDialog(
                                     Modifier
                                 }
                             )
+                            .selectableGroup()
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -806,7 +836,8 @@ fun BackupRestoreDialog(
                                         Modifier
                                     }
                                 )
-                                .clickable { replaceMode = false }
+                                .heightIn(min = 48.dp)
+                                .selectable(selected = !replaceMode, role = Role.RadioButton) { replaceMode = false }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -849,7 +880,8 @@ fun BackupRestoreDialog(
                                         Modifier
                                     }
                                 )
-                                .clickable { replaceMode = true }
+                                .heightIn(min = 48.dp)
+                                .selectable(selected = replaceMode, role = Role.RadioButton) { replaceMode = true }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

@@ -297,6 +297,23 @@ dialog is generated from the `changelog_*` strings in
   the alarm pill label stops rotating when Reduce Motion is on; and the
   mascot scenes' arc text (NOT FOUND / CONNECTION TIMEOUT / LOCKED) is
   localized.
+- **Accessibility touch targets**: dropdown fields, the Library view
+  toggle and collapsed filter pill, backup interval chips, poster-source
+  and missing-only chips, list-membership rows and episode file buttons
+  now have 48dp hit areas; pin buttons announce Pin/Unpin correctly,
+  the backup Merge/Replace choice is a real radio group, the
+  auto-backup switch is labelled, and resetting the streak asks for
+  confirmation first.
+
+- **Accessibility semantics**: star rating now announces its selected
+  value (and that tapping it again clears it), read-only ratings are a
+  single TalkBack stop, Neo radio cards and genre/poster-source chips
+  expose their selected state, progress bars announce their percentage
+  in every theme, Reduce-Motion loading indicators no longer announce a
+  fake percentage, filter chips are checkboxes instead of tabs, and
+  section headers are real headings (Cyber `//` decorations are no
+  longer read aloud).
+
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
