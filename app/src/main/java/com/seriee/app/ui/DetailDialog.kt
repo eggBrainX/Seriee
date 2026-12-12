@@ -138,6 +138,7 @@ fun DetailDialog(
     onEpisodeRating: ((Int, Int, Int) -> Unit)? = null,
     onEpisodeNote: ((Int, Int, String) -> Unit)? = null,
     onAddRewatch: (() -> Unit)? = null,
+    onRemoveRewatch: (() -> Unit)? = null,
     onToggleList: ((String) -> Unit)? = null,
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
@@ -154,12 +155,16 @@ fun DetailDialog(
     // sheet to season 0 with the editor closed (issue #187).
     var selectedSeasonIdx by rememberSaveable(item.id) { mutableIntStateOf(0) }
 
-    var pendingWatchedEpisode by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // Pair isn't saveable by default; persist it as a two-int list.
     val episodeTargetSaver = listSaver<Pair<Int, Int>?, Int>(
         save = { target -> target?.let { listOf(it.first, it.second) } ?: emptyList() },
         restore = { saved -> if (saved.size == 2) saved[0] to saved[1] else null }
     )
+    // Saveable so rotation/process death while the external player is
+    // open keeps the armed "Finished watching?" prompt (issue #353).
+    var pendingWatchedEpisode by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     var episodeEditTarget by rememberSaveable(item.id, stateSaver = episodeTargetSaver) {
         mutableStateOf<Pair<Int, Int>?>(null)
     }
@@ -195,8 +200,27 @@ fun DetailDialog(
     var listPopupOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
-    var launchedExternalPlayer by remember { mutableStateOf(false) }
-    var showWatchedPrompt by remember { mutableStateOf(false) }
+    var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
+    var showWatchedPrompt by rememberSaveable(item.id) { mutableStateOf(false) }
+
+    // Arm the watched prompt for [target], then open the player; a
+    // failed open disarms it again so the prompt cannot surface on a
+    // later, unrelated resume (issue #353).
+    fun launchExternalPlayer(target: Pair<Int, Int>?, uri: String, pkg: String?) {
+        if (target != null && onSelectEpisode != null) {
+            pendingWatchedEpisode = target
+            launchedExternalPlayer = true
+        } else {
+            pendingWatchedEpisode = null
+            launchedExternalPlayer = false
+            showWatchedPrompt = false
+        }
+        if (!openVideoUri(context, uri, pkg)) {
+            pendingWatchedEpisode = null
+            launchedExternalPlayer = false
+            showWatchedPrompt = false
+        }
+    }
     var resumeTick by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = context as? LifecycleOwner
@@ -1043,7 +1067,9 @@ fun DetailDialog(
                     )
                 }
 
-                // F1: rewatch counter for completed titles.
+                // F1: rewatch counter for completed titles, with a
+                // decrement so an accidental tap can be corrected
+                // instead of staying on the Receipt share (issue #353).
                 if (item.status == WatchStatus.Completed && onAddRewatch != null) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1053,6 +1079,14 @@ fun DetailDialog(
                             color = p.text,
                             modifier = Modifier.weight(1f)
                         )
+                        if (onRemoveRewatch != null) {
+                            TextButton(
+                                onClick = onRemoveRewatch,
+                                enabled = item.rewatchCount > 0
+                            ) {
+                                Text(stringResource(R.string.detail_rewatch_remove), fontSize = 13.sp)
+                            }
+                        }
                         TextButton(onClick = onAddRewatch) {
                             Text(stringResource(R.string.detail_rewatch_add), fontSize = 13.sp)
                         }
@@ -1284,8 +1318,14 @@ fun DetailDialog(
                                         NeoBrutalistBox(
                                             onClick = {
                                                 if (file != null) {
-                                                    onSelectEpisode?.invoke(season.number, ep)
-                                                    openVideoUri(context, file.uri, null)
+                                                    // Play first, mark only via the
+                                                    // on-return prompt: tapping a chip
+                                                    // must not advance progress
+                                                    // pre-watch (issue #353).
+                                                    launchExternalPlayer(
+                                                        chipWatchedPromptTarget(season.number, season.currentEp, ep),
+                                                        file.uri, null
+                                                    )
                                                 } else {
                                                     android.widget.Toast.makeText(context, context.getString(R.string.file_not_picked), android.widget.Toast.LENGTH_SHORT).show()
                                                 }
@@ -1327,8 +1367,10 @@ fun DetailDialog(
                                                 )
                                                 .clickable {
                                                     if (file != null) {
-                                                        onSelectEpisode?.invoke(season.number, ep)
-                                                        openVideoUri(context, file.uri, null)
+                                                        launchExternalPlayer(
+                                                            chipWatchedPromptTarget(season.number, season.currentEp, ep),
+                                                            file.uri, null
+                                                        )
                                                     } else {
                                                         android.widget.Toast.makeText(context, context.getString(R.string.file_not_picked), android.widget.Toast.LENGTH_SHORT).show()
                                                     }
@@ -1375,35 +1417,32 @@ fun DetailDialog(
                         val season = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                         season?.episodes?.find { it.number == season.currentEp }?.uri ?: item.videoUri
                     } else item.videoUri
-                    // After an external player closes, offer to mark the next episode.
-                    val markNextOnReturn: () -> Unit = {
-                        val target = if (item.type == MediaType.Movie) {
-                            1 to 1
+                    // After an external player closes, offer to mark the
+                    // next episode — only when there is an unwatched
+                    // target (not at the last episode or for a watched
+                    // movie), and a failed open disarms the prompt
+                    // (issue #353).
+                    val playerPromptTarget: () -> Pair<Int, Int>? = {
+                        if (item.type == MediaType.Movie) {
+                            playerWatchedPromptTarget(true, 1, item.currentEp, item.totalEp)
                         } else {
                             val season = seasons.getOrNull(safeSeasonIdx) ?: seasons.firstOrNull()
                             season?.let {
-                                it.number to (it.currentEp + 1).coerceAtMost(it.totalEp.coerceAtLeast(1))
+                                playerWatchedPromptTarget(false, it.number, it.currentEp, it.totalEp)
                             }
-                        }
-                        if (target != null && onSelectEpisode != null) {
-                            pendingWatchedEpisode = target
-                            launchedExternalPlayer = true
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerButton("VLC Player", if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.reminder, Modifier.weight(1f)) {
-                            markNextOnReturn()
-                            openVideoUri(context, playUri, VLC_PACKAGE)
+                            launchExternalPlayer(playerPromptTarget(), playUri, VLC_PACKAGE)
                         }
                         PlayerButton("MX Player", if (p.isNeoBrutalist) NeoBrutalistColors.SkyBlue else p.info, Modifier.weight(1f)) {
-                            markNextOnReturn()
-                            openVideoUri(context, playUri, MX_PACKAGE)
+                            launchExternalPlayer(playerPromptTarget(), playUri, MX_PACKAGE)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     PlayerButton(stringResource(R.string.open_with_other_player), if (p.isNeoBrutalist) NeoBrutalistColors.OffWhite else p.muted, Modifier.fillMaxWidth()) {
-                        markNextOnReturn()
-                        openVideoUri(context, playUri, null)
+                        launchExternalPlayer(playerPromptTarget(), playUri, null)
                     }
                 }
 

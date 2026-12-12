@@ -957,6 +957,7 @@
     <string name="detail_note_saved">Catatan ✓</string>
     <string name="detail_rewatch_count">Ditonton ulang: %1$d×</string>
     <string name="detail_rewatch_add">+ Tonton ulang</string>
+    <string name="detail_rewatch_remove">− Tonton ulang</string>
     <string name="detail_my_lists">Daftar Saya</string>
     <string name="add_to_list">Tambah ke list</string>
     <string name="detail_new_list_short">+ Baru</string>

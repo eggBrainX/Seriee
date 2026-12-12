@@ -115,6 +115,22 @@ class UpdatedAtSettersTest {
     }
 
     @Test
+    fun `rewatch correction decrements and clamps at zero`() {
+        val vm = loadedViewModel()
+        vm.removeRewatch("1")
+        assertEquals(0, vm.items.single().rewatchCount)
+        assertEquals(SEEDED_UPDATED_AT, vm.items.single().updatedAt)
+        vm.addRewatch("1")
+        vm.addRewatch("1")
+        assertEquals(2, vm.items.single().rewatchCount)
+        vm.removeRewatch("1")
+        assertEquals(1, vm.items.single().rewatchCount)
+        vm.removeRewatch("1")
+        vm.removeRewatch("1")
+        assertEquals(0, vm.items.single().rewatchCount)
+    }
+
+    @Test
     fun `custom list toggle bumps updatedAt`() {
         val vm = loadedViewModel()
         vm.toggleCustomList("1", "Favourites")

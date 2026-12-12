@@ -718,6 +718,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addRewatch(id: String) = detailHolder.addRewatch(id)
 
+    fun removeRewatch(id: String) = detailHolder.removeRewatch(id)
+
     fun toggleCustomList(id: String, listName: String) = detailHolder.toggleCustomList(id, listName)
 
     fun customListNames(): List<String> = detailHolder.customListNames()
