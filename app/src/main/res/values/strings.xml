@@ -936,7 +936,7 @@
     <string name="insights_finished_short">finished</string>
     <string name="insights_dropped_short">dropped</string>
     <string name="insights_last_90_days">Last 90 days</string>
-    <string name="insights_all_time">All time</string>
+    <string name="insights_all_time">Last year</string>
     <string name="insights_episodes_unit">episodes</string>
     <string name="insights_monthly_title">Episodes per month</string>
     <string name="rating_edit_title">Change rating</string>

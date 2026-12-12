@@ -43,6 +43,11 @@ dialog is generated from the `changelog_*` strings in
   dialog, confirm-delete, share mode, poster/list popups and import
   replace confirmation survive rotation, and opening import no longer
   restarts (wiping a preview) after recreation.
+- **Insights counting**: rewatches now count toward watched episodes
+  and estimated watch time, movie watches no longer inflate episode
+  totals, duplicate tags count once per title, the retained-history
+  total is labelled "Last year" instead of "All time", and the full
+  history header counts the events actually shown.
 
 ### Changed
 
