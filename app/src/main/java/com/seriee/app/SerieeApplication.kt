@@ -69,18 +69,21 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     /**
      * App-wide Coil loader. Poster CDNs (AniList, TMDb) are immutable per URL,
      * so ignoring their cache headers avoids re-downloading posters that
-     * Coil already has on disk; the bigger caches keep scrolling back and
-     * forth through a large library from hitting the decoder or network.
+     * Coil already has on disk; the caches keep scrolling back and forth
+     * through a large library from hitting the decoder or network. Sizes are
+     * deliberately moderate (25% of heap, 100 MB disk): posters decode at
+     * card size, and on low-RAM devices a 30%-of-heap bitmap cache mainly
+     * adds GC pressure without improving hit rate.
      */
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .memoryCache {
-                MemoryCache.Builder(this).maxSizePercent(0.30).build()
+                MemoryCache.Builder(this).maxSizePercent(0.25).build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(150L * 1024 * 1024)
+                    .maxSizeBytes(100L * 1024 * 1024)
                     .build()
             }
             // Coil's fetcher does not enforce the network security
