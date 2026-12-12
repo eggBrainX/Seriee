@@ -76,6 +76,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1413,7 +1414,7 @@ private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
                 color = p.text,
                 modifier = Modifier.weight(1f)
             )
-            GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease)) { update(goal - 1) }
+            GoalStepButton(label = "−", description = stringResource(R.string.weekly_goal_decrease), enabled = goal > 1) { update(goal - 1) }
             Text(
                 stringResource(R.string.weekly_goal_value, goal),
                 fontSize = 13.sp,
@@ -1421,7 +1422,7 @@ private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
                 color = p.text,
                 modifier = Modifier.padding(horizontal = 10.dp)
             )
-            GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase)) { update(goal + 1) }
+            GoalStepButton(label = "+", description = stringResource(R.string.weekly_goal_increase), enabled = goal < 99) { update(goal + 1) }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -1441,7 +1442,7 @@ private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
 }
 
 @Composable
-private fun GoalStepButton(label: String, description: String, onClick: () -> Unit) {
+private fun GoalStepButton(label: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 12.dp)
     Box(
@@ -1450,8 +1451,11 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
             // Merged semantics: the "−"/"+" glyph stays out of the tree
             // so TalkBack announces the button once, by its description
             // (issue #354, same pattern as #185).
+            // Disabled at the 1/99 bounds instead of silently doing
+            // nothing (#367); clickable(enabled=false) also reports the
+            // disabled state to TalkBack.
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         // Under Liquid the steppers join the floating glass chrome around
@@ -1477,6 +1481,7 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
         Box(
             modifier = Modifier
                 .size(34.dp)
+                .then(if (enabled) Modifier else Modifier.alpha(0.4f))
                 .then(face),
             contentAlignment = Alignment.Center
         ) {
@@ -1508,7 +1513,9 @@ private fun StreakSummary(streakDays: Int, bestStreak: Int, modifier: Modifier =
         ) {
             Icon(
                 Icons.Filled.Whatshot,
-                contentDescription = stringResource(R.string.streak_label),
+                // Decorative: the "Daily streak" text beside it already
+                // carries the label (#367).
+                contentDescription = null,
                 tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.reminderForeground,
                 modifier = Modifier.size(20.dp)
             )
@@ -1561,10 +1568,21 @@ private fun StreakDays(watchDays: Set<String>, now: Long) {
                 java.time.format.TextStyle.NARROW,
                 configuration.primaryLocale()
             ).uppercase().take(1)
+            // Day state was colour-only; name the day and whether it was
+            // active for TalkBack (#367).
+            val dayName = date.dayOfWeek.getDisplayName(
+                java.time.format.TextStyle.FULL,
+                configuration.primaryLocale()
+            )
+            val dayDescription = stringResource(
+                if (active) R.string.streak_day_done else R.string.streak_day_not_done,
+                dayName
+            )
             val dayShape = if (p.isNeoBrutalist) RoundedCornerShape(6.dp) else RoundedCornerShape(50)
             Box(
                 modifier = Modifier
                     .size(24.dp)
+                    .semantics { contentDescription = dayDescription }
                     .clip(dayShape)
                     .background(
                         when {

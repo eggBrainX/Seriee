@@ -77,7 +77,7 @@ fun ImportSheet(
     val context = LocalContext.current
     var username by rememberSaveable { mutableStateOf("") }
     var localErrorRes by remember { mutableStateOf<Int?>(null) }
-    var confirmReplace by remember { mutableStateOf(false) }
+    var confirmReplace by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun close() {
@@ -85,7 +85,17 @@ fun ImportSheet(
         onDismiss()
     }
 
-    LaunchedEffect(Unit) { vm.beginImport() }
+    // Begin once per sheet opening: LaunchedEffect(Unit) reruns after
+    // rotation/recreation and would wipe an in-progress preview (#365).
+    // The saveable flag survives recreation but resets when the sheet
+    // leaves composition for good.
+    var importStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!importStarted) {
+            importStarted = true
+            vm.beginImport()
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()

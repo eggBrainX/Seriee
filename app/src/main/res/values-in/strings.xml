@@ -303,12 +303,15 @@
     <string name="episode_all_picked">Semua episode sudah terpilih</string>
     <string name="episode_page_label">Halaman %1$d / %2$d</string>
     <string name="episode_go">Ke</string>
+    <string name="episode_go_to_filled">Episode %1$d sudah terisi — matikan \"Hanya yang kosong\" untuk melompat ke sana</string>
 
     <string name="streak_label">Streak harian</string>
     <string name="streak_days">%1$d hari</string>
     <string name="best_streak">Terbaik: %1$d hari</string>
     <string name="reset_streak">Atur ulang streak</string>
     <string name="streak_reset_done">Streak diatur ulang</string>
+    <string name="streak_day_done">%1$s, ditonton</string>
+    <string name="streak_day_not_done">%1$s, tidak ditonton</string>
 
     <!-- About / credits -->
     <string name="about_title">Tentang Seriee</string>
@@ -739,6 +742,7 @@
     <plurals name="insights_a11y_hero_movies">
         <item quantity="other">%1$d film ditonton</item>
     </plurals>
+    <string name="insights_a11y_hero_hours_completion">%1$s jam serial, %2$s jam film, %3$d%% selesai</string>
     <plurals name="insights_completed_titles">
         <item quantity="other">%1$d dari %2$d judul</item>
     </plurals>

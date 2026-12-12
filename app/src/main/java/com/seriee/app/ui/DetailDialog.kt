@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -149,7 +150,7 @@ fun DetailDialog(
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
-    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(item.id) { mutableStateOf(false) }
     // Saveable (keyed per title) so rotation/process death keep the
     // selected season, open editor and drafts instead of resetting the
     // sheet to season 0 with the editor closed (issue #187).
@@ -189,15 +190,15 @@ fun DetailDialog(
     var newListName by rememberSaveable(item.id) { mutableStateOf("") }
     // Vetro P1a: share-card draft state (comment + card mode).
     var shareCommentDraft by rememberSaveable(item.id) { mutableStateOf(item.shareComment) }
-    var shareMode by remember { mutableStateOf(ShareCardMode.Full) }
+    var shareMode by rememberSaveable(item.id) { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
     var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
-    var posterPreviewOpen by remember(item.id) { mutableStateOf(false) }
-    var listPopupOpen by remember { mutableStateOf(false) }
+    var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -745,7 +746,9 @@ fun DetailDialog(
                     if (activeSeason != null) {
                         Spacer(Modifier.height(16.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -760,7 +763,6 @@ fun DetailDialog(
                                     onClick = { listPopupOpen = true }
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
                             if (seasons.size > 1) {
                                 Box {
                                     DetailHeaderChip(
@@ -2126,11 +2128,21 @@ fun DetailDialog(
     // the image or the close button (or press back) to dismiss.
     if (posterPreviewOpen) {
         Dialog(onDismissRequest = { posterPreviewOpen = false }) {
-            Box(Modifier.fillMaxWidth(0.92f)) {
+            // Cap by height too: in landscape a width-only poster grows
+            // past the screen and takes the close button with it (#367).
+            val posterMaxHeight =
+                (LocalConfiguration.current.screenHeightDp * 0.85f).dp
+            Box(
+                Modifier
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = posterMaxHeight),
+                contentAlignment = Alignment.Center
+            ) {
                 Poster(
                     item.poster,
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(max = posterMaxHeight)
                         .aspectRatio(0.7f)
                         .clickable { posterPreviewOpen = false }
                 )
@@ -2167,7 +2179,11 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_my_lists)) },
             text = {
-                Column {
+                Column(
+                    Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     (allListNames + item.lists).distinctBy { it.lowercase() }.forEach { name ->
                         val isMember = item.lists.any { it.equals(name, ignoreCase = true) }
                         Row(

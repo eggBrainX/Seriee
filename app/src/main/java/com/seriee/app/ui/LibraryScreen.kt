@@ -213,7 +213,9 @@ fun LibraryScreen(
     var yearMin by rememberSaveable { mutableFloatStateOf(0f) }
     var yearMax by rememberSaveable { mutableFloatStateOf(0f) }
     // Vetro P3c: title whose rating is being edited in place from its card.
-    var ratingEditItem by remember { mutableStateOf<MediaItem?>(null) }
+    // Saveable by id (not the captured item) so rotation keeps the dialog
+    // and saving always applies to the current copy of the title (#365).
+    var ratingEditId by rememberSaveable { mutableStateOf<String?>(null) }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
     // rememberLazy*State holders are saveable, so rotation, process
@@ -760,7 +762,7 @@ fun LibraryScreen(
                             now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
-                            onRate = { ratingEditItem = item },
+                            onRate = { ratingEditId = item.id },
                             onQuickStatus = onQuickStatus,
                             // Placement only: a fade-in spec runs for every
                             // card a fling composes, putting an alpha layer
@@ -786,7 +788,7 @@ fun LibraryScreen(
                             now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
-                            onRate = { ratingEditItem = item },
+                            onRate = { ratingEditId = item.id },
                             onQuickStatus = onQuickStatus,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = null,
@@ -856,10 +858,10 @@ fun LibraryScreen(
     }
 
     // Vetro P3c: in-place rating dialog opened from a card's score badge.
-    ratingEditItem?.let { target ->
-        var draft by remember(target.id) { mutableIntStateOf(target.rating) }
+    list.firstOrNull { it.id == ratingEditId }?.let { target ->
+        var draft by rememberSaveable(target.id) { mutableIntStateOf(target.rating) }
         AlertDialog(
-            onDismissRequest = { ratingEditItem = null },
+            onDismissRequest = { ratingEditId = null },
             containerColor = p.surface,
             title = {
                 Text(
@@ -883,13 +885,13 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(onClick = {
                     onUpdateRating(target, draft)
-                    ratingEditItem = null
+                    ratingEditId = null
                 }) {
                     Text(stringResource(R.string.save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { ratingEditItem = null }) {
+                TextButton(onClick = { ratingEditId = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -1446,7 +1448,7 @@ private fun ListItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         item.tags.take(3).forEach { tag ->
-                            GenreTagBadge(tag)
+                            GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
                         }
                     }
                 }
