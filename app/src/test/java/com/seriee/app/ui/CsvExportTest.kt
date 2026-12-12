@@ -5,6 +5,7 @@ import com.seriee.app.data.MediaType
 import com.seriee.app.data.Season
 import com.seriee.app.data.WatchStatus
 import java.time.ZoneId
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,5 +173,23 @@ class CsvExportTest {
         )
         val lines = csv.split("\r\n")
         assertEquals("Far Future,Series,Watching,1,3,12,25,,,", lines[1])
+    }
+
+    @Test
+    fun `sort order does not depend on device locale`() {
+        // Issue #372: under a Turkish locale, "I".lowercase() is the
+        // dotless ı, which would sort after "z"; ROOT keeps I < Z.
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val csv = buildCollectionCsv(
+                listOf(series(title = "Zebra"), series(title = "Istanbul"))
+            )
+            val lines = csv.split("\r\n")
+            assertTrue(lines[1].startsWith("Istanbul,"))
+            assertTrue(lines[2].startsWith("Zebra,"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 }

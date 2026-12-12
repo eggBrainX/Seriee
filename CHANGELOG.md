@@ -48,6 +48,10 @@ dialog is generated from the `changelog_*` strings in
   totals, duplicate tags count once per title, the retained-history
   total is labelled "Last year" instead of "All time", and the full
   history header counts the events actually shown.
+- **CSV and share progress**: CSV export order no longer depends on the
+  device locale, progress percentages clamp at 100%, multi-season share
+  cards label overall progress unambiguously ("S2 • Episode 30/36"),
+  and long Receipt values ellipsize instead of overlapping their label.
 
 ### Changed
 
