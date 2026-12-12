@@ -305,7 +305,10 @@ data class MediaItem(
         get() = if (type == MediaType.Movie) (if (currentEp > 0) 1 else 0) else effectiveSeasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
 
     val percent: Int
-        get() = if (totalEpisodes <= 0) 0 else Math.round(watchedEpisodes * 100f / totalEpisodes)
+        // Clamped (issue #372): merged/crafted progress must never read
+        // past 100% in the UI, share cards or CSV export.
+        get() = if (totalEpisodes <= 0) 0
+        else Math.round(watchedEpisodes * 100f / totalEpisodes).coerceIn(0, 100)
 
     val fraction: Float
         get() = if (totalEpisodes <= 0) 0f else (watchedEpisodes.toFloat() / totalEpisodes).coerceIn(0f, 1f)

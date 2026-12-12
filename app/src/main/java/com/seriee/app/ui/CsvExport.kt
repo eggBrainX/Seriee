@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -114,7 +115,10 @@ fun buildCollectionCsv(
     zone: ZoneId = ZoneId.systemDefault()
 ): String {
     val sorted = items.sortedWith(
-        compareBy<MediaItem> { it.status.ordinal }.thenBy { it.title.lowercase() }
+        compareBy<MediaItem> { it.status.ordinal }
+            // Locale-independent order (issue #372): device-locale
+            // lowercasing (e.g. Turkish dotted I) reordered exports.
+            .thenBy { it.title.lowercase(Locale.ROOT) }
     )
     val sb = StringBuilder()
     sb.append(COLLECTION_CSV_HEADER.joinToString(",") { escapeCsvField(it) }).append("\r\n")

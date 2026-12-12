@@ -237,7 +237,15 @@ private fun shareProgressText(context: Context, item: MediaItem): String {
         val activeSeason = item.effectiveSeasons.firstOrNull { it.currentEp < it.totalEp }
             ?: item.effectiveSeasons.lastOrNull()
         val activeNumber = activeSeason?.number
-        if (activeNumber != null) {
+        if (activeNumber != null && item.effectiveSeasons.size > 1) {
+            // Multi-season (issue #372): the numbers are all-seasons
+            // totals, so the season is a separate segment instead of a
+            // prefix that reads as that season's own progress.
+            context.getString(
+                R.string.share_series_progress_overall_season,
+                activeNumber.toInt(), item.watchedEpisodes, item.totalEpisodes, item.percent
+            )
+        } else if (activeNumber != null) {
             context.getString(
                 R.string.share_series_progress_season,
                 activeNumber.toInt(), item.watchedEpisodes, item.totalEpisodes, item.percent
@@ -1028,7 +1036,14 @@ private fun renderReceiptCard(context: Context, item: MediaItem): Bitmap {
     y = rowsTop
     for ((label, value) in rows) {
         canvas.drawText(label, 70f, y + 40f, labelPaint)
-        canvas.drawText(value, width - 70f - valuePaint.measureText(value), y + 40f, valuePaint)
+        // Ellipsize the value into the space beside the label so a long
+        // value can never draw over it (issue #372).
+        val valueRoom = (width - 140 - labelPaint.measureText(label) - 24f)
+            .toInt().coerceAtLeast(0)
+        val shownValue = ellipsize(value, valuePaint, valueRoom)
+        canvas.drawText(
+            shownValue, width - 70f - valuePaint.measureText(shownValue), y + 40f, valuePaint
+        )
         y += rowStep
     }
     dashedLine(y + 8f)
