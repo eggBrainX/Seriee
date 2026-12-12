@@ -197,6 +197,15 @@ dialog is generated from the `changelog_*` strings in
   all-seasons total, airing refresh updates duplicate and
   leading-zero AniList ids instead of skipping them, and a releasing
   show on hiatus (no next-episode data) no longer reads as not started.
+- **Widgets and update check**: the Random Pick widget no longer
+  erases its pick while the app lock is on (re-roll says to unlock
+  instead of claiming the plan list is empty), Catch-Up labels the
+  already-aired episode instead of a future one, Continue Watching
+  points at the next season at a season boundary and hides "last
+  watched" when no watch history exists instead of showing edit time,
+  On This Day observes Feb 29 watches on Feb 28 in non-leap years,
+  and an update whose APK asset has no download URL falls back to
+  the release page instead of a dead Download button.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

@@ -39,6 +39,10 @@ data class WidgetSnapshot(
      *  value the app shows, so the Weekly Stats widget cannot drift from it
      *  when history is capped or cleared. */
     val streakDays: Int,
+    /** True while the app lock is on: items/history are emptied, and
+     *  widgets must not mutate persisted state (e.g. the Random Pick
+     *  pick) based on the empty snapshot (issue #290). */
+    val locked: Boolean = false,
 )
 
 /** Storage reads and RemoteViews work must stay off the main thread. */
@@ -59,6 +63,7 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
         streakDays = if (locked) 0 else repo.loadStreakDays(),
+        locked = locked,
     )
 }
 

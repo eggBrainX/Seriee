@@ -2,6 +2,7 @@ package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,6 +16,27 @@ class UpdateCheckerTest {
         assertTrue(UpdateChecker.compareVersions("0.10.0", "0.9.9") > 0)
         assertTrue(UpdateChecker.compareVersions("1.0", "0.9.9") > 0)
         assertEquals(0, UpdateChecker.compareVersions("1.0.0+build5", "1.0.0"))
+    }
+
+    @Test
+    fun `apk asset without url falls back to release page`() {
+        val info = UpdateChecker.parseRelease(
+            """{"tag_name":"v9.9.9","body":"notes","html_url":"https://github.com/eggBrainX/Seriee/releases/tag/v9.9.9",
+                "assets":[{"name":"Seriee.apk"}]}"""
+        )
+        assertEquals("9.9.9", info?.version)
+        assertNull(info?.apkUrl)
+        assertEquals("https://github.com/eggBrainX/Seriee/releases/tag/v9.9.9", info?.pageUrl)
+    }
+
+    @Test
+    fun `later apk asset with url wins over url-less one`() {
+        val info = UpdateChecker.parseRelease(
+            """{"tag_name":"v9.9.9","html_url":"https://github.com/eggBrainX/Seriee/releases/tag/v9.9.9",
+                "assets":[{"name":"a.apk","browser_download_url":""},
+                          {"name":"b.apk","browser_download_url":"https://github.com/eggBrainX/Seriee/releases/download/v9.9.9/b.apk"}]}"""
+        )
+        assertEquals("https://github.com/eggBrainX/Seriee/releases/download/v9.9.9/b.apk", info?.apkUrl)
     }
 
     @Test

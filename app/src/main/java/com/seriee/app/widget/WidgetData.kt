@@ -198,6 +198,27 @@ object WidgetData {
             .maxByOrNull { maxOf(it.updatedAt, lastEventAt[it.id] ?: Long.MIN_VALUE) }
     }
 
+    /**
+     * The (season, episode) Continue Watching should point at next.
+     * At a season boundary (current season finished, a later season
+     * exists) that is the next season's next episode, not the finished
+     * season's last episode replayed (issue #290).
+     */
+    fun nextEpisodeLabel(item: MediaItem): Pair<Int, Int> {
+        val seasons = item.effectiveSeasons.sortedBy { it.number }
+        val current = seasons.firstOrNull { it.number == item.season } ?: seasons.lastOrNull()
+            ?: return item.season to (item.currentEp + 1).coerceAtMost(item.totalEp.coerceAtLeast(1))
+        if (current.totalEp > 0 && current.currentEp >= current.totalEp) {
+            val next = seasons.firstOrNull { it.number > current.number }
+            if (next != null) {
+                return next.number to (next.currentEp + 1)
+                    .coerceAtMost(next.totalEp.coerceAtLeast(1))
+            }
+        }
+        return current.number to (current.currentEp + 1)
+            .coerceAtMost(current.totalEp.coerceAtLeast(1))
+    }
+
     /** Epoch millis of the latest history event for [itemId], if any. */
     fun lastWatchedAt(history: List<WatchEvent>, itemId: String): Long? =
         history.filter { it.itemId == itemId }.maxOfOrNull { it.watchedAt }
@@ -236,14 +257,14 @@ object WidgetData {
     }
 
     /** One already-aired episode: which season/number, and when it aired. */
-    private data class AiredEpisode(val season: Int, val episode: Int, val airAt: Long)
+    data class AiredEpisode(val season: Int, val episode: Int, val airAt: Long)
 
     /**
      * The most recently aired episode for [item], or null when none is known.
      * Prefers reconstructed [MediaItem.lastAiredAt]; otherwise a legacy
      * stale `nextAirAt`/`nextEpisode` pair that is already in the past.
      */
-    private fun airedEpisodeOf(item: MediaItem, now: Long): AiredEpisode? {
+    fun airedEpisodeOf(item: MediaItem, now: Long): AiredEpisode? {
         val lastAiredAt = item.lastAiredAt
         val lastAiredEpisode = item.lastAiredEpisode
         if (lastAiredEpisode != null && lastAiredAt != null && lastAiredAt <= now) {
@@ -390,7 +411,13 @@ object WidgetData {
         val today = dateOf(now, zone)
         val anniversaries = history.filter { event ->
             val day = dateOf(event.watchedAt, zone)
-            day.monthValue == today.monthValue && day.dayOfMonth == today.dayOfMonth && day.year < today.year
+            if (day.year >= today.year) return@filter false
+            val sameDay = day.monthValue == today.monthValue && day.dayOfMonth == today.dayOfMonth
+            // A Feb 29 watch is observed on Feb 28 in non-leap years
+            // instead of only surfacing every four years (issue #290).
+            val leapObserved = day.monthValue == 2 && day.dayOfMonth == 29 &&
+                today.monthValue == 2 && today.dayOfMonth == 28 && !today.isLeapYear
+            sameDay || leapObserved
         }
         if (anniversaries.isNotEmpty()) {
             val best = anniversaries.sortedWith(

@@ -450,4 +450,29 @@ class WidgetDataTest {
         assertEquals(0, stats.totalEpisodes)
         assertEquals(0, stats.streakDays)
     }
+
+    @Test
+    fun nextEpisodeLabel_crossesSeasonBoundary() {
+        val item = item(
+            "x",
+            seasons = listOf(
+                Season(number = 1, currentEp = 12, totalEp = 12),
+                Season(number = 2, currentEp = 0, totalEp = 10),
+            ),
+        ).copy(season = 1)
+        assertEquals(2 to 1, WidgetData.nextEpisodeLabel(item))
+    }
+
+    @Test
+    fun onThisDay_feb29ObservedOnFeb28InNonLeapYears() {
+        val leapEvent = WatchEvent(
+            "a", "Title a", MediaType.Series, 1, 1, 1,
+            ts(LocalDate.of(2024, 2, 29)),
+        )
+        val result = WidgetData.onThisDay(
+            emptyList(), listOf(leapEvent), ts(LocalDate.of(2026, 2, 28)), zone,
+        )
+        assertEquals(2, result?.yearsAgo)
+        assertEquals(false, result?.isFirstWatch)
+    }
 }
