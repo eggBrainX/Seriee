@@ -4,6 +4,7 @@ import android.view.WindowManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -86,8 +87,12 @@ class MainActivityLaunchTest {
 
     /** The library now loads on a background thread; wait until the UI has it. */
     private fun awaitDataLoaded() {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded &&
+                // Splash consumes touches now (#345); wait it out instead
+                // of tapping through it.
+                composeRule.onAllNodesWithContentDescription("Seriee")
+                    .fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
     }
