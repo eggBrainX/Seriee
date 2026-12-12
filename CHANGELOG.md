@@ -89,6 +89,19 @@ dialog is generated from the `changelog_*` strings in
   disabled, closing with an unsaved edit asks first, deleting a key
   asks for confirmation, TalkBack labels name each service, and a
   revealed key no longer resurrects after the sheet is closed.
+- **Widgets mirror the app theme**: home-screen widgets now resolve the
+  same effective palette as the app, including Custom token overrides and
+  background-photo surface opacity, and they switch to AMOLED with the app
+  when battery saver is on. Widget shapes follow the style too — Metro
+  square, Cyber chamfered, Neo-Brutalism with its hard shadow (cream on
+  Neo dark instead of invisible black). Several text/icon colours that
+  bypassed the accessible AA foreground variants (detail Save/Create,
+  auto-backup failure, the API-key warning, widget counts and button
+  labels) now use them.
+- **Battery-saver AMOLED copy**: the setting only ever applied to Classic
+  in dark mode; the description now says so (EN + ID) and the switch is
+  disabled with an explanation in styles/modes where it cannot take
+  effect.
 
 ### Changed
 

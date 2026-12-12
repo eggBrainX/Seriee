@@ -1180,12 +1180,23 @@ private fun ThemePage(
             onCheckedChange = vm::setReduceMotion,
             compact = true
         )
+        // Battery-saver AMOLED only replaces Classic in dark mode (#328):
+        // elsewhere the switch is inert, so disable it and say why instead
+        // of promising pure black that never arrives.
+        val batteryAmoledApplies = vm.themeStyle == AppThemeStyle.Classic && !p.isLight
         SwitchRow(
             title = stringResource(R.string.theme_battery_amoled),
-            subtitle = stringResource(R.string.theme_battery_amoled_desc),
+            subtitle = stringResource(
+                if (batteryAmoledApplies) {
+                    R.string.theme_battery_amoled_desc
+                } else {
+                    R.string.theme_battery_amoled_inert_desc
+                }
+            ),
             checked = vm.batterySaverAmoled,
             onCheckedChange = vm::setBatterySaverAmoled,
-            compact = true
+            compact = true,
+            enabled = batteryAmoledApplies
         )
         SwitchRow(
             title = stringResource(R.string.settings_hide_status_bar),
@@ -1464,7 +1475,9 @@ internal fun SwitchRow(
      */
     switchHandlesClick: Boolean = true,
     /** Tighter padding and a single-line subtitle; used where many rows must fit one screen. */
-    compact: Boolean = false
+    compact: Boolean = false,
+    /** False when the setting cannot take effect in the current state (#328). */
+    enabled: Boolean = true
 ) {
     val p = LocalPalette.current
     Row(
@@ -1475,7 +1488,7 @@ internal fun SwitchRow(
             // descendants keeps TalkBack from meeting the row and the inner
             // Switch as two separate controls for the same setting.
             .semantics(mergeDescendants = true) {}
-            .toggleable(value = checked, role = Role.Switch) { onCheckedChange(it) }
+            .toggleable(enabled = enabled, value = checked, role = Role.Switch) { onCheckedChange(it) }
             .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1484,12 +1497,12 @@ internal fun SwitchRow(
                 title,
                 fontSize = 13.sp,
                 fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                color = p.text
+                color = if (enabled) p.text else p.muted
             )
             Text(
                 subtitle,
                 fontSize = 10.sp,
-                color = p.muted,
+                color = if (enabled) p.muted else p.muted.copy(alpha = 0.6f),
                 lineHeight = 14.sp,
                 maxLines = if (compact) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
@@ -1498,6 +1511,7 @@ internal fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
+            enabled = enabled,
             // Visual only: the row above owns the toggle (see toggleable).
             onCheckedChange = null,
             colors = if (p.isNeoBrutalist) {

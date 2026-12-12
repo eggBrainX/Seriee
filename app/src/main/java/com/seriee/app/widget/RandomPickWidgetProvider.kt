@@ -111,7 +111,7 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.random_title, palette.text.toArgb())
         views.setTextColor(R.id.random_name, palette.text.toArgb())
         views.setTextColor(R.id.random_from, palette.muted.toArgb())
-        views.setTextColor(R.id.random_roll_text, palette.onAccent.toArgb())
+        views.setTextColor(R.id.random_roll_text, palette.onPrimary.toArgb())
         views.setTextViewText(R.id.random_name, pick.title)
         views.setImageViewBitmap(
             R.id.random_poster,

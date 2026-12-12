@@ -37,7 +37,7 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         )
         views.setTextColor(R.id.countdown_title, palette.text.toArgb())
         views.setTextColor(R.id.countdown_sub, palette.muted.toArgb())
-        views.setTextColor(R.id.countdown_days, palette.primary.toArgb())
+        views.setTextColor(R.id.countdown_days, palette.primaryForeground.toArgb())
         views.setTextColor(R.id.countdown_days_label, palette.muted.toArgb())
         views.setTextViewText(R.id.countdown_title, item.title)
         val dateText = DateFormat.getDateFormat(context).format(Date(data.targetAt))

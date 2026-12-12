@@ -31,7 +31,6 @@ import com.seriee.app.ui.SeriePalette
 import com.seriee.app.ui.airingSuffix
 import java.util.Calendar
 import java.util.concurrent.Executors
-import android.graphics.Color as AndroidColor
 
 class SerieeWidgetProvider : AppWidgetProvider() {
 
@@ -400,10 +399,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val widthPx = px(widthDp)
             val heightPx = px(heightDp)
 
-            val neo = palette.isNeoBrutalist
-            val shadow = if (neo) AndroidColor.BLACK else null
-            val shadowOffset = if (neo) dp(3f) else 0f
-
+            val rootStyle = widgetSurfaceStyle(palette, WidgetSurfaceKind.Root, renderDensity)
             views.setImageViewBitmap(
                 R.id.widget_surface_bg,
                 widgetSurface(
@@ -411,33 +407,38 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     heightPx = heightPx,
                     fill = palette.surface.toArgb(),
                     border = palette.border.toArgb(),
-                    borderPx = if (neo) dp(2.5f) else dp(1f),
-                    radiusPx = if (neo) dp(8f) else dp(16f),
-                    shadow = shadow,
-                    shadowOffsetPx = shadowOffset,
+                    borderPx = rootStyle.borderPx,
+                    radiusPx = rootStyle.radiusPx,
+                    shadow = rootStyle.shadow,
+                    shadowOffsetPx = rootStyle.shadowOffsetPx,
+                    chamferPx = rootStyle.chamferPx,
                 ),
             )
 
+            val cardStyle = widgetSurfaceStyle(palette, WidgetSurfaceKind.Card, renderDensity)
             val rowWidth = (widthPx - dp(20f)).toInt().coerceAtLeast(120)
             val rowBitmap = widgetSurface(
                 widthPx = rowWidth,
                 heightPx = px(48f),
                 fill = palette.card.toArgb(),
                 border = palette.border.toArgb(),
-                borderPx = if (neo) dp(2f) else dp(1f),
-                radiusPx = if (neo) dp(8f) else dp(10f),
-                shadow = shadow,
-                shadowOffsetPx = if (neo) dp(2f) else 0f,
+                borderPx = cardStyle.borderPx,
+                radiusPx = cardStyle.radiusPx,
+                shadow = cardStyle.shadow,
+                shadowOffsetPx = cardStyle.shadowOffsetPx,
+                chamferPx = cardStyle.chamferPx,
             )
+            val buttonStyle = widgetSurfaceStyle(palette, WidgetSurfaceKind.Button, renderDensity)
             val buttonBitmap = widgetSurface(
                 widthPx = px(44f),
                 heightPx = px(44f),
                 fill = palette.primary.toArgb(),
                 border = palette.border.toArgb(),
-                borderPx = if (neo) dp(2f) else 0f,
-                radiusPx = if (neo) dp(6f) else dp(8f),
-                shadow = shadow,
-                shadowOffsetPx = if (neo) dp(2f) else 0f,
+                borderPx = buttonStyle.borderPx,
+                radiusPx = buttonStyle.radiusPx,
+                shadow = buttonStyle.shadow,
+                shadowOffsetPx = buttonStyle.shadowOffsetPx,
+                chamferPx = buttonStyle.chamferPx,
             )
 
             val rowBgs = intArrayOf(R.id.widget_row_bg_0, R.id.widget_row_bg_1, R.id.widget_row_bg_2)
@@ -451,7 +452,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                 views.setImageViewBitmap(incBgs[i], buttonBitmap)
                 views.setTextColor(titles[i], palette.text.toArgb())
                 views.setTextColor(subs[i], palette.muted.toArgb())
-                views.setTextColor(incTexts[i], palette.onAccent.toArgb())
+                views.setTextColor(incTexts[i], palette.onPrimary.toArgb())
             }
             views.setTextColor(R.id.widget_title, palette.text.toArgb())
             views.setTextColor(R.id.widget_subtitle, palette.muted.toArgb())

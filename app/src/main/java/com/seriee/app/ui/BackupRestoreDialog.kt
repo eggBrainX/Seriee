@@ -703,7 +703,7 @@ fun BackupRestoreDialog(
                             stringResource(R.string.auto_backup_failing),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = p.danger,
+                            color = p.dangerForeground,
                             lineHeight = 17.sp
                         )
                     }
