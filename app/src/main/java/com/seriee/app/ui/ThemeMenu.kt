@@ -438,14 +438,11 @@ fun SerieeOverflowMenu(
             }
             val backdrop = overflowBackdropSpec(p)
             OverflowPopupBackdrop(backdrop)
-            val containerColor = if (p.isNeoBrutalist) p.surface else if (p.isGlass) p.elevated else p.surface
             Surface(
                 shape = backdrop.shape,
-                color = if (backdrop.cardAlpha < 1f) {
-                    containerColor.copy(alpha = backdrop.cardAlpha)
-                } else {
-                    containerColor
-                },
+                // Alpha floor/composite whenever the surface token itself
+                // is translucent (custom photo), not only for glass.
+                color = p.overflowContainerColor(backdrop.cardAlpha),
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
                 shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                 tonalElevation = 0.dp,

@@ -14,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -59,10 +61,13 @@ internal object ThemeTransition {
 /**
  * Identity of a theme for transition purposes: everything that changes the
  * structure of the frame (style, light/dark, glass/metro/neo/cyber flags,
- * backdrop photo). Continuous colour tweaks — custom accent, gradient
- * stops, Metro/Cyber/Neo accent picks — deliberately do not change the
- * key; the colour cross-fade alone handles those, and freezing a snapshot
- * on every slider tick would fight the user.
+ * Custom gradient on/off, high contrast, backdrop photo and its tuning).
+ * Continuous colour tweaks — custom accent, gradient stops, Metro/Cyber/Neo
+ * accent picks — deliberately do not change the key; the colour cross-fade
+ * alone handles those, and freezing a snapshot on every slider tick would
+ * fight the user. Backdrop dim/blur/opacity are quantised for the same
+ * reason: crossing a quantum cross-fades, movement inside one is a small
+ * instant step under the Studio slider.
  */
 internal data class ThemeTransitionKey(
     val style: AppThemeStyle,
@@ -74,7 +79,15 @@ internal data class ThemeTransitionKey(
     val isNeoBrutalist: Boolean,
     val isCyber: Boolean,
     val reduceTransparency: Boolean,
-    val backdropPath: String?
+    val backdropPath: String?,
+    val customGradient: Boolean = false,
+    val highContrast: Boolean = false,
+    /** Quantised backdrop tuning; null when no backdrop is applied. */
+    val backdropDimSteps: Int? = null,
+    val backdropBlurSteps: Int? = null,
+    val backdropOpacitySteps: Int? = null,
+    /** Path + length + mtime, so a same-path file swap still transitions. */
+    val backdropIdentity: String? = null
 )
 
 internal fun themeTransitionKey(
@@ -82,7 +95,13 @@ internal fun themeTransitionKey(
     mode: AppThemeMode,
     isDark: Boolean,
     palette: SeriePalette,
-    backdropPath: String?
+    backdropPath: String?,
+    customGradient: Boolean = false,
+    highContrast: Boolean = false,
+    backdropDim: Float? = null,
+    backdropBlur: Float? = null,
+    backdropOpacity: Float? = null,
+    backdropIdentity: String? = null
 ): ThemeTransitionKey = ThemeTransitionKey(
     style = style,
     mode = mode,
@@ -93,7 +112,13 @@ internal fun themeTransitionKey(
     isNeoBrutalist = palette.isNeoBrutalist,
     isCyber = palette.isCyber,
     reduceTransparency = palette.reduceTransparency,
-    backdropPath = backdropPath
+    backdropPath = backdropPath,
+    customGradient = customGradient,
+    highContrast = highContrast || palette.highContrast,
+    backdropDimSteps = backdropDim?.let { kotlin.math.round(it / 0.05f).toInt() },
+    backdropBlurSteps = backdropBlur?.let { kotlin.math.round(it).toInt() },
+    backdropOpacitySteps = backdropOpacity?.let { kotlin.math.round(it / 0.05f).toInt() },
+    backdropIdentity = backdropIdentity
 )
 
 internal enum class ThemeTransitionAction {
@@ -299,7 +324,27 @@ internal fun ThemeSnapshotCrossfade(
                         // then composite it so this frame looks unchanged.
                         captureFrame && enabled -> Modifier.drawWithContent {
                             val layer = capture.layer ?: layerA
-                            layer.record { this@drawWithContent.drawContent() }
+                            // Record the frame as displayed, not just the
+                            // content: on a rapid re-switch a fade is still
+                            // running above the content, and freezing the
+                            // content alone would pop when the blend overlay
+                            // is discarded. Compositing the frozen layer at
+                            // its current alpha into the capture makes the
+                            // restarted fade begin from the displayed blend.
+                            val overlay = frozen
+                            val overlayAlphaValue = overlayAlpha.value
+                            layer.record {
+                                this@drawWithContent.drawContent()
+                                if (overlay != null && overlayAlphaValue > 0f) {
+                                    val canvas = drawContext.canvas
+                                    canvas.saveLayer(
+                                        Rect(0f, 0f, size.width, size.height),
+                                        Paint().apply { alpha = overlayAlphaValue }
+                                    )
+                                    drawLayer(overlay)
+                                    canvas.restore()
+                                }
+                            }
                             capture.captured = true
                             drawLayer(layer)
                         }
@@ -320,7 +365,10 @@ internal fun ThemeSnapshotCrossfade(
             content()
         }
         val frozenLayer = frozen
-        if (enabled && frozenLayer != null) {
+        // During a capture window the content layer already composites the
+        // overlay into the recorded frame and draws that composite, so the
+        // sibling overlay must not draw a second time on top of it.
+        if (enabled && frozenLayer != null && !captureFrame) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

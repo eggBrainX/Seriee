@@ -306,6 +306,16 @@ dialog is generated from the `changelog_*` strings in
   values to TalkBack, colour rows expose expanded state, switch rows are a
   single toggle control, and a stale background-image import can no longer
   overwrite a newer pick or undo a removal.
+- **Custom theme backdrop and popups**: gradient/high-contrast toggles and
+  backdrop dim/blur/opacity or file swaps now cross-fade like other theme
+  changes (rapid re-taps blend from the displayed frame); Look & Feel,
+  dropdown and overflow popups stay readable over a backdrop photo even
+  with glass off, and high-contrast surfaces/popups stay opaque; picked
+  photos keep their EXIF orientation and transparency; a missing or
+  corrupt backdrop file no longer traps Theme Studio or leaves surfaces
+  translucent; editing a card/surface colour no longer bakes the photo
+  opacity in twice; and text colours are judged against the scrimmed
+  photo, with a readability scrim floor when surface opacity is low.
 
 - **Labels and locale**: Progress "x minutes ago" labels now tick while
   the screen is open; relative times use proper singular/plural forms

@@ -161,6 +161,24 @@ fun ThemeStudioDialog(
         ),
         reduceTransparency = vm.reduceTransparency
     )
+    // Token seeds come from the palette *before* photo surface opacity is
+    // multiplied in: seeding from `live` baked the opacity into the
+    // override, and rendering multiplied it a second time (0.25 -> 0.0625).
+    val livePreOpacity = resolvePalette(
+        mode = vm.themeMode,
+        style = AppThemeStyle.Custom,
+        systemDark = systemDark,
+        custom = CustomThemeColors(
+            accent = vm.customAccent,
+            backgroundStart = vm.customBackgroundStart,
+            backgroundEnd = vm.customBackgroundEnd,
+            gradient = vm.customGradient,
+            glass = vm.customGlass,
+            highContrast = vm.customHighContrast,
+            extras = extras.copy(imageEnabled = false)
+        ),
+        reduceTransparency = vm.reduceTransparency
+    )
 
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var pickingArtwork by remember { mutableStateOf(false) }
@@ -211,8 +229,11 @@ fun ThemeStudioDialog(
 
                     // -------------------------------------------------- background
                     StudioCard(title = stringResource(R.string.background)) {
+                        // Enabled + a path selects the Image tab even when
+                        // the file is missing/corrupt, so Change/Remove
+                        // stay reachable to recover from a dead backdrop.
                         val selectedTab = when {
-                            extras.hasImage -> 2
+                            extras.imageEnabled && extras.imagePath != null -> 2
                             vm.customGradient -> 1
                             else -> 0
                         }
@@ -429,7 +450,7 @@ fun ThemeStudioDialog(
                                 id = token.key,
                                 label = stringResource(token.labelRes),
                                 color = override?.let { Color(it.toInt()) }
-                                    ?: token.current(live),
+                                    ?: token.current(livePreOpacity),
                                 overridden = override != null,
                                 expandedKey = expandedKey,
                                 onExpand = { expandedKey = it },
@@ -696,7 +717,7 @@ private fun ImageBackgroundControls(
     val p = LocalPalette.current
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 14.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        extras.imagePath?.let { path ->
+        extras.imagePath?.takeIf { File(it).isFile }?.let { path ->
             AsyncImage(
                 model = File(path),
                 contentDescription = null,

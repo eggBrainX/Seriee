@@ -121,7 +121,13 @@ data class SeriePalette(
      * custom background photo and the overflow popup's window blur — read
      * this so they switch off together with the translucent surfaces.
      */
-    val reduceTransparency: Boolean = false
+    val reduceTransparency: Boolean = false,
+    /** Custom high-contrast treatment: surfaces and popups stay opaque. */
+    val highContrast: Boolean = false,
+    /** A validated custom backdrop photo sits behind this palette. */
+    val hasBackdropPhoto: Boolean = false,
+    /** Effective scrim alpha over the backdrop photo (floor applied). */
+    val backdropDim: Float = 0f
 ) {
     // Derived tokens are computed lazily once per palette instance and then
     // cached in the delegate: accessibleForeground() runs a 24-step binary
@@ -210,8 +216,23 @@ data class SeriePalette(
         // chips without a gradient behind them) are included as usual.
         val surfaces = listOf(card, surface, elevated) +
             if (gradient == null || chip.alpha >= 0.999f) listOf(chip) else emptyList()
-        return (stops + surfaces.flatMap { surfaceColor ->
-            stops.map { stop -> surfaceColor.compositeOver(stop) }
+        // With a backdrop photo, text can sit over any photo region, not
+        // just the palette stops. Judge foregrounds against the scrimmed
+        // extremes of the photo (pure black / pure white under the
+        // effective scrim) and surfaces composited over those extremes.
+        // The scrim floor in effectiveBackdropDim bounds that span so the
+        // derivation stays a usable maximin instead of washing out.
+        val photoStops = if (hasBackdropPhoto) {
+            val scrim = if (isLight) Color.White else Color.Black
+            listOf(Color.Black, Color.White).map { extreme ->
+                scrim.copy(alpha = backdropDim.coerceIn(0f, 0.85f)).compositeOver(extreme)
+            }
+        } else {
+            emptyList()
+        }
+        val allStops = stops + photoStops
+        return (allStops + surfaces.flatMap { surfaceColor ->
+            allStops.map { stop -> surfaceColor.compositeOver(stop) }
         }).map { it.copy(alpha = 1f) }.distinct()
     }
 
@@ -668,7 +689,9 @@ fun SeriePalette.opaque(): SeriePalette {
         isGlass = false,
         isLiquidGlass = false,
         animatedGradient = false,
-        reduceTransparency = true
+        reduceTransparency = true,
+        hasBackdropPhoto = false,
+        backdropDim = 0f
     )
 }
 
@@ -676,19 +699,50 @@ fun SeriePalette.opaque(): SeriePalette {
  * Container colour for popup windows (Look & Feel, dropdown fields) that
  * float over arbitrary content with no blur/dim behind them.
  *
- * Glass palettes keep their elevated tint, but with an alpha floor
- * composited over [SeriePalette.bg]: a Custom glass theme with a
- * background image at minimum surface opacity drops `elevated` to ~0.31
- * alpha, which left switch-row/menu text floating over the photo or
- * poster grid underneath. The overflow menu is the one exception — it
- * has a real blur/dim backdrop, so it keeps the translucent card.
- * Non-glass styles (and Reduce Transparency, which clears `isGlass`)
- * keep their solid surface exactly as before.
+ * Whenever the candidate surface is translucent — glass, or a custom
+ * backdrop photo multiplying surface alpha down (glass or not) — it gets
+ * an alpha floor composited over [SeriePalette.bg]: at minimum photo
+ * surface opacity `surface` drops to ~0.35 alpha, which left menu text
+ * floating over the photo or poster grid underneath. High contrast is
+ * never translucent: its popup is the opaque elevated token. Solid
+ * surfaces (including Reduce Transparency, which composites them) are
+ * returned exactly as before. The overflow menu has a real blur/dim
+ * backdrop and uses [overflowContainerColor] instead.
  */
-fun SeriePalette.popupContainerColor(): Color = when {
-    isNeoBrutalist -> surface
-    isGlass -> elevated.copy(alpha = maxOf(elevated.alpha, 0.92f)).compositeOver(bg)
-    else -> surface
+fun SeriePalette.popupContainerColor(): Color {
+    if (highContrast) return elevated.copy(alpha = 1f)
+    val candidate = if (isGlass) elevated else surface
+    if (!isGlass && candidate.alpha >= 0.92f) return candidate
+    return candidate.copy(alpha = maxOf(candidate.alpha, 0.92f)).compositeOver(bg.copy(alpha = 1f))
+}
+
+/**
+ * Container colour for the overflow menu, whose window carries a real
+ * blur/dim backdrop. A spec that asks for a translucent card
+ * ([cardAlpha] < 1, the glass treatment) keeps that translucency over
+ * the blurred backdrop. A spec that asks for an opaque card must not
+ * inherit a low alpha the backdrop photo baked into the surface token,
+ * so it gets the same floor/composite as [popupContainerColor]; high
+ * contrast is fully opaque.
+ */
+internal fun SeriePalette.overflowContainerColor(cardAlpha: Float): Color {
+    if (highContrast) return elevated.copy(alpha = 1f)
+    val candidate = if (isGlass) elevated else surface
+    if (cardAlpha < 1f) return candidate.copy(alpha = cardAlpha)
+    if (candidate.alpha >= 0.92f) return candidate
+    return candidate.copy(alpha = 0.92f).compositeOver(bg.copy(alpha = 1f))
+}
+
+/**
+ * Scrim alpha actually painted over a backdrop photo. The user's dim is
+ * honoured, but a floor rises as surface opacity falls: at minimum
+ * opacity with dim 0, text on near-clear cards over a bright photo
+ * region cannot be rescued by foreground derivation alone, so the photo
+ * itself is scrimmed enough to bound the worst case.
+ */
+internal fun effectiveBackdropDim(dim: Float, surfaceOpacity: Float): Float {
+    val floor = (1f - surfaceOpacity.coerceIn(0.25f, 1f)) * 0.5f
+    return maxOf(dim.coerceIn(0f, 0.85f), floor)
 }
 
 /** WCAG contrast ratio between two opaque colours (1..21). */
@@ -820,13 +874,35 @@ internal fun applyCustomExtras(base: SeriePalette, x: CustomThemeExtras): SerieP
     }
     if (x.hasImage) {
         // Let the picture show through every card without touching the hues.
+        // High contrast is the exception: its surfaces stay opaque so the
+        // photo can never undermine the treatment (the photo still shows
+        // in the background gaps, under the scrim).
         val o = x.surfaceOpacity.coerceIn(0.25f, 1f)
-        p = p.copy(
-            card = p.card.copy(alpha = p.card.alpha * o),
-            surface = p.surface.copy(alpha = p.surface.alpha * (o + 0.1f).coerceAtMost(1f)),
-            elevated = p.elevated.copy(alpha = p.elevated.alpha * (o + 0.18f).coerceAtMost(1f)),
-            chip = p.chip.copy(alpha = p.chip.alpha * o)
-        )
+        p = if (p.highContrast) {
+            p.copy(
+                hasBackdropPhoto = true,
+                backdropDim = effectiveBackdropDim(x.imageDim, o)
+            )
+        } else {
+            p.copy(
+                card = p.card.copy(alpha = p.card.alpha * o),
+                surface = p.surface.copy(alpha = p.surface.alpha * (o + 0.1f).coerceAtMost(1f)),
+                elevated = p.elevated.copy(alpha = p.elevated.alpha * (o + 0.18f).coerceAtMost(1f)),
+                chip = p.chip.copy(alpha = p.chip.alpha * o),
+                hasBackdropPhoto = true,
+                backdropDim = effectiveBackdropDim(x.imageDim, o)
+            )
+        }
+        // Auto text/muted were derived against palette stops only; re-judge
+        // them against the scrimmed photo extremes now in the palette.
+        // Explicit user overrides are left exactly as chosen.
+        if (x.text == null || x.muted == null) {
+            val backgrounds = p.foregroundBackgrounds()
+            p = p.copy(
+                text = if (x.text == null) accessibleForeground(p.text, backgrounds) else p.text,
+                muted = if (x.muted == null) accessibleForeground(p.muted, backgrounds) else p.muted
+            )
+        }
     }
     return p
 }
@@ -887,7 +963,8 @@ private fun baseCustomPalette(custom: CustomThemeColors): SeriePalette {
             accentSoft = accent,
             text = text,
             muted = muted,
-            gradient = gradient
+            gradient = gradient,
+            highContrast = true
         )
     }
 
@@ -1271,15 +1348,33 @@ fun SerieeTheme(
     // a busy picture (worst at 0% dim) defeat the setting's purpose.
     val pendingBackdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
         if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
-            ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
+            ThemeBackdrop(
+                customExtras.imagePath.orEmpty(),
+                effectiveBackdropDim(customExtras.imageDim, customExtras.surfaceOpacity),
+                customExtras.imageBlur
+            )
         } else null
+    }
+    // File identity, not just path: swapping the photo at the same path
+    // (restore, re-import) is a structural change too.
+    val backdropIdentity = remember(pendingBackdrop?.path, customExtras) {
+        pendingBackdrop?.path?.let { path ->
+            val file = java.io.File(path)
+            "$path|${file.length()}|${file.lastModified()}"
+        }
     }
     val pendingKey = themeTransitionKey(
         style = effectiveStyle,
         mode = mode,
         isDark = isDark,
         palette = target,
-        backdropPath = pendingBackdrop?.path
+        backdropPath = pendingBackdrop?.path,
+        customGradient = effectiveStyle == AppThemeStyle.Custom && customGradient,
+        highContrast = effectiveStyle == AppThemeStyle.Custom && customHighContrast,
+        backdropDim = pendingBackdrop?.dim,
+        backdropBlur = pendingBackdrop?.blurDp,
+        backdropOpacity = if (pendingBackdrop != null) customExtras.surfaceOpacity else null,
+        backdropIdentity = backdropIdentity
     )
     val transitionEnabled = themeTransitionEnabled && !reduceMotion
 
