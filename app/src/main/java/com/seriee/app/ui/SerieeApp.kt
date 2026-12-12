@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -123,6 +124,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -181,6 +183,55 @@ internal fun pagerTabOnScrollStopped(settledPage: Int): Pair<Int, Int?> =
  */
 internal fun pagerPageAnimationsActive(page: Int, currentPage: Int, targetPage: Int): Boolean =
     page == currentPage || page == targetPage
+
+/**
+ * Removes a subtree from the semantics tree while [hidden] (issue #348).
+ * Chrome that hides with translation/alpha only (the top bar) and control
+ * sets duplicated by a floating pill (Progress) otherwise stay focusable
+ * and activatable by TalkBack while invisible. The visuals and touch
+ * handling are untouched; only accessibility semantics are cleared.
+ */
+internal fun Modifier.hiddenFromSemantics(hidden: Boolean): Modifier =
+    if (hidden) clearAndSetSemantics { } else this
+
+/** What one Back press should do in the shell (issue #349). */
+internal enum class ShellBackAction { CloseTransient, GoToProgress, Exit }
+
+/**
+ * Back ladder: close open transient tab UI (search/filter/history) first,
+ * then return from a non-first tab to Progress, and only exit from
+ * Progress with nothing open. The transient layer itself is handled by
+ * the screens' own BackHandlers (composed inside the pager, so they win
+ * over the shell handler); this decides the shell-level step.
+ */
+internal fun shellBackAction(tab: Int, transientOpen: Boolean): ShellBackAction = when {
+    transientOpen -> ShellBackAction.CloseTransient
+    tab != 0 -> ShellBackAction.GoToProgress
+    else -> ShellBackAction.Exit
+}
+
+/**
+ * Whether the Progress sticky strip must leave the semantics tree
+ * (issue #348): once scrolled away, the floating pill is the visible
+ * control set — unless the strip's own search field is the open one and
+ * the pill search is not, in which case the strip stays the only set.
+ */
+internal fun progressStripSemanticsHidden(
+    controlsScrolledAway: Boolean,
+    searchExpanded: Boolean,
+    pillSearchOpen: Boolean
+): Boolean = controlsScrolledAway && (pillSearchOpen || !searchExpanded)
+
+/**
+ * Whether the floating Progress pill row must leave the semantics tree:
+ * it is the visible set only while scrolled away with neither search
+ * field open (the pill search form and the strip field are separate).
+ */
+internal fun progressPillSemanticsHidden(
+    controlsScrolledAway: Boolean,
+    searchExpanded: Boolean,
+    pillSearchOpen: Boolean
+): Boolean = !(controlsScrolledAway && !searchExpanded && !pillSearchOpen)
 
 @Composable
 fun SerieeApp(
@@ -382,7 +433,13 @@ fun SerieeApp(
         if (appLocked) return@LaunchedEffect
         val dest = widgetDest ?: return@LaunchedEffect
         when (dest) {
-            "search" -> goToTab(1)
+            "search" -> {
+                goToTab(1)
+                // Also expand + focus the Library search field: switching
+                // tabs alone leaves it hidden behind the collapsed-filter
+                // pill (issue #349).
+                shell.librarySearchTick++
+            }
             "add" -> {
                 shell.editingId = null
                 shell.showForm = true
@@ -505,6 +562,18 @@ fun SerieeApp(
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showNotifications ||
         shell.showLibraryRecovery
+    // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
+    // search & filter, Insights history) are composed inside the pager
+    // after this one, so they close transient UI first; this handler then
+    // returns a non-first tab to Progress. On Progress with nothing open
+    // no handler is enabled and Back exits as usual. Dialogs/sheets are
+    // separate windows that consume Back themselves (and disable this
+    // handler via shellDialogOpen); the app lock returns above, before
+    // this handler is composed; Welcome replaces SerieeApp entirely.
+    BackHandler(
+        enabled = !shellDialogOpen &&
+            shellBackAction(shell.tab, transientOpen = false) == ShellBackAction.GoToProgress
+    ) { goToTab(0) }
     Box(Modifier.fillMaxSize()) {
       CompositionLocalProvider(
         LocalAnimationsActive provides (appResumed && !shellDialogOpen)
@@ -594,8 +663,7 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
-                                comingSoonTick = shell.comingSoonTick,
-                                onComingSoonHandled = { shell.comingSoonTick = 0 }
+                                isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
                                 list = vm.items,
@@ -610,6 +678,9 @@ fun SerieeApp(
                                 onQuickStatus = { item, status ->
                                     vm.updateStatus(item.id, status)
                                 },
+                                isCurrentTab = shell.tab == 1,
+                                searchTick = shell.librarySearchTick,
+                                onSearchHandled = { shell.librarySearchTick = 0 },
                                 onAdd = {
                                     shell.editingId = null
                                     shell.showForm = true
@@ -625,7 +696,8 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
-                                onClearHistory = vm::clearHistory
+                                onClearHistory = vm::clearHistory,
+                                isCurrentTab = shell.tab == 2
                             )
                             3 -> CalendarScreen(
                                 list = vm.items,
@@ -661,6 +733,10 @@ fun SerieeApp(
                     translationY = -size.height * topBarHideProgress
                     alpha = 1f - topBarHideProgress
                 }
+                // Hidden with translation/alpha only, the bar would stay
+                // in the semantics tree: TalkBack could focus and activate
+                // invisible controls (issue #348).
+                .hiddenFromSemantics(!shell.topBarVisible)
         ) {
             // Pages scroll under the floating chrome, so fade them out before
             // they reach the clock instead of showing card rows in the status bar.
@@ -700,10 +776,10 @@ fun SerieeApp(
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
-                onSchedule = {
-                    goToTab(0)
-                    shell.comingSoonTick++
-                }
+                // Calendar icon + "Schedule" label: open the Calendar tab
+                // they promise, not the Progress Coming Soon filter
+                // (issue #348).
+                onSchedule = { goToTab(3) }
             )
         }
 

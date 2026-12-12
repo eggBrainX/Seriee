@@ -79,7 +79,11 @@ fun InsightsScreen(
     padding: PaddingValues,
     onOpen: (MediaItem) -> Unit,
     onAdd: () -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    // Neighbour pages stay composed in the pager; only the current tab's
+    // history BackHandler may run, or it would steal Back from the
+    // visible tab (issue #349).
+    isCurrentTab: Boolean = false
 ) {
     val p = LocalPalette.current
     val insights = remember(list, history, watchDays) {
@@ -95,7 +99,7 @@ fun InsightsScreen(
     val insightsListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
 
-    BackHandler(enabled = showAllHistory) { showAllHistory = false }
+    BackHandler(enabled = isCurrentTab && showAllHistory) { showAllHistory = false }
 
     if (showAllHistory) {
         WatchHistoryView(
