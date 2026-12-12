@@ -6,6 +6,14 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Streaming-provider region follows the device**: TMDB watch-provider
+  lookups now use the system region (ISO country code of the current
+  locale, re-read on every search) instead of always `ID`, so the
+  "where to watch" links match where the phone actually is. When the
+  locale has no country code the English default (`US`) is used.
+
 ### Fixed
 
 - **Merge-restore no longer regresses your data**: merging a backup now

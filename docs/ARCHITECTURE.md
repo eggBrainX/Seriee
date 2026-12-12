@@ -133,7 +133,7 @@ Configure keys via the settings (gear) menu → **API keys**. Keys stay on-devic
 |---|---|---|
 | **AniList** (GraphQL) | No (OAuth token only for optional progress sync) | Anime titles, covers, genres, episode counts, air schedule, Discover feed |
 | **TVmaze** | No | Western TV details and exact next-episode airtimes |
-| **TMDB** | Yes — [themoviedb.org](https://www.themoviedb.org/settings/api) | Movie/TV metadata and streaming-provider links (region `ID` by default) |
+| **TMDB** | Yes — [themoviedb.org](https://www.themoviedb.org/settings/api) | Movie/TV metadata and streaming-provider links (watch-provider region follows the device region, `US` when unknown) |
 | **OMDb** | Yes — free at [omdbapi.com](https://www.omdbapi.com/apikey.aspx) | IMDb-backed movies/series (1,000 requests/day free) |
 
 Search tolerates partial failures; if every source fails, the app falls back to manual entry.
