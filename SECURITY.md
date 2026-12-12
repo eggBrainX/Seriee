@@ -51,7 +51,7 @@ Credit will be given in the release notes unless you prefer to remain anonymous.
   keys live in the `release` environment, which requires maintainer approval and
   only accepts `v*` tags; the job that compiles repository code never sees them.
 - `main` requires a pull request and the CI check, and `v*` tags cannot be
-  updated or deleted (`scripts/harden-repo.sh`).
+  updated or deleted (repository settings).
 - Debug APKs are build artifacts for contributors only and are no longer
   published to end users.
 - Cleartext HTTP is disabled app-wide.

@@ -150,14 +150,9 @@ GitHub Actions are pinned to commit SHAs and run with least privilege
 
 ## 🔒 Repository hardening (admin only)
 
-Run once, as an admin, after creating the repository. These settings require
-the **Admin** role; collaborators with Write cannot apply them:
-
-```bash
-./scripts/harden-repo.sh          # DRY_RUN=1 to preview
-```
-
-It applies:
+Apply once, as an admin, after creating the repository. These settings require
+the **Admin** role; collaborators with Write cannot change them. They are
+configured in the repository's GitHub settings (no script ships with the repo):
 
 - Actions limited to GitHub-owned and verified Marketplace actions.
 - A read-only default `GITHUB_TOKEN` (workflows opt in to more).
