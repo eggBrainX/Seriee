@@ -270,6 +270,14 @@ internal class StagedBackup internal constructor(
     private val appliedFiles = mutableListOf<AppliedFile>()
     private var committed = false
 
+    /**
+     * True when a rollback could not put every original back. [discard]
+     * then preserves the staging area (journal + unrestored originals) so
+     * [recoverInterruptedRestore] can finish the job on the next restore
+     * instead of deleting the only copy (issue #296).
+     */
+    private var rollbackIncomplete = false
+
     companion object {
         /** Plain .json backups have no bundled files to stage. */
         fun plain(json: String): StagedBackup =
@@ -284,7 +292,11 @@ internal class StagedBackup internal constructor(
             return
         }
         try {
-            stagedFiles.forEachIndexed { index, staged ->
+            // Validate every destination before moving anything, then write
+            // the commit journal: if the process dies mid-commit, the next
+            // restore can tell exactly which originals to put back and
+            // which newly-placed files to remove (issue #296).
+            val plan = stagedFiles.mapIndexed { index, staged ->
                 // Re-resolve immediately before writing: the destination may
                 // have become a symlink or a directory since staging.
                 val destination = resolveBackupDestination(appFiles, staged.entryName)
@@ -304,10 +316,15 @@ internal class StagedBackup internal constructor(
                 if (destination.isDirectory) {
                     throw BackupArchiveException("Backup destination is a directory")
                 }
+                PlannedCommit(index, staged, destination, destination.exists())
+            }
+            writeCommitJournal(staging, plan)
 
+            plan.forEach { planned ->
+                val destination = planned.destination
                 // Move the old file aside first so a failed commit can be undone.
                 val original = if (destination.exists()) {
-                    File(staging, "original_$index").also { backup ->
+                    File(staging, "original_${planned.index}").also { backup ->
                         if (!destination.renameTo(backup)) {
                             throw BackupArchiveException("Cannot back up existing destination")
                         }
@@ -315,9 +332,12 @@ internal class StagedBackup internal constructor(
                 } else {
                     null
                 }
-                if (!staged.stagedFile.renameTo(destination)) {
+                if (!planned.staged.stagedFile.renameTo(destination)) {
                     val cannotRestore = BackupArchiveException("Cannot restore bundled file")
                     if (original != null && !original.renameTo(destination)) {
+                        // Keep the original recoverable via the journal.
+                        appliedFiles += AppliedFile(destination, original)
+                        rollbackIncomplete = true
                         cannotRestore.addSuppressed(
                             BackupArchiveException("Cannot restore original destination after failed commit")
                         )
@@ -337,19 +357,41 @@ internal class StagedBackup internal constructor(
         }
     }
 
+    /**
+     * Records that the data commit landed, so journal recovery must not
+     * roll the files back. Called immediately after the data commit; the
+     * remaining window (death between data commit and this marker) is the
+     * pre-existing one and is bounded by the next restore's recovery.
+     */
+    fun markDataCommitted() {
+        val staging = stagingDir ?: return
+        runCatching {
+            File(staging, DATA_COMMITTED_MARKER).writeText("1")
+        }
+    }
+
     fun rollbackFiles() {
         val rollbackErrors = mutableListOf<Throwable>()
+        val remaining = mutableListOf<AppliedFile>()
         for (applied in appliedFiles.asReversed()) {
+            var done = true
             if (applied.destination.exists() && !applied.destination.delete()) {
                 rollbackErrors += BackupArchiveException("Cannot remove restored file during rollback")
+                done = false
             }
-            applied.original?.let { original ->
-                if (!original.renameTo(applied.destination)) {
-                    rollbackErrors += BackupArchiveException("Cannot restore original file during rollback")
+            if (done) {
+                applied.original?.let { original ->
+                    if (original.exists() && !original.renameTo(applied.destination)) {
+                        rollbackErrors += BackupArchiveException("Cannot restore original file during rollback")
+                        done = false
+                    }
                 }
             }
+            if (!done) remaining += applied
         }
         appliedFiles.clear()
+        appliedFiles += remaining.asReversed()
+        rollbackIncomplete = remaining.isNotEmpty()
         committed = false
         if (rollbackErrors.isNotEmpty()) {
             throw BackupArchiveException("Rollback failed").also { error ->
@@ -359,10 +401,96 @@ internal class StagedBackup internal constructor(
     }
 
     fun discard() {
+        // Never delete staging that still holds unrestored originals: the
+        // journal recovery on the next restore needs them (issue #296).
+        if (rollbackIncomplete) return
         stagingDir?.deleteRecursively()
     }
 
     val isCommitted: Boolean get() = committed
+}
+
+private data class PlannedCommit(
+    val index: Int,
+    val staged: StagedFile,
+    val destination: File,
+    val hadOriginal: Boolean
+)
+
+internal const val COMMIT_JOURNAL_NAME = "commit-journal.txt"
+internal const val DATA_COMMITTED_MARKER = "data-committed"
+
+private fun writeCommitJournal(staging: File, plan: List<PlannedCommit>) {
+    val journal = File(staging, COMMIT_JOURNAL_NAME)
+    java.io.FileOutputStream(journal).use { out ->
+        plan.forEach { planned ->
+            out.write(
+                "${planned.index}\t${planned.staged.entryName}\t${if (planned.hadOriginal) 1 else 0}\n"
+                    .toByteArray(Charsets.UTF_8)
+            )
+        }
+        out.flush()
+        runCatching { out.channel.force(true) }
+    }
+}
+
+/**
+ * Recovers a restore that died mid-commit (issue #296). Returns true when
+ * a journal was found and handled (rolled back, or cleaned up because the
+ * data commit had landed). Throws [BackupArchiveException] — preserving
+ * the staging area — when recovery cannot complete, so originals are
+ * never silently deleted. No journal means nothing was mid-commit.
+ */
+internal fun recoverInterruptedRestore(filesDir: File, stagingDir: File): Boolean {
+    val journal = File(stagingDir, COMMIT_JOURNAL_NAME)
+    if (!journal.isFile) return false
+    if (File(stagingDir, DATA_COMMITTED_MARKER).isFile) {
+        // Data landed; the committed files are the intended state.
+        stagingDir.deleteRecursively()
+        return true
+    }
+    val lines = try {
+        journal.readLines(Charsets.UTF_8).filter { it.isNotBlank() }
+    } catch (error: Exception) {
+        throw BackupArchiveException("Cannot read restore journal").also {
+            it.addSuppressed(error)
+        }
+    }
+    for (line in lines.asReversed()) {
+        val parts = line.split("\t")
+        val index = parts.getOrNull(0)?.toIntOrNull()
+        val entryName = parts.getOrNull(1)
+        val hadOriginal = parts.getOrNull(2) == "1"
+        if (index == null || entryName == null) {
+            throw BackupArchiveException("Restore journal is damaged")
+        }
+        val destination = resolveBackupDestination(filesDir, entryName)
+            ?: throw BackupArchiveException("Restore journal destination is unsafe")
+        val original = File(stagingDir, "original_$index")
+        val stagedFile = File(stagingDir, "staged_$index")
+        when {
+            original.exists() -> {
+                // The original was moved aside: whatever sits at the
+                // destination now is the restored file (or nothing).
+                if (destination.exists() && !destination.delete()) {
+                    throw BackupArchiveException("Cannot remove restored file during recovery")
+                }
+                if (!original.renameTo(destination)) {
+                    throw BackupArchiveException("Cannot restore original file during recovery")
+                }
+            }
+            !hadOriginal && !stagedFile.exists() && destination.exists() -> {
+                // No original existed and the staged file was already
+                // moved into place: remove the newly-placed file.
+                if (!destination.delete()) {
+                    throw BackupArchiveException("Cannot remove restored file during recovery")
+                }
+            }
+            else -> Unit // This entry was never reached; destination intact.
+        }
+    }
+    stagingDir.deleteRecursively()
+    return true
 }
 
 /**

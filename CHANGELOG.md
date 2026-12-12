@@ -14,6 +14,12 @@ dialog is generated from the `changelog_*` strings in
   overwriting the local copy wholesale with the older backup. Restoring a
   full backup also keeps the restored theme backdrop after a restart
   (the restored theme extras are now persisted, not just shown).
+- **Interrupted restores roll back cleanly**: restoring a full backup now
+  writes a commit journal before moving any image files, and staging moved
+  out of the purgeable cache. If the app dies mid-restore, the next
+  restore puts the original files back instead of leaving a half-restored
+  mix, and a failed rollback no longer deletes the only copy of an
+  original file.
 
 ### Changed
 

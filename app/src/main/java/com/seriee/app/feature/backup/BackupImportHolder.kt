@@ -33,6 +33,7 @@ import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.mergeBackupItems
 import com.seriee.app.data.planFullBackupExport
+import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.stageBackupArchive
 import com.seriee.app.data.validatePlainBackupExportSize
@@ -461,18 +462,25 @@ internal class BackupImportHolder(
         }
         backupImportInProgress = true
         backupImportJob = scope.launch {
-            // Staging lives in cacheDir: it is transient extraction scratch,
-            // so Auto Backup / device transfer must never copy it and the
-            // system may purge leftovers if the process dies mid-restore.
-            val stagingDir = java.io.File(app.cacheDir, ".restore-staging")
+            // Staging lives in filesDir/.restore-staging (excluded from
+            // Auto Backup): the commit journal and moved-aside originals
+            // must survive process death so an interrupted restore can be
+            // rolled back, which purgeable cacheDir could not guarantee
+            // (issue #296).
+            val stagingDir = java.io.File(app.filesDir, ".restore-staging")
             try {
                 val payloadResult = withContext(Dispatchers.IO) {
                     val parsed = runCatching {
                         try {
+                            // Roll back a restore that died mid-commit
+                            // before touching staging (issue #296); a
+                            // recovery failure aborts this restore rather
+                            // than deleting unrestored originals.
+                            recoverInterruptedRestore(app.filesDir, stagingDir)
                             stagingDir.deleteRecursively()
-                            // Leftover staging from versions that staged under
-                            // filesDir; excluded from backup, but reclaim disk.
-                            java.io.File(app.filesDir, ".restore-staging").deleteRecursively()
+                            // Leftover staging from versions that staged
+                            // under cacheDir; reclaim the disk.
+                            java.io.File(app.cacheDir, ".restore-staging").deleteRecursively()
                             val input = context.contentResolver.openInputStream(uri)
                                 ?: error(app.getString(R.string.error_read_backup))
                             val staged = input.buffered().use { buffered ->
@@ -580,6 +588,7 @@ internal class BackupImportHolder(
                                     )
                                 }
                                 dataCommitted = true
+                                staged.markDataCommitted()
                                 resolvedExtras
                             }
                         } catch (error: Throwable) {
