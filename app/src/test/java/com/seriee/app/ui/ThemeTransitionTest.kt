@@ -4,16 +4,21 @@ import androidx.compose.ui.graphics.Color
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Pins the theme-transition seams: when a snapshot cross-fade starts,
- * restarts, or is suppressed entirely, and which theme changes count as
- * structural (snapshot) versus continuous colour tweaks (colour fade
- * only). The composable host itself is device-verified; these pure
- * decisions are the contract it relies on — in particular that a locked
- * or Reduce Motion switch can never produce an overlay.
+ * restarts, or is suppressed entirely, when the outgoing frame is
+ * captured (on demand, never continuously), and which theme changes
+ * count as structural (snapshot) versus continuous colour tweaks
+ * (colour fade only). The composable host itself is device-verified;
+ * these pure decisions are the contract it relies on — in particular
+ * that a locked or Reduce Motion switch can never produce an overlay,
+ * and that a key change without a preceding capture snaps instead of
+ * fading a stale layer.
  */
 class ThemeTransitionTest {
 
@@ -56,11 +61,11 @@ class ThemeTransitionTest {
     fun `unchanged key never transitions`() {
         assertEquals(
             ThemeTransitionAction.None,
-            decideThemeTransition(keyChanged = false, enabled = true, fading = false)
+            decideThemeTransition(keyChanged = false, enabled = true, fading = false, hasCapture = false)
         )
         assertEquals(
             ThemeTransitionAction.None,
-            decideThemeTransition(keyChanged = false, enabled = false, fading = true)
+            decideThemeTransition(keyChanged = false, enabled = false, fading = true, hasCapture = true)
         )
     }
 
@@ -68,7 +73,7 @@ class ThemeTransitionTest {
     fun `structural change starts crossfade when enabled`() {
         assertEquals(
             ThemeTransitionAction.StartCrossfade,
-            decideThemeTransition(keyChanged = true, enabled = true, fading = false)
+            decideThemeTransition(keyChanged = true, enabled = true, fading = false, hasCapture = true)
         )
     }
 
@@ -76,7 +81,7 @@ class ThemeTransitionTest {
     fun `rapid repeat switch restarts instead of stacking`() {
         assertEquals(
             ThemeTransitionAction.RestartCrossfade,
-            decideThemeTransition(keyChanged = true, enabled = true, fading = true)
+            decideThemeTransition(keyChanged = true, enabled = true, fading = true, hasCapture = true)
         )
     }
 
@@ -86,11 +91,11 @@ class ThemeTransitionTest {
         // may be created, and an in-flight one is dropped.
         assertEquals(
             ThemeTransitionAction.SnapInstant,
-            decideThemeTransition(keyChanged = true, enabled = false, fading = false)
+            decideThemeTransition(keyChanged = true, enabled = false, fading = false, hasCapture = true)
         )
         assertEquals(
             ThemeTransitionAction.SnapInstant,
-            decideThemeTransition(keyChanged = true, enabled = false, fading = true)
+            decideThemeTransition(keyChanged = true, enabled = false, fading = true, hasCapture = true)
         )
     }
 
@@ -111,6 +116,32 @@ class ThemeTransitionTest {
         val base = key()
         assertEquals(base, key(palette = palette(accent = Color(0xFFEF4444))))
         assertEquals(base, key(palette = palette(accent = Color(0xFF22C55E))))
+    }
+
+    @Test
+    fun `key change without a capture snaps instead of fading stale layer`() {
+        // First application, rotation during the capture window, or a
+        // change that arrived while transitions were disabled: no
+        // outgoing frame was recorded, so there is nothing to fade.
+        assertEquals(
+            ThemeTransitionAction.SnapInstant,
+            decideThemeTransition(keyChanged = true, enabled = true, fading = false, hasCapture = false)
+        )
+        assertEquals(
+            ThemeTransitionAction.SnapInstant,
+            decideThemeTransition(keyChanged = true, enabled = true, fading = true, hasCapture = false)
+        )
+    }
+
+    @Test
+    fun `capture only for structural change with transitions enabled`() {
+        val applied = key()
+        val pending = key(style = AppThemeStyle.Cyber, palette = palette(isCyber = true))
+        assertTrue(shouldCaptureThemeFrame(enabled = true, appliedKey = applied, pendingKey = pending))
+        // Same key (colour tweaks): apply immediately, record nothing.
+        assertFalse(shouldCaptureThemeFrame(enabled = true, appliedKey = applied, pendingKey = applied))
+        // Reduce Motion / locked / not loaded: never capture.
+        assertFalse(shouldCaptureThemeFrame(enabled = false, appliedKey = applied, pendingKey = pending))
     }
 
     @Test

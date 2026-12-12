@@ -21,6 +21,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -1223,7 +1225,49 @@ fun SerieeTheme(
         dynamicScheme = dynamicScheme,
         reduceTransparency = reduceTransparency
     )
-    val p = target.animatedColors(reduceMotion)
+    // Reduce transparency hides the photo entirely: flattened surfaces over
+    // a busy picture (worst at 0% dim) defeat the setting's purpose.
+    val pendingBackdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
+        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
+            ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
+        } else null
+    }
+    val pendingKey = themeTransitionKey(
+        style = effectiveStyle,
+        mode = mode,
+        isDark = isDark,
+        palette = target,
+        backdropPath = pendingBackdrop?.path
+    )
+    val transitionEnabled = themeTransitionEnabled && !reduceMotion
+
+    // On-demand snapshot capture: a structural change holds the outgoing
+    // resolved theme applied for two frames while the crossfade host
+    // records that frame, then the pending theme applies and the frozen
+    // snapshot fades above it. Outside that window nothing is recorded,
+    // so scrolling never pays for the transition. Colour-only tweaks and
+    // disabled transitions (Reduce Motion, locked, not loaded) apply
+    // immediately, exactly as before.
+    var applied by remember {
+        mutableStateOf(AppliedTheme(target, pendingBackdrop, pendingKey))
+    }
+    val capturing = shouldCaptureThemeFrame(transitionEnabled, applied.key, pendingKey)
+    val effective = if (capturing) applied else AppliedTheme(target, pendingBackdrop, pendingKey)
+    // Keep the applied snapshot fresh on every immediate application, so
+    // the next capture window holds the frame actually on screen.
+    SideEffect { if (!capturing && applied != effective) applied = effective }
+    LaunchedEffect(capturing, pendingKey) {
+        if (capturing) {
+            // Two frame clocks guarantee at least one presented frame was
+            // recorded before the new theme applies, regardless of where
+            // in the frame this effect started.
+            withFrameNanos { }
+            withFrameNanos { }
+            applied = AppliedTheme(target, pendingBackdrop, pendingKey)
+        }
+    }
+
+    val p = effective.palette.animatedColors(reduceMotion)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -1240,30 +1284,26 @@ fun SerieeTheme(
 
     // Square corners are driven by snapshot state so call sites never branch on the style.
     SideEffect {
-        MetroState.active = target.isMetro
-        CyberState.active = target.isCyber
+        MetroState.active = effective.palette.isMetro
+        CyberState.active = effective.palette.isCyber
     }
 
     // Keyed on the un-animated target so the glow colour is not rebuilt every frame of a cross-fade.
-    val cyberType = if (target.isCyber) {
-        remember(target.accent, target.cyberEffects, target.isLight) {
-            cyberTypography(target.accent, glow = target.cyberEffects && !target.isLight)
+    val cyberType = if (effective.palette.isCyber) {
+        remember(effective.palette.accent, effective.palette.cyberEffects, effective.palette.isLight) {
+            cyberTypography(
+                effective.palette.accent,
+                glow = effective.palette.cyberEffects && !effective.palette.isLight
+            )
         }
     } else null
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
-    // Reduce transparency hides the photo entirely: flattened surfaces over
-    // a busy picture (worst at 0% dim) defeat the setting's purpose.
-    val backdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
-        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
-            ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
-        } else null
-    }
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
         LocalPalette provides p,
-        LocalThemeBackdrop provides backdrop,
+        LocalThemeBackdrop provides effective.backdrop,
         LocalNeoBrutalistColors provides neoScheme
     ) {
         MaterialTheme(
@@ -1282,14 +1322,9 @@ fun SerieeTheme(
             }
         ) {
             ThemeSnapshotCrossfade(
-                transitionKey = themeTransitionKey(
-                    style = effectiveStyle,
-                    mode = mode,
-                    isDark = isDark,
-                    palette = target,
-                    backdropPath = backdrop?.path
-                ),
-                enabled = themeTransitionEnabled && !reduceMotion,
+                transitionKey = effective.key,
+                captureFrame = capturing,
+                enabled = transitionEnabled,
                 content = content
             )
         }

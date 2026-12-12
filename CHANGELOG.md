@@ -44,6 +44,15 @@ dialog is generated from the `changelog_*` strings in
   and Reduce Transparency behaviour is unchanged; the photo blur now
   also works on Android versions below 12, where it previously did
   nothing.
+- **Theme-transition snapshot no longer taxes every frame**: the
+  snapshot cross-fade used to record and composite the full screen on
+  every frame so the outgoing theme was always ready to fade. It now
+  records the outgoing frame only at the moment a structural theme
+  change starts (the new theme applies two frames later, under the
+  same ~340 ms fade) and discards the recorded layers when the fade
+  ends, so scrolling in every theme no longer pays for the transition
+  machinery. Reduce Motion, app-lock and rapid re-switch behaviour are
+  unchanged.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
