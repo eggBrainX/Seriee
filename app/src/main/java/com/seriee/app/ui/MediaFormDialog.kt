@@ -172,6 +172,9 @@ internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String?
     val current = currentEpStr.trim().toIntOrNull()
     if (current == null || current < 0 || current > total) return "current"
     return null
+}
+
+/**
  * Merges fetched season drafts into the local ones by season number
  * (issue #276): fetched seasons update the matching local draft's total
  * while keeping its progress and episode files, and local seasons the
@@ -308,6 +311,7 @@ fun MediaFormDialog(
     val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
     val duplicateMsg = stringResource(R.string.duplicate_media)
     val folderNoVideosMsg = stringResource(R.string.folder_no_videos)
+    val fetchQueryEmptyMsg = stringResource(R.string.fetch_query_empty)
     val scope = rememberCoroutineScope()
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
@@ -562,7 +566,7 @@ fun MediaFormDialog(
     fun doFetch() {
         val q = fetchQuery.trim()
         if (q.isBlank()) {
-            fetchError = context.getString(R.string.fetch_query_empty)
+            fetchError = fetchQueryEmptyMsg
             return
         }
         fetchLoading = true
@@ -592,7 +596,7 @@ fun MediaFormDialog(
             (description.isNotBlank() && r.description.isNotBlank() &&
                 description.trim() != r.description.trim()) ||
             (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) ||
-            (poster.isNotBlank() && r.posterUrl.isNotBlank() && poster != r.posterUrl) ||
+            (currentPoster().isNotBlank() && r.posterUrl.isNotBlank() && currentPoster() != r.posterUrl) ||
             (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
                 (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
             })
@@ -912,7 +916,7 @@ fun MediaFormDialog(
                         if (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) {
                             changes += stringResource(R.string.fetch_change_tags)
                         }
-                        if (poster.isNotBlank() && r.posterUrl.isNotBlank() && poster != r.posterUrl) {
+                        if (currentPoster().isNotBlank() && r.posterUrl.isNotBlank() && currentPoster() != r.posterUrl) {
                             changes += stringResource(R.string.fetch_change_poster)
                         }
                         if (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
@@ -936,6 +940,11 @@ fun MediaFormDialog(
                     },
                     dismissButton = {
                         TextButton(onClick = { pendingFetch = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
