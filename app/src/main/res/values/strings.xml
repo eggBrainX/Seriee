@@ -797,6 +797,7 @@
     <string name="import_preview_title">Ready to import</string>
     <string name="import_preview_counts">%1$d entries · %2$d series · %3$d movies</string>
     <string name="import_preview_breakdown">%1$d new · %2$d updated · %3$d unchanged</string>
+    <string name="import_preview_truncated">Your AniList list is longer than the import limit — only the first entries above will be imported.</string>
     <string name="import_result_title">Import complete</string>
     <string name="import_result_added">%1$d added</string>
     <string name="import_result_updated">%1$d updated</string>

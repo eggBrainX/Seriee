@@ -765,6 +765,7 @@
     <string name="import_preview_title">Siap diimpor</string>
     <string name="import_preview_counts">%1$d entri · %2$d serial · %3$d film</string>
     <string name="import_preview_breakdown">%1$d baru · %2$d diperbarui · %3$d tetap</string>
+    <string name="import_preview_truncated">Daftar AniList kamu lebih panjang dari batas impor — hanya entri pertama di atas yang akan diimpor.</string>
     <string name="import_result_title">Impor selesai</string>
     <string name="import_result_added">%1$d ditambahkan</string>
     <string name="import_result_updated">%1$d diperbarui</string>

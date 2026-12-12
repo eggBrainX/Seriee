@@ -453,6 +453,14 @@ fun ImportSheet(
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.successForeground
                                 )
+                                if (preview.truncated) {
+                                    Text(
+                                        stringResource(R.string.import_preview_truncated),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.dangerForeground
+                                    )
+                                }
                             }
 
                             if (state.mode == ImportMode.Replace) {

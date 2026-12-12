@@ -79,6 +79,15 @@ dialog is generated from the `changelog_*` strings in
   succeeds (a failure is retried on the next access), and corrupt or
   superseded legacy library/history payloads are quarantined and
   reported instead of being deleted unseen.
+- **MyAnimeList import**: real MAL exports now parse — fields directly
+  under `<anime>` (no `<entry>` wrapper), numeric `my_status` codes
+  (1/2/3/4/6) and decimal scores are understood, instead of the import
+  finding no entries or marking everything Plan to Watch. Re-importing
+  an AniList/MAL list also no longer truncates your local tags to eight.
+- **AniList import**: the fetch cap rises from 2,000 to 10,000 entries,
+  duplicate rows served during pagination are deduped, and if a list is
+  still longer than the cap the import preview now warns that only the
+  first entries will be imported instead of silently cutting the list.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
