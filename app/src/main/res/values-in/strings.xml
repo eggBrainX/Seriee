@@ -1042,7 +1042,7 @@
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
     <string name="auto_backup_title">Backup Otomatis</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan).</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Hanya JSON: gambar poster lokal dan latar tema tidak ikut — gunakan backup lengkap .zip di atas untuk menyimpan gambar.</string>
     <string name="auto_backup_interval_title">Interval backup</string>
     <string name="auto_backup_daily">Harian</string>
     <string name="auto_backup_weekly">Mingguan</string>
@@ -1050,6 +1050,13 @@
     <string name="auto_backup_folder_unset">Folder: belum dipilih</string>
     <string name="auto_backup_pick_folder">Pilih Folder Backup</string>
     <string name="auto_backup_failing">Backup otomatis terus gagal. Izin folder mungkin telah dicabut — pilih foldernya lagi.</string>
+    <string name="auto_backup_folder_named">Folder: %1$s</string>
+    <string name="auto_backup_detach_folder">Lepas folder backup</string>
+    <string name="auto_backup_folder_permission_failed">Izin folder tidak bisa dipertahankan, jadi backup otomatis tidak diaktifkan. Silakan pilih foldernya lagi.</string>
+    <string name="auto_backup_choose_folder_first">Pilih folder backup dulu</string>
+    <string name="restore_replace_confirm_title">Ganti seluruh data?</string>
+    <string name="restore_replace_confirm_message">Pustaka kamu saat ini berisi %1$d judul. File backup berisi %2$d judul. Mengganti akan menghapus semua data di Seriee saat ini dan memulihkan backup sebagai gantinya. Tindakan ini tidak bisa dibatalkan.</string>
+    <string name="restore_replace_confirm">Ganti</string>
 
     <string name="calendar_title">Kalender Tayang</string>
     <string name="calendar_empty_title">Belum ada tayangan mendatang</string>

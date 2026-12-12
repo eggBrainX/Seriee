@@ -1080,7 +1080,7 @@
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval).</string>
+    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval). JSON only: local poster and theme background images are not included — use the full .zip backup above to keep images.</string>
     <string name="auto_backup_interval_title">Backup interval</string>
     <string name="auto_backup_daily">Daily</string>
     <string name="auto_backup_weekly">Weekly</string>
@@ -1088,6 +1088,13 @@
     <string name="auto_backup_folder_unset">Folder: not selected</string>
     <string name="auto_backup_pick_folder">Choose backup folder</string>
     <string name="auto_backup_failing">Automatic backup keeps failing. The folder permission may have been revoked — choose the folder again.</string>
+    <string name="auto_backup_folder_named">Folder: %1$s</string>
+    <string name="auto_backup_detach_folder">Remove backup folder</string>
+    <string name="auto_backup_folder_permission_failed">Could not keep permission for that folder, so automatic backup was not enabled. Please choose the folder again.</string>
+    <string name="auto_backup_choose_folder_first">Choose a backup folder first</string>
+    <string name="restore_replace_confirm_title">Replace all data?</string>
+    <string name="restore_replace_confirm_message">Your current library has %1$d titles. The backup file has %2$d titles. Replacing deletes everything currently in Seriee and restores the backup instead. This cannot be undone.</string>
+    <string name="restore_replace_confirm">Replace</string>
 
     <string name="calendar_title">Airing Calendar</string>
     <string name="calendar_empty_title">No upcoming airings</string>

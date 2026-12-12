@@ -117,6 +117,14 @@ dialog is generated from the `changelog_*` strings in
   episode and movie files can be cleared, orphan episode entries
   (E0 / above the season total) are pruned on save, and the picker
   target season survives process death.
+- **Safer restore**: the backup sheet now always opens in Merge mode, and
+  Replace asks for confirmation showing your current title count vs the
+  backup's before anything is overwritten. Automatic backup can no longer
+  be switched on without a folder, a failed folder permission is reported
+  honestly instead of toasting success, the chosen folder's name is shown
+  with a way to remove it, re-picking the folder retries right away, and
+  the copy now states auto-backup is JSON-only (poster/theme images need
+  the full .zip backup).
 
 ### Changed
 

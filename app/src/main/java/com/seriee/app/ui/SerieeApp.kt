@@ -771,7 +771,7 @@ fun SerieeApp(
             SerieeTopBar(
                 vm = vm,
                 onOpenNotifications = { shell.showNotifications = true },
-                onOpenBackupRestore = { shell.showBackupRestore = true },
+                onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
                     vm.beginImport()
@@ -853,6 +853,7 @@ fun SerieeApp(
                         Button(
                             onClick = {
                                 vm.dismissBackupReminder()
+                                vm.resetRestoreMode()
                                 shell.showBackupRestore = true
                             },
                             modifier = Modifier.heightIn(min = 48.dp),

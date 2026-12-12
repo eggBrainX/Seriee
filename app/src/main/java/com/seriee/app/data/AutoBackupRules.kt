@@ -35,11 +35,14 @@ object AutoBackupRules {
         hasLoadIssue: Boolean,
         nowMs: Long,
         lastAutoBackupAtMs: Long,
-        intervalMillis: Long
+        intervalMillis: Long,
+        force: Boolean = false
     ): Boolean {
         if (!enabled || folderUri.isBlank()) return false
         if (!isLoaded || hasLoadIssue) return false
-        return nowMs - lastAutoBackupAtMs >= intervalMillis
+        // force = the user just (re)picked the folder: retry now instead of
+        // waiting out the interval (issue #294). Load guards still apply.
+        return force || nowMs - lastAutoBackupAtMs >= intervalMillis
     }
 
     /** True for files this runner created (SAF may append " (1)" on clashes). */

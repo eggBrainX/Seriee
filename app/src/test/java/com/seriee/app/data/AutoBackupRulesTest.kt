@@ -56,6 +56,48 @@ class AutoBackupRulesTest {
     }
 
     @Test
+    fun forceRetriesImmediatelyButKeepsLoadGuards() {
+        // Re-picking the folder retries now (issue #294)…
+        assertTrue(
+            AutoBackupRules.shouldRun(
+                enabled = true,
+                folderUri = "content://tree/backup",
+                isLoaded = true,
+                hasLoadIssue = false,
+                nowMs = now,
+                lastAutoBackupAtMs = now,
+                intervalMillis = dayMs,
+                force = true
+            )
+        )
+        // …but never before the library loads or without a folder.
+        assertFalse(
+            AutoBackupRules.shouldRun(
+                enabled = true,
+                folderUri = "content://tree/backup",
+                isLoaded = false,
+                hasLoadIssue = false,
+                nowMs = now,
+                lastAutoBackupAtMs = now,
+                intervalMillis = dayMs,
+                force = true
+            )
+        )
+        assertFalse(
+            AutoBackupRules.shouldRun(
+                enabled = true,
+                folderUri = "",
+                isLoaded = true,
+                hasLoadIssue = false,
+                nowMs = now,
+                lastAutoBackupAtMs = now,
+                intervalMillis = dayMs,
+                force = true
+            )
+        )
+    }
+
+    @Test
     fun recognizesOnlyOwnFileNames() {
         assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.json"))
         assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000 (1).json"))

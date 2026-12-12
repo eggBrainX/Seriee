@@ -118,6 +118,23 @@ internal class BackupImportHolder(
 
     private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /**
+     * Restore method chosen in the backup sheet. Lives here, not in
+     * rememberSaveable: it survives rotation with the ViewModel (#187) but
+     * is reset every time the sheet is opened, so Replace can never stay
+     * silently selected from a previous session (issue #291).
+     */
+    var restoreReplaceMode by mutableStateOf(false)
+        internal set
+
+    fun setRestoreReplaceMode(value: Boolean) {
+        restoreReplaceMode = value
+    }
+
+    fun resetRestoreMode() {
+        restoreReplaceMode = false
+    }
+
     fun beginImport() {
         importJob?.cancel()
         val current = _importState.value
@@ -242,15 +259,31 @@ internal class BackupImportHolder(
     // re-picking a folder after a permission loss retries immediately
     // instead of next start.
     fun updateAutoBackupEnabled(value: Boolean) {
-        autoBackupEnabled = value
-        repo.saveAutoBackupEnabled(value)
-        if (value) maybeAutoBackup(app)
+        // Never "enabled" without a folder: nothing would ever run and the
+        // sheet would claim protection that does not exist (issue #294).
+        val effective = value && autoBackupFolderUri.isNotBlank()
+        autoBackupEnabled = effective
+        repo.saveAutoBackupEnabled(effective)
+        if (effective) maybeAutoBackup(app)
     }
 
     fun setAutoBackupFolder(uriString: String) {
         autoBackupFolderUri = uriString
         repo.saveAutoBackupFolderUri(uriString)
         // A fresh folder grant is a fresh start for the failure warning.
+        autoBackupFailureCount = 0
+        repo.saveAutoBackupFailureCount(0)
+        // Re-picking after a permission loss retries immediately, as the
+        // runner comment always claimed (issue #294).
+        if (autoBackupEnabled) maybeAutoBackup(app, force = true)
+    }
+
+    /** Detaches the auto-backup folder and switches auto-backup off. */
+    fun clearAutoBackupFolder() {
+        autoBackupFolderUri = ""
+        repo.saveAutoBackupFolderUri("")
+        autoBackupEnabled = false
+        repo.saveAutoBackupEnabled(false)
         autoBackupFailureCount = 0
         repo.saveAutoBackupFailureCount(0)
     }
@@ -269,7 +302,7 @@ internal class BackupImportHolder(
      * out the real backup. Skipped runs do not stamp, so the next start
      * retries.
      */
-    fun maybeAutoBackup(context: Context) {
+    fun maybeAutoBackup(context: Context, force: Boolean = false) {
         val nowMs = System.currentTimeMillis()
         val due = AutoBackupRules.shouldRun(
             enabled = autoBackupEnabled,
@@ -278,7 +311,8 @@ internal class BackupImportHolder(
             hasLoadIssue = loadIssueProvider() != null,
             nowMs = nowMs,
             lastAutoBackupAtMs = repo.loadLastAutoBackupAt(),
-            intervalMillis = autoBackupInterval.millis
+            intervalMillis = autoBackupInterval.millis,
+            force = force
         )
         if (!due) return
         if (!autoBackupRunning.compareAndSet(false, true)) return
@@ -444,6 +478,50 @@ internal class BackupImportHolder(
                 markBackupExported()
             }
     }
+
+    /**
+     * Counts the titles in a picked backup file without restoring anything,
+     * so the replace confirmation can show current vs incoming counts
+     * (issue #291). Reads under the same size caps as restore; a .zip is
+     * scanned for its backup.json entry only, nothing is staged or written.
+     */
+    suspend fun previewBackupTitleCount(context: Context, uri: Uri): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error(app.getString(R.string.error_read_backup))
+                val json = input.buffered().use { buffered ->
+                    val signature = ByteArray(2)
+                    val read = buffered.read(signature)
+                    val isZip = read == 2 &&
+                        signature[0] == 0x50.toByte() &&
+                        signature[1] == 0x4B.toByte()
+                    val stream = java.io.SequenceInputStream(
+                        java.io.ByteArrayInputStream(signature, 0, read.coerceAtLeast(0)),
+                        buffered
+                    )
+                    if (!isZip) {
+                        stream.readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
+                            .toString(Charsets.UTF_8)
+                    } else {
+                        var found: String? = null
+                        java.util.zip.ZipInputStream(stream).use { zip ->
+                            while (true) {
+                                val entry = zip.nextEntry ?: break
+                                if (entry.name == "backup.json" && !entry.isDirectory) {
+                                    found = zip.readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
+                                        .toString(Charsets.UTF_8)
+                                    break
+                                }
+                                zip.closeEntry()
+                            }
+                        }
+                        found ?: error(app.getString(R.string.error_read_backup))
+                    }
+                }
+                repo.parseBackupJson(json).payload.items.size
+            }.onFailure { if (it is CancellationException) throw it }
+        }
 
     /**
      * Restores a plain .json or full .zip backup. Only one restore may run at a
