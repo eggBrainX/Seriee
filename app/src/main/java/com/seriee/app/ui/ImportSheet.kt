@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +66,8 @@ import com.seriee.app.data.ImportMode
 import com.seriee.app.data.ImportPhase
 import com.seriee.app.data.ImportSource
 
+internal fun normalizeImportUsername(raw: String): String = raw.trim()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportSheet(
@@ -79,6 +82,7 @@ fun ImportSheet(
     var localErrorRes by remember { mutableStateOf<Int?>(null) }
     var confirmReplace by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val loading = state.phase == ImportPhase.Loading
 
     fun close() {
         vm.dismissImport()
@@ -100,7 +104,7 @@ fun ImportSheet(
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !loading) {
             val name = uri.lastPathSegment?.substringAfterLast('/') ?: "myanimelist.xml"
             localErrorRes = null
             vm.loadMalFile(context, uri, name)
@@ -249,7 +253,9 @@ fun ImportSheet(
                         stringResource(R.string.import_source_mal)
                     ),
                     selected = if (state.source == ImportSource.AniList) 0 else 1,
+                    modifier = Modifier.alpha(if (loading) 0.5f else 1f),
                     onSelect = {
+                        if (loading) return@SegmentedTabs
                         localErrorRes = null
                         vm.setImportSource(
                             if (it == 0) ImportSource.AniList else ImportSource.MyAnimeList
@@ -263,13 +269,15 @@ fun ImportSheet(
                         title = stringResource(R.string.import_mode_merge),
                         subtitle = stringResource(R.string.import_mode_merge_desc),
                         selected = state.mode == ImportMode.Merge,
-                        onClick = { vm.setImportMode(ImportMode.Merge) }
+                        modifier = Modifier.alpha(if (loading) 0.5f else 1f),
+                        onClick = { if (!loading) vm.setImportMode(ImportMode.Merge) }
                     )
                     RadioCard(
                         title = stringResource(R.string.import_mode_replace),
                         subtitle = stringResource(R.string.import_mode_replace_desc),
                         selected = state.mode == ImportMode.Replace,
-                        onClick = { vm.setImportMode(ImportMode.Replace) }
+                        modifier = Modifier.alpha(if (loading) 0.5f else 1f),
+                        onClick = { if (!loading) vm.setImportMode(ImportMode.Replace) }
                     )
                 }
 
@@ -298,7 +306,9 @@ fun ImportSheet(
                                         localErrorRes = null
                                     },
                                     placeholder = stringResource(R.string.import_anilist_hint),
-                                    label = stringResource(R.string.import_anilist_username)
+                                    label = stringResource(R.string.import_anilist_username),
+                                    enabled = !loading,
+                                    autoCorrect = false
                                 )
                                 Text(
                                     stringResource(R.string.import_anilist_privacy),
@@ -311,7 +321,8 @@ fun ImportSheet(
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SecondaryButton(
                                     text = stringResource(R.string.import_mal_pick),
-                                    onClick = { filePicker.launch(arrayOf("*/*")) }
+                                    modifier = Modifier.alpha(if (loading) 0.5f else 1f),
+                                    onClick = { if (!loading) filePicker.launch(arrayOf("*/*")) }
                                 )
                                 if (state.fileName.isNotBlank()) {
                                     Text(
@@ -473,12 +484,38 @@ fun ImportSheet(
                                 }
                             }
 
-                            if (state.mode == ImportMode.Replace) {
-                                SecondaryButton(
-                                    text = stringResource(R.string.cancel),
-                                    onClick = { vm.setImportSource(state.source) }
-                                )
-                            }
+                            SecondaryButton(
+                                text = stringResource(
+                                    if (state.source == ImportSource.AniList) {
+                                        R.string.import_fetch_again
+                                    } else {
+                                        R.string.import_mal_pick_another
+                                    }
+                                ),
+                                onClick = {
+                                    when (state.source) {
+                                        ImportSource.AniList -> {
+                                            val name = normalizeImportUsername(username)
+                                            if (name.isEmpty()) {
+                                                localErrorRes = R.string.import_username_required
+                                            } else {
+                                                localErrorRes = null
+                                                username = name
+                                                vm.fetchAniList(name)
+                                            }
+                                        }
+                                        ImportSource.MyAnimeList ->
+                                            filePicker.launch(arrayOf("*/*"))
+                                    }
+                                }
+                            )
+                            SecondaryButton(
+                                text = stringResource(R.string.import_start_over),
+                                onClick = {
+                                    localErrorRes = null
+                                    vm.setImportSource(state.source)
+                                }
+                            )
                             PrimaryButton(
                                 text = stringResource(R.string.import_import_button, preview.total),
                                 gradient = true,
@@ -491,11 +528,13 @@ fun ImportSheet(
                             val action = {
                                 when (state.source) {
                                     ImportSource.AniList -> {
-                                        if (username.isBlank()) {
+                                        val name = normalizeImportUsername(username)
+                                        if (name.isEmpty()) {
                                             localErrorRes = R.string.import_username_required
                                         } else {
                                             localErrorRes = null
-                                            vm.fetchAniList(username)
+                                            username = name
+                                            vm.fetchAniList(name)
                                         }
                                     }
                                     ImportSource.MyAnimeList -> {
