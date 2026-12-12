@@ -57,11 +57,13 @@ jobs:
         if: failure()
         run: cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true
 
-      # No keystore.properties exists here, so AGP emits an unsigned APK.
-      # Signing happens in the publish job, after manual approval.
-      - name: Build unsigned release APK
+      # No keystore.properties exists here, so AGP emits an unsigned APK and
+      # an unsigned AAB. Signing happens in the publish job, after manual
+      # approval. The APK stays the direct-install asset; the AAB is the
+      # store-upload asset (per-device splits instead of one universal APK).
+      - name: Build unsigned release APK and AAB
         if: github.ref_type == 'tag'
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
 
       - name: Build debug APK
         if: github.ref_type != 'tag'
@@ -76,6 +78,8 @@ jobs:
           set -euo pipefail
           APK="Seriee-${GITHUB_REF_NAME}-unsigned.apk"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          AAB="Seriee-${GITHUB_REF_NAME}-unsigned.aab"
+          cp app/build/outputs/bundle/release/app-release.aab "$AAB"
 
           VERSION=$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)
           export VERSION
@@ -158,6 +162,7 @@ jobs:
               "### Install",
               "",
               "Download the `.apk` asset below and open it on the device. Android may ask you to allow installs from your browser or file manager.",
+              "The `.aab` asset is the same release as an Android App Bundle, for store upload; it cannot be installed directly.",
               "",
           ]
           if contributors:
@@ -173,7 +178,7 @@ jobs:
               fh.write("\n".join(lines))
           PY
 
-          echo "Prepared $APK"
+          echo "Prepared $APK and $AAB"
 
       - name: Collect debug artifact (not published)
         if: github.ref_type != 'tag'
@@ -192,6 +197,7 @@ jobs:
           if-no-files-found: error
           path: |
             Seriee-*.apk
+            Seriee-*.aab
             SHA256SUMS*.txt
             release-notes.md
 
@@ -254,9 +260,9 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
           chmod 600 "$KEYSTORE"
 
-      # apksigner reads the passwords from the environment, so they never
-      # appear in the command line or in a process listing.
-      - name: Sign and verify the APK
+      # apksigner/jarsigner read the passwords from the environment, so they
+      # never appear in the command line or in a process listing.
+      - name: Sign and verify the APK and AAB
         env:
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -284,8 +290,22 @@ jobs:
             "$APK"
 
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > dist/signing-certificate.txt
-          (cd dist && sha256sum "$(basename "$APK")" > SHA256SUMS.txt)
-          echo "Signed and verified $APK"
+
+          # AABs are signed with jarsigner (apksigner does not handle bundles),
+          # with the same key so store and direct installs share an identity.
+          UNSIGNED_AAB="dist/Seriee-${GITHUB_REF_NAME}-unsigned.aab"
+          AAB="dist/Seriee-${GITHUB_REF_NAME}.aab"
+          mv "$UNSIGNED_AAB" "$AAB"
+          jarsigner \
+            -keystore "$RUNNER_TEMP/seriee-release.keystore" \
+            -storepass:env KS_PASS \
+            -keypass:env KEY_PASS \
+            -digestalg SHA-256 \
+            "$AAB" "$KEY_ALIAS"
+          jarsigner -verify "$AAB" > /dev/null
+
+          (cd dist && sha256sum "$(basename "$APK")" "$(basename "$AAB")" > SHA256SUMS.txt)
+          echo "Signed and verified $APK and $AAB"
 
       - name: Append signing certificate to release notes
         run: |
@@ -306,6 +326,7 @@ jobs:
           set -euo pipefail
           cd dist
           APK="Seriee-${GITHUB_REF_NAME}.apk"
+          AAB="Seriee-${GITHUB_REF_NAME}.aab"
 
           # Alpha, beta, and rc tags are published as pre-releases so GitHub
           # never marks them "Latest" and nobody gets them by default.
@@ -318,9 +339,9 @@ jobs:
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
               --title "Seriee $GITHUB_REF_NAME" --notes-file release-notes.md $PRE_FLAG
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              "$APK" SHA256SUMS.txt signing-certificate.txt --clobber
+              "$APK" "$AAB" SHA256SUMS.txt signing-certificate.txt --clobber
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              "$APK" SHA256SUMS.txt signing-certificate.txt \
+              "$APK" "$AAB" SHA256SUMS.txt signing-certificate.txt \
               --title "Seriee $GITHUB_REF_NAME" --notes-file release-notes.md $PRE_FLAG
           fi

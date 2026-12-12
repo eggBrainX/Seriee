@@ -49,6 +49,14 @@ jobs:
       - name: Lint, unit tests, and debug build
         run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
 
+      # The macrobenchmark module and the minified benchmark variant are
+      # otherwise never compiled until someone generates a baseline profile
+      # on a device (issue #93), so breakage there stayed invisible. This
+      # also exercises R8 + resource shrinking on every PR, which the debug
+      # build above does not.
+      - name: Compile macrobenchmark and benchmark build
+        run: ./gradlew --no-daemon :macrobenchmark:assemble :app:assembleBenchmark
+
       - name: Stage debug APK artifact
         run: |
           set -euo pipefail

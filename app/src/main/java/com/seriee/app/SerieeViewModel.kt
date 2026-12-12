@@ -98,7 +98,7 @@ import kotlinx.coroutines.withContext
  */
 class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repo = SerieeRepository(app)
+    private val repo = SerieeRepository.shared(app)
 
     // Settings/theme preferences live in SettingsStateHolder (Task 4);
     // the delegated properties/setters below keep the existing API.
@@ -287,6 +287,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     @Volatile
     private var latestActivePosters: Set<String> = emptySet()
+
+    /**
+     * Poster set the last completed prune ran against; null until the
+     * first prune of this process. Pruning scans the poster directory, so
+     * edit bursts that do not change which posters are referenced (the
+     * common progress/rating edit) skip it entirely.
+     */
+    @Volatile
+    private var lastPrunedPosters: Set<String>? = null
+
+    // Maintenance work accumulated across the debounce window: a burst
+    // coalesces into one run, but a prune/refresh requested by any edit
+    // in the burst must not be lost when a later edit reschedules it.
+    @Volatile
+    private var pendingPosterPrune = false
+
+    @Volatile
+    private var pendingWidgetRefresh = false
     private var maintenanceJob: Job? = null
     private var widgetThemeJob: Job? = null
 
@@ -311,10 +329,19 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             knownItemsVersion = version
         }
         items = uniqueItems
-        latestActivePosters = uniqueItems
+        val posters = uniqueItems
             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
             .toSet()
-        scheduleMaintenance()
+        latestActivePosters = posters
+        // A no-op commit (same list) needs neither a poster-directory scan
+        // nor a widget re-render; a poster-unchanged edit still refreshes
+        // widgets but skips the prune.
+        if (uniqueItems != base) {
+            scheduleMaintenance(
+                prunePosters = posters != lastPrunedPosters,
+                refreshWidgets = true,
+            )
+        }
     }
 
     /**
@@ -339,7 +366,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         latestActivePosters = finalItems
             .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
             .toSet()
-        scheduleMaintenance()
+        // Restore writes poster files outside commit(), so prune even if
+        // the referenced set happens to match the last prune.
+        scheduleMaintenance(prunePosters = true, refreshWidgets = true)
         // The restore succeeded, so any quarantined damaged payload is
         // resolved: clear it and the recovery banner instead of leaving
         // the old payload restorable over the restored library (#155).
@@ -350,24 +379,34 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _watchDays.value = repo.loadWatchDays()
     }
 
-    private fun scheduleMaintenance() {
+    private fun scheduleMaintenance(prunePosters: Boolean, refreshWidgets: Boolean) {
+        if (prunePosters) pendingPosterPrune = true
+        if (refreshWidgets) pendingWidgetRefresh = true
         maintenanceJob?.cancel()
         val app = getApplication<Application>()
         maintenanceJob = viewModelScope.launch(Dispatchers.IO) {
             delay(200)
-            // Posters referenced only by quarantined entries stay: the
-            // user may still recover those entries, and recovery must not
-            // come back posterless. Parsing is skipped entirely when no
-            // quarantine exists (the common case).
-            val quarantinedPosters = if (repo.quarantinedData() != null) {
-                repo.recoverQuarantinedItems()
-                    .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
-                    .toSet()
-            } else {
-                emptySet()
+            if (pendingPosterPrune) {
+                pendingPosterPrune = false
+                // Posters referenced only by quarantined entries stay: the
+                // user may still recover those entries, and recovery must
+                // not come back posterless. Parsing is skipped entirely
+                // when no quarantine exists (the common case).
+                val quarantinedPosters = if (repo.quarantinedData() != null) {
+                    repo.recoverQuarantinedItems()
+                        .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
+                        .toSet()
+                } else {
+                    emptySet()
+                }
+                val active = latestActivePosters
+                PosterStore.pruneUnused(app, active + quarantinedPosters)
+                lastPrunedPosters = active
             }
-            PosterStore.pruneUnused(app, latestActivePosters + quarantinedPosters)
-            SerieeWidgetProvider.notifyChanged(app)
+            if (pendingWidgetRefresh) {
+                pendingWidgetRefresh = false
+                SerieeWidgetProvider.notifyChanged(app)
+            }
         }
     }
 
@@ -429,7 +468,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             latestActivePosters = merged
                 .mapNotNull { it.poster.takeIf { p -> p.isNotBlank() } }
                 .toSet()
-            scheduleMaintenance()
+            scheduleMaintenance(prunePosters = true, refreshWidgets = true)
             _libraryLoadIssue.value = null
             onResult(missing.size)
         }
@@ -549,10 +588,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (!_showWelcome.value && lastSeen < currentVersionCode) {
             _showChangelog.value = true
         }
-        // Refresh alarms for any pending items (the scheduler picks the target)
-        loaded.forEach { item ->
-            if (item.reminderEnabled) {
-                com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+        // Refresh alarms for any pending items (the scheduler picks the
+        // target). AlarmManager calls are binder IPC per title, so the
+        // sweep runs off the main thread; unchanged alarms are skipped
+        // inside the scheduler.
+        viewModelScope.launch(Dispatchers.IO) {
+            loaded.forEach { item ->
+                if (item.reminderEnabled) {
+                    com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                }
             }
         }
         startAiringRefresh()
@@ -597,10 +641,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
         }
         if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
-        repo.saveLastAiringRefreshAt(now)
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching { refresher.refresh(items) }.getOrNull() ?: return@launch
+            val result = runCatching { refresher.refresh(items) }.getOrNull()
+            // Stamp after the fetch, and only a pass that actually got
+            // answers earns the full backoff; a failed/empty pass retries
+            // sooner instead of consuming it (issue #287).
+            repo.saveLastAiringRefreshAt(
+                if (result != null && result.updates.isNotEmpty()) now
+                else RefreshPolicy.airingFailureStamp(now)
+            )
+            if (result == null) return@launch
             withContext(Dispatchers.Main) {
                 val applied = AiringApply.apply(items, result)
                 if (!applied.changed) return@withContext

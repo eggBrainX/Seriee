@@ -4,51 +4,68 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
-import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
  * The user's custom background picture with its readability scrim. Draws
  * nothing when no image is configured or the file can no longer be read, so the
  * solid/gradient background underneath simply shows through.
+ *
+ * The blur is baked into the bitmap once (see [blurBackdropBitmap]) instead
+ * of a full-screen `Modifier.blur` render effect: the photo is static, so
+ * re-running a GPU blur over the whole screen on every frame that touches
+ * the backdrop was pure waste. The previous bitmap stays on screen while a
+ * new blur value is computed, so dragging the Theme Studio slider never
+ * flashes the photo away.
  */
 @Composable
 fun ThemeBackdropImage(modifier: Modifier = Modifier) {
     val backdrop = LocalThemeBackdrop.current ?: return
     val p = LocalPalette.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, backdrop.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { decodeBackdropBitmap(backdrop.path) }.getOrNull()
+    // Quantised so slider drags reuse cache entries instead of minting a
+    // new blurred bitmap per fractional dp.
+    val blurDp = backdrop.blurDp.roundToInt().toFloat()
+    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(backdrop.path, blurDp) {
+        // Brief debounce: a slider drag settles before we pay for a blur.
+        delay(120)
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { loadBackdropBitmap(backdrop.path, blurDp) }.getOrNull()
         }
+        // Only replace on success — a transient read failure (or the file
+        // being swapped mid-drag) keeps the last good backdrop up.
+        if (loaded != null) bitmap = loaded
     }
     val image = bitmap ?: return
-    val blur = if (backdrop.blurDp > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.blur(backdrop.blurDp.dp, BlurredEdgeTreatment.Unbounded)
-    } else Modifier
 
     Box(modifier.fillMaxSize().clipToBounds()) {
         Image(
             bitmap = image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().then(blur)
+            modifier = Modifier.fillMaxSize()
         )
         // Dark themes get a black scrim, light themes a white one, so the
         // text colours chosen for the theme stay legible on any photo.
@@ -59,6 +76,38 @@ fun ThemeBackdropImage(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Single-entry cache for the decoded (+ pre-blurred) backdrop. Keyed by
+ * path, blur amount and the file's length/mtime, so picking a new photo,
+ * moving the blur slider, or the file changing under the same path all
+ * invalidate it. One entry is enough: only one backdrop is ever active,
+ * and holding several full-screen bitmaps would cost more memory than
+ * re-decoding on the rare switch back.
+ */
+private object BackdropBitmapCache {
+    private var key: String? = null
+    private var bitmap: ImageBitmap? = null
+
+    @Synchronized
+    fun get(path: String, blurDp: Float): ImageBitmap? {
+        val file = File(path)
+        val candidate = "$path|$blurDp|${file.length()}|${file.lastModified()}"
+        if (candidate == key) return bitmap
+        val decoded = decodeBackdropBitmap(path) ?: return null
+        val result = if (blurDp > 0.5f) {
+            blurBackdropBitmap(decoded, blurDp).asImageBitmap()
+        } else {
+            decoded.asImageBitmap()
+        }
+        key = candidate
+        bitmap = result
+        return result
+    }
+}
+
+internal fun loadBackdropBitmap(path: String, blurDp: Float): ImageBitmap? =
+    BackdropBitmapCache.get(path, blurDp)
 
 /**
  * Longest edge the backdrop is decoded at. It fills the screen behind a
@@ -79,9 +128,11 @@ internal fun backdropSampleSize(width: Int, height: Int): Int {
 /**
  * Decodes [path] with bounds: a first pass reads only the dimensions, then
  * the real decode is sampled down via [backdropSampleSize], so a very large
- * image file can no longer be decoded at full size into memory.
+ * image file can no longer be decoded at full size into memory. EXIF
+ * orientation is baked in before any blur, so the blur never smears a
+ * sideways photo into the wrong axis.
  */
-internal fun decodeBackdropBitmap(path: String): ImageBitmap? {
+internal fun decodeBackdropBitmap(path: String): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -89,7 +140,102 @@ internal fun decodeBackdropBitmap(path: String): ImageBitmap? {
         inSampleSize = backdropSampleSize(bounds.outWidth, bounds.outHeight)
     }
     val decoded = BitmapFactory.decodeFile(path, options) ?: return null
-    return applyBackdropExifOrientation(path, decoded).asImageBitmap()
+    return applyBackdropExifOrientation(path, decoded)
+}
+
+/**
+ * Longest edge of the downscaled copy a blur of [blurDp] is computed on.
+ * Downscaling is itself most of the blur — the small bitmap is stretched
+ * back over the screen with filtering when drawn — so stronger blur
+ * simply decodes smaller. Pure and unit-tested.
+ */
+internal fun backdropBlurEdge(longestEdge: Int, blurDp: Float): Int {
+    if (blurDp <= 0.5f) return longestEdge
+    val divisor = 1f + blurDp * 0.9f
+    return max(32, (longestEdge / divisor).roundToInt())
+}
+
+/** Box-blur radius (in downscaled pixels) for a blur of [blurDp]. */
+internal fun backdropBlurRadius(blurDp: Float): Int =
+    if (blurDp <= 0.5f) 0 else min(6, max(1, (blurDp / 4f).roundToInt()))
+
+/**
+ * Pre-blurs [source] once: downscale to [backdropBlurEdge], then two
+ * separable box-blur passes with edge clamping (no transparent fringe,
+ * unlike the old unbounded render-effect blur). The result is drawn
+ * full-screen with filtering, which completes the softening. Works on
+ * every API level — the old `Modifier.blur` path silently did nothing
+ * below API 31.
+ */
+internal fun blurBackdropBitmap(source: Bitmap, blurDp: Float): Bitmap {
+    val longest = max(source.width, source.height)
+    val edge = backdropBlurEdge(longest, blurDp)
+    val scale = edge.toFloat() / longest
+    val width = max(1, (source.width * scale).roundToInt())
+    val height = max(1, (source.height * scale).roundToInt())
+    val small = if (width == source.width && height == source.height) {
+        source.copy(Bitmap.Config.ARGB_8888, true)
+    } else {
+        Bitmap.createScaledBitmap(source, width, height, true)
+    }
+    val radius = backdropBlurRadius(blurDp)
+    if (radius <= 0) return small
+    val pixels = IntArray(width * height)
+    small.getPixels(pixels, 0, width, 0, 0, width, height)
+    val blurred = boxBlurPixels(pixels, width, height, radius, passes = 2)
+    small.setPixels(blurred, 0, width, 0, 0, width, height)
+    return small
+}
+
+/**
+ * Separable box blur over ARGB [pixels] with edge clamping. Pure Kotlin
+ * on an [IntArray] so it is unit-testable without Android graphics.
+ */
+internal fun boxBlurPixels(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    radius: Int,
+    passes: Int
+): IntArray {
+    if (radius <= 0 || width <= 0 || height <= 0) return pixels.copyOf()
+    var current = pixels
+    repeat(passes) {
+        current = boxBlurPass(current, width, height, radius, horizontal = true)
+        current = boxBlurPass(current, width, height, radius, horizontal = false)
+    }
+    return current
+}
+
+private fun boxBlurPass(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    radius: Int,
+    horizontal: Boolean
+): IntArray {
+    val out = IntArray(pixels.size)
+    val window = radius * 2 + 1
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            var a = 0
+            var r = 0
+            var g = 0
+            var b = 0
+            for (i in -radius..radius) {
+                val sx = if (horizontal) (x + i).coerceIn(0, width - 1) else x
+                val sy = if (horizontal) y else (y + i).coerceIn(0, height - 1)
+                val px = pixels[sy * width + sx]
+                a += px ushr 24 and 0xFF
+                r += px ushr 16 and 0xFF
+                g += px ushr 8 and 0xFF
+                b += px and 0xFF
+            }
+            out[y * width + x] =
+                (a / window shl 24) or (r / window shl 16) or (g / window shl 8) or (b / window)
+        }
+    }
+    return out
 }
 
 /**

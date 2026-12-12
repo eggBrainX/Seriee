@@ -331,6 +331,77 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `interrupted commit is rolled back from the journal`() {
+        // Issue #296: process death after commitFiles but before the data
+        // commit/discard. The next restore recovers from the journal.
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        File(posters, "p1.jpg").writeText("original")
+        val staged = stage(
+            f,
+            validBackup(
+                "files/posters/p1.jpg" to "restored".toByteArray(),
+                "files/posters/p2.jpg" to "new".toByteArray()
+            )
+        )
+        staged.commitFiles()
+        assertEquals("restored", File(posters, "p1.jpg").readText())
+        assertTrue(File(posters, "p2.jpg").exists())
+        // Simulate death: no discard, no data-committed marker.
+        assertTrue(recoverInterruptedRestore(f.filesDir, f.stagingDir))
+        assertEquals("original", File(posters, "p1.jpg").readText())
+        assertFalse(File(posters, "p2.jpg").exists())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `recovery keeps committed files when the data commit landed`() {
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        File(posters, "p1.jpg").writeText("original")
+        val staged = stage(f, validBackup("files/posters/p1.jpg" to "restored".toByteArray()))
+        staged.commitFiles()
+        staged.markDataCommitted()
+        assertTrue(recoverInterruptedRestore(f.filesDir, f.stagingDir))
+        assertEquals("restored", File(posters, "p1.jpg").readText())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `recovery without a journal is a no-op`() {
+        val f = fixture()
+        f.stagingDir.mkdirs()
+        assertFalse(recoverInterruptedRestore(f.filesDir, f.stagingDir))
+        assertTrue(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `failed rollback preserves staging with the original`() {
+        // Issue #296: rollback used to clear its bookkeeping even on
+        // failure, and discard then deleted the unrestored original.
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        File(posters, "p1.jpg").writeText("original")
+        val staged = stage(f, validBackup("files/posters/p1.jpg" to "restored".toByteArray()))
+        staged.commitFiles()
+        // Replace the restored file with a non-empty directory so the
+        // rollback delete fails.
+        val destination = File(posters, "p1.jpg")
+        destination.delete()
+        destination.mkdirs()
+        File(destination, "child").writeText("x")
+        try {
+            staged.rollbackFiles()
+            fail("Expected rollback to fail")
+        } catch (_: BackupArchiveException) {
+            // expected
+        }
+        staged.discard()
+        assertTrue(f.stagingDir.exists())
+        assertEquals("original", File(f.stagingDir, "original_0").readText())
+    }
+
+    @Test
     fun `declared oversized entry is rejected before streaming`() {
         val f = fixture()
         val archive = validBackup("files/posters/p1.jpg" to "x".repeat(200).toByteArray())

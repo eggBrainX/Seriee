@@ -123,7 +123,7 @@ private fun tri(c: Float, a: Float, peak: Float, b: Float): Float = when {
 fun TimeoutCat(modifier: Modifier = Modifier) {
     val shapes = remember { TimeoutShapes() }
     val text = remember { TimeoutTextAssets() }
-    if (LocalReduceMotion.current) {
+    if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(modifier = modifier.aspectRatio(1f)) {
             val s = size.minDimension / 400f
             scale(s, s, pivot = Offset.Zero) {

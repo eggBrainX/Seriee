@@ -73,10 +73,10 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
         pendingWidgetItem.value = widgetItemFrom(intent)
-        pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
+        pendingWidgetDest.value = widgetDestFrom(intent)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
-        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -311,14 +311,41 @@ class MainActivity : AppCompatActivity() {
         // widget destination/item before SerieeApp has consumed it; only set
         // values that are actually present (consumption clears them).
         widgetItemFrom(intent)?.let { pendingWidgetItem.value = it }
-        intent.getStringExtra(EXTRA_WIDGET_DEST)?.let { pendingWidgetDest.value = it }
+        widgetDestFrom(intent)?.let { pendingWidgetDest.value = it }
     }
 
-    /** Reads a `seriee://item/<id>` deep link from a widget row tap. */
+    /**
+     * True only for intents our own widget PendingIntents created
+     * (#336): MainActivity is exported, so any app could otherwise
+     * spoof `seriee://item/<id>` / `widget_dest` navigation. Widget
+     * intents carry the per-install launch token; everything else is
+     * treated as a plain app open.
+     */
+    private fun isTrustedWidgetIntent(intent: Intent?): Boolean =
+        SerieeRepository.shared(this)
+            .isWidgetLaunchToken(intent?.getStringExtra(EXTRA_LAUNCH_TOKEN))
+
+    /**
+     * Reads the title a tap asked to open: a trusted `seriee://item/<id>`
+     * widget deep link, or the `open_media_id` extra a reminder
+     * notification carries (issue #286 — the extra was written by both
+     * notification paths but never read, so taps only opened the app).
+     */
     private fun widgetItemFrom(intent: Intent?): String? {
-        val data = intent?.data ?: return null
-        if (data.scheme != "seriee" || data.host != "item") return null
-        return data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+        if (isTrustedWidgetIntent(intent)) {
+            val data = intent?.data
+            if (data != null && data.scheme == "seriee" && data.host == "item") {
+                data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return intent?.getStringExtra(EXTRA_OPEN_MEDIA_ID)?.takeIf { it.isNotBlank() }
+    }
+
+    /** Reads a Quick Actions destination, allowlisted, from a trusted widget intent. */
+    private fun widgetDestFrom(intent: Intent?): String? {
+        if (!isTrustedWidgetIntent(intent)) return null
+        return intent?.getStringExtra(EXTRA_WIDGET_DEST)
+            ?.takeIf { it in WIDGET_DESTINATIONS }
     }
 
     override fun onResume() {
@@ -326,7 +353,7 @@ class MainActivity : AppCompatActivity() {
         // The widget writes straight to storage, so re-read it on return.
         val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
         runCatching { vm?.refreshFromStorage() }
-        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository.shared(this).loadExperimental120Hz()) }
     }
 
     override fun onStop() {
@@ -340,7 +367,7 @@ class MainActivity : AppCompatActivity() {
      * themes no longer flash the dark window colour from themes.xml.
      */
     private fun applyWindowBackground() {
-        val repo = SerieeRepository(this)
+        val repo = SerieeRepository.shared(this)
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val palette = resolvePalette(
@@ -364,6 +391,14 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
+
+        /** Per-install token proving a widget intent is ours (#336). */
+        const val EXTRA_LAUNCH_TOKEN = "seriee_launch_token"
+
+        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats")
+
+        /** Intent extra carrying the title a reminder notification tap opens. */
+        const val EXTRA_OPEN_MEDIA_ID = "open_media_id"
     }
 
 }

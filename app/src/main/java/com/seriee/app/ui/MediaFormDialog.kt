@@ -54,10 +54,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,6 +84,7 @@ import com.seriee.app.data.MediaType
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.PosterStore
+import com.seriee.app.data.pruneEpisodeData
 import com.seriee.app.data.Season
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchStatus
@@ -119,6 +121,31 @@ internal data class SeasonDraft(
     val currentEpStr: String,
     val episodes: Map<Int, EpisodeFile> = emptyMap()
 )
+
+/**
+ * Smallest unused season number (issue #282): deleting S2 from S1/S2/S3
+ * and tapping Add Season recreates S2 instead of always appending max+1,
+ * which made gaps impossible to refill.
+ */
+internal fun nextSeasonNumber(existing: Collection<Int>): Int {
+    var n = 1
+    while (n in existing) n++
+    return n
+}
+
+/**
+ * Validates one season draft's counts (issue #283) instead of silently
+ * coercing them on save. Returns an error key, or null when valid:
+ * "total" = blank/zero/non-numeric total, "current" = non-numeric,
+ * negative, or above-total progress.
+ */
+internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String? {
+    val total = totalEpStr.trim().toIntOrNull()
+    if (total == null || total < 1) return "total"
+    val current = currentEpStr.trim().toIntOrNull()
+    if (current == null || current < 0 || current > total) return "current"
+    return null
+}
 
 /**
  * Encodes the form signature as one unambiguous string so the *initial*
@@ -216,6 +243,13 @@ fun MediaFormDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val fetchFailedMsg = stringResource(R.string.fetch_failed)
+    val fetchAppliedMsg = stringResource(R.string.fetch_applied)
+    val titleRequiredMsg = stringResource(R.string.title_required)
+    val reminderNeedsDateMsg = stringResource(R.string.reminder_needs_date)
+    val comingSoonNeedsDateMsg = stringResource(R.string.coming_soon_needs_date)
+    val seasonTotalInvalidTemplate = stringResource(R.string.season_total_invalid)
+    val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
     val scope = rememberCoroutineScope()
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
@@ -252,7 +286,7 @@ fun MediaFormDialog(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     // seasons drafts
-    var seasonsDraft by rememberSaveable(stateSaver = SeasonDraftsSaver) {
+    val seasonsDraftState = rememberSaveable(stateSaver = SeasonDraftsSaver) {
         mutableStateOf(
             run {
                 val eff = initial?.effectiveSeasons
@@ -266,6 +300,7 @@ fun MediaFormDialog(
             }
         )
     }
+    var seasonsDraft by seasonsDraftState
 
     // Per-season episode paging (season number -> state). Keeps 1000+ ep lists cheap.
     val episodePageBySeason = remember { mutableStateMapOf<Int, Int>() }
@@ -425,7 +460,7 @@ fun MediaFormDialog(
                         poster = rel
                         posterIsStorage = true
                     } else {
-                        Toast.makeText(context, context.getString(R.string.fetch_failed), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, fetchFailedMsg, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -445,7 +480,7 @@ fun MediaFormDialog(
                 res.onSuccess { fetchResults = it }
                     .onFailure {
                         fetchResults = emptyList()
-                        fetchError = context.getString(R.string.fetch_failed)
+                        fetchError = fetchFailedMsg
                     }
             }
         }
@@ -531,7 +566,7 @@ fun MediaFormDialog(
         }
         fetchResults = emptyList()
         fetchError = null
-        Toast.makeText(context, context.getString(R.string.fetch_applied), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, fetchAppliedMsg, Toast.LENGTH_SHORT).show()
     }
 
     fun normalizedTitle(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase()
@@ -566,18 +601,120 @@ fun MediaFormDialog(
     // signature captured when the form opened instead of re-deriving it from
     // the restored, possibly dirty fields.
     val initialSignature = rememberSaveable(initial?.id) { formSignature() }
-    val isDirty = formSignature() != initialSignature
-    val isDirtyState = rememberUpdatedState(isDirty)
+    // Evaluated on demand only (dismiss attempt / swipe-to-hide). Computing
+    // it during composition subscribed the whole form to every field and
+    // re-encoded all episode files on every keystroke.
+    fun isDirtyNow(): Boolean = formSignature() != initialSignature
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    var pendingTypeChange by remember { mutableStateOf<MediaType?>(null) }
+    var showDuplicateConfirm by remember { mutableStateOf(false) }
     fun requestDismiss() {
-        if (isDirty) showDiscardConfirm = true else onDismiss()
+        if (isDirtyNow()) showDiscardConfirm = true else onDismiss()
     }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
-            target != SheetValue.Hidden || !isDirtyState.value
+            target != SheetValue.Hidden || !isDirtyNow()
         }
     )
+
+        fun performSave(force: Boolean = false) {
+            error = null
+            val countError = if (type == MediaType.Series) {
+                seasonsDraft.firstNotNullOfOrNull { d ->
+                    seasonCountError(d.totalEpStr, d.currentEpStr)?.let { d.number to it }
+                }
+            } else null
+            if (title.isBlank()) {
+                error = titleRequiredMsg
+            } else if (!force && existing.any { other ->
+                    other.id != initial?.id && isDuplicateOf(other)
+                }) {
+                showDuplicateConfirm = true
+            } else if (countError != null) {
+                error = (if (countError.second == "total") seasonTotalInvalidTemplate
+                    else seasonCurrentInvalidTemplate).format(countError.first)
+            } else if (reminderEnabled && releaseDate == null &&
+                !(airing && airingStarted)
+            ) {
+                error = reminderNeedsDateMsg
+            } else if (status == WatchStatus.ComingSoon && releaseDate == null &&
+                !(airing && airingStarted)
+            ) {
+                error = comingSoonNeedsDateMsg
+            } else {
+                val base = initial ?: MediaItem(
+                    id = UUID.randomUUID().toString(),
+                    title = "",
+                    type = type,
+                    status = status,
+                    poster = ""
+                )
+                val builtSeasons: List<Season> = if (type == MediaType.Series) {
+                    seasonsDraft.sortedBy { it.number }.map { d ->
+                        val tot =
+                            (d.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+                        val cur =
+                            (d.currentEpStr.toIntOrNull() ?: 0).coerceIn(0, tot)
+                        Season(
+                            number = d.number,
+                            currentEp = cur,
+                            totalEp = tot,
+                            episodes = d.episodes.values.sortedBy { it.number })
+                    }
+                } else emptyList()
+                val legacyTotal =
+                    if (type == MediaType.Movie) 1 else builtSeasons.sumOf { it.totalEp }
+                        .coerceAtLeast(1)
+                val legacyCurrent =
+                    if (type == MediaType.Movie) (initial?.currentEp
+                        ?: 0) else builtSeasons.sumOf { it.currentEp }
+                        .coerceAtLeast(0)
+                val firstFileUri =
+                    builtSeasons.flatMap { it.episodes }.firstOrNull()?.uri
+                        ?: videoUri
+                val firstFilePath = builtSeasons.flatMap { it.episodes }
+                    .firstOrNull()?.displayName ?: videoPath
+                onSave(
+                    base.copy(
+                        title = title.trim(),
+                        type = type,
+                        status = status,
+                        poster = poster.trim(),
+                        description = description.trim(),
+                        source = source,
+                        sourceId = sourceId,
+                        season = builtSeasons.firstOrNull()?.number
+                            ?: base.season,
+                        currentEp = legacyCurrent,
+                        totalEp = legacyTotal,
+                        seasons = builtSeasons,
+                        streamUrl = streamUrl.trim(),
+                        videoPath = firstFilePath.trim(),
+                        videoUri = firstFileUri,
+                        // Keep the date when the reminder/status toggles
+                        // off instead of silently discarding it (#283).
+                        releaseDate = releaseDate,
+                        reminderEnabled = reminderEnabled && (releaseDate != null || (airing && airingStarted)),
+                        airing = airing,
+                        airingStarted = airingStarted,
+                        nextEpisode = nextEpisode,
+                        nextEpisodeSeason = nextEpisodeSeason,
+                        nextAirAt = nextAirAt,
+                        airingCheckedAt = airingCheckedAt,
+                        episodeDurationMin = episodeDurationMin,
+                        tags = mergePendingTag(tags, pendingTag),
+                        rating = rating,
+                        altTitles = altTitles
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinctBy { it.lowercase() },
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+
 
     ModalBottomSheet(
         onDismissRequest = { requestDismiss() },
@@ -607,6 +744,42 @@ fun MediaFormDialog(
                     dismissButton = {
                         TextButton(onClick = { showDiscardConfirm = false }) {
                             Text(stringResource(R.string.keep_editing))
+                        }
+                    }
+                )
+            }
+            if (pendingTypeChange != null) {
+                AlertDialog(
+                    onDismissRequest = { pendingTypeChange = null },
+                    title = { Text(stringResource(R.string.type_change_confirm_title)) },
+                    text = { Text(stringResource(R.string.type_change_confirm_message)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingTypeChange?.let { type = it }
+                            pendingTypeChange = null
+                        }) { Text(stringResource(R.string.type_change_confirm_button)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingTypeChange = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
+            }
+            if (showDuplicateConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDuplicateConfirm = false },
+                    title = { Text(stringResource(R.string.duplicate_confirm_title)) },
+                    text = { Text(stringResource(R.string.duplicate_confirm_message)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showDuplicateConfirm = false
+                            performSave(force = true)
+                        }) { Text(stringResource(R.string.duplicate_save_anyway)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDuplicateConfirm = false }) {
+                            Text(stringResource(R.string.cancel))
                         }
                     }
                 )
@@ -657,173 +830,22 @@ fun MediaFormDialog(
                     }
                 }
 
-                // Fetch metadata
-                val fetchCardModifier = if (p.isNeoBrutalist) {
-                    Modifier
-                        .fillMaxWidth()
-                        .neoBrutalist(
-                            backgroundColor = p.card,
-                            borderColor = p.border,
-                            shadowColor = NeoBrutalistColors.Black,
-                            borderWidth = 2.5.dp,
-                            shadowOffset = 4.dp,
-                            cornerRadius = 8.dp
-                        )
-                        .padding(14.dp)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .liquidGlass(
-                            shape = RoundedCornerShape(20.dp),
-                            tint = p.card,
-                            blurRadius = 12.dp,
-                            refractionHeight = 8.dp,
-                            refractionAmount = 14.dp,
-                            chromaticAberration = false
-                        )
-                        .padding(14.dp)
-                }
-                Column(
-                    modifier = fetchCardModifier,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FieldLabel(stringResource(R.string.fetch_metadata_title))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SField(fetchQuery, { fetchQuery = it }, placeholder = stringResource(R.string.fetch_search_hint), label = stringResource(R.string.fetch_metadata_title), modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        if (p.isNeoBrutalist) {
-                            NeoBrutalistBox(
-                                onClick = { doFetch() },
-                                enabled = !fetchLoading,
-                                role = Role.Button,
-                                backgroundColor = NeoBrutalistColors.Yellow,
-                                borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
-                                borderWidth = 2.5.dp,
-                                shadowOffset = 3.dp,
-                                cornerRadius = 8.dp,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (fetchLoading) {
-                                    SerieeCircularProgress(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                } else {
-                                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = NeoBrutalistColors.Black, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(p.primary)
-                                    .clickable(enabled = !fetchLoading) { doFetch() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                if (fetchLoading) SerieeCircularProgress(color = p.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onPrimary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    if (fetchLoading) {
-                        Text(
-                            stringResource(R.string.fetch_loading),
-                            fontSize = 11.sp,
-                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                            color = p.muted
-                        )
-                    }
-                    fetchError?.let {
-                        Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
-                    }
-                    if (hasSearched && !fetchLoading && fetchError == null && fetchResults.isEmpty()) {
-                        Text(stringResource(R.string.fetch_no_results), fontSize = 12.sp, color = p.muted)
-                    }
-                    fetchResults.forEach { r ->
-                        val resultSeason = r.seasonNumbers.firstOrNull()?.takeIf { it > 0 }
-                            ?: parseSeasonNumberFromText(r.title)
-                        val seasonLabel = if (r.type == MediaType.Series && resultSeason != null && resultSeason > 1)
-                            " · " + stringResource(R.string.season_format, resultSeason) else ""
-                        val now = System.currentTimeMillis()
-                        val airLabel = metAiringSuffix(r, now)?.let { " · " + formatAiringSuffix(context, it) } ?: ""
+                MediaFormFetchSection(
+                    fetchQuery = fetchQuery,
+                    onFetchQueryChange = { fetchQuery = it },
+                    fetchLoading = fetchLoading,
+                    fetchError = fetchError,
+                    hasSearched = hasSearched,
+                    fetchResults = fetchResults,
+                    onFetch = { doFetch() },
+                    onApplyFetch = { applyFetch(it) }
+                )
 
-                        if (p.isNeoBrutalist) {
-                            NeoBrutalistBox(
-                                onClick = { applyFetch(r) },
-                                role = Role.Button,
-                                backgroundColor = p.chip,
-                                borderColor = p.border,
-                                shadowColor = NeoBrutalistColors.Black,
-                                borderWidth = 2.dp,
-                                shadowOffset = 3.dp,
-                                cornerRadius = 8.dp,
-                                contentPadding = PaddingValues(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Poster(r.posterUrl, Modifier.size(width = 44.dp, height = 58.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(r.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1)
-                                        Text(
-                                            ("${r.source} ${r.year}".trim() + seasonLabel + airLabel),
-                                            fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = p.muted
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(NeoBrutalistColors.SkyBlue)
-                                            .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            r.source,
-                                            fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = NeoBrutalistColors.Black
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(p.chip)
-                                    .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                    .clickable { applyFetch(r) }
-                                    .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Poster(r.posterUrl, Modifier.size(width = 44.dp, height = 58.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1)
-                                    Text(("${r.source} ${r.year}".trim() + seasonLabel + airLabel), fontSize = 11.sp, color = p.muted)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(p.primary.copy(alpha = 0.2f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground) }
-                            }
-                        }
-                    }
-                    // stream candidates from last fetch are applied directly; user can edit streamUrl below
-                }
-
-                Column {
-                    FieldLabel(stringResource(R.string.title_label))
-                    SField(title, {
+                MediaFormTitleDescriptionSection(
+                    title = title,
+                    onTitleChange = {
                         title = it
+                        error = null
                         val detected = parseSeasonNumberFromText(it)
                         if (detected != null && type == MediaType.Series && seasonsDraft.size == 1) {
                             val only = seasonsDraft.first()
@@ -831,75 +853,27 @@ fun MediaFormDialog(
                                 seasonsDraft = listOf(only.copy(number = detected)).toMutableList()
                             }
                         }
-                    }, placeholder = stringResource(R.string.title_placeholder), label = stringResource(R.string.title_label))
-                }
-
-                // Description
-                Column {
-                    FieldLabel(stringResource(R.string.description_label))
-                    if (p.isNeoBrutalist) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .neoBrutalist(
-                                    backgroundColor = p.surface,
-                                    borderColor = p.border,
-                                    shadowColor = NeoBrutalistColors.Black,
-                                    borderWidth = 2.5.dp,
-                                    shadowOffset = 4.dp,
-                                    cornerRadius = 8.dp
-                                )
-                        ) {
-                            val descriptionLabel = stringResource(R.string.description_label)
-                            TextField(
-                                value = description,
-                                onValueChange = { description = it },
-                                modifier = Modifier.fillMaxWidth()
-                                    .semantics { contentDescription = descriptionLabel },
-                                minLines = 2,
-                                placeholder = { Text("", fontSize = 14.sp) },
-                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                                colors = TextFieldDefaults.colors(
-                                    focusedTextColor = p.text,
-                                    unfocusedTextColor = p.text,
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    cursorColor = p.text,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent
-                                )
-                            )
-                        }
-                    } else {
-                        val descriptionLabel = stringResource(R.string.description_label)
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            modifier = Modifier.fillMaxWidth()
-                                .semantics { contentDescription = descriptionLabel },
-                            minLines = 2,
-                            placeholder = { Text("", fontSize = 14.sp) },
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = p.text,
-                                unfocusedTextColor = p.text,
-                                focusedContainerColor = p.bg,
-                                unfocusedContainerColor = p.bg,
-                                cursorColor = p.primaryForeground,
-                                focusedBorderColor = p.primaryForeground,
-                                unfocusedBorderColor = p.border
-                            )
-                        )
-                    }
-                }
+                    },
+                    description = description,
+                    onDescriptionChange = { description = it }
+                )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DropdownField(
                         label = stringResource(R.string.type_label),
                         valueLabel = stringResource(type.labelRes),
                         options = MediaType.entries.map { it to stringResource(it.labelRes) },
-                        onSelect = { type = it },
+                        onSelect = { selected ->
+                            val losesSeasons = selected == MediaType.Movie &&
+                                type == MediaType.Series &&
+                                seasonsDraft.any {
+                                    seasonsDraft.size > 1 ||
+                                        (it.currentEpStr.toIntOrNull() ?: 0) > 0 ||
+                                        it.episodes.isNotEmpty()
+                                }
+                            if (losesSeasons) pendingTypeChange = selected
+                            else type = selected
+                        },
                         selectedValue = type,
                         modifier = Modifier.weight(1f)
                     )
@@ -1273,474 +1247,26 @@ fun MediaFormDialog(
                 }
 
                 if (type == MediaType.Series) {
-                    // Multi-season editor
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.seasons),
-                                fontSize = 12.sp,
-                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
-                                color = p.muted,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (p.isNeoBrutalist) {
-                                NeoBrutalistBox(
-                                    onClick = {
-                                        val nextNum =
-                                            (seasonsDraft.maxOfOrNull { it.number } ?: 0) + 1
-                                        seasonsDraft = (seasonsDraft + SeasonDraft(
-                                            nextNum,
-                                            "12",
-                                            "0"
-                                        )).sortedBy { it.number }.toMutableList()
-                                    },
-                                    role = Role.Button,
-                                    backgroundColor = NeoBrutalistColors.Mint,
-                                    borderColor = p.border,
-                                    shadowColor = NeoBrutalistColors.Black,
-                                    borderWidth = 2.dp,
-                                    shadowOffset = 2.dp,
-                                    cornerRadius = 6.dp,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        stringResource(R.string.add_season),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = NeoBrutalistColors.Black
-                                    )
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(p.chip)
-                                        .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            val nextNum =
-                                                (seasonsDraft.maxOfOrNull { it.number } ?: 0) + 1
-                                            seasonsDraft = (seasonsDraft + SeasonDraft(
-                                                nextNum,
-                                                "12",
-                                                "0"
-                                            )).sortedBy { it.number }.toMutableList()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) { Text(stringResource(R.string.add_season), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
-                            }
+                    MediaFormSeasonsSection(
+                        seasonsDraftState = seasonsDraftState,
+                        upsertDraft = { idx, updated -> upsertDraft(idx, updated) },
+                        episodePageBySeason = episodePageBySeason,
+                        showMissingOnlyBySeason = showMissingOnlyBySeason,
+                        gotoEpBySeason = gotoEpBySeason,
+                        episodeListOpenBySeason = episodeListOpenBySeason,
+                        onPickFolder = { sIdx ->
+                            folderPickerTarget.intValue = sIdx
+                            folderPicker.launch(null)
+                        },
+                        onPickFiles = { sIdx ->
+                            multiPickerTarget.intValue = sIdx
+                            multiPicker.launch(arrayOf("video/*"))
+                        },
+                        onPickEpisodeFile = { sIdx, ep ->
+                            manualTarget = sIdx to ep
+                            picker.launch(arrayOf("video/*"))
                         }
-
-                        seasonsDraft.forEachIndexed { sIdx, draft ->
-                            val seasonCardModifier = if (p.isNeoBrutalist) {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .neoBrutalist(
-                                        backgroundColor = p.card,
-                                        borderColor = p.border,
-                                        shadowColor = NeoBrutalistColors.Black,
-                                        borderWidth = 2.5.dp,
-                                        shadowOffset = 4.dp,
-                                        cornerRadius = 8.dp
-                                    )
-                                    .padding(12.dp)
-                            } else {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .liquidGlass(
-                                        shape = RoundedCornerShape(18.dp),
-                                        tint = p.card,
-                                        blurRadius = 12.dp,
-                                        refractionHeight = 8.dp,
-                                        refractionAmount = 14.dp,
-                                        chromaticAberration = false
-                                    )
-                                    .padding(12.dp)
-                            }
-                            Column(
-                                modifier = seasonCardModifier,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        stringResource(R.string.season_number_label, draft.number),
-                                        fontSize = 13.sp,
-                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = p.text,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (seasonsDraft.size > 1) {
-                                        if (p.isNeoBrutalist) {
-                                            NeoBrutalistBox(
-                                                onClick = {
-                                                    seasonsDraft =
-                                                        seasonsDraft.filter { it.number != draft.number }
-                                                            .toMutableList()
-                                                },
-                                                role = Role.Button,
-                                                backgroundColor = NeoBrutalistColors.CoralRed,
-                                                borderColor = p.border,
-                                                shadowColor = NeoBrutalistColors.Black,
-                                                borderWidth = 1.5.dp,
-                                                shadowOffset = 2.dp,
-                                                cornerRadius = 6.dp,
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    stringResource(R.string.remove_season, draft.number),
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = NeoBrutalistColors.Black
-                                                )
-                                            }
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(p.danger.copy(alpha = 0.15f))
-                                                    .clickable {
-                                                        seasonsDraft =
-                                                            seasonsDraft.filter { it.number != draft.number }
-                                                                .toMutableList()
-                                                    }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
-                                        }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(Modifier.weight(1f)) {
-                                        FieldLabel(stringResource(R.string.current_episode))
-                                        SField(draft.currentEpStr, { v ->
-                                            upsertDraft(sIdx, draft.copy(currentEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, label = stringResource(R.string.current_episode), keyboardType = KeyboardType.Number)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        FieldLabel(stringResource(R.string.total_episodes))
-                                        SField(draft.totalEpStr, { v ->
-                                            upsertDraft(sIdx, draft.copy(totalEpStr = v.filter(Char::isDigit).take(6)))
-                                        }, label = stringResource(R.string.total_episodes), keyboardType = KeyboardType.Number)
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (p.isNeoBrutalist) {
-                                        NeoBrutalistBox(
-                                            onClick = {
-                                                folderPickerTarget.intValue = sIdx
-                                                folderPicker.launch(null)
-                                            },
-                                            role = Role.Button,
-                                            backgroundColor = NeoBrutalistColors.SkyBlue,
-                                            borderColor = p.border,
-                                            shadowColor = NeoBrutalistColors.Black,
-                                            borderWidth = 2.dp,
-                                            shadowOffset = 3.dp,
-                                            cornerRadius = 8.dp,
-                                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.pick_folder),
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = NeoBrutalistColors.Black
-                                            )
-                                        }
-                                        NeoBrutalistBox(
-                                            onClick = {
-                                                multiPickerTarget.intValue = sIdx
-                                                multiPicker.launch(arrayOf("video/*"))
-                                            },
-                                            role = Role.Button,
-                                            backgroundColor = NeoBrutalistColors.Mint,
-                                            borderColor = p.border,
-                                            shadowColor = NeoBrutalistColors.Black,
-                                            borderWidth = 2.dp,
-                                            shadowOffset = 3.dp,
-                                            cornerRadius = 8.dp,
-                                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.pick_files),
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = NeoBrutalistColors.Black
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(p.chip)
-                                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    folderPickerTarget.intValue = sIdx
-                                                    folderPicker.launch(null)
-                                                }
-                                                .padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) { Text(stringResource(R.string.pick_folder), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(p.chip)
-                                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    multiPickerTarget.intValue = sIdx
-                                                    multiPicker.launch(arrayOf("video/*"))
-                                                }
-                                                .padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) { Text(stringResource(R.string.pick_files), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
-                                    }
-                                }
-                                // Episode list — paged for long shows (e.g. 1000+ eps), direct for small ones.
-                                val total = (draft.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
-                                val pickedCount = remember(draft.episodes, total) {
-                                    draft.episodes.count { it.key in 1..total }
-                                }
-                                val missingCount = total - pickedCount
-                                val showMissingOnly = showMissingOnlyBySeason[draft.number] == true
-                                val visibleTotal = if (showMissingOnly) missingCount else total
-                                val isPaged = visibleTotal > EPISODES_UNPAGED_LIMIT
-
-                                // Summary + missing-only filter (lets user fix gaps without scrolling 1000 rows)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        stringResource(R.string.episode_picked_summary, pickedCount, total),
-                                        fontSize = 11.sp,
-                                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.text
-                                    )
-                                    if (showMissingOnlyChip(draft.episodes.isNotEmpty(), missingCount, total, showMissingOnly)) {
-                                        val chipSelected = showMissingOnly
-                                        if (p.isNeoBrutalist) {
-                                            NeoBrutalistBox(
-                                                onClick = {
-                                                    showMissingOnlyBySeason[draft.number] =
-                                                        !chipSelected
-                                                    episodePageBySeason[draft.number] = 0
-                                                    episodeListOpenBySeason[draft.number] = true
-                                                },
-                                                role = Role.Button,
-                                                backgroundColor = if (chipSelected) NeoBrutalistColors.Yellow else p.chip,
-                                                borderColor = p.border,
-                                                shadowColor = NeoBrutalistColors.Black,
-                                                borderWidth = 1.5.dp,
-                                                shadowOffset = 2.dp,
-                                                cornerRadius = 6.dp,
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    stringResource(R.string.episode_missing_only),
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = if (chipSelected) NeoBrutalistColors.Black else p.text
-                                                )
-                                            }
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(100.dp))
-                                                    .background(if (chipSelected) p.primary else p.chip)
-                                                    .border(
-                                                        1.dp,
-                                                        if (chipSelected) p.primary else p.border,
-                                                        RoundedCornerShape(100.dp)
-                                                    )
-                                                    .clickable {
-                                                        showMissingOnlyBySeason[draft.number] =
-                                                            !chipSelected
-                                                        episodePageBySeason[draft.number] = 0
-                                                        episodeListOpenBySeason[draft.number] = true
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    stringResource(R.string.episode_missing_only),
-                                                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = if (chipSelected) p.onPrimary else p.muted
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (missingCount > 0 && draft.episodes.isNotEmpty()) {
-                                    Text(
-                                        stringResource(R.string.episode_not_matched),
-                                        fontSize = 10.sp, color = p.muted
-                                    )
-                                }
-
-                                val listOpen = episodeListOpenBySeason[draft.number] == true
-                                EpisodeListToggle(
-                                    open = listOpen,
-                                    label = if (listOpen) stringResource(R.string.episode_list_hide)
-                                    else stringResource(R.string.episode_list_show, visibleTotal),
-                                    onClick = { episodeListOpenBySeason[draft.number] = !listOpen }
-                                )
-
-                                val missingEps = if (showMissingOnly) {
-                                    remember(draft.episodes, total) {
-                                        (1..total).filter { it !in draft.episodes }
-                                    }
-                                } else emptyList()
-
-                                val pageCount = if (visibleTotal <= 0) 1 else (visibleTotal + EPISODES_PAGE_SIZE - 1) / EPISODES_PAGE_SIZE
-                                val rawPage = episodePageBySeason[draft.number] ?: 0
-                                val safePage = rawPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
-
-                                val pageEps: List<Int> = if (isPaged) {
-                                    if (showMissingOnly) {
-                                        val from = (safePage * EPISODES_PAGE_SIZE).coerceIn(0, missingEps.size)
-                                        val to = (from + EPISODES_PAGE_SIZE).coerceAtMost(missingEps.size)
-                                        if (from >= to) emptyList() else missingEps.subList(from, to)
-                                    } else {
-                                        val from = safePage * EPISODES_PAGE_SIZE + 1
-                                        val to = (from + EPISODES_PAGE_SIZE - 1).coerceAtMost(total)
-                                        (from..to).toList()
-                                    }
-                                } else {
-                                    if (showMissingOnly) missingEps else (1..total).toList()
-                                }
-
-                                if (listOpen) {
-                                    if (isPaged) {
-                                        val gotoText = gotoEpBySeason[draft.number] ?: ""
-                                        val goToPage: () -> Unit = {
-                                            val target = gotoText.toIntOrNull()
-                                            if (target != null) {
-                                                val clamped = target.coerceIn(1, total)
-                                                val destPage = if (showMissingOnly) {
-                                                    val idx = missingEps.indexOf(clamped)
-                                                    if (idx >= 0) idx / EPISODES_PAGE_SIZE else safePage
-                                                } else {
-                                                    (clamped - 1) / EPISODES_PAGE_SIZE
-                                                }
-                                                episodePageBySeason[draft.number] = destPage
-                                                gotoEpBySeason[draft.number] = ""
-                                            }
-                                        }
-                                        // Pager controls
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            EpisodePagerButton(
-                                                label = stringResource(R.string.episode_prev),
-                                                enabled = safePage > 0
-                                            ) { episodePageBySeason[draft.number] = (safePage - 1).coerceAtLeast(0) }
-                                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(
-                                                    if (pageEps.isEmpty()) stringResource(R.string.episode_page_empty, visibleTotal)
-                                                    else stringResource(
-                                                        R.string.episode_page_range,
-                                                        pageEps.first(), pageEps.last(), visibleTotal
-                                                    ),
-                                                    fontSize = 11.sp,
-                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = p.text
-                                                )
-                                                Text(
-                                                    stringResource(R.string.episode_page_label, safePage + 1, pageCount),
-                                                    fontSize = 9.sp,
-                                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                                    color = p.muted
-                                                )
-                                            }
-                                            EpisodePagerButton(
-                                                label = stringResource(R.string.episode_next),
-                                                enabled = safePage < pageCount - 1
-                                            ) { episodePageBySeason[draft.number] = (safePage + 1).coerceAtMost((pageCount - 1).coerceAtLeast(0)) }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            SField(
-                                                value = gotoText,
-                                                onChange = { gotoEpBySeason[draft.number] = it.filter(Char::isDigit).take(4) },
-                                                placeholder = stringResource(R.string.episode_go_to_hint),
-                                                keyboardType = KeyboardType.Number,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (p.isNeoBrutalist) {
-                                                NeoBrutalistBox(
-                                                    onClick = goToPage,
-                                                    enabled = gotoText.isNotBlank(),
-                                                    role = Role.Button,
-                                                    backgroundColor = if (gotoText.isNotBlank()) NeoBrutalistColors.Yellow else p.chip,
-                                                    borderColor = p.border,
-                                                    shadowColor = NeoBrutalistColors.Black,
-                                                    borderWidth = 2.dp,
-                                                    shadowOffset = 3.dp,
-                                                    cornerRadius = 8.dp,
-                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        stringResource(R.string.episode_go),
-                                                        fontSize = 11.sp,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = NeoBrutalistColors.Black
-                                                    )
-                                                }
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(p.primary)
-                                                        .clickable(
-                                                            enabled = gotoText.isNotBlank(),
-                                                            onClick = goToPage
-                                                        )
-                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (pageEps.isEmpty() && showMissingOnly) {
-                                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.successForeground)
-                                    } else {
-                                        // Only the visible page is composed — 50 rows max even for 1000+ ep shows.
-                                        pageEps.forEach { ep ->
-                                            EpisodeAssignRow(
-                                                ep = ep,
-                                                file = draft.episodes[ep],
-                                                onPick = {
-                                                    manualTarget = sIdx to ep
-                                                    picker.launch(arrayOf("video/*"))
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
 
                 Column {
@@ -1810,85 +1336,6 @@ fun MediaFormDialog(
 
                 error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
-                val performSave = {
-                    error = null
-                    if (title.isBlank()) {
-                        error = context.getString(R.string.title_required)
-                    } else if (existing.any { other ->
-                            other.id != initial?.id && isDuplicateOf(other)
-                        }) {
-                        error = context.getString(R.string.duplicate_media)
-                    } else {
-                        val base = initial ?: MediaItem(
-                            id = UUID.randomUUID().toString(),
-                            title = "",
-                            type = type,
-                            status = status,
-                            poster = ""
-                        )
-                        val builtSeasons: List<Season> = if (type == MediaType.Series) {
-                            seasonsDraft.sortedBy { it.number }.map { d ->
-                                val tot =
-                                    (d.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
-                                val cur =
-                                    (d.currentEpStr.toIntOrNull() ?: 0).coerceIn(0, tot)
-                                Season(
-                                    number = d.number,
-                                    currentEp = cur,
-                                    totalEp = tot,
-                                    episodes = d.episodes.values.sortedBy { it.number })
-                            }
-                        } else emptyList()
-                        val legacyTotal =
-                            if (type == MediaType.Movie) 1 else builtSeasons.sumOf { it.totalEp }
-                                .coerceAtLeast(1)
-                        val legacyCurrent =
-                            if (type == MediaType.Movie) (initial?.currentEp
-                                ?: 0) else builtSeasons.sumOf { it.currentEp }
-                                .coerceAtLeast(0)
-                        val firstFileUri =
-                            builtSeasons.flatMap { it.episodes }.firstOrNull()?.uri
-                                ?: videoUri
-                        val firstFilePath = builtSeasons.flatMap { it.episodes }
-                            .firstOrNull()?.displayName ?: videoPath
-                        onSave(
-                            base.copy(
-                                title = title.trim(),
-                                type = type,
-                                status = status,
-                                poster = poster.trim(),
-                                description = description.trim(),
-                                source = source,
-                                sourceId = sourceId,
-                                season = builtSeasons.firstOrNull()?.number
-                                    ?: base.season,
-                                currentEp = legacyCurrent,
-                                totalEp = legacyTotal,
-                                seasons = builtSeasons,
-                                streamUrl = streamUrl.trim(),
-                                videoPath = firstFilePath.trim(),
-                                videoUri = firstFileUri,
-                                releaseDate = if (status == WatchStatus.ComingSoon || reminderEnabled) releaseDate else null,
-                                reminderEnabled = reminderEnabled && (releaseDate != null || (airing && airingStarted)),
-                                airing = airing,
-                                airingStarted = airingStarted,
-                                nextEpisode = nextEpisode,
-                                nextEpisodeSeason = nextEpisodeSeason,
-                                nextAirAt = nextAirAt,
-                                airingCheckedAt = airingCheckedAt,
-                                episodeDurationMin = episodeDurationMin,
-                                tags = mergePendingTag(tags, pendingTag),
-                                rating = rating,
-                                altTitles = altTitles
-                                    .map { it.trim() }
-                                    .filter { it.isNotBlank() }
-                                    .distinctBy { it.lowercase() },
-                                updatedAt = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }
-
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
@@ -1911,7 +1358,7 @@ fun MediaFormDialog(
                             )
                         }
                         NeoBrutalistBox(
-                            onClick = performSave,
+                            onClick = { performSave() },
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -1954,9 +1401,750 @@ fun MediaFormDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = performSave)
+                                .clickable(onClick = { performSave() })
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaFormFetchSection(
+    fetchQuery: String,
+    onFetchQueryChange: (String) -> Unit,
+    fetchLoading: Boolean,
+    fetchError: String?,
+    hasSearched: Boolean,
+    fetchResults: List<MetadataResult>,
+    onFetch: () -> Unit,
+    onApplyFetch: (MetadataResult) -> Unit
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    // Fetch metadata
+    val fetchCardModifier = if (p.isNeoBrutalist) {
+        Modifier
+            .fillMaxWidth()
+            .neoBrutalist(
+                backgroundColor = p.card,
+                borderColor = p.border,
+                shadowColor = NeoBrutalistColors.Black,
+                borderWidth = 2.5.dp,
+                shadowOffset = 4.dp,
+                cornerRadius = 8.dp
+            )
+            .padding(14.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                shape = RoundedCornerShape(20.dp),
+                tint = p.card,
+                blurRadius = 12.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 14.dp,
+                chromaticAberration = false
+            )
+            .padding(14.dp)
+    }
+    Column(
+        modifier = fetchCardModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FieldLabel(stringResource(R.string.fetch_metadata_title))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SField(fetchQuery, { onFetchQueryChange(it) }, placeholder = stringResource(R.string.fetch_search_hint), label = stringResource(R.string.fetch_metadata_title), modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            if (p.isNeoBrutalist) {
+                NeoBrutalistBox(
+                    onClick = { onFetch() },
+                    enabled = !fetchLoading,
+                    role = Role.Button,
+                    backgroundColor = NeoBrutalistColors.Yellow,
+                    borderColor = p.border,
+                    shadowColor = NeoBrutalistColors.Black,
+                    borderWidth = 2.5.dp,
+                    shadowOffset = 3.dp,
+                    cornerRadius = 8.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (fetchLoading) {
+                        SerieeCircularProgress(color = NeoBrutalistColors.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    } else {
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = NeoBrutalistColors.Black, modifier = Modifier.size(18.dp))
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.primary)
+                        .clickable(enabled = !fetchLoading) { onFetch() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    if (fetchLoading) SerieeCircularProgress(color = p.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    else Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.fetch_search_button), tint = p.onPrimary, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        if (fetchLoading) {
+            Text(
+                stringResource(R.string.fetch_loading),
+                fontSize = 11.sp,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                color = p.muted
+            )
+        }
+        fetchError?.let {
+            Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
+        }
+        if (hasSearched && !fetchLoading && fetchError == null && fetchResults.isEmpty()) {
+            Text(stringResource(R.string.fetch_no_results), fontSize = 12.sp, color = p.muted)
+        }
+        fetchResults.forEach { r ->
+            val resultSeason = r.seasonNumbers.firstOrNull()?.takeIf { it > 0 }
+                ?: parseSeasonNumberFromText(r.title)
+            val seasonLabel = if (r.type == MediaType.Series && resultSeason != null && resultSeason > 1)
+                " · " + stringResource(R.string.season_format, resultSeason) else ""
+            val now = System.currentTimeMillis()
+            val airLabel = metAiringSuffix(r, now)?.let { " · " + formatAiringSuffix(context, it) } ?: ""
+
+            if (p.isNeoBrutalist) {
+                NeoBrutalistBox(
+                    onClick = { onApplyFetch(r) },
+                    role = Role.Button,
+                    backgroundColor = p.chip,
+                    borderColor = p.border,
+                    shadowColor = NeoBrutalistColors.Black,
+                    borderWidth = 2.dp,
+                    shadowOffset = 3.dp,
+                    cornerRadius = 8.dp,
+                    contentPadding = PaddingValues(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Poster(r.posterUrl, Modifier.size(width = 44.dp, height = 58.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1)
+                            Text(
+                                ("${r.source} ${r.year}".trim() + seasonLabel + airLabel),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = p.muted
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(NeoBrutalistColors.SkyBlue)
+                                .border(1.5.dp, p.border, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                r.source,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = NeoBrutalistColors.Black
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.chip)
+                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                        .clickable { onApplyFetch(r) }
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Poster(r.posterUrl, Modifier.size(width = 44.dp, height = 58.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1)
+                        Text(("${r.source} ${r.year}".trim() + seasonLabel + airLabel), fontSize = 11.sp, color = p.muted)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(p.primary.copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) { Text(r.source, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground) }
+                }
+            }
+        }
+        // stream candidates from last fetch are applied directly; user can edit streamUrl below
+    }
+}
+
+@Composable
+private fun MediaFormTitleDescriptionSection(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    description: String,
+    onDescriptionChange: (String) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column {
+            FieldLabel(stringResource(R.string.title_label))
+            SField(title, onTitleChange, placeholder = stringResource(R.string.title_placeholder), label = stringResource(R.string.title_label))
+        }
+
+        // Description
+        Column {
+            FieldLabel(stringResource(R.string.description_label))
+            if (p.isNeoBrutalist) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neoBrutalist(
+                            backgroundColor = p.surface,
+                            borderColor = p.border,
+                            shadowColor = NeoBrutalistColors.Black,
+                            borderWidth = 2.5.dp,
+                            shadowOffset = 4.dp,
+                            cornerRadius = 8.dp
+                        )
+                ) {
+                    val descriptionLabel = stringResource(R.string.description_label)
+                    TextField(
+                        value = description,
+                        onValueChange = onDescriptionChange,
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = descriptionLabel },
+                        minLines = 2,
+                        placeholder = { Text("", fontSize = 14.sp) },
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        colors = TextFieldDefaults.colors(
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            cursorColor = p.text,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        )
+                    )
+                }
+            } else {
+                val descriptionLabel = stringResource(R.string.description_label)
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = onDescriptionChange,
+                    modifier = Modifier.fillMaxWidth()
+                        .semantics { contentDescription = descriptionLabel },
+                    minLines = 2,
+                    placeholder = { Text("", fontSize = 14.sp) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = p.text,
+                        unfocusedTextColor = p.text,
+                        focusedContainerColor = p.bg,
+                        unfocusedContainerColor = p.bg,
+                        cursorColor = p.primaryForeground,
+                        focusedBorderColor = p.primaryForeground,
+                        unfocusedBorderColor = p.border
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaFormSeasonsSection(
+    seasonsDraftState: MutableState<MutableList<SeasonDraft>>,
+    upsertDraft: (Int, SeasonDraft) -> Unit,
+    episodePageBySeason: SnapshotStateMap<Int, Int>,
+    showMissingOnlyBySeason: SnapshotStateMap<Int, Boolean>,
+    gotoEpBySeason: SnapshotStateMap<Int, String>,
+    episodeListOpenBySeason: SnapshotStateMap<Int, Boolean>,
+    onPickFolder: (Int) -> Unit,
+    onPickFiles: (Int) -> Unit,
+    onPickEpisodeFile: (Int, Int) -> Unit
+) {
+    val p = LocalPalette.current
+    var seasonsDraft by seasonsDraftState
+    var pendingRemoveSeason by remember { mutableStateOf<Int?>(null) }
+    pendingRemoveSeason?.let { num ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveSeason = null },
+            title = { Text(stringResource(R.string.remove_season_confirm_title, num)) },
+            text = { Text(stringResource(R.string.remove_season_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    seasonsDraft = seasonsDraft.filter { it.number != num }.toMutableList()
+                    pendingRemoveSeason = null
+                }) { Text(stringResource(R.string.remove_season, num)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveSeason = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+    // Multi-season editor
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.seasons),
+                fontSize = 12.sp,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.SemiBold,
+                color = p.muted,
+                modifier = Modifier.weight(1f)
+            )
+            if (p.isNeoBrutalist) {
+                NeoBrutalistBox(
+                    onClick = {
+                        val nextNum = nextSeasonNumber(seasonsDraft.map { it.number })
+                        seasonsDraft = (seasonsDraft + SeasonDraft(
+                            nextNum,
+                            "12",
+                            "0"
+                        )).sortedBy { it.number }.toMutableList()
+                    },
+                    role = Role.Button,
+                    backgroundColor = NeoBrutalistColors.Mint,
+                    borderColor = p.border,
+                    shadowColor = NeoBrutalistColors.Black,
+                    borderWidth = 2.dp,
+                    shadowOffset = 2.dp,
+                    cornerRadius = 6.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.add_season),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NeoBrutalistColors.Black
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(p.chip)
+                        .border(1.dp, p.border, RoundedCornerShape(8.dp))
+                        .clickable {
+                            val nextNum = nextSeasonNumber(seasonsDraft.map { it.number })
+                            seasonsDraft = (seasonsDraft + SeasonDraft(
+                                nextNum,
+                                "12",
+                                "0"
+                            )).sortedBy { it.number }.toMutableList()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) { Text(stringResource(R.string.add_season), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
+            }
+        }
+
+        seasonsDraft.forEachIndexed { sIdx, draft ->
+            val seasonCardModifier = if (p.isNeoBrutalist) {
+                Modifier
+                    .fillMaxWidth()
+                    .neoBrutalist(
+                        backgroundColor = p.card,
+                        borderColor = p.border,
+                        shadowColor = NeoBrutalistColors.Black,
+                        borderWidth = 2.5.dp,
+                        shadowOffset = 4.dp,
+                        cornerRadius = 8.dp
+                    )
+                    .padding(12.dp)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(
+                        shape = RoundedCornerShape(18.dp),
+                        tint = p.card,
+                        blurRadius = 12.dp,
+                        refractionHeight = 8.dp,
+                        refractionAmount = 14.dp,
+                        chromaticAberration = false
+                    )
+                    .padding(12.dp)
+            }
+            Column(
+                modifier = seasonCardModifier,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.season_number_label, draft.number),
+                        fontSize = 13.sp,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (seasonsDraft.size > 1) {
+                        if (p.isNeoBrutalist) {
+                            NeoBrutalistBox(
+                                onClick = { pendingRemoveSeason = draft.number },
+                                role = Role.Button,
+                                backgroundColor = NeoBrutalistColors.CoralRed,
+                                borderColor = p.border,
+                                shadowColor = NeoBrutalistColors.Black,
+                                borderWidth = 1.5.dp,
+                                shadowOffset = 2.dp,
+                                cornerRadius = 6.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.remove_season, draft.number),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NeoBrutalistColors.Black
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(p.danger.copy(alpha = 0.15f))
+                                    .clickable { pendingRemoveSeason = draft.number }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        FieldLabel(stringResource(R.string.current_episode))
+                        SField(draft.currentEpStr, { v ->
+                            upsertDraft(sIdx, draft.copy(currentEpStr = v.filter(Char::isDigit).take(6)))
+                        }, label = stringResource(R.string.current_episode), keyboardType = KeyboardType.Number)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        FieldLabel(stringResource(R.string.total_episodes))
+                        SField(draft.totalEpStr, { v ->
+                            upsertDraft(sIdx, draft.copy(totalEpStr = v.filter(Char::isDigit).take(6)))
+                        }, label = stringResource(R.string.total_episodes), keyboardType = KeyboardType.Number)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (p.isNeoBrutalist) {
+                        NeoBrutalistBox(
+                            onClick = {
+                                onPickFolder(sIdx)
+                            },
+                            role = Role.Button,
+                            backgroundColor = NeoBrutalistColors.SkyBlue,
+                            borderColor = p.border,
+                            shadowColor = NeoBrutalistColors.Black,
+                            borderWidth = 2.dp,
+                            shadowOffset = 3.dp,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                stringResource(R.string.pick_folder),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = NeoBrutalistColors.Black
+                            )
+                        }
+                        NeoBrutalistBox(
+                            onClick = {
+                                onPickFiles(sIdx)
+                            },
+                            role = Role.Button,
+                            backgroundColor = NeoBrutalistColors.Mint,
+                            borderColor = p.border,
+                            shadowColor = NeoBrutalistColors.Black,
+                            borderWidth = 2.dp,
+                            shadowOffset = 3.dp,
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                stringResource(R.string.pick_files),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = NeoBrutalistColors.Black
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.chip)
+                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onPickFolder(sIdx)
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(stringResource(R.string.pick_folder), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.chip)
+                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onPickFiles(sIdx)
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(stringResource(R.string.pick_files), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text) }
+                    }
+                }
+                // Episode list — paged for long shows (e.g. 1000+ eps), direct for small ones.
+                val total = (draft.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+                val pickedCount = remember(draft.episodes, total) {
+                    draft.episodes.count { it.key in 1..total }
+                }
+                val missingCount = total - pickedCount
+                val showMissingOnly = showMissingOnlyBySeason[draft.number] == true
+                val visibleTotal = if (showMissingOnly) missingCount else total
+                val isPaged = visibleTotal > EPISODES_UNPAGED_LIMIT
+
+                // Summary + missing-only filter (lets user fix gaps without scrolling 1000 rows)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        stringResource(R.string.episode_picked_summary, pickedCount, total),
+                        fontSize = 11.sp,
+                        fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
+                    if (showMissingOnlyChip(draft.episodes.isNotEmpty(), missingCount, total, showMissingOnly)) {
+                        val chipSelected = showMissingOnly
+                        if (p.isNeoBrutalist) {
+                            NeoBrutalistBox(
+                                onClick = {
+                                    showMissingOnlyBySeason[draft.number] =
+                                        !chipSelected
+                                    episodePageBySeason[draft.number] = 0
+                                    episodeListOpenBySeason[draft.number] = true
+                                },
+                                role = Role.Button,
+                                backgroundColor = if (chipSelected) NeoBrutalistColors.Yellow else p.chip,
+                                borderColor = p.border,
+                                shadowColor = NeoBrutalistColors.Black,
+                                borderWidth = 1.5.dp,
+                                shadowOffset = 2.dp,
+                                cornerRadius = 6.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.episode_missing_only),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (chipSelected) NeoBrutalistColors.Black else p.text
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(if (chipSelected) p.primary else p.chip)
+                                    .border(
+                                        1.dp,
+                                        if (chipSelected) p.primary else p.border,
+                                        RoundedCornerShape(100.dp)
+                                    )
+                                    .clickable {
+                                        showMissingOnlyBySeason[draft.number] =
+                                            !chipSelected
+                                        episodePageBySeason[draft.number] = 0
+                                        episodeListOpenBySeason[draft.number] = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.episode_missing_only),
+                                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (chipSelected) p.onPrimary else p.muted
+                                )
+                            }
+                        }
+                    }
+                }
+                if (missingCount > 0 && draft.episodes.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.episode_not_matched),
+                        fontSize = 10.sp, color = p.muted
+                    )
+                }
+
+                val listOpen = episodeListOpenBySeason[draft.number] == true
+                EpisodeListToggle(
+                    open = listOpen,
+                    label = if (listOpen) stringResource(R.string.episode_list_hide)
+                    else stringResource(R.string.episode_list_show, visibleTotal),
+                    onClick = { episodeListOpenBySeason[draft.number] = !listOpen }
+                )
+
+                val missingEps = if (showMissingOnly) {
+                    remember(draft.episodes, total) {
+                        (1..total).filter { it !in draft.episodes }
+                    }
+                } else emptyList()
+
+                val pageCount = if (visibleTotal <= 0) 1 else (visibleTotal + EPISODES_PAGE_SIZE - 1) / EPISODES_PAGE_SIZE
+                val rawPage = episodePageBySeason[draft.number] ?: 0
+                val safePage = rawPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+
+                val pageEps: List<Int> = if (isPaged) {
+                    if (showMissingOnly) {
+                        val from = (safePage * EPISODES_PAGE_SIZE).coerceIn(0, missingEps.size)
+                        val to = (from + EPISODES_PAGE_SIZE).coerceAtMost(missingEps.size)
+                        if (from >= to) emptyList() else missingEps.subList(from, to)
+                    } else {
+                        val from = safePage * EPISODES_PAGE_SIZE + 1
+                        val to = (from + EPISODES_PAGE_SIZE - 1).coerceAtMost(total)
+                        (from..to).toList()
+                    }
+                } else {
+                    if (showMissingOnly) missingEps else (1..total).toList()
+                }
+
+                if (listOpen) {
+                    if (isPaged) {
+                        val gotoText = gotoEpBySeason[draft.number] ?: ""
+                        val goToPage: () -> Unit = {
+                            val target = gotoText.toIntOrNull()
+                            if (target != null) {
+                                val clamped = target.coerceIn(1, total)
+                                val destPage = if (showMissingOnly) {
+                                    val idx = missingEps.indexOf(clamped)
+                                    if (idx >= 0) idx / EPISODES_PAGE_SIZE else safePage
+                                } else {
+                                    (clamped - 1) / EPISODES_PAGE_SIZE
+                                }
+                                episodePageBySeason[draft.number] = destPage
+                                gotoEpBySeason[draft.number] = ""
+                            }
+                        }
+                        // Pager controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EpisodePagerButton(
+                                label = stringResource(R.string.episode_prev),
+                                enabled = safePage > 0
+                            ) { episodePageBySeason[draft.number] = (safePage - 1).coerceAtLeast(0) }
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    if (pageEps.isEmpty()) stringResource(R.string.episode_page_empty, visibleTotal)
+                                    else stringResource(
+                                        R.string.episode_page_range,
+                                        pageEps.first(), pageEps.last(), visibleTotal
+                                    ),
+                                    fontSize = 11.sp,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text
+                                )
+                                Text(
+                                    stringResource(R.string.episode_page_label, safePage + 1, pageCount),
+                                    fontSize = 9.sp,
+                                    fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                    color = p.muted
+                                )
+                            }
+                            EpisodePagerButton(
+                                label = stringResource(R.string.episode_next),
+                                enabled = safePage < pageCount - 1
+                            ) { episodePageBySeason[draft.number] = (safePage + 1).coerceAtMost((pageCount - 1).coerceAtLeast(0)) }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SField(
+                                value = gotoText,
+                                onChange = { gotoEpBySeason[draft.number] = it.filter(Char::isDigit).take(4) },
+                                placeholder = stringResource(R.string.episode_go_to_hint),
+                                keyboardType = KeyboardType.Number,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (p.isNeoBrutalist) {
+                                NeoBrutalistBox(
+                                    onClick = goToPage,
+                                    enabled = gotoText.isNotBlank(),
+                                    role = Role.Button,
+                                    backgroundColor = if (gotoText.isNotBlank()) NeoBrutalistColors.Yellow else p.chip,
+                                    borderColor = p.border,
+                                    shadowColor = NeoBrutalistColors.Black,
+                                    borderWidth = 2.dp,
+                                    shadowOffset = 3.dp,
+                                    cornerRadius = 8.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        stringResource(R.string.episode_go),
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = NeoBrutalistColors.Black
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.primary)
+                                        .clickable(
+                                            enabled = gotoText.isNotBlank(),
+                                            onClick = goToPage
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(stringResource(R.string.episode_go), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
+                                }
+                            }
+                        }
+                    }
+
+                    if (pageEps.isEmpty() && showMissingOnly) {
+                        Text(stringResource(R.string.episode_all_picked), fontSize = 11.sp, color = p.successForeground)
+                    } else {
+                        // Only the visible page is composed — 50 rows max even for 1000+ ep shows.
+                        pageEps.forEach { ep ->
+                            EpisodeAssignRow(
+                                ep = ep,
+                                file = draft.episodes[ep],
+                                onPick = {
+                                    onPickEpisodeFile(sIdx, ep)
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -23,6 +23,22 @@ class RefreshPolicyTest {
     }
 
     @Test
+    fun `discover failure backs off auto retry`() {
+        assertFalse(RefreshPolicy.isDiscoverFailureBackedOff(0L, now))
+        assertTrue(RefreshPolicy.isDiscoverFailureBackedOff(now, now))
+        assertTrue(
+            RefreshPolicy.isDiscoverFailureBackedOff(
+                now - RefreshPolicy.DISCOVER_FAILURE_BACKOFF_MS + 1, now
+            )
+        )
+        assertFalse(
+            RefreshPolicy.isDiscoverFailureBackedOff(
+                now - RefreshPolicy.DISCOVER_FAILURE_BACKOFF_MS, now
+            )
+        )
+    }
+
+    @Test
     fun `airing refresh backs off across app opens`() {
         // Never attempted: always runs.
         assertTrue(RefreshPolicy.shouldRefreshAiring(now, 0L, urgent = false))
@@ -40,6 +56,19 @@ class RefreshPolicyTest {
         assertTrue(
             RefreshPolicy.shouldRefreshAiring(
                 now, now - RefreshPolicy.AIRING_ROUTINE_INTERVAL_MS, urgent = false
+            )
+        )
+        // A failed/empty pass stamps a backdated value: retry is allowed
+        // after the failure delay, not the full minimum interval (#287).
+        val failureStamp = RefreshPolicy.airingFailureStamp(now)
+        assertFalse(
+            RefreshPolicy.shouldRefreshAiring(
+                now + RefreshPolicy.AIRING_FAILURE_RETRY_MS - 1, failureStamp, urgent = true
+            )
+        )
+        assertTrue(
+            RefreshPolicy.shouldRefreshAiring(
+                now + RefreshPolicy.AIRING_FAILURE_RETRY_MS, failureStamp, urgent = true
             )
         )
         // Clock moved backwards: urgent is not blocked, routine waits.

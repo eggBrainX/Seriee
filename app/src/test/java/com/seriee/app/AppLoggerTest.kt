@@ -90,6 +90,30 @@ class AppLoggerTest {
     }
 
     @Test
+    fun storedLogs_loadDeferredAndMergeWithFreshEntries() {
+        // Seed a stored log blob as a previous process left it, then
+        // re-init: the parse is deferred off the init thread, entries
+        // appended in the meantime are buffered, and the first reader
+        // that needs the full history sees both, oldest first.
+        app.getSharedPreferences("seriee_debug_logs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "logs_json",
+                """[{"ts":1000,"lvl":"INFO","tag":"Old","msg":"stored entry","st":""}]"""
+            )
+            .commit()
+
+        AppLogger.init(app)
+        AppLogger.i("Fresh", "fresh entry")
+
+        val logText = AppLogger.formatAllLogs()
+        assertTrue(logText.contains("stored entry"))
+        assertTrue(logText.contains("fresh entry"))
+        assertTrue(logText.indexOf("stored entry") < logText.indexOf("fresh entry"))
+        assertEquals(2, AppLogger.logs.value.size)
+    }
+
+    @Test
     fun shareArtifacts_useCacheAndRemoveLegacyFilesDirLogs() {
         val legacy = File(app.filesDir, "logs").apply { mkdirs() }
         File(legacy, "seriee-debug-logs.txt").writeText("old")
@@ -120,5 +144,19 @@ class AppLoggerTest {
         PosterStore.pruneUnused(app, emptySet())
 
         assertFalse(active.exists())
+    }
+
+    @Test
+    fun sanitizeForLog_redactsPathsQueriesAndCredentials() {
+        // #339: bug reports are user-shared; device paths and
+        // credential-looking values must not ride along.
+        val raw = "GET https://api.themoviedb.org/3/search?api_key=SECRET123&query=x failed " +
+            "at /storage/emulated/0/Pictures/poster.jpg token=abc123"
+        val clean = AppLogger.sanitizeForLog(raw)
+        assertFalse(clean.contains("SECRET123"))
+        assertFalse(clean.contains("abc123"))
+        assertFalse(clean.contains("/storage/emulated"))
+        assertTrue(clean.contains("https://api.themoviedb.org/3/search"))
+        assertTrue(clean.contains("<path>"))
     }
 }

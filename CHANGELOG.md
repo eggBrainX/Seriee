@@ -6,7 +6,55 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Merge-restore no longer regresses your data**: merging a backup now
+  merges same-title entries field by field — furthest progress, unioned
+  tags/lists/notes/ratings, newest edit wins for the rest — instead of
+  overwriting the local copy wholesale with the older backup. Restoring a
+  full backup also keeps the restored theme backdrop after a restart
+  (the restored theme extras are now persisted, not just shown).
+- **Interrupted restores roll back cleanly**: restoring a full backup now
+  writes a commit journal before moving any image files, and staging moved
+  out of the purgeable cache. If the app dies mid-restore, the next
+  restore puts the original files back instead of leaving a half-restored
+  mix, and a failed rollback no longer deletes the only copy of an
+  original file.
+- **Media form guards against destructive mistakes**: removing a
+  season and switching Series to Movie now ask for confirmation, Add
+  Season refills a deleted season number, invalid episode counts and
+  dateless reminders/Coming Soon titles show a message instead of
+  being silently coerced, the release date survives toggling the
+  reminder off, and a possible duplicate can be saved anyway (remakes).
+  Creating a list with an existing name no longer removes the title
+  from it, pasting comma-separated tags adds each tag, and re-adding a
+  tag says so.
+
 ### Changed
+
+- **Liquid glass performance**: on the Liquid style the real AGSL lens
+  (backdrop record + blur + refraction shader) now applies only to
+  floating chrome, the add button, pills and small controls. Full-width
+  cards — Progress, Library list, streak and surface cards — render as
+  translucent glass with the specular sheen instead, so scrolling no
+  longer pays a backdrop blur per card. Remaining lenses also reuse
+  their render effect while scrolling instead of recreating it as they
+  move. Cards lose the backdrop refraction; everything else about the
+  Liquid look is unchanged.
+- **Background efficiency**: unchanged episode reminders are no longer
+  cancelled and re-armed on every app open (and the sweep runs off the
+  main thread), poster pruning only scans the poster folder when the
+  referenced posters actually change, widget refreshes skip the library
+  snapshot load entirely when no widget is placed and no longer arm the
+  daily refresh alarm for widgets that do not exist, repeat metadata
+  fetches revalidate with ETag/Last-Modified instead of re-downloading,
+  and debug-log persistence coalesces bursts into one write.
+- **Leaner release build**: verbose/debug/info logcat calls are stripped
+  from release builds (the in-app log and warning/error logging are
+  unchanged), the poster image caches are a little smaller (25% of heap,
+  100 MB disk) to ease GC pressure on low-RAM devices, and tagged releases
+  now also publish a signed `.aab` Android App Bundle alongside the
+  direct-install `.apk`.
 
 - **Smoother theme switching**: changing style or light/dark mode now
   cross-fades the whole screen over ~340 ms — colours morph on one shared
@@ -17,6 +65,155 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Settings and secrets can no longer roll back or vanish after a
+  Keystore hiccup**: settings and API-key saves are now persisted
+  strictly in the order they were made, so a slow earlier save can no
+  longer overwrite a newer one (including a deleted or rotated secret
+  coming back) after a restart. If encrypted secrets temporarily
+  cannot be read — Keystore unavailable or an entry failing to decrypt
+  — saving another key now preserves the unreadable entries instead of
+  erasing them, so they recover when the Keystore does; only
+  explicitly overwriting, deleting, or clearing that same key removes
+  it.
+- **Library data integrity**: a stored title whose data can no longer be
+  read is no longer dropped silently — it is preserved in the existing
+  recovery quarantine, the recovery banner reports it, and normal saves
+  (including the first save before the library loads) can never delete
+  it; only confirming the discard, or restoring a backup and resolving
+  the banner, removes it. Deleting a very large number of titles at
+  once is now chunked so it cannot exceed SQLite's variable limit, and
+  a failed background save no longer crashes every later backgrounding
+  flush — the pending snapshot is kept and retried. The one-time import
+  of pre-Room library/history data now only marks itself done after it
+  succeeds (a failure is retried on the next access), and corrupt or
+  superseded legacy library/history payloads are quarantined and
+  reported instead of being deleted unseen.
+- **MyAnimeList import**: real MAL exports now parse — fields directly
+  under `<anime>` (no `<entry>` wrapper), numeric `my_status` codes
+  (1/2/3/4/6) and decimal scores are understood, instead of the import
+  finding no entries or marking everything Plan to Watch. Re-importing
+  an AniList/MAL list also no longer truncates your local tags to eight.
+- **AniList import**: the fetch cap rises from 2,000 to 10,000 entries,
+  duplicate rows served during pagination are deduped, and if a list is
+  still longer than the cap the import preview now warns that only the
+  first entries will be imported instead of silently cutting the list.
+- **Import merge correctness**: importing a season-1 entry no longer
+  moves your active season while you are rewatching a later one, the
+  flat episode counter can no longer exceed the season total after a
+  merge, and the import preview now counts updated/unchanged exactly
+  as the merge will. A locally renamed title is recognised on
+  re-import through its alternate titles instead of duplicating, and a
+  same-source remake with a different id no longer merges into the old
+  entry by title alone.
+- **Episode ratings/notes cleanup**: deleting or renumbering seasons
+  (or shrinking a season) in the edit form now prunes the ratings and
+  notes that belonged to the removed episodes instead of leaving them
+  orphaned or attached to the wrong episode; backup files with junk
+  rating keys or oversized notes are cleaned up on restore.
+- **Secret and poster-host hardening**: legacy API keys and the AniList
+  token are never written into the backup-eligible settings store while
+  they migrate into the secret store, user-approved poster hosts now
+  live in device-local preferences excluded from Auto Backup/device
+  transfer, poster CDN allowlisting matches exact image hosts instead
+  of whole domains, and crafted poster values (content/file URIs,
+  absolute paths, traversal) render the placeholder instead of
+  reaching the image loader or widgets.
+- **Privacy and log hygiene**: the privacy policy now describes the
+  AniList sync token, Discover, airing refresh, the GitHub update
+  check, folder auto-backup and Room/DataStore storage accurately;
+  the unused wake-lock permission is gone; auto-backup pruning only
+  ever deletes files with the exact generated name shape; and crash
+  logs redact file paths, URL query strings and credential-looking
+  values before they can be shared in a bug report.
+- **Widget and app-lock hardening**: widget deep links and Quick
+  Actions destinations now carry a per-install token, so other apps
+  cannot spoof widget navigation into Seriee; spoofed widget
+  update/delete/disable broadcasts are verified against actually
+  placed widgets and update bursts are coalesced; the app-lock flag
+  is device-local (no longer transferred by Auto Backup) and cannot
+  be turned off without authentication while biometrics are only
+  temporarily unavailable; backdrop replacement only deletes files
+  inside the theme folder; and update-check download/page URLs are
+  pinned to GitHub HTTPS hosts.
+- **Reminder taps and re-arming**: tapping a reminder notification now
+  opens that title's detail (the tap extra was never read), a widget
+  deep link tapped on cold start is no longer consumed before the
+  library loads, the next-episode alarm still arms from locally known
+  dates when the airing refresh fails or returns nothing, a failed
+  airing refresh retries after 15 minutes instead of consuming the
+  full backoff, granting the exact-alarm permission re-arms reminders
+  immediately, and the reminder popup now warns with a settings link
+  when notifications are turned off for the app.
+- **Airing surfaces and Discover**: the Airing Today widget and the
+  notification centre no longer show completed, dropped or planned
+  titles (or episodes already watched), a past airing is labelled
+  "aired" instead of "today" forever, the Calendar follows the device
+  12/24-hour preference and a stale past air date no longer hides a
+  future release date. Discover now backs off after a failed load
+  instead of retrying on every mode switch, a pull-to-refresh during
+  a load runs when the load finishes, and a failed refresh over
+  cached results shows a stale-data banner with retry.
+- **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
+  queried in parallel instead of one after another (results keep the
+  same priority order, and one source failing still doesn't fail the
+  search), per-hit detail calls overlap too, TVMaze posters use the
+  card-sized `medium` image instead of the multi-megapixel `original`,
+  and the airing refresh fetches TVMaze shows four at a time instead
+  of sequentially.
+- **Backdrop rendering cost**: the glass/photo backdrop now sits in its
+  own cached layer (like Cyber already did) instead of being replayed
+  into every scroll frame, and a custom background photo's blur is baked
+  into the bitmap once — cached by photo and blur amount — instead of a
+  full-screen GPU blur. The Welcome slides and the Liquid glow drift
+  also read their animation values in the draw phase, so swiping and
+  drifting no longer recompose those screens every frame. Reduce Motion
+  and Reduce Transparency behaviour is unchanged; the photo blur now
+  also works on Android versions below 12, where it previously did
+  nothing.
+- **Theme-transition snapshot no longer taxes every frame**: the
+  snapshot cross-fade used to record and composite the full screen on
+  every frame so the outgoing theme was always ready to fade. It now
+  records the outgoing frame only at the moment a structural theme
+  change starts (the new theme applies two frames later, under the
+  same ~340 ms fade) and discards the recorded layers when the fade
+  ends, so scrolling in every theme no longer pays for the transition
+  machinery. Reduce Motion, app-lock and rapid re-switch behaviour are
+- **Idle animation cost**: the tab pager no longer keeps all five
+  screens composed forever — only the neighbouring tabs stay ready, so
+  off-screen minute tickers and perpetual animations (idle cats, FAB
+  styles, indeterminate bars) pause instead of redrawing unseen content
+  every frame. They also pause while a dialog covers the screen or the
+  app is backgrounded, and resume the moment the page is visible again.
+  Adjacent swipes and tab taps feel the same; Reduce Motion is
+  unchanged.
+- **Library storage efficiency**: reordering titles no longer rewrites
+  every shifted title's stored data — only its position column changes.
+  Single-title lookups (episode reminders) and payload-free listings
+  read just the rows/columns they need instead of parsing the whole
+  library, and locked widgets no longer load the library only to
+  discard it for their empty state.
+- **Media form typing**: the add/edit form no longer re-encodes every
+  episode file and recomposes the whole sheet on each keystroke — the
+  discard-protection signature is now checked only when a dismiss is
+  attempted, and the fetch, title/description and seasons sections are
+  separate composables so typing recomposes only its own section.
+- **Startup main-thread work**: opening the app no longer blocks the
+  first frame on the secret store (Keystore + DataStore) or on parsing
+  the stored debug log — secrets resolve on first API-key use and the
+  log loads in the background. The settings snapshot and database now
+  warm up on a background thread behind the splash, shared as one
+  repository instance across Application, activity and ViewModel
+  instead of being rebuilt at each step. Splash timing, theme/lock
+  first-frame state and widget behaviour are unchanged.
+- **Library filtering performance**: searching and dragging the
+  rating/year sliders no longer re-filter and re-sort the whole library
+  on the main thread for every keystroke — search input is debounced
+  and the filter pass runs in the background as a single pass with
+  precomputed sort keys. Tag and custom-list chip rows are lazy, the
+  Discover tab checks "already added" against a lookup set instead of
+  scanning the library per result, and watch-history rows share one
+  clock per screen instead of each running its own minute ticker.
+
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
   ellipsize), posters no longer crossfade in one by one during a
@@ -24,6 +221,20 @@ dialog is generated from the `changelog_*` strings in
   and CRT overlay are cached as static layers instead of being
   re-composited over every scroll frame. Applies in every theme, not
   just Cyber.
+
+- **Derived theme colours cached**: the accessible foreground/on-fill
+  colour tokens are now computed once per palette instead of on every
+  read (each read ran a contrast binary search, and the tokens are read
+  per card and chip). Colours are unchanged — only the repeated
+  computation is gone, which also lightens theme cross-fades and
+  Theme Studio slider drags.
+- **List scroll smoothness beyond Library**: Progress, Calendar and
+  Discover cards/rows no longer fade in one by one during a fling
+  (placement animation for genuine data changes is kept, matching
+  Library), and every lazy list now declares a constant content type
+  per row kind — Progress cards share one reuse pool instead of one
+  per media type — so scrolling recycles compositions instead of
+  rebuilding them.
 
 - **Touch targets**: small controls across the app now have at least a
   48dp touch target — Progress episode +/-, Library pin and rating

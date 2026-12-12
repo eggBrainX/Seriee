@@ -50,6 +50,20 @@ data class MediaItemRow(
     val payload: String,
 )
 
+/**
+ * Projection of [MediaItemRow] without the payload: listing titles, statuses
+ * or pins never needs to load (let alone parse) every item's full JSON.
+ */
+data class MediaItemSummary(
+    val id: String,
+    val title: String,
+    val type: String,
+    val status: String,
+    val pinned: Boolean,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val position: Int,
+)
+
 /** One watch event per row; the key matches [WatchHistoryRules]' de-duplication. */
 @Entity(
     tableName = "watch_history",
@@ -75,9 +89,40 @@ interface SerieeDao {
     @Query("SELECT id FROM media_items")
     fun itemIds(): List<String>
 
+    /** One row by id, so a single-title lookup never loads the whole library. */
+    @Query("SELECT * FROM media_items WHERE id = :id")
+    fun item(id: String): MediaItemRow?
+
+    /** Payload-free listing, in library order. */
+    @Query(
+        "SELECT id, title, type, status, pinned, updated_at, position " +
+            "FROM media_items ORDER BY position ASC"
+    )
+    fun itemSummaries(): List<MediaItemSummary>
+
+    /** Emptiness/size checks must not drag every payload string into memory. */
+    @Query("SELECT COUNT(*) FROM media_items")
+    fun itemCount(): Int
+
+    @Query("SELECT COUNT(*) FROM watch_history")
+    fun historyCount(): Int
+
     @Upsert
     fun upsertItems(rows: List<MediaItemRow>)
 
+    /**
+     * Reorder-only write: touches the position column and nothing else, so
+     * shifting a title does not re-serialize (or rewrite) its payload — nor
+     * the payloads of every title below it whose position moved with it.
+     */
+    @Query("UPDATE media_items SET position = :position WHERE id = :id")
+    fun updateItemPosition(id: String, position: Int)
+
+    /**
+     * One DELETE with one bound variable per id: callers must chunk large
+     * id lists (the repository uses 500) to stay under SQLite's
+     * bound-variable limit on older builds (issue #275).
+     */
     @Query("DELETE FROM media_items WHERE id IN (:ids)")
     fun deleteItems(ids: List<String>)
 

@@ -88,9 +88,16 @@ android {
             )
         }
         // Used by the baseline-profile generator (issue #93): the profile has to
-        // be collected from the release-like code path, not a debuggable build.
+        // be collected from the release code path, so this mirrors `release`
+        // (R8 minify + resource shrinking, same proguard files) and only differs
+        // in signing (debug key, so it installs anywhere) and isDebuggable,
+        // which profile collection requires. Without isMinifyEnabled the
+        // proguardFiles below were inert and the journey profiled unshrunk,
+        // unobfuscated code that release never ships.
         create("benchmark") {
             isDebuggable = true
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             proguardFiles(
@@ -131,6 +138,20 @@ kotlin {
     }
 }
 
+// Compose compiler metrics/reports are opt-in so normal and CI builds pay
+// nothing for them: ./gradlew assembleDebug -Pseriee.composeMetrics=true
+// writes build/compose-metrics and build/compose-reports for stability and
+// recomposition audits.
+val composeMetricsEnabled = providers.gradleProperty("seriee.composeMetrics")
+    .map { it.toBoolean() }
+    .orElse(false)
+composeCompiler {
+    if (composeMetricsEnabled.get()) {
+        metricsDestination = layout.buildDirectory.dir("compose-metrics")
+        reportsDestination = layout.buildDirectory.dir("compose-reports")
+    }
+}
+
 dependencies {
     baselineProfile(project(":macrobenchmark"))
 
@@ -159,6 +180,13 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // material-icons-extended stays despite its size: the app uses 82 distinct
+    // icons across 19 files, most of them extended-only (CalendarMonth,
+    // PushPin, HourglassTop, Storage, Key, Palette, Insights, ...), so
+    // switching to material-icons-core would mean hand-maintaining ~70 copied
+    // ImageVectors for identical visuals. R8 tree-shakes the unused icons out
+    // of release builds; the cost is debug APK size and compile time only.
+    // Revisit if the icon inventory ever shrinks to core-sized.
     implementation("androidx.compose.material:material-icons-extended")
 
     // Installs the baseline/startup profile on first run (faster cold start).

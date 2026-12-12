@@ -41,6 +41,18 @@ object UpdateChecker {
     private const val LATEST_URL =
         "https://api.github.com/repos/eggBrainX/Seriee/releases/latest"
 
+    const val RELEASES_PAGE_URL = "https://github.com/eggBrainX/Seriee/releases"
+
+    /** Hosts an update URL may point at (#338): GitHub pages + release asset CDN. */
+    private val TRUSTED_UPDATE_HOSTS = setOf("github.com", "objects.githubusercontent.com")
+
+    /** True only for HTTPS URLs on a pinned GitHub host. */
+    internal fun isTrustedUpdateUrl(url: String): Boolean = runCatching {
+        val parsed = java.net.URI(url.trim())
+        parsed.scheme.equals("https", ignoreCase = true) &&
+            parsed.host?.lowercase() in TRUSTED_UPDATE_HOSTS
+    }.getOrDefault(false)
+
     fun fetchLatest(): UpdateInfo? = runCatching {
         val conn = URL(LATEST_URL).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
@@ -55,14 +67,17 @@ object UpdateChecker {
         var apk: String? = null
         for (asset in root.assets) {
             if (asset.name.orEmpty().endsWith(".apk", ignoreCase = true)) {
-                apk = asset.browser_download_url.orEmpty()
+                // #338: only a pinned GitHub HTTPS download URL is
+                // ever handed to ACTION_VIEW; anything else (including
+                // a blank URL) falls back to the release page.
+                apk = asset.browser_download_url?.takeIf { isTrustedUpdateUrl(it) }
                 break
             }
         }
         UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),
             notes = root.body.orEmpty().trim(),
-            pageUrl = root.html_url.orEmpty(),
+            pageUrl = root.html_url?.takeIf { isTrustedUpdateUrl(it) } ?: RELEASES_PAGE_URL,
             apkUrl = apk
         )
     }.getOrNull()

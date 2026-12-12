@@ -218,6 +218,10 @@ fun DetailDialog(
     val hasExactAlarmPermission = remember(item.reminderEnabled, resumeTick) {
         ReminderScheduler.canScheduleExactAlarms(context)
     }
+    // Re-read on resume so returning from system settings clears the hint.
+    val notificationsEnabled = remember(item.reminderEnabled, resumeTick) {
+        ReminderScheduler.notificationsEnabled(context)
+    }
 
     // Artwork-driven accent (frosted-glass apps like BitChord tint the UI from
     // the artwork): extract the poster's dominant colour and let it glow
@@ -1975,6 +1979,54 @@ fun DetailDialog(
                         }
                     }
 
+                    if (item.reminderEnabled && !notificationsEnabled) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.warning.copy(alpha = 0.16f))
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    tint = p.warningForeground,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_disabled_hint),
+                                    fontSize = 12.sp,
+                                    color = p.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(p.chip)
+                                    .clickable(role = Role.Button) {
+                                        ReminderScheduler.openNotificationSettings(context)
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    stringResource(R.string.open_notification_settings),
+                                    color = p.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
                     if (item.reminderEnabled && !hasExactAlarmPermission) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2145,25 +2197,53 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_new_list_title)) },
             text = {
-                OutlinedTextField(
-                    value = newListName,
-                    onValueChange = { newListName = it },
-                    label = { Text(stringResource(R.string.detail_list_name_label)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = p.primary,
-                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
-                        focusedTextColor = p.text,
-                        unfocusedTextColor = p.text
+                Column {
+                    OutlinedTextField(
+                        value = newListName,
+                        onValueChange = { newListName = it },
+                        label = { Text(stringResource(R.string.detail_list_name_label)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
                     )
-                )
+                    // Creating a list whose name already exists must never
+                    // toggle this title OUT of it (issue #278).
+                    val trimmedName = newListName.trim()
+                    val alreadyMember = trimmedName.isNotEmpty() &&
+                        item.lists.any { it.equals(trimmedName, ignoreCase = true) }
+                    val listExists = trimmedName.isNotEmpty() &&
+                        (allListNames + item.lists).any { it.equals(trimmedName, ignoreCase = true) }
+                    if (alreadyMember) {
+                        Text(
+                            stringResource(R.string.detail_list_already_member),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    } else if (listExists) {
+                        Text(
+                            stringResource(R.string.detail_list_exists_add),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (newListName.isNotBlank()) onToggleList?.invoke(newListName.trim())
-                    newListOpen = false
-                    newListName = ""
-                }) { Text(stringResource(R.string.detail_create), color = p.primary) }
+                val trimmedName = newListName.trim()
+                val alreadyMember = trimmedName.isNotEmpty() &&
+                    item.lists.any { it.equals(trimmedName, ignoreCase = true) }
+                TextButton(
+                    enabled = trimmedName.isNotEmpty() && !alreadyMember,
+                    onClick = {
+                        onToggleList?.invoke(trimmedName)
+                        newListOpen = false
+                        newListName = ""
+                    }
+                ) { Text(stringResource(R.string.detail_create), color = p.primary) }
             },
             dismissButton = {
                 TextButton(onClick = {

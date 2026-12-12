@@ -31,7 +31,9 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
+import com.seriee.app.data.mergeBackupItems
 import com.seriee.app.data.planFullBackupExport
+import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.stageBackupArchive
 import com.seriee.app.data.validatePlainBackupExportSize
@@ -148,12 +150,14 @@ internal class BackupImportHolder(
         )
         importJob = scope.launch {
             try {
-                val rows = aniListClient.fetch(username)
-                val mapped = ImportMapper.fromAniList(rows)
+                val fetched = aniListClient.fetchResult(username)
+                val mapped = ImportMapper.fromAniList(fetched.entries)
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(mapped, itemsProvider())
+                    preview = ImportMapper.preview(
+                        mapped, itemsProvider(), truncated = fetched.truncated
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -460,18 +464,25 @@ internal class BackupImportHolder(
         }
         backupImportInProgress = true
         backupImportJob = scope.launch {
-            // Staging lives in cacheDir: it is transient extraction scratch,
-            // so Auto Backup / device transfer must never copy it and the
-            // system may purge leftovers if the process dies mid-restore.
-            val stagingDir = java.io.File(app.cacheDir, ".restore-staging")
+            // Staging lives in filesDir/.restore-staging (excluded from
+            // Auto Backup): the commit journal and moved-aside originals
+            // must survive process death so an interrupted restore can be
+            // rolled back, which purgeable cacheDir could not guarantee
+            // (issue #296).
+            val stagingDir = java.io.File(app.filesDir, ".restore-staging")
             try {
                 val payloadResult = withContext(Dispatchers.IO) {
                     val parsed = runCatching {
                         try {
+                            // Roll back a restore that died mid-commit
+                            // before touching staging (issue #296); a
+                            // recovery failure aborts this restore rather
+                            // than deleting unrestored originals.
+                            recoverInterruptedRestore(app.filesDir, stagingDir)
                             stagingDir.deleteRecursively()
-                            // Leftover staging from versions that staged under
-                            // filesDir; excluded from backup, but reclaim disk.
-                            java.io.File(app.filesDir, ".restore-staging").deleteRecursively()
+                            // Leftover staging from versions that staged
+                            // under cacheDir; reclaim the disk.
+                            java.io.File(app.cacheDir, ".restore-staging").deleteRecursively()
                             val input = context.contentResolver.openInputStream(uri)
                                 ?: error(app.getString(R.string.error_read_backup))
                             val staged = input.buffered().use { buffered ->
@@ -532,20 +543,12 @@ internal class BackupImportHolder(
                         val finalItems = (if (replace) {
                             imported
                         } else {
-                            val importedIds = imported.map { it.id }.toSet()
-                            // Merging a backup over an item whose identical
-                            // AniList linkage was already confirmed in-app
-                            // keeps that trust; anything else stays
-                            // untrusted until re-confirmed.
-                            val localById = itemsProvider().associateBy { it.id }
-                            val mergedImported = imported.map { item ->
-                                val local = localById[item.id]
-                                if (!item.sourceTrusted && local != null && local.sourceTrusted &&
-                                    local.source.equals(item.source, ignoreCase = true) &&
-                                    local.sourceId == item.sourceId
-                                ) item.copy(sourceTrusted = true) else item
-                            }
-                            mergedImported + itemsProvider().filterNot { it.id in importedIds }
+                            // Field-wise merge (issue #292): a same-ID
+                            // local title is merged with the backup copy
+                            // instead of being overwritten wholesale, so
+                            // newer local progress/notes never regress.
+                            // Linkage-trust rules live in mergeBackupItems.
+                            mergeBackupItems(itemsProvider(), imported)
                         }).distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
@@ -587,6 +590,7 @@ internal class BackupImportHolder(
                                     )
                                 }
                                 dataCommitted = true
+                                staged.markDataCommitted()
                                 resolvedExtras
                             }
                         } catch (error: Throwable) {

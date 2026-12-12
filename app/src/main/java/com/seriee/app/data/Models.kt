@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.seriee.app.R
 
 enum class MediaType(@StringRes val labelRes: Int) {
@@ -139,6 +140,7 @@ enum class AppLanguage(@StringRes val labelRes: Int, val tag: String) {
     }
 }
 
+@Immutable
 data class EpisodeFile(
     val number: Int,
     val uri: String,
@@ -171,6 +173,7 @@ internal fun sanitizeVideoUriString(raw: String): String? {
     return trimmed
 }
 
+@Immutable
 data class Season(
     val number: Int,
     val currentEp: Int = 0,
@@ -206,6 +209,7 @@ internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
             )
         }
 
+@Immutable
 data class MediaItem(
     val id: String,
     val title: String,
@@ -312,3 +316,57 @@ fun episodeKey(season: Int, episode: Int): String = "S${season}E${episode}"
 
 /** Stable map key for per-season data (ratings): "S{season}". */
 fun seasonKey(season: Int): String = "S${season}"
+
+/** Max length of one per-episode note; enforced on save and at parse. */
+const val MAX_EPISODE_NOTE_CHARS = 2_000
+
+private val EPISODE_KEY_REGEX = Regex("""S(\d{1,6})E(\d{1,7})""")
+private val SEASON_KEY_REGEX = Regex("""S(\d{1,6})""")
+
+/** Parses an episodeKey back to (season, episode), null when malformed
+ *  or out of range. Leading zeros are accepted and canonicalised by
+ *  re-emitting [episodeKey]. */
+fun parseEpisodeKey(key: String): Pair<Int, Int>? {
+    val match = EPISODE_KEY_REGEX.matchEntire(key.trim()) ?: return null
+    val season = match.groupValues[1].toIntOrNull()?.takeIf { it >= 1 } ?: return null
+    val episode = match.groupValues[2].toIntOrNull()?.takeIf { it >= 1 } ?: return null
+    return season to episode
+}
+
+/** Parses a seasonKey back to the season number, null when malformed. */
+fun parseSeasonKey(key: String): Int? =
+    SEASON_KEY_REGEX.matchEntire(key.trim())?.groupValues?.get(1)
+        ?.toIntOrNull()?.takeIf { it >= 1 }
+
+/**
+ * Drops per-episode/season ratings and notes that no longer belong to a
+ * tracked season (season deleted/renumbered in the form, or a season
+ * total shrunk below the rated episode), instead of leaving them
+ * orphaned — or attached to the wrong episode after a renumber.
+ * Movies keep only the S1E1 / S1 entries.
+ */
+fun MediaItem.pruneEpisodeData(): MediaItem {
+    val totals: Map<Int, Int> = if (type == MediaType.Movie) {
+        mapOf(1 to 1)
+    } else {
+        effectiveSeasons.associate { it.number.coerceAtLeast(1) to it.totalEp.coerceAtLeast(1) }
+    }
+    fun episodeAllowed(key: String): Boolean {
+        val (season, episode) = parseEpisodeKey(key) ?: return false
+        val total = totals[season] ?: return false
+        return episode <= total
+    }
+    val ratings = episodeRatings.filterKeys(::episodeAllowed)
+    val notes = episodeNotes.filterKeys(::episodeAllowed)
+    val seasonRatings = seasonRatings.filterKeys { key ->
+        parseSeasonKey(key)?.let { it in totals } == true
+    }
+    if (ratings == episodeRatings && notes == episodeNotes &&
+        seasonRatings == this.seasonRatings
+    ) return this
+    return copy(
+        episodeRatings = ratings,
+        episodeNotes = notes,
+        seasonRatings = seasonRatings
+    )
+}

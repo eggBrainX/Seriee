@@ -16,35 +16,100 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.MutablePreferences
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
  * Synchronous [SharedPreferences] over an in-memory snapshot, persisted
- * through the given callbacks. Reads come from the snapshot (type-checked
- * exactly like the framework implementation, so wrong-typed values throw
- * [ClassCastException] and the repository's `safeGet*` helpers degrade to
- * defaults). Writes update the snapshot synchronously — read-your-writes
- * like `apply()` — and persist asynchronously, or synchronously for
- * `commit()`. Change listeners are not fired: nothing in the app
- * registers one (verified by grep), and the snapshot is only ever mutated
- * through editors created here.
+ * through the given blocking callback. Reads come from the snapshot
+ * (type-checked exactly like the framework implementation, so
+ * wrong-typed values throw [ClassCastException] and the repository's
+ * `safeGet*` helpers degrade to defaults). Writes update the snapshot
+ * synchronously — read-your-writes like `apply()` — and persist
+ * asynchronously, or synchronously for `commit()`. Change listeners are
+ * not fired: nothing in the app registers one (verified by grep), and
+ * the snapshot is only ever mutated through editors created here.
+ *
+ * Persists are strictly ordered by edit generation: every flush is
+ * stamped under [lock] and handed to a single persist thread, and a
+ * snapshot whose generation has already been superseded by a successful
+ * newer persist is dropped instead of written. An older `apply()` can
+ * therefore never roll back a newer `apply()` or `commit()` on disk,
+ * however the calling threads race to enqueue. `commit()` waits for its
+ * own persist (behind any earlier queued ones); a `commit()` issued
+ * from the persist thread itself runs inline instead of deadlocking,
+ * and if that inline newer write lands while an older write is still in
+ * flight, the older write re-persists the latest snapshot afterwards so
+ * the disk never ends on the stale one.
+ *
+ * [onFlush] runs under [lock] on every flush with the editor's explicit
+ * puts/removals/clear, in generation order. SecretStore uses it to drop
+ * preserved unreadable ciphertext exactly when the user overwrites or
+ * deletes that key.
  */
 internal class SnapshotSharedPreferences(
     initial: Map<String, Any?>,
-    private val persistAsync: (Map<String, Any?>) -> Unit,
-    private val persistSync: (Map<String, Any?>) -> Boolean,
+    private val persist: (Map<String, Any?>) -> Boolean,
+    private val onFlush: (puts: Set<String>, removals: Set<String>, cleared: Boolean) -> Unit =
+        { _, _, _ -> },
 ) : SharedPreferences {
 
     private val lock = Any()
     private val values: MutableMap<String, Any> =
         LinkedHashMap(initial.filterValues { it != null }.mapValues { it.value!! })
 
-    private fun snapshotCopy(): Map<String, Any?> = synchronized(lock) { LinkedHashMap(values) }
+    /** Generation of the most recent flush; guarded by [lock]. */
+    private var latestGeneration = 0L
+
+    /** Newest generation known durable; guarded by [lock]. */
+    private var highestPersistedGeneration = 0L
+
+    @Volatile
+    private var persistThread: Thread? = null
+
+    private val persistExecutor by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "seriee-snapshot-persist").apply {
+                isDaemon = true
+                persistThread = this
+            }
+        }
+    }
+
+    /**
+     * Writes [snapshot] unless a newer generation is already durable.
+     * Runs on the persist thread (or inline on it for a reentrant
+     * commit), so writes never overlap except for that reentrant case,
+     * which the rewrite loop at the end repairs.
+     */
+    private fun runPersist(generation: Long, snapshot: Map<String, Any?>): Boolean {
+        var gen = generation
+        var snap = snapshot
+        var force = false
+        while (true) {
+            synchronized(lock) {
+                if (!force && gen <= highestPersistedGeneration) return true
+            }
+            if (!runCatching { persist(snap) }.getOrDefault(false)) return false
+            val rewrite = synchronized(lock) {
+                if (gen > highestPersistedGeneration) highestPersistedGeneration = gen
+                // A newer generation was persisted inline while this
+                // older write was in flight, so this write landed last
+                // and the disk is stale: rewrite the latest snapshot.
+                if (latestGeneration > gen && highestPersistedGeneration >= latestGeneration) {
+                    latestGeneration to LinkedHashMap<String, Any?>(values)
+                } else {
+                    null
+                }
+            }
+            if (rewrite == null) return true
+            gen = rewrite.first
+            snap = rewrite.second
+            force = true
+        }
+    }
 
     override fun getAll(): MutableMap<String, *> = synchronized(lock) { LinkedHashMap(values) }
 
@@ -98,10 +163,16 @@ internal class SnapshotSharedPreferences(
         private var clearAll = false
 
         override fun putString(key: String, value: String?): SharedPreferences.Editor =
-            apply { if (value == null) removals.add(key) else { puts[key] = value; removals.remove(key) } }
+            apply {
+                if (value == null) { puts.remove(key); removals.add(key) }
+                else { puts[key] = value; removals.remove(key) }
+            }
 
         override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor =
-            apply { if (values == null) removals.add(key) else { puts[key] = HashSet(values); removals.remove(key) } }
+            apply {
+                if (values == null) { puts.remove(key); removals.add(key) }
+                else { puts[key] = HashSet(values); removals.remove(key) }
+            }
 
         override fun putInt(key: String, value: Int): SharedPreferences.Editor =
             apply { puts[key] = value; removals.remove(key) }
@@ -120,20 +191,35 @@ internal class SnapshotSharedPreferences(
 
         override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
 
-        private fun flushToMemory() = synchronized(lock) {
+        /** Applies the edit to memory and stamps it with the next generation, atomically. */
+        private fun flushToMemory(): Pair<Long, Map<String, Any?>> = synchronized(lock) {
             if (clearAll) values.clear()
             values.keys.removeAll(removals)
             values.putAll(puts)
+            onFlush(puts.keys.toSet(), removals.toSet(), clearAll)
+            ++latestGeneration to LinkedHashMap<String, Any?>(values)
         }
 
         override fun apply() {
-            flushToMemory()
-            persistAsync(snapshotCopy())
+            val (generation, snapshot) = flushToMemory()
+            persistExecutor.execute { runPersist(generation, snapshot) }
         }
 
         override fun commit(): Boolean {
-            flushToMemory()
-            return persistSync(snapshotCopy())
+            val (generation, snapshot) = flushToMemory()
+            // Already on the persist thread (reentrant edit from inside
+            // a persist): queueing and waiting would deadlock.
+            if (Thread.currentThread() === persistThread) {
+                return runPersist(generation, snapshot)
+            }
+            return try {
+                persistExecutor.submit(Callable { runPersist(generation, snapshot) }).get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 }
@@ -151,6 +237,19 @@ internal fun MutablePreferences.putTyped(key: String, value: Any?) {
         else -> Unit
     }
 }
+
+/**
+ * Keys that hold secrets (API keys / AniList token, mirroring
+ * SerieeRepository's KEY_TMDB / KEY_OMDB / KEY_ANILIST_TOKEN). They may
+ * pass through the in-memory snapshot — legacy values still have to be
+ * readable so the repository can migrate them into the secret store —
+ * but they are never written into the settings DataStore file, which
+ * Auto Backup / device transfer may copy off the device (#333). Every
+ * persist therefore strips them, and the repository's migration commit
+ * (which rewrites the whole file) also scrubs any copy an older version
+ * already persisted there.
+ */
+internal val SETTINGS_SECRET_KEYS = setOf("tmdb_api_key", "omdb_api_key", "anilist_access_token")
 
 private fun settingsFile(context: Context): File =
     File(context.filesDir, "datastore/settings.preferences_pb").apply { parentFile?.mkdirs() }
@@ -205,6 +304,25 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
         @Volatile
         private var instancePath: String? = null
 
+        /**
+         * Stamp (lastModified, length) of the legacy prefs file as last
+         * inspected, per settings path. get() is called on every
+         * repository construction, and opening the legacy file to read
+         * `.all` forces a full XML parse each time; a stat is enough to
+         * prove nothing was written since the last check. Anything that
+         * does write the file (a crash-interrupted migration is already
+         * on disk at process start; tests seeding it) changes the stamp
+         * and is merged exactly as before.
+         */
+        private var legacyStampPath: String? = null
+        private var legacyStamp: Pair<Long, Long>? = null
+
+        private fun legacyFile(context: Context): File =
+            File(context.applicationInfo.dataDir, "shared_prefs/seriee.xml")
+
+        private fun stampOf(file: File): Pair<Long, Long> =
+            file.lastModified() to file.length()
+
         fun get(context: Context): SettingsStore {
             val appContext = context.applicationContext
             val path = settingsFile(appContext).absolutePath
@@ -216,11 +334,27 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         // between the DataStore write and the legacy clear,
                         // or a first migration that found nothing to copy),
                         // merge it in and clear it, exactly once per write.
-                        val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
-                        val pending = legacy.all.filterValues { it != null }
-                        if (pending.isNotEmpty()) {
-                            existing.mergeExternalEntries(pending)
-                            legacy.edit().clear().commit()
+                        val file = legacyFile(appContext)
+                        val stampBefore = stampOf(file)
+                        if (legacyStampPath != path || legacyStamp != stampBefore) {
+                            val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+                            val pending = legacy.all.filterValues { it != null }
+                            if (pending.isNotEmpty()) {
+                                existing.mergeExternalEntries(pending)
+                                // Remove only what was merged: an entry
+                                // written concurrently (the startup warm
+                                // thread races nothing in production, but
+                                // tests seed this file) must survive for
+                                // the next check instead of being cleared.
+                                val removal = legacy.edit()
+                                pending.keys.forEach { removal.remove(it) }
+                                removal.commit()
+                            }
+                            // Record the pre-check stamp: if the file
+                            // changed while we inspected it, the next
+                            // get() sees a different stamp and re-checks.
+                            legacyStampPath = path
+                            legacyStamp = stampBefore
                         }
                         return existing
                     }
@@ -234,6 +368,11 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 )
                 instance = created
                 instancePath = path
+                // Deliberately no legacy stamp yet: entries written to
+                // the legacy file while this first load was running
+                // (warm thread) are picked up by the next get() check.
+                legacyStampPath = null
+                legacyStamp = null
                 created
             }
         }
@@ -247,48 +386,58 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             dataStore: DataStore<Preferences>,
             legacy: SharedPreferences?,
         ): SettingsStore {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val current = runBlocking { dataStore.data.first() }
             val snapshot: MutableMap<String, Any?>
-            if (current[booleanPreferencesKey(MIGRATED_KEY)] == true) {
+            // Legacy entries present at creation merge over the snapshot
+            // in both branches (legacy wins, as in mergeExternalEntries):
+            // after a crash between the DataStore write and the legacy
+            // removal they hold the same values, and anything written
+            // since migration must not be silently dropped just because
+            // this construction happened to be the process's first.
+            val legacyPending = legacy?.all.orEmpty()
+                .filterValues { it != null }
+                .mapValues { it.value!! }
+            val alreadyMigrated = current[booleanPreferencesKey(MIGRATED_KEY)] == true
+            if (alreadyMigrated) {
                 snapshot = current.asMap().entries
                     .filter { it.key.name != MIGRATED_KEY }
                     .associate { it.key.name to it.value }
                     .toMutableMap()
             } else {
-                snapshot = legacy?.all.orEmpty()
-                    .filterValues { it != null }
-                    .mapValues { it.value!! }
-                    .toMutableMap()
-                // Durable copy first (with the flag), legacy cleared after.
+                snapshot = legacyPending.toMutableMap()
+                // Durable copy first (with the flag), legacy entries
+                // removed after — only the ones actually copied, so a
+                // concurrent write survives for the next merge check.
                 runBlocking {
                     dataStore.edit { edited ->
                         edited.clear()
-                        snapshot.forEach { (key, value) -> edited.putTyped(key, value) }
+                        snapshot.forEach { (key, value) ->
+                            if (key !in SETTINGS_SECRET_KEYS) edited.putTyped(key, value)
+                        }
                         edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                     }
                 }
-                legacy?.edit()?.clear()?.commit()
+            }
+            if (!alreadyMigrated && legacyPending.isNotEmpty()) {
+                // Already durable in DataStore via the edit above.
+                val removal = legacy?.edit()
+                legacyPending.keys.forEach { removal?.remove(it) }
+                removal?.commit()
             }
             val prefs = SnapshotSharedPreferences(
                 initial = snapshot,
-                persistAsync = { snap ->
-                    scope.launch {
-                        runCatching {
-                            dataStore.edit { edited ->
-                                edited.clear()
-                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
-                                edited[booleanPreferencesKey(MIGRATED_KEY)] = true
-                            }
-                        }
-                    }
-                },
-                persistSync = { snap ->
+                // Blocking whole-snapshot write; SnapshotSharedPreferences
+                // runs it on its single persist thread in edit order.
+                persist = { snap ->
                     runCatching {
                         runBlocking {
                             dataStore.edit { edited ->
                                 edited.clear()
-                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
+                                snap.forEach { (key, value) ->
+                                    if (value != null && key !in SETTINGS_SECRET_KEYS) {
+                                        edited.putTyped(key, value)
+                                    }
+                                }
                                 edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                             }
                         }
@@ -296,7 +445,16 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                     }.getOrDefault(false)
                 },
             )
-            return SettingsStore(prefs)
+            val store = SettingsStore(prefs)
+            if (alreadyMigrated && legacyPending.isNotEmpty()) {
+                // Merge (persisted synchronously) first, then remove the
+                // legacy entries — never the other way round.
+                store.mergeExternalEntries(legacyPending)
+                val removal = legacy?.edit()
+                legacyPending.keys.forEach { removal?.remove(it) }
+                removal?.commit()
+            }
+            return store
         }
     }
 }

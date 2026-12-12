@@ -3,6 +3,7 @@ package com.seriee.app.data
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import kotlin.math.roundToInt
 
 /**
  * Streaming reader for MyAnimeList XML exports.
@@ -29,7 +30,7 @@ object MalXmlParser {
     const val MAX_BYTES: Long = 64L * 1024 * 1024
 
     /**
-     * Cap on `<entry>` blocks in one export. Real MAL lists run to a few
+     * Cap on entry blocks in one export. Real MAL lists run to a few
      * thousand entries at most, so 20,000 is generous headroom, while a
      * crafted file of a million tiny entries can no longer exhaust memory
      * in the import preview/merge. Blocks are counted whether or not they
@@ -76,33 +77,47 @@ object MalXmlParser {
 
         val entries = ArrayList<MalEntry>()
         var entryBlocks = 0
-        forEachBlock(text, "anime") { animeBlock ->
-            forEachBlock(animeBlock, "entry") { block ->
-                entryBlocks++
-                if (entryBlocks > MAX_ENTRIES) {
-                    throw ImportException(ImportError.FileInvalid)
-                }
-                val title = tag(block, "series_title")
-                if (title.isNotBlank()) {
-                    entries.add(
-                        MalEntry(
-                            id = tag(block, "series_animedb_id"),
-                            title = title,
-                            type = tag(block, "series_type"),
-                            totalEpisodes = tag(block, "series_episodes").toIntOrNull() ?: 0,
-                            watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
-                            score = tag(block, "my_score").toIntOrNull() ?: 0,
-                            status = tag(block, "my_status"),
-                            image = tag(block, "series_image"),
-                            tags = tag(block, "my_tags")
-                                .split(',')
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() },
-                            comments = tag(block, "my_comments")
-                        )
-                    )
-                }
+
+        fun addEntry(block: String) {
+            entryBlocks++
+            if (entryBlocks > MAX_ENTRIES) {
+                throw ImportException(ImportError.FileInvalid)
             }
+            val title = tag(block, "series_title")
+            if (title.isNotBlank()) {
+                entries.add(
+                    MalEntry(
+                        id = tag(block, "series_animedb_id"),
+                        title = title,
+                        type = tag(block, "series_type"),
+                        totalEpisodes = tag(block, "series_episodes").toIntOrNull() ?: 0,
+                        watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
+                        // Newer exports can write a decimal score ("8.50").
+                        score = tag(block, "my_score").toDoubleOrNull()
+                            ?.roundToInt() ?: 0,
+                        status = tag(block, "my_status"),
+                        image = tag(block, "series_image"),
+                        tags = tag(block, "my_tags")
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() },
+                        comments = tag(block, "my_comments")
+                    )
+                )
+            }
+        }
+
+        forEachBlock(text, "anime") { animeBlock ->
+            // A real MAL export puts the fields directly under <anime>;
+            // some tools wrap them in an <entry> child instead. Accept
+            // both: nested <entry> blocks when present, otherwise the
+            // <anime> block itself is the entry.
+            var nested = 0
+            forEachBlock(animeBlock, "entry") { block ->
+                nested++
+                addEntry(block)
+            }
+            if (nested == 0) addEntry(animeBlock)
         }
 
         return entries

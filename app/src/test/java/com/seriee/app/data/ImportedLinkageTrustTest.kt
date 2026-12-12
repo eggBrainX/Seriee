@@ -156,7 +156,18 @@ class ImportedLinkageTrustTest {
 
     @Test
     fun `trusted local linkage stays trusted through merge`() {
-        val (items, _) = ImportMapper.merge(listOf(importedRow("99999")), listOf(localItem(trusted = true)))
+        val (items, _) = ImportMapper.merge(listOf(importedRow("12345")), listOf(localItem(trusted = true)))
         assertTrue(items.single().sourceTrusted)
+    }
+
+    @Test
+    fun `trusted linkage with a different same-source id does not title-merge`() {
+        // Issue #316: a remake/reboot row must not merge into the old
+        // entry by title alone when the local linkage is trusted. (The
+        // untrusted case above keeps the title-match recovery path.)
+        val (items, result) = ImportMapper.merge(listOf(importedRow("99999")), listOf(localItem(trusted = true)))
+        assertEquals(1, result.added)
+        assertEquals(2, items.size)
+        assertTrue(items.first { it.id == "local" }.sourceTrusted)
     }
 }

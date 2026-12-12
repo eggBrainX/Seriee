@@ -61,6 +61,7 @@ object AppLogger {
     private const val MAX_STACK_CHARS = 6000
     private const val RELAUNCH_WINDOW_MS = 60_000L
     private const val MAX_RELAUNCHES_PER_WINDOW = 3
+    private const val PERSIST_DEBOUNCE_MS = 1_000L
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -80,20 +81,51 @@ object AppLogger {
     private val _pendingCrash = MutableStateFlow<CrashReport?>(null)
     val pendingCrash: StateFlow<CrashReport?> = _pendingCrash.asStateFlow()
 
+    /**
+     * Stored-log loading is deferred off the startup thread: parsing up
+     * to [MAX_ENTRIES] JSON entries in Application.onCreate delayed the
+     * first frame for a debug feature nobody is looking at yet. Entries
+     * appended before the load lands are buffered in [pendingEntries]
+     * and merged ahead of the stored ones; paths that must see the full
+     * history synchronously (crash recording, export, clear) call
+     * [ensureLogsLoadedLocked] first. The pending-crash report is one
+     * small object and stays synchronous — the crash dialog after a
+     * relaunch must not race it.
+     */
+    private var logsLoaded = false
+    private val pendingEntries = mutableListOf<LogEntry>()
+
     fun init(context: Context) {
         val ctx = context.applicationContext
         synchronized(lock) {
             appContext = ctx
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedLogs = prefs.safeGetString(KEY_LOGS, null)
-            if (!savedLogs.isNullOrBlank()) {
-                _logs.value = parseLogs(savedLogs)
-            }
             val savedCrash = prefs.safeGetString(KEY_PENDING_CRASH, null)
             if (!savedCrash.isNullOrBlank()) {
                 _pendingCrash.value = parseCrash(savedCrash)
             }
+            // Re-init (process restart in production; tests re-init in
+            // one process) re-reads the stored blob, deferred as above.
+            logsLoaded = false
+            persistExecutor.execute {
+                synchronized(lock) { ensureLogsLoadedLocked() }
+            }
         }
+    }
+
+    /** Loads the stored log blob once; caller must hold [lock]. */
+    private fun ensureLogsLoadedLocked() {
+        if (logsLoaded) return
+        logsLoaded = true
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedLogs = prefs?.safeGetString(KEY_LOGS, null)
+        val stored = if (savedLogs.isNullOrBlank()) emptyList() else parseLogs(savedLogs)
+        if (pendingEntries.isNotEmpty() || stored.isNotEmpty()) {
+            _logs.value = (pendingEntries + stored).take(MAX_ENTRIES)
+        }
+        val hadPending = pendingEntries.isNotEmpty()
+        pendingEntries.clear()
+        if (hadPending) schedulePersist()
     }
 
     fun coroutineExceptionHandler(tag: String): CoroutineExceptionHandler =
@@ -119,9 +151,13 @@ object AppLogger {
     fun recordCrash(threadName: String, throwable: Throwable, commitSync: Boolean = false): CrashReport {
         val stack = stackTraceString(throwable)
         val type = throwable::class.java.simpleName.ifBlank { "Exception" }
-        val msg = throwable.message?.takeIf { it.isNotBlank() } ?: type
+        val msg = throwable.message?.takeIf { it.isNotBlank() }
+            ?.let { sanitizeForLog(it) } ?: type
         Log.e("UncaughtException", "Crash on thread=$threadName: $msg", throwable)
         synchronized(lock) {
+            // The crash entry is persisted over the stored blob below, so
+            // the stored history must be in memory first or it is lost.
+            ensureLogsLoadedLocked()
             val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val count = (prefs?.safeGetInt(KEY_CRASH_STREAK, 0) ?: 0) + 1
             val report = CrashReport(
@@ -184,12 +220,16 @@ object AppLogger {
 
     fun clearLogs() {
         synchronized(lock) {
+            // Mark loaded first so the deferred load cannot resurrect
+            // the entries being cleared.
+            ensureLogsLoadedLocked()
             _logs.value = emptyList()
             persistNow(commit = true)
         }
     }
 
     fun formatAllLogs(): String {
+        synchronized(lock) { ensureLogsLoadedLocked() }
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
         // Oldest first so exported files read like a timeline.
         return _logs.value.asReversed().joinToString("\n\n") { entry ->
@@ -311,6 +351,16 @@ object AppLogger {
                 message = message,
                 stackTrace = stack,
             )
+            if (!logsLoaded) {
+                // Stored history has not been parsed yet; buffer instead
+                // of persisting over it. The deferred load merges these
+                // ahead of the stored entries and then persists.
+                pendingEntries.add(0, entry)
+                while (pendingEntries.size > MAX_ENTRIES) {
+                    pendingEntries.removeAt(pendingEntries.lastIndex)
+                }
+                return
+            }
             val next = (listOf(entry) + _logs.value).take(MAX_ENTRIES)
             _logs.value = next
             schedulePersist()
@@ -330,16 +380,23 @@ object AppLogger {
     /**
      * Coalesces writes: at most one pending task, which keeps re-reading the
      * latest snapshot until no new entries arrived while it was writing.
+     * A short debounce window collapses a burst of log calls into one
+     * whole-blob prefs write instead of one per entry; the crash path
+     * bypasses this with a synchronous commit, so only ordinary info/warn
+     * entries can be lost if the process dies inside the window.
      */
     private fun schedulePersist() {
         if (!persistPending.compareAndSet(false, true)) return
         persistExecutor.execute {
             try {
+                Thread.sleep(PERSIST_DEBOUNCE_MS)
                 while (true) {
                     persistPending.set(false)
                     synchronized(lock) { persistNow(commit = false) }
                     if (!persistPending.get()) break
                 }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             } finally {
                 persistPending.set(false)
             }
@@ -349,9 +406,29 @@ object AppLogger {
     fun stackTraceString(throwable: Throwable): String {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
-        val raw = sw.toString()
+        val raw = sanitizeForLog(sw.toString())
         return if (raw.length <= MAX_STACK_CHARS) raw else raw.take(MAX_STACK_CHARS) + "\n… (truncated)"
     }
+
+    /**
+     * Redacts device-specific details from text that may end up in a
+     * user-shared bug report (#339): absolute filesystem paths, URL
+     * query strings (which can carry API keys), and credential-looking
+     * key=value pairs. Exception type and code locations survive, so
+     * the report stays debuggable.
+     */
+    internal fun sanitizeForLog(text: String): String = text
+        .replace(Regex("https?://[^\\s\"']+")) { match ->
+            match.value.substringBefore('?').substringBefore('#')
+        }
+        .replace(
+            Regex("(?i)\\b(api[_-]?key|apikey|access[_-]?token|token|password|secret)=[^\\s&,;]+"),
+            "$1=<redacted>"
+        )
+        .replace(
+            Regex("(?<![\\w.])/(?:storage|data|sdcard|mnt|home|Users)/[^\\s:\"')]+"),
+            "<path>"
+        )
 
     private fun serializeLogs(entries: List<LogEntry>): String {
         val arr = JSONArray()

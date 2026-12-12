@@ -38,6 +38,15 @@ class PosterHostPolicyTest {
         // shared CDN domain stay blocked.
         assertFalse(PosterHostPolicy.isAllowedHost("cdn-dena.com"))
         assertFalse(PosterHostPolicy.isAllowedHost("other-tenant.cdn-dena.com"))
+        // #335: CDN hosts are exact — sibling subdomains of the same
+        // registrable domain are not allowlisted.
+        assertFalse(PosterHostPolicy.isAllowedHost("anilist.co"))
+        assertFalse(PosterHostPolicy.isAllowedHost("cdn.anilist.co"))
+        assertFalse(PosterHostPolicy.isAllowedHost("www.themoviedb.org"))
+        assertFalse(PosterHostPolicy.isAllowedHost("api.tvmaze.com"))
+        assertFalse(PosterHostPolicy.isAllowedHost("myanimelist.net"))
+        assertFalse(PosterHostPolicy.isAllowedHost("images.media-amazon.com"))
+        assertFalse(PosterHostPolicy.isAllowedHost("evil.s4.anilist.co"))
     }
 
     @Test

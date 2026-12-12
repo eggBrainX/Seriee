@@ -86,12 +86,14 @@ object ImportMapper {
 
     fun malStatus(raw: String?): WatchStatus {
         val key = raw.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+        // Real MAL exports write my_status as a numeric code:
+        // 1 Watching, 2 Completed, 3 On-Hold, 4 Dropped, 6 Plan to Watch.
         return when {
-            key == "watching" || key == "current" || key == "repeating" -> WatchStatus.Watching
-            key == "completed" -> WatchStatus.Completed
-            key == "plantowatch" || key == "planning" -> WatchStatus.PlanToWatch
-            key == "onhold" || key == "paused" -> WatchStatus.OnHold
-            key == "dropped" -> WatchStatus.Dropped
+            key == "watching" || key == "current" || key == "repeating" || key == "1" -> WatchStatus.Watching
+            key == "completed" || key == "2" -> WatchStatus.Completed
+            key == "plantowatch" || key == "planning" || key == "6" -> WatchStatus.PlanToWatch
+            key == "onhold" || key == "paused" || key == "3" -> WatchStatus.OnHold
+            key == "dropped" || key == "4" -> WatchStatus.Dropped
             else -> WatchStatus.PlanToWatch
         }
     }
@@ -113,20 +115,31 @@ object ImportMapper {
     // ------------------------------------------------------------------ merge
 
     /** Computes counts without writing anything; used by the preview step. */
-    fun preview(imported: List<MediaItem>, existing: List<MediaItem>): ImportPreview {
+    fun preview(
+        imported: List<MediaItem>,
+        existing: List<MediaItem>,
+        truncated: Boolean = false
+    ): ImportPreview {
         val lookup = Lookup(existing)
         val unique = uniqueById(imported)
         val now = System.currentTimeMillis()
         var added = 0
         var updated = 0
         var unchanged = 0
+        // Accumulate exactly like merge(): several per-season entries can
+        // target the same local item, and scoring each against the
+        // original item previewed different updated/unchanged counts
+        // than the merge then produced.
+        val replaced = HashMap<String, MediaItem>()
         unique.forEach { row ->
             val local = lookup.find(row)
             if (local == null) {
                 added++
             } else {
-                val merged = mergeOne(local, row, now)
-                if (merged.copy(updatedAt = local.updatedAt) == local) unchanged++ else updated++
+                val base = replaced[local.id] ?: local
+                val merged = mergeOne(base, row, now)
+                replaced[local.id] = merged
+                if (merged.copy(updatedAt = base.updatedAt) == base) unchanged++ else updated++
             }
         }
         return ImportPreview(
@@ -136,7 +149,8 @@ object ImportMapper {
             updatedCount = updated,
             unchangedCount = unchanged,
             seriesCount = unique.count { it.type == MediaType.Series },
-            movieCount = unique.count { it.type == MediaType.Movie }
+            movieCount = unique.count { it.type == MediaType.Movie },
+            truncated = truncated
         )
     }
 
@@ -200,7 +214,7 @@ object ImportMapper {
             status = reconcileStatus(local, imported, mergedSeasons, mergedCurrent, mergedTotal, progressChanged),
             rating = if (local.rating > 0) local.rating else imported.rating,
             description = local.description.ifBlank { imported.description },
-            tags = (local.tags + imported.tags).cleanTags(),
+            tags = mergeTags(local.tags, imported.tags),
             poster = local.poster.ifBlank { imported.poster },
             source = local.source.ifBlank { imported.source },
             sourceId = local.sourceId.ifBlank { imported.sourceId },
@@ -290,14 +304,28 @@ object ImportMapper {
         val seasons = normalizeSeasons(merged)
         val watched = seasons.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
         val total = seasons.sumOf { it.totalEp.coerceAtLeast(1) }
-        val active = seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
+        // Preserve the user's active season while it is unfinished (they
+        // may be rewatching season 2 while a season-1 entry imports);
+        // only advance once the active season is complete.
+        val localActive = seasons.firstOrNull { it.number == local.season }
+        val active = when {
+            localActive != null && localActive.currentEp < localActive.totalEp -> localActive
+            else -> seasons.firstOrNull {
+                it.number > local.season && it.currentEp < it.totalEp
+            } ?: seasons.firstOrNull { it.currentEp < it.totalEp } ?: seasons.last()
+        }
         val flatTotal = maxOf(maxOf(local.totalEp, imported.totalEp), total)
+        // Settling the placeholder also retires it from the flat total
+        // when the flat total was just the season sum plus that episode.
+        val settledTotal = if (settledPlaceholder && flatTotal == total + 1) total else flatTotal
         return SeasonMerge(
             seasons = seasons,
-            currentEp = maxOf(maxOf(local.currentEp, imported.currentEp), watched),
-            // Settling the placeholder also retires it from the flat total
-            // when the flat total was just the season sum plus that episode.
-            totalEp = if (settledPlaceholder && flatTotal == total + 1) total else flatTotal,
+            // Never let the flat counter exceed the flat total: the plain
+            // max-merge could keep a legacy flat current above the season
+            // sum, breaking the invariant EpisodeProgressRules maintains.
+            currentEp = maxOf(maxOf(local.currentEp, imported.currentEp), watched)
+                .coerceAtMost(settledTotal),
+            totalEp = settledTotal,
             activeSeason = active.number
         )
     }
@@ -369,21 +397,60 @@ object ImportMapper {
         // silently last-winning, so the import falls through to the title
         // lookup (which may still disambiguate) or is added as new rather
         // than merging into an arbitrary one of the duplicates.
-        private val bySource: Map<Pair<String, String>, MediaItem?> = existing
+        private val bySource: Map<Pair<String, String>, List<MediaItem>> = existing
             .filter { it.sourceId.isNotBlank() }
             .groupBy { it.source.trim().lowercase() to it.sourceId.trim() }
-            .mapValues { (_, matches) -> matches.singleOrNull() }
         private val byTitle = existing.groupBy { normalize(it.title) to it.type }
+        // Alternate titles (romaji/native/synonyms, or the original name
+        // of a locally renamed title) so a re-import still recognises it
+        // instead of adding a duplicate.
+        private val byAltTitle: Map<Pair<String, MediaType>, List<MediaItem>> = existing
+            .flatMap { item -> item.altTitles.map { normalize(it) to item } }
+            .filter { it.first.isNotEmpty() }
+            .groupBy({ it.first to it.second.type }, { it.second })
+            .mapValues { (_, matches) -> matches.distinctBy { it.id } }
 
         fun find(imported: MediaItem): MediaItem? {
             if (imported.sourceId.isNotBlank()) {
                 val key = imported.source.trim().lowercase() to imported.sourceId.trim()
-                bySource[key]?.let { return it }
+                val matches = bySource[key].orEmpty()
+                // A single match wins regardless of type (the user may
+                // have reclassified it). Several matches happen when ids
+                // collide across namespaces (TMDB movie vs TV share the
+                // numeric space) or a backup duplicated an entry: only a
+                // unique type match may claim the import.
+                if (matches.size == 1) return matches.single()
+                matches.filter { it.type == imported.type }.singleOrNull()?.let { return it }
             }
             val titleKey = normalize(imported.title)
             if (titleKey.isEmpty()) return null
-            byTitle[titleKey to imported.type]?.singleOrNull()?.let { return it }
+            titleCandidate(imported, titleKey)?.let { return it }
+            byAltTitle[titleKey to imported.type]
+                ?.filter { titleFallbackAllowed(it, imported) }
+                ?.singleOrNull()?.let { return it }
             return findByBaseTitle(imported, titleKey)
+        }
+
+        private fun titleCandidate(imported: MediaItem, titleKey: String): MediaItem? =
+            byTitle[titleKey to imported.type]
+                ?.filter { titleFallbackAllowed(it, imported) }
+                ?.singleOrNull()
+
+        /**
+         * The title fallback must not merge a remake/reboot into the old
+         * entry: when both sides carry ids from the *same* source and
+         * they differ, they are different entries even if the title
+         * matches. Cross-source ids (AniList import vs MAL linkage) and
+         * missing ids keep the fallback. So does an *untrusted* local
+         * linkage (arrived in a backup, #173): its id may simply be
+         * wrong, and the title match is the recovery path — trust is
+         * still only restored when the row confirms the id.
+         */
+        private fun titleFallbackAllowed(local: MediaItem, imported: MediaItem): Boolean {
+            if (local.sourceId.isBlank() || imported.sourceId.isBlank()) return true
+            if (!local.sourceTrusted) return true
+            if (!local.source.equals(imported.source, ignoreCase = true)) return true
+            return local.sourceId.trim() == imported.sourceId.trim()
         }
 
         /**
@@ -401,7 +468,11 @@ object ImportMapper {
             val seasonNumber = parseSeasonNumberFromText(imported.title) ?: return null
             val baseKey = baseTitleKey(imported.title)
             if (baseKey.isEmpty() || baseKey == titleKey) return null
-            val candidate = byTitle[baseKey to imported.type]?.singleOrNull() ?: return null
+            val candidate = titleCandidate(imported, baseKey)
+                ?: byAltTitle[baseKey to imported.type]
+                    ?.filter { titleFallbackAllowed(it, imported) }
+                    ?.singleOrNull()
+                ?: return null
             val tracksSeason = candidate.effectiveSeasons.any { it.number == seasonNumber }
             return candidate.takeIf { tracksSeason }
         }
@@ -449,6 +520,19 @@ object ImportMapper {
         return map { it.trim() }
             .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
             .take(8)
+    }
+
+    /**
+     * Tag union for a merge. The 8-tag cap in [cleanTags] is for imported
+     * genre lists; applying it to the union silently deleted local tags
+     * beyond the eighth on every re-import. Local tags are preserved in
+     * full, imported tags are capped, then the union is deduped.
+     */
+    private fun mergeTags(local: List<String>, imported: List<String>): List<String> {
+        val seen = HashSet<String>()
+        return (local + imported.cleanTags())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
     }
 
     /** Minimal HTML stripping for AniList descriptions (`<br>`, entities). */

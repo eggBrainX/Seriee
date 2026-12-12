@@ -40,8 +40,13 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // #336: exported for APPWIDGET_UPDATE — verify placed ids and
+        // coalesce spoofed bursts, as in SerieeWidgetBase.
+        val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
+        if (placed.isEmpty()) return
+        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
         scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, appWidgetIds)
+        enqueueUpdate(context, appWidgetManager, placed)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -88,9 +93,13 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         fun notifyChanged(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SerieeWidgetProvider::class.java))
-            // Keep the shared daily refresh armed regardless of which widgets are placed.
-            scheduleRefresh(context)
             if (ids.isNotEmpty()) {
+                // Keep the shared daily refresh armed while a widget is
+                // placed. With nothing placed there is no alarm to keep:
+                // arming one anyway (e.g. from BootReceiver) would wake
+                // the app daily forever for a widget that does not exist.
+                // Feature-only placements arm it from the fan-out instead.
+                scheduleRefresh(context)
                 enqueueUpdate(context, manager, ids)
             }
             // A data change refreshes every placed feature widget too.
@@ -162,20 +171,35 @@ class SerieeWidgetProvider : AppWidgetProvider() {
          * setAndAllowWhileIdle keeps the inexact alarm from being deferred
          * for hours in doze without needing exact-alarm permission.
          */
+        /**
+         * Midnight target this process already armed. Re-arming the same
+         * target (every data change used to) is a redundant AlarmManager
+         * round-trip; the target only changes when midnight passes or
+         * the clock/timezone moves, both of which produce a new value.
+         * Process death resets it, so the first call after a restart
+         * always re-arms.
+         */
+        @Volatile
+        private var scheduledRefreshTarget: Long = 0L
+
         fun scheduleRefresh(context: Context) {
+            val target = WidgetRefreshSchedule.nextMidnightMillis(System.currentTimeMillis())
+            if (target == scheduledRefreshTarget) return
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
-                    WidgetRefreshSchedule.nextMidnightMillis(System.currentTimeMillis()),
+                    target,
                     refreshPendingIntent(context),
                 )
+                scheduledRefreshTarget = target
             }.onFailure { err ->
                 AppLogger.w("Widget", "Could not schedule widget refresh", err)
             }
         }
 
         fun cancelRefresh(context: Context) {
+            scheduledRefreshTarget = 0L
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
         }
@@ -438,6 +462,10 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = itemUri(itemId)
+                putExtra(
+                    MainActivity.EXTRA_LAUNCH_TOKEN,
+                    SerieeRepository(context).widgetLaunchToken()
+                )
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -526,7 +554,9 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
             SerieeWidgetProvider.ACTION_REFRESH,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_TIME_CHANGED -> {
-                SerieeWidgetProvider.scheduleRefresh(context)
+                // notifyChanged re-arms the next midnight only when a
+                // widget is actually placed, so a clock change after the
+                // last widget was removed cannot resurrect the alarm.
                 SerieeWidgetProvider.notifyChanged(context)
             }
         }

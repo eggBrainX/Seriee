@@ -21,6 +21,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -119,32 +121,63 @@ data class SeriePalette(
      */
     val reduceTransparency: Boolean = false
 ) {
+    // Derived tokens are computed lazily once per palette instance and then
+    // cached in the delegate: accessibleForeground() runs a 24-step binary
+    // search over every foreground background, and these tokens are read per
+    // card/chip (200+ call sites), so recomputing on every read was pure
+    // waste. The values are pure functions of the constructor colours, so
+    // copy() — which builds a fresh instance with fresh delegates — is the
+    // invalidation: a copied palette can never serve a stale derived colour.
+    // PUBLICATION mode is enough because racing threads compute the identical
+    // value; palettes are also read off the main thread (widget rendering).
+
     /** Text/icon colour readable on the [primary] fill (WCAG AA). */
-    val onPrimary: Color get() = fillTextOn(primary)
+    val onPrimary: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(primary) }
 
     /** Text/icon colour readable on the [accent] fill (WCAG AA). */
-    val onAccent: Color get() = fillTextOn(accent)
+    val onAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(accent) }
 
     /** Single text colour for a primary-to-accent gradient fill. */
-    val onPrimaryAccent: Color
-        get() = contrastOnAll(listOf(primary, accent), fillTextCandidates())
+    val onPrimaryAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        contrastOnAll(listOf(primary, accent), fillTextCandidates())
+    }
 
     /**
      * Gradient stops adjusted just enough that [onPrimaryAccent] clears AA on
      * both ends. Solid fills keep using [primary] / [accent] unchanged.
      */
-    val primaryGradientFill: Color get() = accessibleForeground(primary, listOf(onPrimaryAccent))
-    val accentGradientFill: Color get() = accessibleForeground(accent, listOf(onPrimaryAccent))
+    val primaryGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(primary, listOf(onPrimaryAccent))
+    }
+    val accentGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(accent, listOf(onPrimaryAccent))
+    }
 
     // Foreground (text/icon) variants of the fill hues, AA on palette surfaces.
-    val primaryForeground: Color get() = accessibleForeground(primary, foregroundBackgrounds())
-    val accentForeground: Color get() = accessibleForeground(accent, foregroundBackgrounds())
-    val successForeground: Color get() = accessibleForeground(success, foregroundBackgrounds())
-    val warningForeground: Color get() = accessibleForeground(warning, foregroundBackgrounds())
-    val dangerForeground: Color get() = accessibleForeground(danger, foregroundBackgrounds())
-    val infoForeground: Color get() = accessibleForeground(info, foregroundBackgrounds())
-    val reminderForeground: Color get() = accessibleForeground(reminder, foregroundBackgrounds())
-    val starForeground: Color get() = accessibleForeground(star, foregroundBackgrounds())
+    val primaryForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(primary, foregroundBackgrounds())
+    }
+    val accentForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(accent, foregroundBackgrounds())
+    }
+    val successForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(success, foregroundBackgrounds())
+    }
+    val warningForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(warning, foregroundBackgrounds())
+    }
+    val dangerForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(danger, foregroundBackgrounds())
+    }
+    val infoForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(info, foregroundBackgrounds())
+    }
+    val reminderForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(reminder, foregroundBackgrounds())
+    }
+    val starForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(star, foregroundBackgrounds())
+    }
 
     private fun fillTextCandidates(): List<Color> = when {
         isCyber -> listOf(CyberColors.Void, Color.White)
@@ -158,7 +191,16 @@ data class SeriePalette(
      * stops (or [bg]) plus each surface composited over those stops, so
      * translucent glass surfaces are judged by what actually shows through.
      */
-    internal fun foregroundBackgrounds(): List<Color> {
+    // Built once per instance: every *Foreground derivation and every
+    // foregroundOnTint() call walks this list, and rebuilding it (surface x
+    // stop composites + distinct) per read multiplied the binary-search cost.
+    private val cachedForegroundBackgrounds: List<Color> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        computeForegroundBackgrounds()
+    }
+
+    internal fun foregroundBackgrounds(): List<Color> = cachedForegroundBackgrounds
+
+    private fun computeForegroundBackgrounds(): List<Color> {
         val stops = gradient?.takeIf { it.isNotEmpty() } ?: listOf(bg)
         // A translucent chip over a bright gradient stop cannot share one AA
         // foreground colour with the dark stop; including it would wash every
@@ -171,14 +213,30 @@ data class SeriePalette(
         }).map { it.copy(alpha = 1f) }.distinct()
     }
 
+    // foregroundOnTint() is called per badge/chip (twice per status badge),
+    // always with one of a handful of (colour, alpha) pairs, so memoise per
+    // instance. The cap keeps a pathological caller passing arbitrary colours
+    // from growing the map without bound; past it we just compute directly.
+    private val foregroundOnTintCache: HashMap<Pair<Color, Float>, Color> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) { HashMap() }
+
     /** AA foreground variant of [color] for text/icons on a tint of itself. */
-    internal fun foregroundOnTint(color: Color, alpha: Float): Color =
-        accessibleForeground(
+    internal fun foregroundOnTint(color: Color, alpha: Float): Color {
+        val key = color to alpha
+        synchronized(foregroundOnTintCache) {
+            foregroundOnTintCache[key]?.let { return it }
+        }
+        val result = accessibleForeground(
             color,
             foregroundBackgrounds().map { background ->
                 color.copy(alpha = alpha).compositeOver(background)
             }
         )
+        synchronized(foregroundOnTintCache) {
+            if (foregroundOnTintCache.size < 64) foregroundOnTintCache[key] = result
+        }
+        return result
+    }
 }
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -1167,7 +1225,49 @@ fun SerieeTheme(
         dynamicScheme = dynamicScheme,
         reduceTransparency = reduceTransparency
     )
-    val p = target.animatedColors(reduceMotion)
+    // Reduce transparency hides the photo entirely: flattened surfaces over
+    // a busy picture (worst at 0% dim) defeat the setting's purpose.
+    val pendingBackdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
+        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
+            ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
+        } else null
+    }
+    val pendingKey = themeTransitionKey(
+        style = effectiveStyle,
+        mode = mode,
+        isDark = isDark,
+        palette = target,
+        backdropPath = pendingBackdrop?.path
+    )
+    val transitionEnabled = themeTransitionEnabled && !reduceMotion
+
+    // On-demand snapshot capture: a structural change holds the outgoing
+    // resolved theme applied for two frames while the crossfade host
+    // records that frame, then the pending theme applies and the frozen
+    // snapshot fades above it. Outside that window nothing is recorded,
+    // so scrolling never pays for the transition. Colour-only tweaks and
+    // disabled transitions (Reduce Motion, locked, not loaded) apply
+    // immediately, exactly as before.
+    var applied by remember {
+        mutableStateOf(AppliedTheme(target, pendingBackdrop, pendingKey))
+    }
+    val capturing = shouldCaptureThemeFrame(transitionEnabled, applied.key, pendingKey)
+    val effective = if (capturing) applied else AppliedTheme(target, pendingBackdrop, pendingKey)
+    // Keep the applied snapshot fresh on every immediate application, so
+    // the next capture window holds the frame actually on screen.
+    SideEffect { if (!capturing && applied != effective) applied = effective }
+    LaunchedEffect(capturing, pendingKey) {
+        if (capturing) {
+            // Two frame clocks guarantee at least one presented frame was
+            // recorded before the new theme applies, regardless of where
+            // in the frame this effect started.
+            withFrameNanos { }
+            withFrameNanos { }
+            applied = AppliedTheme(target, pendingBackdrop, pendingKey)
+        }
+    }
+
+    val p = effective.palette.animatedColors(reduceMotion)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -1184,30 +1284,26 @@ fun SerieeTheme(
 
     // Square corners are driven by snapshot state so call sites never branch on the style.
     SideEffect {
-        MetroState.active = target.isMetro
-        CyberState.active = target.isCyber
+        MetroState.active = effective.palette.isMetro
+        CyberState.active = effective.palette.isCyber
     }
 
     // Keyed on the un-animated target so the glow colour is not rebuilt every frame of a cross-fade.
-    val cyberType = if (target.isCyber) {
-        remember(target.accent, target.cyberEffects, target.isLight) {
-            cyberTypography(target.accent, glow = target.cyberEffects && !target.isLight)
+    val cyberType = if (effective.palette.isCyber) {
+        remember(effective.palette.accent, effective.palette.cyberEffects, effective.palette.isLight) {
+            cyberTypography(
+                effective.palette.accent,
+                glow = effective.palette.cyberEffects && !effective.palette.isLight
+            )
         }
     } else null
 
     val neoScheme = if (p.isLight) NeoBrutalistLightColorScheme else NeoBrutalistDarkColorScheme
     val materialScheme = remember(p) { schemeFor(p) }
-    // Reduce transparency hides the photo entirely: flattened surfaces over
-    // a busy picture (worst at 0% dim) defeat the setting's purpose.
-    val backdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
-        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
-            ThemeBackdrop(customExtras.imagePath.orEmpty(), customExtras.imageDim, customExtras.imageBlur)
-        } else null
-    }
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
         LocalPalette provides p,
-        LocalThemeBackdrop provides backdrop,
+        LocalThemeBackdrop provides effective.backdrop,
         LocalNeoBrutalistColors provides neoScheme
     ) {
         MaterialTheme(
@@ -1226,14 +1322,9 @@ fun SerieeTheme(
             }
         ) {
             ThemeSnapshotCrossfade(
-                transitionKey = themeTransitionKey(
-                    style = effectiveStyle,
-                    mode = mode,
-                    isDark = isDark,
-                    palette = target,
-                    backdropPath = backdrop?.path
-                ),
-                enabled = themeTransitionEnabled && !reduceMotion,
+                transitionKey = effective.key,
+                captureFrame = capturing,
+                enabled = transitionEnabled,
                 content = content
             )
         }

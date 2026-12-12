@@ -2,6 +2,7 @@ package com.seriee.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -72,8 +73,10 @@ class BackupDataTooLargeException(message: String) : Exception(message)
  * A problem found while reading the stored library (issue #88): either the
  * payload could not be read at all ([unrecoverable]), or some entries were
  * skipped by the strict load decoder ([skippedEntries]). Whenever the stored
- * payload is damaged, the original text is preserved in a quarantine slot
- * ([quarantinePresent]) until the user restores, exports or discards it.
+ * payload is damaged — a legacy payload, a corrupt Room row (#274), or a
+ * superseded legacy library/history payload (#277) — the original text is
+ * preserved in a quarantine slot ([quarantinePresent]) until the user
+ * restores, exports or discards it.
  */
 data class LibraryLoadIssue(
     val unrecoverable: Boolean,
@@ -111,16 +114,35 @@ class SerieeRepository(context: Context) {
     // first construction, and still read through this same interface.
     private val prefs: SharedPreferences = SettingsStore.get(appContext).prefs
 
+    /**
+     * Device-local preferences that must never leave the device:
+     * user-approved poster hosts (#335), the app-lock flag (#337) and
+     * the widget launch token (#336). The file is excluded from Auto
+     * Backup / device transfer in
+     * res/xml/backup_rules.xml and data_extraction_rules.xml, unlike
+     * the settings DataStore behind [prefs].
+     */
+    internal val deviceLocalPrefs: SharedPreferences =
+        appContext.getSharedPreferences(DEVICE_LOCAL_PREFS, Context.MODE_PRIVATE)
+
 
     // API keys are kept in a separate DataStore file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
     // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
     // rest (AES-GCM, Keystore-held key) and migrates any values written by
     // older versions (EncryptedSharedPreferences or plaintext) on first use.
-    private val secretPrefs = SecretStore.prefs(
-        context,
-        listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
-    )
+    // Resolved lazily: opening it costs a Keystore lookup plus a blocking
+    // DataStore read, and nothing on the startup path needs a secret — the
+    // first API-key read/write (or the plaintext-fallback check in the
+    // API-key settings) pays it instead of Application.onCreate.
+    // migrateLegacyKeys() below only touches it when legacy keys are
+    // actually pending in the settings file.
+    private val secretPrefs: SharedPreferences by lazy {
+        SecretStore.prefs(
+            appContext,
+            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+        )
+    }
 
     /**
      * Write-behind state, shared by every repository instance on the same
@@ -137,6 +159,16 @@ class SerieeRepository(context: Context) {
         var historyCache: List<WatchEvent>? = null
         /** The one-time SharedPreferences -> Room import runs at most once per process. */
         var legacyImported: Boolean = false
+
+        /**
+         * Ids of Room rows whose payload could not be parsed (or whose
+         * payload id duplicates / does not match the row id), issue #274.
+         * Such rows are never deleted by a library write; only an explicit
+         * quarantine discard (or a restore resolution, which discards)
+         * removes them. Null means "not scanned yet this process" — the
+         * first write that could delete rows scans before deleting.
+         */
+        var protectedItemIds: MutableSet<String>? = null
 
         /**
          * Bumped on every items/history save, queued or synchronous (#169).
@@ -165,6 +197,26 @@ class SerieeRepository(context: Context) {
 
     init {
         migrateLegacyKeys()
+        ensureSeeded()
+    }
+
+    /**
+     * Runs the Application-registered seeding hook (accent singletons,
+     * approved poster hosts) exactly once per storage path, on whichever
+     * thread constructs the first repository. The startup warm thread
+     * normally wins; if a widget receiver in a fresh process gets there
+     * first, it seeds synchronously before resolving any palette, so
+     * the old onCreate guarantee — seeded before anything renders —
+     * still holds without blocking Application.onCreate on it.
+     */
+    private fun ensureSeeded() {
+        val hook = onFirstRepository ?: return
+        synchronized(SerieeRepository) {
+            val path = appContext.filesDir.absolutePath
+            if (seededPath == path) return
+            seededPath = path
+            runCatching { hook(this) }
+        }
     }
 
     /**
@@ -179,7 +231,7 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB).mapNotNull { key ->
+        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -219,12 +271,79 @@ class SerieeRepository(context: Context) {
         synchronized(writeLock) { pendingItems }?.let { return it }
         return synchronized(writeLock) {
             ws.itemsCache?.let { return@synchronized it }
-            val items = dao.items().mapNotNull { row ->
-                runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
-            }.distinctBy { it.id }
-            ws.itemsCache = items
-            refreshIssueFromQuarantine()
-            items
+            val rows = dao.items()
+            val scanned = scanItemRows(rows)
+            ws.itemsCache = scanned.items
+            ws.protectedItemIds = scanned.corruptRows.map { it.id }.toMutableSet()
+            if (scanned.corruptRows.isNotEmpty()) {
+                quarantineCorruptRows(scanned.corruptRows)
+                noteStoredIssue(
+                    issueFor(
+                        unrecoverable = rows.isNotEmpty() && scanned.items.isEmpty(),
+                        skippedEntries = scanned.corruptRows.size,
+                    )
+                )
+            } else {
+                refreshIssueFromQuarantine()
+            }
+            scanned.items
+        }
+    }
+
+    /**
+     * One title by id, or null. A queued snapshot / the in-process cache win
+     * (read-your-writes, exactly like [loadItems]); on a cold process this
+     * reads and parses a single row instead of the whole library — the
+     * reminder receiver firing for one episode should not pay for every
+     * payload in the collection.
+     */
+    fun loadItem(id: String): MediaItem? {
+        ensureLegacyImported()
+        synchronized(writeLock) {
+            (pendingItems ?: ws.itemsCache)?.let { items ->
+                return items.firstOrNull { it.id == id }
+            }
+            val row = dao.item(id) ?: return null
+            val item = runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            if (item == null || item.id != row.id) {
+                // A corrupt row must not vanish silently just because the
+                // reminder path asked for one title (issue #274): preserve
+                // the payload and surface the same issue loadItems would.
+                // The row itself stays protected from write-time deletion.
+                ws.protectedItemIds?.add(row.id)
+                quarantineCorruptRows(listOf(row))
+                noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 1))
+                return null
+            }
+            return item
+        }
+    }
+
+    /**
+     * Payload-free listing (id/title/type/status/pinned/updatedAt/position)
+     * in library order. Reflects a queued snapshot or the cache when either
+     * exists; otherwise it is a projection query — no payload is loaded or
+     * parsed, and the full-item cache is left untouched.
+     */
+    fun loadItemSummaries(): List<MediaItemSummary> {
+        ensureLegacyImported()
+        return synchronized(writeLock) {
+            val known = pendingItems ?: ws.itemsCache
+            if (known != null) {
+                known.distinctBy { it.id }.mapIndexed { i, item ->
+                    MediaItemSummary(
+                        id = item.id,
+                        title = item.title,
+                        type = item.type.name,
+                        status = item.status.name,
+                        pinned = item.pinned,
+                        updatedAt = item.updatedAt,
+                        position = i,
+                    )
+                }
+            } else {
+                dao.itemSummaries()
+            }
         }
     }
 
@@ -247,71 +366,186 @@ class SerieeRepository(context: Context) {
     private fun importLegacyStorage() {
         synchronized(writeLock) {
             if (ws.legacyImported) return
-            ws.legacyImported = true
             val hasItems = prefs.contains(KEY_DATA)
             val hasHistory = prefs.contains(KEY_HISTORY)
-            if (!hasItems && !hasHistory) return
-            // Never let a stray legacy key replace data that already lives in
-            // Room (for example a backup file written by an old version). Each
-            // store is checked on its own so an interrupted import of one does
-            // not block the other.
-            if ((!hasItems || dao.items().isNotEmpty()) &&
-                (!hasHistory || dao.history().isNotEmpty())
-            ) {
-                prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
+            if (!hasItems && !hasHistory) {
+                ws.legacyImported = true
                 return
             }
-            db.runInTransaction {
-                if (hasItems && dao.items().isEmpty()) {
+            try {
+                storageFailureInjectorForTest?.invoke("legacyImport")
+                // Each store is handled on its own so an interrupted import
+                // of one does not block the other, and a legacy payload is
+                // never let replace data that already lives in Room (for
+                // example a backup file written by an old version): a
+                // superseded payload is quarantined before its key is
+                // removed, never deleted silently (issue #277). A key is
+                // only removed once its payload is either imported or
+                // safely quarantined; when the quarantine slot cannot take
+                // it, the key is retained and retried next process.
+                var removeItemsKey = false
+                var removeHistoryKey = false
+                var importedItems: List<MediaItem>? = null
+                var importedHistory: List<WatchEvent>? = null
+                var issue: LibraryLoadIssue? = null
+
+                if (hasItems) {
                     when (val raw = readDataRaw()) {
-                        RawData.Missing -> Unit
+                        RawData.Missing -> removeItemsKey = true
                         RawData.WrongType -> {
-                            // Not readable as text, so there is nothing to put
-                            // in the string quarantine; flag it so the user is
-                            // told the old payload could not be imported.
-                            noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
+                            // Not readable as text, so there is nothing to
+                            // put in the string quarantine; flag it so the
+                            // user is told the old payload could not be
+                            // imported, then remove the unreadable value.
+                            issue = issueFor(unrecoverable = true, skippedEntries = 0)
+                            removeItemsKey = true
                         }
                         is RawData.Text -> {
-                            val parsed = parseStoredLibrary(raw.value)
-                            if (parsed.unrecoverable || parsed.skippedEntries > 0) {
-                                quarantineCorruptData(raw.value)
+                            if (dao.itemCount() == 0) {
+                                val parsed = parseStoredLibrary(raw.value)
+                                if (parsed.unrecoverable || parsed.skippedEntries > 0) {
+                                    quarantineCorruptData(raw.value)
+                                    issue = issueFor(parsed.unrecoverable, parsed.skippedEntries)
+                                }
+                                importedItems = parsed.items
+                                removeItemsKey = true
+                            } else {
+                                // Room already holds the library; preserve
+                                // the superseded legacy payload for the
+                                // recovery/export/discard flow instead of
+                                // deleting it unseen.
+                                if (quarantineCorruptData(raw.value)) {
+                                    removeItemsKey = true
+                                }
+                                issue = issueFor(unrecoverable = false, skippedEntries = 0)
                             }
-                            noteStoredIssue(issueFor(parsed.unrecoverable, parsed.skippedEntries))
-                            dao.replaceAllItems(parsed.items.mapIndexed { i, item -> toRow(item, i) })
-                            ws.itemsCache = parsed.items
                         }
                     }
                 }
-                if (hasHistory && dao.history().isEmpty()) {
-                    val events = readLegacyHistory()
-                    dao.replaceAllHistory(events.map(::toRow))
-                    ws.historyCache = events
+                if (hasHistory) {
+                    when (val legacy = readLegacyHistory()) {
+                        LegacyHistory.Missing -> removeHistoryKey = true
+                        LegacyHistory.WrongType -> {
+                            if (issue == null) {
+                                issue = issueFor(unrecoverable = true, skippedEntries = 0)
+                            }
+                            removeHistoryKey = true
+                        }
+                        is LegacyHistory.Text -> {
+                            if (dao.historyCount() == 0) {
+                                if (legacy.corrupt || legacy.skippedEntries > 0) {
+                                    quarantineHistoryData(legacy.raw)
+                                    if (issue == null) {
+                                        issue = issueFor(
+                                            unrecoverable = legacy.corrupt,
+                                            skippedEntries = legacy.skippedEntries,
+                                        )
+                                    }
+                                }
+                                importedHistory = legacy.events
+                                removeHistoryKey = true
+                            } else {
+                                if (quarantineHistoryData(legacy.raw)) {
+                                    removeHistoryKey = true
+                                }
+                                if (issue == null) {
+                                    issue = issueFor(unrecoverable = false, skippedEntries = 0)
+                                }
+                            }
+                        }
+                    }
                 }
+
+                // Library and history land in ONE Room transaction. The
+                // done flag is set only after it succeeds (issue #277):
+                // a failure leaves the legacy keys in place and the import
+                // is retried on the next storage access instead of being
+                // marked done with the data stranded in prefs.
+                if (importedItems != null || importedHistory != null) {
+                    db.runInTransaction {
+                        importedItems?.let { items ->
+                            dao.replaceAllItems(items.mapIndexed { i, item -> toRow(item, i) })
+                        }
+                        importedHistory?.let { events ->
+                            dao.replaceAllHistory(events.map(::toRow))
+                        }
+                    }
+                    importedItems?.let {
+                        ws.itemsCache = it
+                        // Rows just written from parsed items: none corrupt.
+                        ws.protectedItemIds = mutableSetOf()
+                    }
+                    importedHistory?.let { ws.historyCache = it }
+                }
+                val editor = prefs.edit()
+                if (removeItemsKey) editor.remove(KEY_DATA)
+                if (removeHistoryKey) editor.remove(KEY_HISTORY)
+                editor.apply()
+                // A successful (re)try also clears the issue an earlier
+                // failed attempt surfaced, unless a quarantine or a
+                // protected row still awaits the user's decision.
+                noteStoredIssue(
+                    issue ?: issueFor(
+                        unrecoverable = false,
+                        skippedEntries = ws.protectedItemIds?.size ?: 0,
+                    )
+                )
+                ws.legacyImported = true
+            } catch (e: Exception) {
+                // Retryable: legacyImported stays false and the keys stay
+                // put, so the next access (or process) tries again. The
+                // failure is surfaced instead of crashing every load.
+                Log.w(TAG, "Legacy storage import failed (${e.javaClass.simpleName}); will retry")
+                noteStoredIssue(issueFor(unrecoverable = true, skippedEntries = 0))
             }
-            prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
         }
     }
 
+    /** Outcome of reading the pre-Room history payload. */
+    private sealed interface LegacyHistory {
+        object Missing : LegacyHistory
+        object WrongType : LegacyHistory
+        class Text(
+            val raw: String,
+            val events: List<WatchEvent>,
+            val skippedEntries: Int,
+            val corrupt: Boolean,
+        ) : LegacyHistory
+    }
+
     /** Lenient decoder for the pre-Room history payload. */
-    private fun readLegacyHistory(): List<WatchEvent> {
+    private fun readLegacyHistory(): LegacyHistory {
         val raw = try {
             prefs.getString(KEY_HISTORY, null)
         } catch (e: ClassCastException) {
-            null
-        } ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            // Stored history bypasses trim(), so duplicates written by an
-            // older version must be distinct-ed here: the tuple is the
-            // history list's key (#199).
-            WatchHistoryRules.dedupe(
-                (0 until minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)).mapNotNull { i ->
-                    runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
-                }
-            ).sortedByDescending { it.watchedAt }
+            return LegacyHistory.WrongType
+        } ?: return LegacyHistory.Missing
+        val arr = try {
+            requireJsonDepthWithinCap(raw)
+            JSONArray(raw)
         } catch (e: Exception) {
-            emptyList()
+            // Corrupt history is quarantined and flagged by the caller,
+            // never read as empty and silently dropped (issue #277).
+            return LegacyHistory.Text(raw, emptyList(), skippedEntries = 0, corrupt = true)
         }
+        var skipped = 0
+        val limit = minOf(arr.length(), BackupDataCaps.MAX_HISTORY_EVENTS)
+        if (arr.length() > limit) skipped += arr.length() - limit
+        val parsed = (0 until limit).mapNotNull { i ->
+            val event = runCatching { historyFromJson(arr.getJSONObject(i)) }.getOrNull()
+            if (event == null) skipped++
+            event
+        }
+        // Stored history bypasses trim(), so duplicates written by an
+        // older version must be distinct-ed here: the tuple is the
+        // history list's key (#199).
+        val events = WatchHistoryRules.dedupe(parsed).sortedByDescending { it.watchedAt }
+        return LegacyHistory.Text(
+            raw = raw,
+            events = events,
+            skippedEntries = skipped,
+            corrupt = arr.length() > 0 && events.isEmpty(),
+        )
     }
 
     private fun refreshIssueFromQuarantine() {
@@ -369,11 +603,74 @@ class SerieeRepository(context: Context) {
     }
 
     private fun issueFor(unrecoverable: Boolean, skippedEntries: Int): LibraryLoadIssue? {
-        val quarantinePresent = quarantinedData() != null
+        val quarantinePresent = quarantinedData() != null ||
+            quarantinedHistoryData() != null ||
+            !ws.protectedItemIds.isNullOrEmpty()
         return if (unrecoverable || skippedEntries > 0 || quarantinePresent) {
             LibraryLoadIssue(unrecoverable, skippedEntries, quarantinePresent)
         } else {
             null
+        }
+    }
+
+    /** Parsed items plus the rows that could not be parsed, in row order. */
+    private data class ScannedItemRows(
+        val items: List<MediaItem>,
+        val corruptRows: List<MediaItemRow>,
+    )
+
+    /**
+     * Splits stored rows into usable items and corrupt rows (issue #274).
+     * A row is corrupt when its payload does not parse strictly, when the
+     * payload id does not match the row id (the row could otherwise never
+     * be deleted by id and would resurrect after removal), or when its
+     * payload id duplicates an earlier valid row. Malformed rows are
+     * rejected before the duplicate check, so an invalid row can never
+     * shadow a later valid row carrying the same id (#193).
+     */
+    private fun scanItemRows(rows: List<MediaItemRow>): ScannedItemRows {
+        val items = ArrayList<MediaItem>(rows.size)
+        val corrupt = ArrayList<MediaItemRow>()
+        val seenIds = HashSet<String>()
+        for (row in rows) {
+            val item = runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+            when {
+                item == null || item.id != row.id -> corrupt += row
+                !seenIds.add(item.id) -> corrupt += row
+                else -> items += item
+            }
+        }
+        return ScannedItemRows(items, corrupt)
+    }
+
+    /**
+     * The protected (unparseable) row ids, scanning Room first when this
+     * process has not loaded the library yet. A write that could delete
+     * rows must call this before deleting, so a first save before any
+     * load can never classify a corrupt row as stale and destroy it.
+     * Caller must hold [writeLock].
+     */
+    private fun ensureProtectedItemIds(): MutableSet<String> {
+        ws.protectedItemIds?.let { return it }
+        val scanned = scanItemRows(dao.items())
+        val protectedIds = scanned.corruptRows.map { it.id }.toMutableSet()
+        ws.protectedItemIds = protectedIds
+        if (scanned.corruptRows.isNotEmpty()) {
+            quarantineCorruptRows(scanned.corruptRows)
+            noteStoredIssue(
+                issueFor(
+                    unrecoverable = scanned.items.isEmpty(),
+                    skippedEntries = scanned.corruptRows.size,
+                )
+            )
+        }
+        return protectedIds
+    }
+
+    /** Chunked delete: stays under SQLite's bound-variable limit (#275). */
+    private fun deleteItemsChunked(ids: Collection<String>) {
+        for (chunk in ids.chunked(DELETE_CHUNK_SIZE)) {
+            dao.deleteItems(chunk)
         }
     }
 
@@ -385,16 +682,95 @@ class SerieeRepository(context: Context) {
     fun loadIssue(): LibraryLoadIssue? = synchronized(writeLock) { ws.loadIssue }
 
     /**
-     * Keeps the first unreadable library payload aside for later recovery.
-     * Single slot, first copy wins — intentional: the first damaged payload
-     * is the most complete trace of the library, and a later write must never
-     * replace it with a newer, emptier corruption. The copy is cleared only
-     * by a successful restore or an explicit user discard. Like every write
-     * in this class it uses apply(); that durability trade-off is accepted.
+     * Keeps an unreadable or superseded library payload aside for later
+     * recovery. The slot is never replaced: the first damaged payload is
+     * the most complete trace of the library, and a later write must never
+     * overwrite it with a newer, emptier corruption. When both the slot
+     * and the new payload are JSON arrays, the new entries are appended
+     * (de-duplicated) so a second damaged payload is preserved too
+     * instead of being dropped because the slot was taken; anything that
+     * cannot be merged that way leaves the slot untouched. Returns true
+     * when the payload is safely preserved (already present counts), so
+     * callers know whether the source key may be removed. The copy is
+     * cleared only by a successful restore or an explicit user discard.
+     * Like every write in this class it uses apply(); that durability
+     * trade-off is accepted.
      */
-    private fun quarantineCorruptData(raw: String) {
-        if (quarantinedData() != null) return
-        prefs.edit().putString(KEY_DATA_CORRUPT, raw).apply()
+    private fun quarantineCorruptData(raw: String): Boolean =
+        quarantinePayload(KEY_DATA_CORRUPT, raw)
+
+    /** History twin of [quarantineCorruptData], in its own slot. */
+    private fun quarantineHistoryData(raw: String): Boolean =
+        quarantinePayload(KEY_HISTORY_CORRUPT, raw)
+
+    private fun quarantinePayload(key: String, raw: String): Boolean {
+        val existing = try {
+            prefs.getString(key, null)
+        } catch (e: ClassCastException) {
+            // A non-string value under the quarantine key holds nothing
+            // recoverable; treat the slot as empty so a real payload can
+            // take it.
+            null
+        }
+        if (existing == null) {
+            prefs.edit().putString(key, raw).apply()
+            return true
+        }
+        if (existing == raw) return true
+        val merged = mergeQuarantineArrays(existing, raw) ?: return false
+        if (merged != existing) {
+            prefs.edit().putString(key, merged).apply()
+        }
+        return true
+    }
+
+    /**
+     * Appends [incoming]'s entries to [existing] when both are JSON
+     * arrays, skipping entries already present. Null when either side is
+     * not an array or the result would exceed the stored-data cap — the
+     * caller then retains the source instead of losing it.
+     */
+    private fun mergeQuarantineArrays(existing: String, incoming: String): String? {
+        val existingArr = runCatching {
+            requireJsonDepthWithinCap(existing)
+            JSONArray(existing)
+        }.getOrNull() ?: return null
+        val incomingArr = runCatching {
+            requireJsonDepthWithinCap(incoming)
+            JSONArray(incoming)
+        }.getOrNull() ?: return null
+        if (existingArr.length() + incomingArr.length() > BackupDataCaps.MAX_ITEMS) {
+            return null
+        }
+        val present = HashSet<String>(existingArr.length())
+        for (i in 0 until existingArr.length()) present += existingArr.opt(i).toString()
+        var changed = false
+        for (i in 0 until incomingArr.length()) {
+            val entry = incomingArr.opt(i)
+            if (present.add(entry.toString())) {
+                existingArr.put(entry)
+                changed = true
+            }
+        }
+        return if (changed) existingArr.toString() else existing
+    }
+
+    /**
+     * Preserves corrupt Room rows in the library quarantine slot as a
+     * JSON array (issue #274): payloads that are JSON objects stay
+     * objects so the lenient recovery decoder can salvage them, and
+     * payloads that are not even JSON are kept as raw strings so export
+     * still carries the original text. The rows themselves also stay in
+     * Room, protected from deletion, until the user resolves the issue.
+     */
+    private fun quarantineCorruptRows(rows: List<MediaItemRow>) {
+        if (rows.isEmpty()) return
+        val arr = JSONArray()
+        for (row in rows) {
+            val obj = runCatching { JSONObject(row.payload) }.getOrNull()
+            if (obj != null) arr.put(obj) else arr.put(row.payload)
+        }
+        quarantineCorruptData(arr.toString())
     }
 
     /** The quarantined raw library payload, or null when there is none. */
@@ -403,6 +779,13 @@ class SerieeRepository(context: Context) {
     } catch (e: ClassCastException) {
         // A non-string value under the quarantine key holds nothing
         // recoverable; treat the slot as empty so a real payload can take it.
+        null
+    }
+
+    /** The quarantined raw history payload, or null when there is none. */
+    private fun quarantinedHistoryData(): String? = try {
+        prefs.getString(KEY_HISTORY_CORRUPT, null)
+    } catch (e: ClassCastException) {
         null
     }
 
@@ -427,28 +810,34 @@ class SerieeRepository(context: Context) {
     }
 
     /**
-     * Removes the quarantined payload (successful restore or confirmed
+     * Removes the quarantined payloads (successful restore or confirmed
      * discard) and clears the load issue, so the recovery banner cannot
-     * come back from the slot or let the old payload be merged over a
+     * come back from a slot or let an old payload be merged over a
      * restored library (#155).
      *
-     * Room is authoritative once the one-time legacy import ran, so
-     * removing the slot is enough: later writes only touch Room rows and
-     * never re-quarantine the stored library. A wrong-typed legacy value
-     * that has not been imported yet is removed too, because there is
-     * nothing readable to keep and a later import would re-flag it as an
-     * unrecoverable issue. Only call this once the user has resolved the
-     * issue (restore succeeded, or discard was confirmed).
+     * This is the explicit resolution point for damaged data, so it also
+     * deletes the protected corrupt Room rows (#274) — normal writes and
+     * backup restores preserve them, and only the user's confirmed
+     * discard (or a restore, which discards after committing) removes
+     * them — and any legacy keys still retained because their payload
+     * could not be quarantined or imported (#277), which would otherwise
+     * be re-flagged by a later import. Only call this once the user has
+     * resolved the issue (restore succeeded, recovery merged, or discard
+     * was confirmed).
      */
     fun discardQuarantinedData() {
         synchronized(writeLock) {
-            val editor = prefs.edit().remove(KEY_DATA_CORRUPT)
-            when (readDataRaw()) {
-                is RawData.Text -> Unit
-                RawData.WrongType -> editor.remove(KEY_DATA)
-                RawData.Missing -> Unit
+            val protectedIds = ensureProtectedItemIds()
+            if (protectedIds.isNotEmpty()) {
+                db.runInTransaction { deleteItemsChunked(protectedIds) }
+                protectedIds.clear()
             }
-            editor.apply()
+            prefs.edit()
+                .remove(KEY_DATA_CORRUPT)
+                .remove(KEY_HISTORY_CORRUPT)
+                .remove(KEY_DATA)
+                .remove(KEY_HISTORY)
+                .apply()
             ws.loadIssue = null
         }
     }
@@ -555,8 +944,18 @@ class SerieeRepository(context: Context) {
             // A newer snapshot (or a sync save) arrived while waiting:
             // skip, the newer one has its own task.
             if (pendingItems !== snapshot) return
-            writeItems(snapshot)
-            pendingItems = null
+            try {
+                writeItems(snapshot)
+                pendingItems = null
+            } catch (e: Exception) {
+                // A failed queued write must not poison the flush chain
+                // (issue #275): the snapshot stays queued, so
+                // read-your-writes keeps serving it and a later flush or
+                // a newer save can still land it, but the failure is
+                // logged here instead of rethrown into every
+                // backgrounding flush as a repeating crash.
+                Log.w(TAG, "Queued library write failed (${e.javaClass.simpleName}); snapshot kept for retry")
+            }
         }
     }
 
@@ -564,38 +963,58 @@ class SerieeRepository(context: Context) {
      * Writes one row per changed title (issue #92). The first write of a
      * process has no diff base, so it upserts the list and removes rows that
      * are no longer present; later writes touch only the items whose data
-     * actually changed.
+     * actually changed. Protected corrupt rows (#274) are never removed
+     * here, and bulk removals are chunked under SQLite's variable limit
+     * (#275). Caller must hold [writeLock].
      */
     private fun writeItems(items: List<MediaItem>) {
+        storageFailureInjectorForTest?.invoke("writeItems")
         val unique = items.distinctBy { it.id }
         val previous = ws.itemsCache
+        val protectedIds = ensureProtectedItemIds()
         db.runInTransaction {
             if (previous == null) {
                 val keep = unique.map { it.id }.toSet()
-                if (keep.isEmpty()) {
-                    dao.clearItems()
-                } else {
-                    val stale = dao.itemIds().filterNot { it in keep }
-                    if (stale.isNotEmpty()) dao.deleteItems(stale)
+                val stale = dao.itemIds().filterNot { it in keep || it in protectedIds }
+                if (stale.isNotEmpty()) deleteItemsChunked(stale)
+                if (unique.isNotEmpty()) {
                     dao.upsertItems(unique.mapIndexed { i, item -> toRow(item, i) })
                 }
             } else {
                 val previousById = previous.distinctBy { it.id }.associateBy { it.id }
                 val previousOrder = previous.distinctBy { it.id }.mapIndexed { i, item -> item.id to i }.toMap()
-                val changed = unique.withIndex().filter { (i, item) ->
-                    previousById[item.id] != item || previousOrder[item.id] != i
+                // Split the diff: a title whose data changed gets a full row
+                // upsert (payload re-serialized), but a title that only moved
+                // gets a position-column update. Inserting or dragging one
+                // title near the top shifts every position below it; those
+                // rows must not pay a payload rewrite for a reorder.
+                val contentChanged = ArrayList<IndexedValue<MediaItem>>()
+                val positionOnly = ArrayList<IndexedValue<MediaItem>>()
+                for (indexed in unique.withIndex()) {
+                    val (i, item) = indexed
+                    when {
+                        previousById[item.id] != item -> contentChanged += indexed
+                        previousOrder[item.id] != i -> positionOnly += indexed
+                    }
                 }
-                if (changed.isNotEmpty()) {
-                    dao.upsertItems(changed.map { (i, item) -> toRow(item, i) })
+                if (contentChanged.isNotEmpty()) {
+                    dao.upsertItems(contentChanged.map { (i, item) -> toRow(item, i) })
                 }
-                val removed = previousById.keys - unique.map { it.id }.toSet()
-                if (removed.isNotEmpty()) dao.deleteItems(removed.toList())
+                for ((i, item) in positionOnly) {
+                    dao.updateItemPosition(item.id, i)
+                }
+                val removed = (previousById.keys - unique.map { it.id }.toSet())
+                    .filterNot { it in protectedIds }
+                if (removed.isNotEmpty()) deleteItemsChunked(removed)
             }
         }
+        // Writing a parsed item over a corrupt row heals that row.
+        protectedIds.removeAll(unique.map { it.id }.toSet())
         ws.itemsCache = unique
-        // The library is healthy now; only a quarantined copy awaiting the
-        // user's decision still counts as an issue.
-        noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+        // The library is healthy now; only a quarantined copy (or a
+        // protected corrupt row) awaiting the user's decision still
+        // counts as an issue.
+        noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = protectedIds.size))
     }
 
     private fun toRow(item: MediaItem, position: Int): MediaItemRow = MediaItemRow(
@@ -632,7 +1051,10 @@ class SerieeRepository(context: Context) {
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
         } catch (e: java.util.concurrent.ExecutionException) {
-            throw e.cause ?: e
+            // The flushes already log and keep their snapshots for a
+            // later retry (#275); backgrounding must not crash on the
+            // same failed write every time.
+            Log.w(TAG, "Pending-write flush failed (${e.cause?.javaClass?.simpleName}); will retry on next flush")
         }
     }
 
@@ -710,8 +1132,13 @@ class SerieeRepository(context: Context) {
         val snapshot = synchronized(writeLock) { pendingHistory } ?: return
         synchronized(writeLock) {
             if (pendingHistory !== snapshot) return
-            writeHistory(snapshot)
-            pendingHistory = null
+            try {
+                writeHistory(snapshot)
+                pendingHistory = null
+            } catch (e: Exception) {
+                // Same non-poisoning contract as flushItems (#275).
+                Log.w(TAG, "Queued history write failed (${e.javaClass.simpleName}); snapshot kept for retry")
+            }
         }
     }
 
@@ -720,6 +1147,7 @@ class SerieeRepository(context: Context) {
      * (small) table in one transaction is cheaper than diffing it.
      */
     private fun writeHistory(events: List<WatchEvent>) {
+        storageFailureInjectorForTest?.invoke("writeHistory")
         val unique = events.distinctBy {
             it.itemId to (it.season to (it.episode to it.watchedAt))
         }.sortedByDescending { it.watchedAt }
@@ -792,11 +1220,18 @@ class SerieeRepository(context: Context) {
             // Library and history live in Room now; streak/extras in prefs.
             // Wrong-typed prefs values read as null; restoring then removes
             // the key, which the typed getters treat as their default.
-            val oldItems = ws.itemsCache ?: dao.items()
-                .mapNotNull { row ->
-                    runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
-                }
-                .distinctBy { it.id }
+            // Corrupt rows are preserved across the restore (issue
+            // #274): replacing the library is not, by itself, the user's
+            // decision to destroy an unparseable title. They are removed
+            // only when the restore resolution discards the quarantine,
+            // which the restore flow does after a successful commit. A
+            // restored item with the same id wins over the corrupt row.
+            val scannedOld = scanItemRows(dao.items())
+            val oldItems = ws.itemsCache ?: scannedOld.items
+            val corruptRows = scannedOld.corruptRows
+            val preservedRows = corruptRows.filterNot { row ->
+                restoredItems.any { it.id == row.id }
+            }
             val oldHistory = ws.historyCache ?: dao.history().map(::fromRow)
             val oldStreakDays = runCatching { prefs.getInt(KEY_STREAK_DAYS, 0) }.getOrNull()
             val oldBestStreak = runCatching { prefs.getInt(KEY_BEST_STREAK, 0) }.getOrNull()
@@ -808,6 +1243,13 @@ class SerieeRepository(context: Context) {
             // not at all.
             db.runInTransaction {
                 dao.replaceAllItems(restoredItems.mapIndexed { i, item -> toRow(item, i) })
+                if (preservedRows.isNotEmpty()) {
+                    dao.upsertItems(
+                        preservedRows.mapIndexed { i, row ->
+                            row.copy(position = restoredItems.size + i)
+                        }
+                    )
+                }
                 dao.replaceAllHistory(restoredHistory.map(::toRow))
             }
 
@@ -825,8 +1267,16 @@ class SerieeRepository(context: Context) {
                 // reading what the caller reports as unrestored.
                 db.runInTransaction {
                     dao.replaceAllItems(oldItems.mapIndexed { i, item -> toRow(item, i) })
+                    if (corruptRows.isNotEmpty()) {
+                        dao.upsertItems(
+                            corruptRows.mapIndexed { i, row ->
+                                row.copy(position = oldItems.size + i)
+                            }
+                        )
+                    }
                     dao.replaceAllHistory(oldHistory.map(::toRow))
                 }
+                ws.protectedItemIds = corruptRows.map { it.id }.toMutableSet()
                 ws.itemsCache = oldItems
                 ws.historyCache = oldHistory
                 val restore = prefs.edit()
@@ -847,6 +1297,8 @@ class SerieeRepository(context: Context) {
                 restore.commit()
                 return false
             }
+            ws.protectedItemIds = preservedRows.map { it.id }.toMutableSet()
+            if (preservedRows.isNotEmpty()) quarantineCorruptRows(preservedRows)
             ws.itemsCache = restoredItems
             ws.historyCache = restoredHistory
             pendingItems = null
@@ -855,7 +1307,9 @@ class SerieeRepository(context: Context) {
             // any snapshot a writer still holds is stale (#169).
             ++ws.itemsVersion
             ++ws.historyVersion
-            noteStoredIssue(issueFor(unrecoverable = false, skippedEntries = 0))
+            noteStoredIssue(
+                issueFor(unrecoverable = false, skippedEntries = preservedRows.size)
+            )
             return true
         }
     }
@@ -919,7 +1373,18 @@ class SerieeRepository(context: Context) {
      * contain no commas.
      */
     fun loadApprovedPosterHosts(): Set<String> = runCatching {
-        prefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
+        // One-time move out of the backup-eligible settings store
+        // (#335): a value still sitting there (written by an older
+        // version, or restored by Auto Backup) is adopted once and
+        // removed, so approvals stop travelling between devices.
+        if (prefs.contains(KEY_APPROVED_POSTER_HOSTS)) {
+            val legacy = prefs.safeGetString(KEY_APPROVED_POSTER_HOSTS, null)
+            if (!legacy.isNullOrBlank()) {
+                deviceLocalPrefs.edit().putString(KEY_APPROVED_POSTER_HOSTS, legacy).commit()
+            }
+            prefs.edit().remove(KEY_APPROVED_POSTER_HOSTS).commit()
+        }
+        deviceLocalPrefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
             ?.split(',')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
@@ -928,7 +1393,7 @@ class SerieeRepository(context: Context) {
     }.getOrDefault(emptySet())
 
     fun saveApprovedPosterHosts(hosts: Set<String>) {
-        prefs.edit()
+        deviceLocalPrefs.edit()
             .putString(KEY_APPROVED_POSTER_HOSTS, hosts.sorted().joinToString(","))
             .apply()
     }
@@ -1047,8 +1512,45 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_BATTERY_AMOLED, value).apply()
     }
 
-    /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
-    fun loadAppLock(): Boolean = prefs.safeGetBoolean(KEY_APP_LOCK, false)
+    /**
+     * Biometric app lock: require fingerprint / face / device PIN when
+     * Seriee opens. The flag is device-local (#337): it used to live in
+     * the backup-eligible settings store, so a fresh device could
+     * inherit "lock on" with nothing enrolled and fail open. A value
+     * still in settings (older version, or Auto Backup restore) is
+     * adopted once and removed; a wrong-typed value degrades to off.
+     */
+    fun loadAppLock(): Boolean {
+        if (prefs.contains(KEY_APP_LOCK)) {
+            val legacy = prefs.safeGetBoolean(KEY_APP_LOCK, false)
+            deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, legacy).commit()
+            prefs.edit().remove(KEY_APP_LOCK).commit()
+            return legacy
+        }
+        return deviceLocalPrefs.safeGetBoolean(KEY_APP_LOCK, false)
+    }
+
+    /**
+     * Unguessable per-install token embedded in widget PendingIntents
+     * (#336). MainActivity only honours `seriee://item/...` deep links
+     * and `widget_dest` extras carrying it, so another app cannot
+     * spoof widget navigation into the exported activity. Generated
+     * lazily on first widget render; stored device-locally.
+     */
+    fun widgetLaunchToken(): String {
+        deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        val token = java.util.UUID.randomUUID().toString()
+        deviceLocalPrefs.edit().putString(KEY_WIDGET_LAUNCH_TOKEN, token).commit()
+        return token
+    }
+
+    /** True when [token] matches the stored widget launch token (never generates one). */
+    fun isWidgetLaunchToken(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val stored = deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
+        return !stored.isNullOrBlank() && stored == token
+    }
 
     fun loadAppLockTimeout(): AppLockTimeout =
         AppLockTimeout.fromName(prefs.safeGetString(KEY_APP_LOCK_TIMEOUT, ""))
@@ -1058,7 +1560,11 @@ class SerieeRepository(context: Context) {
     }
 
     fun saveAppLock(value: Boolean) {
-        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+        // Commit, not apply: the lock flag must survive an immediate
+        // swipe-kill, and any stale settings copy is dropped so the
+        // device-local value stays authoritative.
+        deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, value).commit()
+        if (prefs.contains(KEY_APP_LOCK)) prefs.edit().remove(KEY_APP_LOCK).commit()
     }
 
     /** Progress screen lock: while on, the +/− episode steppers are disabled. */
@@ -1189,8 +1695,14 @@ class SerieeRepository(context: Context) {
     }
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
-    fun secretStorePlaintextFallback(): Boolean =
-        SecretStore.isPlaintextFallback(appContext)
+    fun secretStorePlaintextFallback(): Boolean {
+        // Resolve the store first: the fallback outcome is only recorded
+        // when it is created, and this check is what surfaces the warning
+        // in the API-key settings (#179) — it must not read "not fallback"
+        // merely because nothing has needed a secret yet.
+        secretPrefs
+        return SecretStore.isPlaintextFallback(appContext)
+    }
 
     /** True once the first-run welcome slides were finished or skipped. */
     fun loadOnboardingDone(): Boolean = prefs.safeGetBoolean(KEY_ONBOARDING_DONE, false)
@@ -1346,14 +1858,24 @@ class SerieeRepository(context: Context) {
     fun saveBackupPromptedAtCount(v: Int) =
         prefs.edit().putInt(KEY_BACKUP_PROMPTED_AT_COUNT, v).apply()
 
-    private fun parseIntMap(o: JSONObject?, cap: Int): Map<String, Int> {
+    /**
+     * Rating maps from a backup: keys must be canonical episode/season
+     * keys (junk keys used to persist and re-export forever) and values
+     * 1..5. [canonicalKey] returns the normalised key or null to drop.
+     */
+    private fun parseIntMap(
+        o: JSONObject?,
+        cap: Int,
+        canonicalKey: (String) -> String?
+    ): Map<String, Int> {
         if (o == null) return emptyMap()
         val out = LinkedHashMap<String, Int>()
         val keys = o.keys()
         while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
+            val canonical = canonicalKey(k) ?: continue
             val v = o.optInt(k, 0)
-            if (v in 1..5) out[k] = v
+            if (v in 1..5) out[canonical] = v
         }
         return out
     }
@@ -1364,8 +1886,9 @@ class SerieeRepository(context: Context) {
         val keys = o.keys()
         while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
-            val v = o.optString(k).trim()
-            if (v.isNotEmpty()) out[k] = v
+            val (season, episode) = parseEpisodeKey(k) ?: continue
+            val v = o.optString(k).trim().take(MAX_EPISODE_NOTE_CHARS)
+            if (v.isNotEmpty()) out[episodeKey(season, episode)] = v
         }
         return out
     }
@@ -1648,7 +2171,7 @@ class SerieeRepository(context: Context) {
             ) ?: 0L,
             episodeRatings = parseIntMap(
                 o.optJSONObject("episodeRatings"), BackupDataCaps.MAX_EPISODE_RATINGS
-            ),
+            ) { key -> parseEpisodeKey(key)?.let { (s, e) -> episodeKey(s, e) } },
             episodeNotes = parseStringMap(
                 o.optJSONObject("episodeNotes"), BackupDataCaps.MAX_EPISODE_NOTES
             ),
@@ -1659,7 +2182,9 @@ class SerieeRepository(context: Context) {
                 .coerceIn(0, BackupDataCaps.MAX_EPISODE_DURATION_MIN),
             shareComment = o.optString("shareComment").take(52),
             notificationsMuted = o.optBoolean("notificationsMuted", false),
-            seasonRatings = parseIntMap(o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS)
+            seasonRatings = parseIntMap(
+                o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
         )
     }
 
@@ -1872,17 +2397,97 @@ class SerieeRepository(context: Context) {
      */
     fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
-    private companion object {
-        const val WRITER_THREAD_NAME = "seriee-writer"
+    internal companion object {
+        /**
+         * The one repository instance the startup path shares
+         * (Application accent seeding, MainActivity window background /
+         * refresh rate, the ViewModel). Construction opens the settings
+         * snapshot and the Room database, so building it four times
+         * before the first frame was pure waste; the instance itself is
+         * stateless apart from the write-behind state, which was already
+         * shared per prefs file. Keyed by filesDir path so a fresh test
+         * sandbox never inherits another sandbox's instance. Widgets and
+         * other callers may keep constructing their own — they share the
+         * same underlying stores either way.
+         */
+        @Volatile
+        private var sharedInstance: SerieeRepository? = null
+
+        @Volatile
+        private var sharedPath: String? = null
+
+        /**
+         * Seeding hook registered by SerieeApplication (accent
+         * singletons, approved poster hosts), run once per storage
+         * path from the first repository construction — see
+         * ensureSeeded. Kept as a callback so the data layer does not
+         * depend on the UI singletons it seeds.
+         */
+        @Volatile
+        var onFirstRepository: ((SerieeRepository) -> Unit)? = null
+
+        @Volatile
+        private var seededPath: String? = null
+
+        fun shared(context: Context): SerieeRepository {
+            val appContext = context.applicationContext
+            val path = appContext.filesDir.absolutePath
+            sharedInstance?.let {
+                if (sharedPath == path) {
+                    // Construction used to re-run the legacy-settings
+                    // merge check on every ViewModel creation; keep that
+                    // semantics (it is stat-guarded and normally a no-op)
+                    // so entries appearing in the legacy file after the
+                    // shared instance was built are still picked up.
+                    // Outside the companion lock: construction takes the
+                    // settings lock before the seeding lock, and this
+                    // must not invert that order.
+                    SettingsStore.get(appContext)
+                    return it
+                }
+            }
+            return synchronized(this) {
+                val existing = sharedInstance
+                if (existing != null && sharedPath == path) {
+                    existing
+                } else {
+                    SerieeRepository(appContext).also {
+                        sharedInstance = it
+                        sharedPath = path
+                    }
+                }
+            }
+        }
+
+        private const val WRITER_THREAD_NAME = "seriee-writer"
 
         /** One daemon thread serializes and writes queued snapshots in order. */
-        val writer = Executors.newSingleThreadExecutor { r ->
+        private val writer = Executors.newSingleThreadExecutor { r ->
             Thread(r, WRITER_THREAD_NAME).apply { isDaemon = true }
         }
-        val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
+        private val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
         const val KEY_DATA = "seriee_data_v2"
         const val KEY_DATA_CORRUPT = "seriee_data_corrupt_backup"
+        const val KEY_HISTORY_CORRUPT = "watch_history_corrupt_backup"
+
+        private const val TAG = "SerieeRepository"
+
+        /**
+         * Ids per DELETE statement (issue #275): safely under the
+         * 999 bound-variable limit of older SQLite builds.
+         */
+        private const val DELETE_CHUNK_SIZE = 500
+
+        /**
+         * Test-only failure seam: when set, invoked with the operation
+         * name ("legacyImport", "writeItems", "writeHistory") at the
+         * point where a storage failure would surface, so tests can
+         * verify retry / non-poisoning behaviour. Always null in
+         * production.
+         */
+        @Volatile
+        internal var storageFailureInjectorForTest: ((String) -> Unit)? = null
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
@@ -1942,5 +2547,7 @@ class SerieeRepository(context: Context) {
         const val KEY_WATCH_DAYS = "watch_days"
         const val KEY_HISTORY = "watch_history_v1"
         const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
+        const val DEVICE_LOCAL_PREFS = "seriee_device_local"
+        const val KEY_WIDGET_LAUNCH_TOKEN = "seriee_widget_launch_token"
     }
 }

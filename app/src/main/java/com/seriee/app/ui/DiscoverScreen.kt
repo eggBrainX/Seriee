@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,14 @@ fun DiscoverScreen(
     listState: LazyListState
 ) {
     val p = LocalPalette.current
+    // One lookup set for the whole results list; the row used to scan the
+    // entire library per result to decide the Add/Added state.
+    val addedKeys = remember(list) {
+        list.asSequence()
+            .filter { it.sourceId.isNotBlank() }
+            .map { it.source to it.sourceId }
+            .toHashSet()
+    }
 
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
@@ -147,14 +156,35 @@ fun DiscoverScreen(
                     )
                 }
             }
-            items(results, key = { "disc-${it.source}-${it.sourceId}" }) { r ->
-                val alreadyAdded = list.any { it.source == r.source && it.sourceId == r.sourceId && r.sourceId.isNotBlank() }
+            if (failed && results.isNotEmpty()) {
+                // Cached list + failed refresh: say the data may be stale
+                // instead of failing silently (issue #289).
+                item(key = "disc-stale", contentType = "stale") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.discover_stale_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.muted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.discover_retry), color = p.text)
+                        }
+                    }
+                }
+            }
+            items(results, key = { "disc-${it.source}-${it.sourceId}" }, contentType = { "result" }) { r ->
+                val alreadyAdded = r.sourceId.isNotBlank() && (r.source to r.sourceId) in addedKeys
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                            fadeInSpec = null,
                             placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                            fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                            fadeOutSpec = null
                         )
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -196,7 +226,8 @@ fun DiscoverScreen(
                                 .heightIn(min = 48.dp)
                                 .liquidGlass(
                                     shape = CircleShape,
-                                    tint = if (alreadyAdded) p.chip else p.primaryForeground
+                                    tint = if (alreadyAdded) p.chip else p.primaryForeground,
+                                    lens = true
                                 )
                                 .clickable(
                                     enabled = !alreadyAdded,

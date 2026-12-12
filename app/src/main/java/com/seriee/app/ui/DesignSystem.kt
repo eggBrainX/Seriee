@@ -377,7 +377,15 @@ fun Modifier.liquidGlass(
     chromaticAberration: Boolean = true,
     elevated: Boolean = false,
     withHighlight: Boolean = true,
-    withBorder: Boolean = true
+    withBorder: Boolean = true,
+    /**
+     * Opt-in to the real AGSL lens on the Liquid style. Reserved for
+     * floating chrome, the FAB, pills and small controls: a lens records
+     * and blurs the backdrop per surface, so full-width cards (dozens on
+     * screen, scrolling) use the translucent + sheen rendering below
+     * instead. Ignored by every non-Liquid style.
+     */
+    lens: Boolean = false
 ): Modifier = composed {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
@@ -416,14 +424,15 @@ fun Modifier.liquidGlass(
     }
     val surface = if (p.isGlass) resolvedTint.compositeOver(p.bg.copy(alpha = 0.35f)) else resolvedTint
 
-    // Real liquid glass (API 33+): when the Liquid style is active and the
-    // root is recording a backdrop layer, surfaces become AGSL lenses over
-    // that backdrop instead of flat translucent tints. Frost and the other
-    // glass styles keep the translucent rendering below, as does everything
-    // on API < 33, in separate windows (sheets/dialogs get no backdrop), or
-    // before the backdrop has been laid out (e.g. the welcome flow).
+    // Real liquid glass (API 33+): opted-in surfaces (chrome, FAB, pills,
+    // small controls — see [lens]) become AGSL lenses over the recorded
+    // backdrop when the Liquid style is active. Cards and every other
+    // surface keep the translucent + sheen rendering below, as do Frost
+    // and the other glass styles, everything on API < 33, separate
+    // windows (sheets/dialogs get no backdrop), and surfaces drawn before
+    // the backdrop has been laid out (e.g. the welcome flow).
     val lensBackdrop = LocalLensBackdrop.current
-    if (p.isLiquidGlass && lensBackdrop != null && lensBackdrop.size != IntSize.Zero && LensSupported) {
+    if (lens && p.isLiquidGlass && lensBackdrop != null && lensBackdrop.size != IntSize.Zero && LensSupported) {
         val baseStyle = when {
             elevated -> LensStyle.Bar
             blurRadius <= 10.dp -> LensStyle.Chip
@@ -524,7 +533,8 @@ fun Modifier.glassChrome(
         chromaticAberration = true,
         elevated = true,
         withHighlight = true,
-        withBorder = true
+        withBorder = true,
+        lens = true
     )
 }
 
@@ -634,7 +644,11 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
         // Recorded lens source: gradient/orbs plus the Custom background
         // image, so lens surfaces refract the photo the user actually
         // sees instead of looking like opaque gradient patches over it.
-        Box(modifier = modifier.fillMaxSize()) {
+        // Own layer (like CyberBackdrop): the static gradient/orbs/photo
+        // raster is cached instead of being replayed into every scroll
+        // frame above it. The lens still records this content — photo
+        // included — whenever the palette or image actually changes.
+        Box(modifier = modifier.fillMaxSize().graphicsLayer()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -732,15 +746,21 @@ fun SerieeBackground(p: SeriePalette, modifier: Modifier = Modifier) {
             // busy for as long as the app is open, for a slow +/-8% shift of
             // a soft glow. The layer lives outside the recorded backdrop
             // either way, so glass surfaces are unaffected.
-            val driftAnim = remember(p) { Animatable(-1f) }
-            LaunchedEffect(p) {
+            // Keyed on the structural flags, not the whole palette: during
+            // a theme cross-fade the palette is a new value every frame,
+            // and keying on it restarted the 14 s drift on every one of
+            // those frames. The drift value itself is read inside the
+            // graphicsLayer block below (draw phase), so animating it
+            // never recomposes this subtree.
+            val driftAnim = remember(p.isLight, p.isGlass, p.isLiquidGlass) { Animatable(-1f) }
+            LaunchedEffect(p.isLight, p.isGlass, p.isLiquidGlass) {
                 driftAnim.animateTo(1f, tween(durationMillis = 14_000, easing = LinearEasing))
             }
-            val drift = driftAnim.value
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val drift = driftAnim.value
                         translationX = size.width * 0.08f * drift
                         translationY = size.height * 0.04f * drift
                     }
@@ -1015,7 +1035,8 @@ fun IconPillButton(
                 blurRadius = 12.dp,
                 refractionHeight = 8.dp,
                 refractionAmount = 14.dp,
-                chromaticAberration = false
+                chromaticAberration = false,
+                lens = true
             ),
         contentAlignment = Alignment.Center
       ) {
@@ -1319,6 +1340,17 @@ fun SegmentedTabs(
 val LocalReduceMotion = compositionLocalOf { false }
 
 /**
+ * False while the content is not actually visible — a non-active pager
+ * page, a dialog covering the shell, or the app backgrounded. Perpetual
+ * (infinite) animations and minute tickers check this and rest in their
+ * static pose instead of redrawing unseen content every frame. Defaults
+ * to true so dialogs, the lock gate and previews animate normally; the
+ * shell narrows it for the pager/chrome subtree. This is visibility
+ * gating only — it never changes what is drawn, just whether it moves.
+ */
+val LocalAnimationsActive = compositionLocalOf { true }
+
+/**
  * Icon-only sibling of [SegmentedTabs]: the same sliding pill, but each
  * tab shows an icon instead of a text label. Used for the appearance
  * mode (system / light / dark), whose symbols are self-explanatory; the
@@ -1543,7 +1575,8 @@ fun PrimaryButton(
                 refractionAmount = 16.dp,
                 chromaticAberration = false,
                 elevated = enabled && p.isGlass,
-                withBorder = true
+                withBorder = true,
+                lens = true
             )
             .then(
                 if (enabled && gradient) {
@@ -1636,7 +1669,8 @@ fun SecondaryButton(
                 blurRadius = 12.dp,
                 refractionHeight = 10.dp,
                 refractionAmount = 16.dp,
-                chromaticAberration = false
+                chromaticAberration = false,
+                lens = true
             )
             .clickable(
                 interactionSource = interaction,
@@ -1742,7 +1776,8 @@ fun EmptyState(
                         blurRadius = 16.dp,
                         refractionHeight = 14.dp,
                         refractionAmount = 24.dp,
-                        elevated = true
+                        elevated = true,
+                        lens = true
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -1762,7 +1797,8 @@ fun EmptyState(
                         blurRadius = 14.dp,
                         refractionHeight = 10.dp,
                         refractionAmount = 18.dp,
-                        elevated = p.isGlass
+                        elevated = p.isGlass,
+                        lens = true
                     )
                     .clickable(onClick = onCta)
                     .padding(horizontal = 22.dp, vertical = 12.dp),

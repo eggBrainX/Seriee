@@ -29,10 +29,17 @@ import kotlin.random.Random
  */
 class RandomPickWidgetProvider : SerieeWidgetBase() {
 
-    /** Drop removed instances' persisted picks. */
+    /**
+     * Drop removed instances' persisted picks. #336: a spoofed
+     * APPWIDGET_DELETED for an id that is still placed is ignored —
+     * only ids the system no longer lists lose their pick.
+     */
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { writePick(context.applicationContext, it, null) }
+        val placed = android.appwidget.AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(android.content.ComponentName(context, javaClass)).toSet()
+        appWidgetIds.filter { it !in placed }
+            .forEach { writePick(context.applicationContext, it, null) }
     }
 
     /**
@@ -117,7 +124,13 @@ class RandomPickWidgetProvider : SerieeWidgetBase() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        prefs(context.applicationContext).edit().clear().apply()
+        // #336: ignore a spoofed APPWIDGET_DISABLED while instances
+        // are still placed; only the real last removal clears picks.
+        val placed = android.appwidget.AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(android.content.ComponentName(context, javaClass))
+        if (placed.isEmpty()) {
+            prefs(context.applicationContext).edit().clear().apply()
+        }
     }
 
     /** Per-instance pick; keep a still-valid stored one, otherwise choose once. */

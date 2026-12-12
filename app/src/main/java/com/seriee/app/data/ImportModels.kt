@@ -53,6 +53,13 @@ data class MalEntry(
     val comments: String
 )
 
+/** Result of an AniList list fetch; [truncated] when the page cap cut
+ *  the list short and more entries exist on the server. */
+data class AniListFetchResult(
+    val entries: List<AniListEntry>,
+    val truncated: Boolean
+)
+
 data class ImportPreview(
     val entries: List<MediaItem>,
     val total: Int,
@@ -60,7 +67,10 @@ data class ImportPreview(
     val updatedCount: Int,
     val unchangedCount: Int,
     val seriesCount: Int,
-    val movieCount: Int
+    val movieCount: Int,
+    /** The source list had more entries than the fetch cap; the preview
+     *  only covers part of it and the UI must say so. */
+    val truncated: Boolean = false
 )
 
 data class ImportResult(

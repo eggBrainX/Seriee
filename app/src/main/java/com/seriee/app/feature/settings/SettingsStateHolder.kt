@@ -391,14 +391,14 @@ internal class SettingsStateHolder(
             }
             val old = _customExtras.value.imagePath
             updateCustomExtras { it.copy(imagePath = saved, imageEnabled = true) }
-            if (old != null && old != saved) java.io.File(old).delete()
+            if (old != null && old != saved) deleteBackdropFile(app, old)
         }
     }
 
     fun removeCustomBackgroundImage() {
         val old = _customExtras.value.imagePath
         updateCustomExtras { it.copy(imagePath = null, imageEnabled = false) }
-        if (old != null) scope.launch(Dispatchers.IO) { java.io.File(old).delete() }
+        if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }
     }
 
     /** Clears every per-token colour override but keeps the picked image. */
@@ -409,6 +409,20 @@ internal class SettingsStateHolder(
                 success = null, warning = null, danger = null, info = null,
                 reminder = null, star = null
             )
+        }
+    }
+
+    /**
+     * Deletes a replaced/removed backdrop only when it really is one of
+     * ours (#337): the stored path comes from settings that a restore
+     * or Auto Backup could have planted, so anything outside
+     * `files/theme` is left alone.
+     */
+    private fun deleteBackdropFile(app: Application, path: String) {
+        runCatching {
+            val themeDir = java.io.File(app.filesDir, "theme").canonicalFile
+            val target = java.io.File(path).canonicalFile
+            if (target.parentFile == themeDir) target.delete()
         }
     }
 
@@ -566,9 +580,16 @@ internal class SettingsStateHolder(
         return true
     }
 
-    /** Restore-only extras swap (backup restore): assignment only, matching the former direct `_customExtras.value` write in the ViewModel. */
+    /**
+     * Restore-only extras swap (backup restore). Persists as well as
+     * assigning (issue #293): restore applies the bundled theme code first,
+     * which persists preset extras merged with the pre-restore image path,
+     * so an assignment-only swap here left storage holding the wrong
+     * extras and the restored backdrop vanished on restart.
+     */
     internal fun applyRestoredCustomExtras(extras: CustomThemeExtras) {
         _customExtras.value = extras
+        repo.saveCustomExtras(extras)
     }
 
     fun setGridView(value: Boolean) {

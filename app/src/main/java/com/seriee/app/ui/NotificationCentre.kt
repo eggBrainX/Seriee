@@ -49,7 +49,11 @@ fun notificationCentreEntries(
     now: Long = System.currentTimeMillis()
 ): Pair<List<NotificationEntry>, List<NotificationEntry>> {
     val airing = items
-        .filter { !it.notificationsMuted && AiringRules.isOngoing(it) && it.nextAirAt != null }
+        .filter {
+            !it.notificationsMuted && AiringRules.isOngoing(it) && it.nextAirAt != null &&
+                (it.status == WatchStatus.Watching || it.status == WatchStatus.OnHold ||
+                    it.status == WatchStatus.ComingSoon)
+        }
         .sortedBy { it.nextAirAt }
         .map { item ->
             NotificationEntry(
@@ -57,9 +61,18 @@ fun notificationCentreEntries(
                 detail = listOfNotNull(
                     item.nextEpisode?.let { "E$it" },
                     item.nextAirAt?.let { ts ->
+                        // A nextAirAt on a past local day already aired;
+                        // labelling it "today" forever was issue #288.
+                        val zone = java.time.ZoneId.systemDefault()
+                        val airDay = java.time.Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+                        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
                         val days = ReminderScheduler.daysUntilRelease(ts, now)
-                        if (days > 0) context.getString(R.string.notification_in_days, days)
-                        else context.getString(R.string.notification_today)
+                        when {
+                            airDay.isBefore(today) ->
+                                context.getString(R.string.notification_aired)
+                            days > 0 -> context.getString(R.string.notification_in_days, days)
+                            else -> context.getString(R.string.notification_today)
+                        }
                     }
                 ).joinToString(" • ")
             )
@@ -119,7 +132,7 @@ fun NotificationCentreDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (airing.isNotEmpty()) {
-                        item(key = "nc-airing-head") {
+                        item(key = "nc-airing-head", contentType = "head") {
                             Text(
                                 stringResource(R.string.notification_centre_airing),
                                 fontSize = 13.sp,
@@ -128,12 +141,12 @@ fun NotificationCentreDialog(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         }
-                        items(airing, key = { "airing-${it.item.id}" }) { entry ->
+                        items(airing, key = { "airing-${it.item.id}" }, contentType = { "row" }) { entry ->
                             NotificationRow(entry) { onOpen(entry.item.id) }
                         }
                     }
                     if (quiet.isNotEmpty()) {
-                        item(key = "nc-quiet-head") {
+                        item(key = "nc-quiet-head", contentType = "head") {
                             Text(
                                 stringResource(R.string.notification_centre_quiet),
                                 fontSize = 13.sp,
@@ -142,7 +155,7 @@ fun NotificationCentreDialog(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         }
-                        items(quiet, key = { "quiet-${it.item.id}" }) { entry ->
+                        items(quiet, key = { "quiet-${it.item.id}" }, contentType = { "row" }) { entry ->
                             NotificationRow(entry) { onOpen(entry.item.id) }
                         }
                     }

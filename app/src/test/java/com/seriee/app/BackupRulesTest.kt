@@ -49,6 +49,10 @@ class BackupRulesTest {
 
     private fun assertStorageHygiene(excludes: Set<String>, where: String) {
         assertTrue("$where must exclude secrets", "sharedpref/seriee_secrets.xml" in excludes)
+        assertTrue(
+            "$where must exclude device-local prefs",
+            "sharedpref/seriee_device_local.xml" in excludes
+        )
         assertTrue("$where must exclude debug log prefs", "sharedpref/seriee_debug_logs.xml" in excludes)
         assertTrue("$where must exclude debug log files", "file/logs/" in excludes)
         assertTrue("$where must exclude restore staging", "file/.restore-staging/" in excludes)

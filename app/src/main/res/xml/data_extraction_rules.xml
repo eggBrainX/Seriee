@@ -7,6 +7,8 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
+        <!-- Device-local prefs (approved poster hosts, app-lock flag, widget launch token). -->
+        <exclude domain="sharedpref" path="seriee_device_local.xml" />
         <!-- Secrets DataStore file: same never-back-up rule as the legacy file. -->
         <exclude domain="file" path="datastore/secrets.preferences_pb" />
         <!-- Debug/crash logs stay on-device: the prefs copy and any shareable
@@ -18,6 +20,8 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
+        <!-- Device-local prefs (approved poster hosts, app-lock flag, widget launch token). -->
+        <exclude domain="sharedpref" path="seriee_device_local.xml" />
         <exclude domain="file" path="datastore/secrets.preferences_pb" />
         <exclude domain="sharedpref" path="seriee_debug_logs.xml" />
         <exclude domain="file" path="logs/" />

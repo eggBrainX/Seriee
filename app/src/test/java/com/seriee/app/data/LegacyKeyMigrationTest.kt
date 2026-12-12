@@ -27,6 +27,7 @@ class LegacyKeyMigrationTest {
         // Mirrors the repository's private constants.
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_ANILIST_TOKEN = "anilist_access_token"
     }
 
     @Test
@@ -40,6 +41,7 @@ class LegacyKeyMigrationTest {
         legacy.edit()
             .putString(KEY_TMDB, "legacy-tmdb")
             .putString(KEY_OMDB, "legacy-omdb-old")
+            .putString(KEY_ANILIST_TOKEN, "legacy-token")
             .commit()
 
         val repo = SerieeRepository(context)
@@ -48,5 +50,9 @@ class LegacyKeyMigrationTest {
         assertEquals("current-omdb", repo.loadOmdbKey())
         assertNull(legacy.getString(KEY_TMDB, null))
         assertNull(legacy.getString(KEY_OMDB, null))
+        // #333: the AniList token migrates too, and no secret is left
+        // in the backup-eligible settings snapshot.
+        assertEquals("legacy-token", repo.loadAniListToken())
+        assertNull(legacy.getString(KEY_ANILIST_TOKEN, null))
     }
 }

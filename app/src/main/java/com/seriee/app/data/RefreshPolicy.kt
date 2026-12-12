@@ -23,6 +23,18 @@ object RefreshPolicy {
     fun isDiscoverCacheFresh(loadedAt: Long, now: Long): Boolean =
         loadedAt > 0L && now - loadedAt in 0 until DISCOVER_TTL_MS
 
+    /** Minimum gap before a failed Discover mode auto-retries. */
+    const val DISCOVER_FAILURE_BACKOFF_MS = 5L * 60 * 1000
+
+    /**
+     * True while a Discover mode that failed at [failedAt] must not
+     * auto-retry (issue #289): switching modes back and forth used to
+     * re-hit the network every time. An explicit pull-to-refresh
+     * (force) always bypasses this.
+     */
+    fun isDiscoverFailureBackedOff(failedAt: Long, now: Long): Boolean =
+        failedAt > 0L && now - failedAt in 0 until DISCOVER_FAILURE_BACKOFF_MS
+
     /**
      * Whether an airing-refresh pass may run. AniList and TVmaze are
      * rate-limited, so reopening the app must not re-hit them every time:
@@ -33,6 +45,20 @@ object RefreshPolicy {
      * forever: it counts as due once the routine interval has passed in
      * absolute terms, and urgent titles are never blocked by it.
      */
+    /** Retry delay after an airing refresh that produced no updates. */
+    const val AIRING_FAILURE_RETRY_MS = 15L * 60 * 1000
+
+    /**
+     * The `lastAiringRefreshAt` value to persist after a refresh that
+     * produced no updates (offline / source failure): backdated so the
+     * next attempt is allowed after [AIRING_FAILURE_RETRY_MS] instead of
+     * the full minimum interval a successful pass earns (issue #287).
+     * Stamping `now` before the fetch used to make failures consume the
+     * whole backoff.
+     */
+    fun airingFailureStamp(now: Long): Long =
+        now - (AIRING_MIN_INTERVAL_MS - AIRING_FAILURE_RETRY_MS)
+
     fun shouldRefreshAiring(now: Long, lastAttemptAt: Long, urgent: Boolean): Boolean {
         if (lastAttemptAt <= 0L) return true
         val elapsed = now - lastAttemptAt

@@ -1,6 +1,12 @@
 package com.seriee.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -538,6 +544,48 @@ internal data class OmdbSeasonDto(
     val Episodes: List<JsonElement> = emptyList(),
 )
 
+/**
+ * Runs every search source concurrently and concatenates the results in
+ * source-priority order, regardless of which source answers first.
+ * A failing source contributes nothing instead of failing the whole search
+ * (the old sequential behaviour); cancellation still propagates.
+ */
+internal suspend fun runSearchSources(
+    sources: List<suspend () -> List<MetadataResult>>,
+): List<MetadataResult> = coroutineScope {
+    sources.map { source ->
+        async {
+            try {
+                source()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }.awaitAll().flatten()
+}
+
+/**
+ * Order-preserving parallel map with at most [limit] blocks in flight, so
+ * per-hit detail fetches overlap without bursting a source's rate limit.
+ */
+internal suspend fun <T, R> List<T>.mapBoundedParallel(
+    limit: Int,
+    block: suspend (T) -> R,
+): List<R> = coroutineScope {
+    val gate = Semaphore(limit)
+    map { item -> async { gate.withPermit { block(item) } } }.awaitAll()
+}
+
+/**
+ * Poster for a TVMaze show: `medium` (~210px wide) is plenty for grid/detail
+ * cards and far cheaper to download/decode/cache than `original`, which can
+ * be several megapixels. Falls back to `original` only when no medium exists.
+ */
+internal fun tvmazePosterUrl(image: TvmazeImageDto?): String =
+    image?.medium?.takeIf { it.isNotBlank() } ?: image?.original.orEmpty()
+
 class MetadataRepository {
 
     /**
@@ -604,23 +652,24 @@ class MetadataRepository {
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isBlank()) return@withContext Result.failure(IllegalArgumentException("blank query"))
-            val results = mutableListOf<MetadataResult>()
-            val anilist = runCatching { searchAniList(trimmed) }
-            anilist.getOrNull()?.let { results.addAll(it) }
-            // TVMaze: free, no key. Best source of precise next-episode airtimes
-            // for Western TV, so it sits between AniList and TMDB.
-            val tvmaze = runCatching { searchTVMaze(trimmed) }
-            tvmaze.getOrNull()?.let { results.addAll(it) }
+            // All sources run concurrently (each has a 15 s timeout, so the
+            // old sequential chain could take the sum of all four on a bad
+            // network); results keep source-priority order: AniList, then
+            // TVMaze (free, no key, precise next-episode airtimes), then
+            // TMDB, then OMDb last so the others win ties.
+            val sources = mutableListOf<suspend () -> List<MetadataResult>>(
+                { searchAniList(trimmed) },
+                { searchTVMaze(trimmed) },
+            )
             if (!tmdbKey.isNullOrBlank()) {
-                val tmdb = runCatching { searchTmdb(trimmed, tmdbKey.trim(), region) }
-                tmdb.getOrNull()?.let { results.addAll(it) }
+                val key = tmdbKey.trim()
+                sources += { searchTmdb(trimmed, key, region) }
             }
-            // OMDb: optional key (free 1000/day at omdbapi.com). IMDb-backed
-            // movies & series; sits last so AniList/TVMaze/TMDB win ties.
             if (!omdbKey.isNullOrBlank()) {
-                val omdb = runCatching { searchOmdb(trimmed, omdbKey.trim()) }
-                omdb.getOrNull()?.let { results.addAll(it) }
+                val key = omdbKey.trim()
+                sources += { searchOmdb(trimmed, key) }
             }
+            val results = runSearchSources(sources)
             if (results.isEmpty()) {
                 Result.failure(IllegalStateException("No results"))
             } else Result.success(results)
@@ -700,17 +749,16 @@ class MetadataRepository {
      * (a) real season/episode counts and (b) the next future airstamp —
      * the countdown source for Coming Soon when AniList/TMDB dates are coarse.
      */
-    private fun searchTVMaze(query: String): List<MetadataResult> {
+    private suspend fun searchTVMaze(query: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val entries = decodeNetworkJsonList<TvmazeSearchEntryDto>(getJsonText("https://api.tvmaze.com/search/shows?q=$encoded"))
-        val list = mutableListOf<MetadataResult>()
-        for (entry in entries.take(3)) {
+        // The per-hit episode fetches overlap (bounded, order preserved).
+        return entries.take(3).mapBoundedParallel(3) { entry ->
             val show = entry.asShow()
             val id = show.id?.toString().orEmpty()
-            if (id.isBlank()) continue
             val title = show.name.orEmpty()
-            if (title.isBlank()) continue
-            val poster = show.image?.original ?: show.image?.medium ?: ""
+            if (id.isBlank() || title.isBlank()) return@mapBoundedParallel null
+            val poster = tvmazePosterUrl(show.image)
             val description = stripHtml(show.summary.orEmpty())
             val tags = show.genres.map { it.trim() }.filter { it.isNotEmpty() }
             val status = show.status.orEmpty()
@@ -725,30 +773,27 @@ class MetadataRepository {
             val seasonNumbers = if (seasonCounts.isEmpty()) listOf(1) else seasonCounts.map { it.first }
             val upcoming = !info.airingStarted && info.nextAirAt != null
 
-            list.add(
-                MetadataResult(
-                    source = "TVMaze",
-                    sourceId = id,
-                    title = title,
-                    posterUrl = poster,
-                    description = description,
-                    tags = tags,
-                    seasonEpisodeCounts = seasonEpisodeCounts,
-                    streamCandidates = emptyList(),
-                    year = year,
-                    type = MediaType.Series,
-                    seasonNumbers = seasonNumbers,
-                    releaseAt = if (upcoming) info.nextAirAt else null,
-                    upcoming = upcoming,
-                    airing = info.airing,
-                    airingStarted = info.airingStarted,
-                    nextEpisode = info.nextEpisode,
-                    nextEpisodeSeason = info.nextEpisodeSeason,
-                    nextAirAt = info.nextAirAt,
-                )
+            MetadataResult(
+                source = "TVMaze",
+                sourceId = id,
+                title = title,
+                posterUrl = poster,
+                description = description,
+                tags = tags,
+                seasonEpisodeCounts = seasonEpisodeCounts,
+                streamCandidates = emptyList(),
+                year = year,
+                type = MediaType.Series,
+                seasonNumbers = seasonNumbers,
+                releaseAt = if (upcoming) info.nextAirAt else null,
+                upcoming = upcoming,
+                airing = info.airing,
+                airingStarted = info.airingStarted,
+                nextEpisode = info.nextEpisode,
+                nextEpisodeSeason = info.nextEpisodeSeason,
+                nextAirAt = info.nextAirAt,
             )
-        }
-        return list
+        }.filterNotNull()
     }
 
     private fun fetchTvmazeEpisodes(showId: String): TvmazeSchedule {
@@ -760,87 +805,81 @@ class MetadataRepository {
         )
     }
 
-    private fun searchTmdb(query: String, key: String, region: String): List<MetadataResult> {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val list = mutableListOf<MetadataResult>()
-        // search movie
-        val movieJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/movie?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
-        movieJson.results.take(5).forEach { item ->
-            val id = item.id?.toString().orEmpty()
-            val title = item.title.orEmpty().ifBlank { item.original_title.orEmpty() }
-            val posterPath = item.poster_path.orEmpty()
-            val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
-            val desc = item.overview.orEmpty()
-            val tags = mutableListOf<String>()
-            // TMDB search does not include genre names, only ids — skip.
-            val releaseAt = parseIsoDateMillis(item.release_date)
-            val year = item.release_date.orEmpty().take(4)
-            val providers = fetchTmdbProviders(key, "movie", id, region)
-            val altTitles = mutableListOf<String>()
-            addAltTitle(altTitles, item.original_title)
-            list.add(
-                MetadataResult(
-                    source = "TMDB",
-                    sourceId = id,
-                    title = title,
-                    posterUrl = poster,
-                    description = desc,
-                    tags = tags,
-                    seasonEpisodeCounts = listOf(1),
-                    streamCandidates = providers,
-                    year = year,
-                    type = MediaType.Movie,
-                    seasonNumbers = listOf(1),
-                    releaseAt = releaseAt,
-                    upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
-                    altTitles = altTitles
-                )
-            )
+    private suspend fun searchTmdb(query: String, key: String, region: String): List<MetadataResult> =
+        coroutineScope {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val encodedKey = URLEncoder.encode(key, "UTF-8")
+            // Movie and TV searches (and each hit's detail calls) overlap;
+            // results keep the old movie-then-TV order.
+            val movies = async {
+                val movieJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/movie?api_key=$encodedKey&query=$encoded&include_adult=false")
+                movieJson.results.take(5).mapBoundedParallel(5) { item ->
+                    val id = item.id?.toString().orEmpty()
+                    val title = item.title.orEmpty().ifBlank { item.original_title.orEmpty() }
+                    val posterPath = item.poster_path.orEmpty()
+                    val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                    // TMDB search does not include genre names, only ids — skip tags.
+                    val releaseAt = parseIsoDateMillis(item.release_date)
+                    val altTitles = mutableListOf<String>()
+                    addAltTitle(altTitles, item.original_title)
+                    MetadataResult(
+                        source = "TMDB",
+                        sourceId = id,
+                        title = title,
+                        posterUrl = poster,
+                        description = item.overview.orEmpty(),
+                        tags = emptyList(),
+                        seasonEpisodeCounts = listOf(1),
+                        streamCandidates = fetchTmdbProviders(key, "movie", id, region),
+                        year = item.release_date.orEmpty().take(4),
+                        type = MediaType.Movie,
+                        seasonNumbers = listOf(1),
+                        releaseAt = releaseAt,
+                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                        altTitles = altTitles
+                    )
+                }
+            }
+            val tv = async {
+                val tvJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/tv?api_key=$encodedKey&query=$encoded&include_adult=false")
+                tvJson.results.take(5).mapBoundedParallel(5) { item ->
+                    val id = item.id?.toString().orEmpty()
+                    val title = item.name.orEmpty().ifBlank { item.original_name.orEmpty() }
+                    val posterPath = item.poster_path.orEmpty()
+                    val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                    val firstAir = item.first_air_date.orEmpty()
+                    val releaseAt = parseIsoDateMillis(firstAir)
+                    // Episode count requires a detail call — keep (season_number, episode_count).
+                    val allSeasons = fetchTmdbSeasons(key, id)
+                    // TMDB returns the whole show; if the query/title names one season
+                    // ("re:zero season 4") expose only that season so Pick Folder lands on it.
+                    val wantedSeason = parseSeasonNumberFromText(title)
+                        ?: parseSeasonNumberFromText(query)
+                    val pickedSeasons = if (wantedSeason != null && allSeasons.any { it.first == wantedSeason }) {
+                        allSeasons.filter { it.first == wantedSeason }
+                    } else allSeasons
+                    val altTitles = mutableListOf<String>()
+                    addAltTitle(altTitles, item.original_name)
+                    MetadataResult(
+                        source = "TMDB",
+                        sourceId = id,
+                        title = title,
+                        posterUrl = poster,
+                        description = item.overview.orEmpty(),
+                        tags = emptyList(),
+                        seasonEpisodeCounts = pickedSeasons.map { it.second },
+                        streamCandidates = fetchTmdbProviders(key, "tv", id, region),
+                        year = firstAir.take(4),
+                        type = MediaType.Series,
+                        seasonNumbers = pickedSeasons.map { it.first },
+                        releaseAt = releaseAt,
+                        upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
+                        altTitles = altTitles
+                    )
+                }
+            }
+            movies.await() + tv.await()
         }
-        // search tv
-        val tvJson = getJson<TmdbSearchDto>("https://api.themoviedb.org/3/search/tv?api_key=${URLEncoder.encode(key, "UTF-8")}&query=$encoded&include_adult=false")
-        tvJson.results.take(5).forEach { item ->
-            val id = item.id?.toString().orEmpty()
-            val title = item.name.orEmpty().ifBlank { item.original_name.orEmpty() }
-            val posterPath = item.poster_path.orEmpty()
-            val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
-            val desc = item.overview.orEmpty()
-            val firstAir = item.first_air_date.orEmpty()
-            val releaseAt = parseIsoDateMillis(firstAir)
-            val year = firstAir.take(4)
-                // episode count requires detail call — keep (season_number, episode_count)
-                val allSeasons = fetchTmdbSeasons(key, id)
-                // TMDB returns the whole show; if the query/title names one season
-                // ("re:zero season 4") expose only that season so Pick Folder lands on it.
-                val wantedSeason = parseSeasonNumberFromText(title)
-                    ?: parseSeasonNumberFromText(query)
-                val pickedSeasons = if (wantedSeason != null && allSeasons.any { it.first == wantedSeason }) {
-                    allSeasons.filter { it.first == wantedSeason }
-                } else allSeasons
-                val providers = fetchTmdbProviders(key, "tv", id, region)
-                val altTitles = mutableListOf<String>()
-            addAltTitle(altTitles, item.original_name)
-            list.add(
-                MetadataResult(
-                    source = "TMDB",
-                    sourceId = id,
-                    title = title,
-                    posterUrl = poster,
-                    description = desc,
-                    tags = emptyList(),
-                    seasonEpisodeCounts = pickedSeasons.map { it.second },
-                    streamCandidates = providers,
-                    year = year,
-                    type = MediaType.Series,
-                    seasonNumbers = pickedSeasons.map { it.first },
-                    releaseAt = releaseAt,
-                    upcoming = releaseAt != null && releaseAt > System.currentTimeMillis(),
-                    altTitles = altTitles
-                )
-            )
-        }
-        return list
-    }
 
     /**
      * OMDb search (optional key, free 1000/day): GET ?s=query then a detail
@@ -849,22 +888,22 @@ class MetadataRepository {
      * counts are left empty so the user edits totals (OMDb has no season
      * list endpoint — counting each season would need one call per season).
      */
-    private fun searchOmdb(query: String, key: String): List<MetadataResult> {
+    private suspend fun searchOmdb(query: String, key: String): List<MetadataResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val encodedKey = URLEncoder.encode(key, "UTF-8")
         val searchJson = getJson<OmdbSearchDto>("https://www.omdbapi.com/?apikey=$encodedKey&s=$encoded")
         if (!searchJson.Response.equals("True", ignoreCase = true)) return emptyList()
-        val list = mutableListOf<MetadataResult>()
-        searchJson.Search.take(5).forEach { item ->
+        // Per-hit detail calls overlap (bounded, order preserved).
+        return searchJson.Search.take(5).mapBoundedParallel(5) { item ->
             val imdbId = item.imdbID.orEmpty().trim()
-            if (imdbId.isBlank()) return@forEach
+            if (imdbId.isBlank()) return@mapBoundedParallel null
             val detail = runCatching {
                 getJson<OmdbDetailDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&plot=short")
-            }.getOrNull() ?: return@forEach
-            if (!detail.Response.equals("True", ignoreCase = true)) return@forEach
+            }.getOrNull() ?: return@mapBoundedParallel null
+            if (!detail.Response.equals("True", ignoreCase = true)) return@mapBoundedParallel null
 
             val title = detail.Title.orEmpty().ifBlank { item.Title.orEmpty() }
-            if (title.isBlank()) return@forEach
+            if (title.isBlank()) return@mapBoundedParallel null
             val typeStr = detail.Type.orEmpty().ifBlank { item.Type.orEmpty() }
             val mediaType = if (typeStr.equals("movie", ignoreCase = true)) MediaType.Movie else MediaType.Series
             val yearRaw = detail.Year.orEmpty().ifBlank { item.Year.orEmpty() }
@@ -889,25 +928,22 @@ class MetadataRepository {
                 }
             }
 
-            list.add(
-                MetadataResult(
-                    source = "OMDb",
-                    sourceId = imdbId,
-                    title = title,
-                    posterUrl = poster,
-                    description = description,
-                    tags = tags,
-                    seasonEpisodeCounts = counts,
-                    streamCandidates = emptyList(),
-                    year = year,
-                    type = mediaType,
-                    seasonNumbers = numbers,
-                    releaseAt = releaseAt,
-                    upcoming = upcoming
-                )
+            MetadataResult(
+                source = "OMDb",
+                sourceId = imdbId,
+                title = title,
+                posterUrl = poster,
+                description = description,
+                tags = tags,
+                seasonEpisodeCounts = counts,
+                streamCandidates = emptyList(),
+                year = year,
+                type = mediaType,
+                seasonNumbers = numbers,
+                releaseAt = releaseAt,
+                upcoming = upcoming
             )
-        }
-        return list
+        }.filterNotNull()
     }
 
     /** Episode count of one season via ?i=&Season=n (Episodes array length), or null. */
@@ -976,13 +1012,31 @@ class MetadataRepository {
      * before the typed parser sees the text.
      */
     private fun getJsonText(urlStr: String): String {
+        val cached = HttpConditionalCache.get(urlStr)
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
+        // Conditional revalidation for repeat metadata GETs (TVMaze in
+        // particular): a 304 reuses the previously bounded body instead
+        // of downloading it again. Credentialed URLs are never cached.
+        cached?.etag?.let { conn.setRequestProperty("If-None-Match", it) }
+        cached?.lastModified?.let { conn.setRequestProperty("If-Modified-Since", it) }
         val code = conn.responseCode
+        if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
+            conn.disconnect()
+            return cached.body
+        }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.use { it.readBoundedText() }.orEmpty()
+        if (code in 200..299) {
+            HttpConditionalCache.put(
+                urlStr,
+                conn.getHeaderField("ETag"),
+                conn.getHeaderField("Last-Modified"),
+                text,
+            )
+        }
         conn.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
         return text

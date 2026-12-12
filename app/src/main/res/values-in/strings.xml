@@ -15,6 +15,7 @@
     <string name="discover_add">+ Tambah</string>
     <string name="discover_already_added">Sudah Ada</string>
     <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
+    <string name="discover_stale_failed">Gagal memperbarui. Menampilkan hasil sebelumnya.</string>
     <string name="discover_retry">Coba Lagi</string>
     <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
     <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
@@ -117,6 +118,21 @@
     <string name="pick_file">Pilih File</string>
     <string name="title_required">Judul wajib diisi</string>
     <string name="duplicate_media">Judul ini sudah ada di pustaka kamu.</string>
+    <string name="duplicate_confirm_title">Sudah ada di pustaka?</string>
+    <string name="duplicate_confirm_message">Judul dengan nama, tipe, dan season yang sama sudah ada. Tetap simpan sebagai entri terpisah (misalnya remake)?</string>
+    <string name="duplicate_save_anyway">Tetap simpan</string>
+    <string name="season_total_invalid">Season %1$d butuh total minimal 1 episode.</string>
+    <string name="season_current_invalid">Progres Season %1$d harus antara 0 dan totalnya.</string>
+    <string name="reminder_needs_date">Pilih tanggal rilis untuk pengingat, atau matikan pengingatnya.</string>
+    <string name="coming_soon_needs_date">Judul Coming Soon butuh tanggal rilis.</string>
+    <string name="remove_season_confirm_title">Hapus Season %1$d?</string>
+    <string name="remove_season_confirm_message">Progres dan file episode-nya akan dibuang.</string>
+    <string name="type_change_confirm_title">Ubah ke Movie?</string>
+    <string name="type_change_confirm_message">Progres season dan file episode tidak akan disimpan untuk movie.</string>
+    <string name="type_change_confirm_button">Ubah tipe</string>
+    <string name="detail_list_already_member">Judul ini sudah ada di list itu.</string>
+    <string name="detail_list_exists_add">List itu sudah ada; judul ini akan ditambahkan ke sana.</string>
+    <string name="tag_already_added">Tag itu sudah ditambahkan.</string>
 
     <!-- Detail dialog -->
     <string name="episode_colon">Episode: %1$d / %2$d</string>
@@ -207,7 +223,7 @@
     <string name="restore_description">Impor kembali file cadangan (.json, atau backup lengkap .zip beserta gambar) dari memori HP. Anda dapat menggabungkan dengan data yang ada atau menimpanya.</string>
     <string name="restore_method">Metode Pemulihan:</string>
     <string name="merge_data">Gabungkan Data (Direkomendasikan)</string>
-    <string name="merge_data_desc">Menambah item dari file tanpa menghapus yang sudah ada</string>
+    <string name="merge_data_desc">Menambah item baru dan menggabungkan item yang sudah ada per bidang, mempertahankan progres terjauhmu</string>
     <string name="replace_data">Timpa / Ganti Seluruh Data</string>
     <string name="replace_data_desc">Semua data sekarang akan diganti dengan isi file cadangan</string>
     <string name="pick_backup_file">Pilih File Cadangan (.json / .zip)</string>
@@ -489,6 +505,8 @@
     <string name="watched_prompt_action">Tandai Ditonton</string>
     <string name="exact_alarm_disabled_hint">Alarm tepat waktu dinonaktifkan oleh Android. Aktifkan agar pengingat akurat.</string>
     <string name="enable_exact_alarm">Izinkan Alarm Tepat</string>
+    <string name="notifications_disabled_hint">Notifikasi untuk Seriee dimatikan, jadi pengingat ini tidak akan tampil.</string>
+    <string name="open_notification_settings">Buka Pengaturan Notifikasi</string>
 
     <!-- Changelog -->
     <string name="changelog_title">Yang Baru</string>
@@ -765,6 +783,7 @@
     <string name="import_preview_title">Siap diimpor</string>
     <string name="import_preview_counts">%1$d entri · %2$d serial · %3$d film</string>
     <string name="import_preview_breakdown">%1$d baru · %2$d diperbarui · %3$d tetap</string>
+    <string name="import_preview_truncated">Daftar AniList kamu lebih panjang dari batas impor — hanya entri pertama di atas yang akan diimpor.</string>
     <string name="import_result_title">Impor selesai</string>
     <string name="import_result_added">%1$d ditambahkan</string>
     <string name="import_result_updated">%1$d diperbarui</string>
@@ -988,6 +1007,7 @@
 
     <string name="notification_in_days">dalam %1$d hari</string>
     <string name="notification_today">hari ini</string>
+    <string name="notification_aired">sudah tayang</string>
     <string name="notification_paused_detail">Dijeda %1$d hari • %2$d/%3$d episode</string>
 
     <string name="episode_page_empty">0 dari %1$d</string>

@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,5 +66,34 @@ class SettingsMigrationTest {
         val rerun = SettingsStore.createForTest(dataStore, legacy)
         assertEquals(7, rerun.prefs.safeGetInt("streak_days", 0))
         assertEquals("dark", rerun.prefs.safeGetString("seriee_theme_mode", null))
+    }
+
+    @Test
+    fun `legacy secret keys stay readable in memory but are never persisted to settings`() {
+        // #333: the settings DataStore is Auto-Backup-eligible, so API
+        // keys / the AniList token must not be written into it even
+        // when they arrive via the legacy prefs file. They remain in
+        // the in-memory snapshot so SerieeRepository can migrate them
+        // into the secret store.
+        val legacy = context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+        legacy.edit().clear().commit()
+        legacy.edit()
+            .putString("tmdb_api_key", "legacy-tmdb")
+            .putString("anilist_access_token", "legacy-token")
+            .putString("seriee_theme_mode", "dark")
+            .commit()
+
+        val dataStore = tempDataStore()
+        val store = SettingsStore.createForTest(dataStore, legacy)
+        assertEquals("legacy-tmdb", store.prefs.safeGetString("tmdb_api_key", null))
+        assertEquals("legacy-token", store.prefs.safeGetString("anilist_access_token", null))
+
+        // A fresh store over the same DataStore (no legacy entries)
+        // must not resurrect the secrets from the persisted file.
+        val rerun = SettingsStore.createForTest(dataStore, null)
+        assertNull(rerun.prefs.safeGetString("tmdb_api_key", null))
+        assertNull(rerun.prefs.safeGetString("anilist_access_token", null))
+        assertEquals("dark", rerun.prefs.safeGetString("seriee_theme_mode", null))
+        assertFalse(legacy.contains("tmdb_api_key"))
     }
 }

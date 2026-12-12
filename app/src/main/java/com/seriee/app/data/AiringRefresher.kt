@@ -26,6 +26,7 @@ internal class AiringRefresher(
         private const val ANILIST_CHUNK = 50
         private const val STALE_MS = 12 * 60 * 60 * 1000L
         private const val TVMAZE_CAP = 10
+        private const val TVMAZE_PARALLEL = 4
     }
 
     suspend fun refresh(items: List<MediaItem>): AiringRefreshResult = withContext(Dispatchers.IO) {
@@ -42,10 +43,14 @@ internal class AiringRefresher(
             .mapNotNull { it.sourceId.toIntOrNull()?.toString() }
             .distinct()
             .toList()
+        // sourceId -> item id, built once (first item wins, as the old
+        // per-id firstOrNull scan did) instead of rescanning the whole
+        // library for every id in every chunk.
+        val itemIdBySourceId = HashMap<String, String>()
+        for (item in items) itemIdBySourceId.putIfAbsent(item.sourceId, item.id)
         aniListIds.chunked(ANILIST_CHUNK).forEach { chunk ->
-            val byId = chunk.mapNotNull { id -> items.firstOrNull { it.sourceId == id }?.id to id }.toMap()
             fetchAniList(chunk).forEach { (id, info) ->
-                byId[id]?.let { itemId -> updates[itemId] = info }
+                itemIdBySourceId[id]?.let { itemId -> updates[itemId] = info }
             }
         }
 
@@ -55,10 +60,11 @@ internal class AiringRefresher(
             .sortedWith(compareBy({ it.nextAirAt ?: Long.MAX_VALUE }, { it.id }))
             .take(TVMAZE_CAP)
             .toList()
-        tvmaze.forEach { item ->
-            val info = fetchTvmaze(item.sourceId) ?: return@forEach
-            updates[item.id] = info
-        }
+        // Bounded parallelism: up to TVMAZE_PARALLEL shows in flight instead
+        // of 10 sequential round trips (each is two HTTP calls).
+        tvmaze.mapBoundedParallel(TVMAZE_PARALLEL) { item ->
+            fetchTvmaze(item.sourceId)?.let { item.id to it }
+        }.filterNotNull().forEach { (itemId, info) -> updates[itemId] = info }
 
         AiringRefreshResult(updates, checkedAt)
     }

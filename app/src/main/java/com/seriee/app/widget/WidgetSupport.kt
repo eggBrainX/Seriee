@@ -52,8 +52,10 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
     // them an empty library (see WidgetData.visibleItems).
     val locked = repo.loadAppLock()
     return WidgetSnapshot(
-        items = WidgetData.visibleItems(repo.loadItems(), locked),
-        history = WidgetData.visibleHistory(repo.loadHistory(), locked),
+        // Locked widgets render the neutral empty state, so skip loading
+        // (and parsing) the whole library/history only to discard it.
+        items = if (locked) emptyList() else repo.loadItems(),
+        history = if (locked) emptyList() else repo.loadHistory(),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
         streakDays = if (locked) 0 else repo.loadStreakDays(),
@@ -68,8 +70,14 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
 abstract class SerieeWidgetBase : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        // #336: providers are exported for APPWIDGET_UPDATE, so any app
+        // can spoof this broadcast. Only render ids actually placed for
+        // this provider, and coalesce bursts (see WidgetUpdateGuard).
+        val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
+        if (placed.isEmpty()) return
+        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
         SerieeWidgetProvider.scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, appWidgetIds)
+        enqueueUpdate(context, appWidgetManager, placed)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -249,6 +257,10 @@ internal fun openAppPendingIntent(context: Context, dest: String? = null): Pendi
         )
         if (dest != null) {
             putExtra(MainActivity.EXTRA_WIDGET_DEST, dest)
+            putExtra(
+                MainActivity.EXTRA_LAUNCH_TOKEN,
+                SerieeRepository(context).widgetLaunchToken()
+            )
             data = Uri.parse("seriee://dest/$dest")
         }
     }
@@ -264,6 +276,10 @@ internal fun detailPendingIntent(context: Context, itemId: String): PendingInten
     val intent = Intent(context, MainActivity::class.java).apply {
         action = Intent.ACTION_VIEW
         data = itemUri(itemId)
+        putExtra(
+            MainActivity.EXTRA_LAUNCH_TOKEN,
+            SerieeRepository(context).widgetLaunchToken()
+        )
         addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -317,14 +333,11 @@ internal fun posterBitmap(
     return initialTile(item.title, palette, widthPx, heightPx)
 }
 
-private fun posterFile(context: Context, item: MediaItem): File? {
-    PosterStore.fileFor(context, item.poster)?.let { return it }
-    if (item.poster.startsWith("/")) {
-        val direct = File(item.poster)
-        if (direct.isFile) return direct
-    }
-    return null
-}
+private fun posterFile(context: Context, item: MediaItem): File? =
+    // Only app-local `posters/...` files that resolve inside the poster
+    // store (#334). An absolute path planted by a crafted backup must
+    // not surface arbitrary app-readable images on the home screen.
+    PosterStore.fileFor(context, item.poster)
 
 private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -426,15 +439,29 @@ internal object WidgetFanout {
         val manager = AppWidgetManager.getInstance(appContext)
         widgetExecutor.execute {
             runCatching {
+                // Check placement first: with no feature widget on the
+                // launcher (the common case) there is nothing to render,
+                // so the full library + history snapshot load is skipped
+                // entirely instead of being paid on every edit burst.
+                val placed = providerClasses.mapNotNull { cls ->
+                    runCatching {
+                        val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
+                        if (ids.isEmpty()) null else cls to ids
+                    }.onFailure { err ->
+                        AppLogger.w("Widget", "Fan-out check failed for ${cls.simpleName}", err)
+                    }.getOrNull()
+                }
+                if (placed.isEmpty()) return@runCatching
+                // A feature widget is placed, so the shared daily refresh
+                // must stay armed even when the main widget is not.
+                SerieeWidgetProvider.scheduleRefresh(appContext)
                 // Load the full library + history once and share across every
                 // placed widget; no per-widget re-read or concurrent work.
                 val snapshot = loadWidgetSnapshot(appContext)
-                for (cls in providerClasses) {
+                for ((cls, ids) in placed) {
                     runCatching {
-                        val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
-                        if (ids.isNotEmpty()) {
-                            cls.getDeclaredConstructor().newInstance().renderAll(appContext, manager, ids, snapshot)
-                        }
+                        cls.getDeclaredConstructor().newInstance()
+                            .renderAll(appContext, manager, ids, snapshot)
                     }.onFailure { err ->
                         AppLogger.w("Widget", "Fan-out failed for ${cls.simpleName}", err)
                     }
@@ -443,5 +470,35 @@ internal object WidgetFanout {
                 AppLogger.w("Widget", "Fan-out failed to load snapshot", err)
             }
         }
+    }
+}
+
+/**
+ * #336 spoof guards for the exported widget providers. A broadcast
+ * claiming APPWIDGET_UPDATE/DELETED/DISABLED can be sent by any app
+ * with an explicit intent, so handlers verify against the ids the
+ * system actually has placed, and update bursts are coalesced.
+ */
+internal fun placedWidgetIds(
+    context: Context,
+    manager: AppWidgetManager,
+    providerClass: Class<*>,
+    claimedIds: IntArray,
+): IntArray {
+    val placed = manager.getAppWidgetIds(ComponentName(context, providerClass)).toSet()
+    return claimedIds.filter { it in placed }.toIntArray()
+}
+
+internal object WidgetUpdateGuard {
+    private const val MIN_INTERVAL_MS = 5_000L
+    private val lastRunMs = mutableMapOf<String, Long>()
+
+    /** True at most once per [MIN_INTERVAL_MS] per provider class. */
+    @Synchronized
+    fun tryAcquire(providerName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = lastRunMs[providerName] ?: 0L
+        if (nowMs - last < MIN_INTERVAL_MS) return false
+        lastRunMs[providerName] = nowMs
+        return true
     }
 }

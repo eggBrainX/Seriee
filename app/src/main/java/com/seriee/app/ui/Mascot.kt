@@ -242,7 +242,7 @@ fun FlatPeekingCat(
 ) {
     // Reduce Motion (#183): Egi's cat rests in its final pose — no peek
     // intro and no idle loop. The drawing below is untouched.
-    val effectiveAnimate = animate && !LocalReduceMotion.current
+    val effectiveAnimate = animate && !LocalReduceMotion.current && LocalAnimationsActive.current
     // Intro mengintip (sekali jalan)
     val peek = remember { Animatable(if (effectiveAnimate) 110f else 0f) }
     LaunchedEffect(effectiveAnimate) {

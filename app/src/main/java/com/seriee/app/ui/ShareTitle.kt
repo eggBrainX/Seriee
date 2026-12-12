@@ -128,11 +128,14 @@ suspend fun shareTitleCard(
 /** Best-effort poster decode: Coil for remote/local URIs, direct file decode as fallback. */
 private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? {
     if (poster.isBlank()) return null
-    val fromFile = runCatching {
-        val f = File(poster)
-        if (f.isFile) BitmapFactory.decodeFile(f.absolutePath) else null
-    }.getOrNull()
-    if (fromFile != null) return fromFile
+    // Same poster-form policy as Poster() (#334): only remote URLs and
+    // app-local `posters/...` files inside the poster store decode;
+    // crafted absolute/content/file values render no poster.
+    val localFile = com.seriee.app.data.PosterStore.fileFor(context, poster)
+    if (localFile != null) {
+        return runCatching { BitmapFactory.decodeFile(localFile.absolutePath) }.getOrNull()
+    }
+    if (!com.seriee.app.data.PosterStore.isRemoteUrl(poster)) return null
     return runCatching {
         val request = ImageRequest.Builder(context)
             .data(poster)

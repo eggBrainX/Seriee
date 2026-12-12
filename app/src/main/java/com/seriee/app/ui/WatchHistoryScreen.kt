@@ -61,13 +61,15 @@ internal fun WatchEventRow(
     event: WatchEvent,
     item: MediaItem?,
     onOpen: (MediaItem) -> Unit,
+    // Hoisted by the caller: one minute ticker per screen/card, not one
+    // coroutine + lifecycle observer per row. Relative labels still
+    // re-derive on the tick (and on resume) so "5m ago" does not stay
+    // frozen on a history left open across the hour.
+    now: Long,
     standalone: Boolean = false
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    // Re-derive on the shared minute ticker (and on resume) so "5m ago"
-    // does not stay frozen on a history left open across the hour.
-    val now = rememberNow()
     val relative = remember(event.watchedAt, now / 60_000L) {
         relativeTime(context, event.watchedAt)
     }
@@ -292,7 +294,7 @@ fun WatchHistoryView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 groups.forEach { group ->
-                    stickyHeader(key = "history-day-${group.date}") {
+                    stickyHeader(key = "history-day-${group.date}", contentType = "day") {
                         // Floating themed pill (like the Progress sticky
                         // controls) instead of a full-width opaque band,
                         // so the backdrop stays visible around it while
@@ -301,7 +303,8 @@ fun WatchHistoryView(
                             Modifier
                                 .liquidGlass(
                                     shape = RoundedCornerShape(50),
-                                    tint = p.surface
+                                    tint = p.surface,
+                                    lens = true
                                 )
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
@@ -321,12 +324,14 @@ fun WatchHistoryView(
                         group.events,
                         key = { event ->
                             "history-${event.itemId}-${event.season}-${event.episode}-${event.watchedAt}"
-                        }
+                        },
+                        contentType = { "event" }
                     ) { event ->
                         WatchEventRow(
                             event = event,
                             item = byId[event.itemId],
                             onOpen = onOpen,
+                            now = now,
                             standalone = true
                         )
                     }

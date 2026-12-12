@@ -90,14 +90,21 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
         p.isCyber -> Modifier.border(1.dp, p.accent.copy(alpha = if (p.isLight) 0.8f else 0.45f), effectiveShape)
         else -> Modifier
     }
-    if (url.isNotBlank()) {
-        val model: Any? = remember(url) {
-            when {
-                com.seriee.app.data.PosterStore.isRemoteUrl(url) -> url
-                com.seriee.app.data.PosterStore.isLocalPath(url) -> com.seriee.app.data.PosterStore.fileFor(context, url) ?: url
-                else -> url
-            }
+    // Only two poster forms are ever rendered (#334): remote http(s)
+    // URLs (host-checked by the Coil interceptor) and app-local
+    // `posters/...` files that resolve inside the poster store.
+    // Anything else — content://, file://, absolute paths,
+    // `posters/../../...` traversal from a crafted backup/import —
+    // renders the placeholder instead of reaching Coil's mappers.
+    val model: Any? = remember(url) {
+        when {
+            com.seriee.app.data.PosterStore.isRemoteUrl(url) -> url
+            com.seriee.app.data.PosterStore.isLocalPath(url) ->
+                com.seriee.app.data.PosterStore.fileFor(context, url)
+            else -> null
         }
+    }
+    if (model != null) {
         val request = remember(model) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)
@@ -364,7 +371,8 @@ fun SField(
                     blurRadius = 12.dp,
                     refractionHeight = 10.dp,
                     refractionAmount = 16.dp,
-                    chromaticAberration = false
+                    chromaticAberration = false,
+                    lens = true
                 )
         ) {
             TextField(
@@ -843,12 +851,15 @@ fun GenreTagBadge(
  * silently dropping it (issue #163).
  */
 internal fun mergePendingTag(tags: List<String>, raw: String): List<String> {
-    val clean = raw.trim().replace(",", "")
-    return if (clean.isNotBlank() && !tags.any { it.equals(clean, ignoreCase = true) }) {
-        tags + clean
-    } else {
-        tags
+    // Commas separate tags (issue #285): pasting "Action, Drama, Comedy"
+    // adds three tags instead of one "Action Drama Comedy".
+    val parts = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    if (parts.isEmpty()) return tags
+    val out = tags.toMutableList()
+    for (part in parts) {
+        if (!out.any { it.equals(part, ignoreCase = true) }) out += part
     }
+    return if (out.size == tags.size) tags else out
 }
 
 @Composable
@@ -878,14 +889,24 @@ fun TagInputField(
         "Mystery" to R.string.popular_genre_mystery
     )
 
+    var tagHint by remember { mutableStateOf<String?>(null) }
+    val duplicateHint = stringResource(R.string.tag_already_added)
     fun addTag(raw: String) {
         val merged = mergePendingTag(tags, raw)
-        if (merged !== tags) onTagsChanged(merged)
+        if (merged !== tags) {
+            onTagsChanged(merged)
+            tagHint = null
+        } else if (raw.isNotBlank()) {
+            tagHint = duplicateHint
+        }
         onInputChanged("")
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FieldLabel(stringResource(R.string.genre_tag_label))
+        tagHint?.let {
+            Text(it, fontSize = 11.sp, color = p.muted)
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             val fieldShape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(12.dp)
