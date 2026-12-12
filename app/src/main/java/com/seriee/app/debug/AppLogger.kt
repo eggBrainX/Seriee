@@ -151,7 +151,8 @@ object AppLogger {
     fun recordCrash(threadName: String, throwable: Throwable, commitSync: Boolean = false): CrashReport {
         val stack = stackTraceString(throwable)
         val type = throwable::class.java.simpleName.ifBlank { "Exception" }
-        val msg = throwable.message?.takeIf { it.isNotBlank() } ?: type
+        val msg = throwable.message?.takeIf { it.isNotBlank() }
+            ?.let { sanitizeForLog(it) } ?: type
         Log.e("UncaughtException", "Crash on thread=$threadName: $msg", throwable)
         synchronized(lock) {
             // The crash entry is persisted over the stored blob below, so
@@ -405,9 +406,29 @@ object AppLogger {
     fun stackTraceString(throwable: Throwable): String {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
-        val raw = sw.toString()
+        val raw = sanitizeForLog(sw.toString())
         return if (raw.length <= MAX_STACK_CHARS) raw else raw.take(MAX_STACK_CHARS) + "\n… (truncated)"
     }
+
+    /**
+     * Redacts device-specific details from text that may end up in a
+     * user-shared bug report (#339): absolute filesystem paths, URL
+     * query strings (which can carry API keys), and credential-looking
+     * key=value pairs. Exception type and code locations survive, so
+     * the report stays debuggable.
+     */
+    internal fun sanitizeForLog(text: String): String = text
+        .replace(Regex("https?://[^\\s\"']+")) { match ->
+            match.value.substringBefore('?').substringBefore('#')
+        }
+        .replace(
+            Regex("(?i)\\b(api[_-]?key|apikey|access[_-]?token|token|password|secret)=[^\\s&,;]+"),
+            "$1=<redacted>"
+        )
+        .replace(
+            Regex("(?<![\\w.])/(?:storage|data|sdcard|mnt|home|Users)/[^\\s:\"')]+"),
+            "<path>"
+        )
 
     private fun serializeLogs(entries: List<LogEntry>): String {
         val arr = JSONArray()

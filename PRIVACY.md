@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 16 November 2026**
+**Last updated: 12 December 2026**
 
 Seriee is a local-first Android app. There is no Seriee account, server, ads, or
 analytics, and the project does not receive your data.
@@ -13,10 +13,15 @@ analytics, and the project does not receive your data.
   advance or jump episodes.
 - App settings (theme, custom colours, background image copy, view mode,
   language, Neo-Brutalism tone) and streak history.
-- Optional TMDB and OMDb API keys that you enter yourself.
+- Optional TMDB and OMDb API keys that you enter yourself, and an
+  optional AniList access token if you connect AniList sync.
 
-This data is stored in the app's private storage using `SharedPreferences` and
-local files. It is not uploaded to the project.
+This data is stored in the app's private storage: the library and watch
+
+history in a local Room database, settings in DataStore preferences, and
+poster/background images as local files. API keys and the AniList token
+are kept in a separate encrypted store (AES-GCM with an Android Keystore
+key) that is excluded from backups. Nothing is uploaded to the project.
 
 ## Network requests
 
@@ -37,13 +42,24 @@ blocked by the app. Each provider has its own privacy policy and terms.
 ### Collection import
 
 - **AniList import** sends the username you type to `graphql.anilist.co` and
-  reads the public anime list in pages. No OAuth token is requested, and the
-  username is not stored after the import.
+  reads the public anime list in pages. The username is not stored after
+  the import. Separately, if you choose to connect **AniList sync**, you
+  paste an AniList access token that Seriee stores in the encrypted
+  secret store and sends only to `graphql.anilist.co` as a Bearer token
+  to push your progress/status/score for linked titles.
 - **MyAnimeList import** reads the `.xml` or `.xml.gz` file you choose directly
   on your device. The file and its contents are never uploaded.
 
-No other network requests are made. Opening a streaming link or an external
-video player hands the URL to the app you choose.
+Other requests the app itself makes:
+
+- **Discover** asks AniList for trending/seasonal titles (no account data).
+- **Airing refresh** looks up the AniList/TVMaze IDs of titles already in
+  your library to update next-episode dates.
+- **Update check** asks GitHub (`api.github.com`) whether a newer Seriee
+  release exists; no library data is sent.
+
+Opening a streaming link or an external video player hands the URL to the
+app you choose.
 
 ## Permissions
 
@@ -52,7 +68,7 @@ video player hands the URL to the app you choose.
 | `INTERNET` | Posters, metadata, Discover, AniList import/sync, update check, streaming links |
 | `POST_NOTIFICATIONS` | Release reminders (Android 13+) |
 | `SCHEDULE_EXACT_ALARM` | Exact reminder timing |
-| `VIBRATE`, `WAKE_LOCK` | Vibration and wake-up for reminders |
+| `VIBRATE` | Vibration for reminders |
 | `RECEIVE_BOOT_COMPLETED` | Re-arm reminders and widget refresh after reboot or app update |
 
 `POST_NOTIFICATIONS` is asked once, after the splash, welcome slides, and
@@ -67,19 +83,25 @@ storage access. Files you pick are accessed through Android's system picker.
 
 ## Backups
 
-- **Exported JSON backups** are created only when you ask for them and stay
-  wherever you save them. They include your library, streak, and watch history,
-  but not API keys.
+- **Exported backups** are created only when you ask for them and stay
+  wherever you save them. They include your library, streak, and watch
+  history, but not API keys or the AniList token.
+- **Automatic backup** (optional, off unless you enable it and pick a
+  folder) periodically writes the same backup JSON into the folder you
+  chose via Android's system picker.
 - **Android Auto Backup / device transfer** may include your library, watch
-  history, and settings, but the API-key preferences file is explicitly
-  excluded. You can disable system backup in Android settings.
+  history, and settings, but the secret store (API keys, AniList token),
+  debug logs, and device-local trust settings (approved poster hosts,
+  app-lock flag) are explicitly excluded. You can disable system backup
+  in Android settings.
 
 ## Bug reports
 
 **Report Bug** (overflow menu) creates a zip containing the in-app log buffer
 and basic device details (app version, Android version, device model, locale,
-log count). It never includes your library, watch history, API keys, or
-background image. The zip is written to app storage and handed to the system
+log count). Log entries are sanitized before storage: absolute file paths,
+URL query strings, and credential-looking values are redacted. It never
+includes your library, watch history, API keys, or background image. The zip is written to app storage and handed to the system
 share sheet only when you choose where to send it.
 
 ## Children

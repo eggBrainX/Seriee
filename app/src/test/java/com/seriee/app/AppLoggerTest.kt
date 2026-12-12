@@ -145,4 +145,18 @@ class AppLoggerTest {
 
         assertFalse(active.exists())
     }
+
+    @Test
+    fun sanitizeForLog_redactsPathsQueriesAndCredentials() {
+        // #339: bug reports are user-shared; device paths and
+        // credential-looking values must not ride along.
+        val raw = "GET https://api.themoviedb.org/3/search?api_key=SECRET123&query=x failed " +
+            "at /storage/emulated/0/Pictures/poster.jpg token=abc123"
+        val clean = AppLogger.sanitizeForLog(raw)
+        assertFalse(clean.contains("SECRET123"))
+        assertFalse(clean.contains("abc123"))
+        assertFalse(clean.contains("/storage/emulated"))
+        assertTrue(clean.contains("https://api.themoviedb.org/3/search"))
+        assertTrue(clean.contains("<path>"))
+    }
 }
