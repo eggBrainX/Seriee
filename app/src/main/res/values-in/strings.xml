@@ -284,6 +284,16 @@
     <string name="fetch_no_results">Tidak ditemukan</string>
     <string name="fetch_failed">Gagal mengambil — isi manual</string>
     <string name="fetch_applied">Metadata diterapkan, bisa diedit</string>
+    <string name="fetch_query_empty">Ketik judul untuk dicari dulu</string>
+    <string name="fetch_apply_confirm_title">Ganti data formulir?</string>
+    <string name="fetch_apply_confirm_message">Menerapkan hasil ini akan mengubah:\n%1$s</string>
+    <string name="fetch_apply_confirm_button">Terapkan</string>
+    <string name="fetch_change_title">Judul: %1$s → %2$s</string>
+    <string name="fetch_change_type">Tipe: %1$s → %2$s</string>
+    <string name="fetch_change_description">Deskripsi akan diganti</string>
+    <string name="fetch_change_tags">Tag akan diganti</string>
+    <string name="fetch_change_poster">Poster akan diganti</string>
+    <string name="fetch_change_seasons">Jumlah episode season akan diperbarui (progres dan file tetap)</string>
     <string name="fetch_loading">Mencari...</string>
     <string name="tmdb_api_key_title">Kunci API TMDB (opsional)</string>
     <string name="tmdb_api_key_hint">Tempel kunci untuk link streaming resmi</string>

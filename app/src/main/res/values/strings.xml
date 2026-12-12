@@ -297,6 +297,16 @@
     <string name="fetch_no_results">No results found</string>
     <string name="fetch_failed">Fetch failed — fill manually</string>
     <string name="fetch_applied">Metadata applied, you can edit it</string>
+    <string name="fetch_query_empty">Type a title to search first</string>
+    <string name="fetch_apply_confirm_title">Replace form data?</string>
+    <string name="fetch_apply_confirm_message">Applying this result will change:\n%1$s</string>
+    <string name="fetch_apply_confirm_button">Apply</string>
+    <string name="fetch_change_title">Title: %1$s → %2$s</string>
+    <string name="fetch_change_type">Type: %1$s → %2$s</string>
+    <string name="fetch_change_description">Description will be replaced</string>
+    <string name="fetch_change_tags">Tags will be replaced</string>
+    <string name="fetch_change_poster">Poster will be replaced</string>
+    <string name="fetch_change_seasons">Season episode counts will update (progress and files are kept)</string>
     <string name="fetch_loading">Searching...</string>
     <string name="tmdb_api_key_title">TMDB API key (optional)</string>
     <string name="tmdb_api_key_hint">Paste key to enable official streaming links</string>

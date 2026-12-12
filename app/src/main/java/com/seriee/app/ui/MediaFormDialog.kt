@@ -175,6 +175,27 @@ internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String?
 }
 
 /**
+ * Merges fetched season drafts into the local ones by season number
+ * (issue #276): fetched seasons update the matching local draft's total
+ * while keeping its progress and episode files, and local seasons the
+ * source does not mention are preserved instead of being dropped.
+ */
+internal fun mergeFetchedSeasonDrafts(
+    local: List<SeasonDraft>,
+    fetched: List<SeasonDraft>
+): MutableList<SeasonDraft> {
+    val byNumber = local.associateBy { it.number }.toMutableMap()
+    for (f in fetched) {
+        val existing = byNumber[f.number]
+        byNumber[f.number] = if (existing == null) f else f.copy(
+            currentEpStr = existing.currentEpStr,
+            episodes = existing.episodes
+        )
+    }
+    return byNumber.values.sortedBy { it.number }.toMutableList()
+}
+
+/**
  * Drops episode files that can never render (issue #281): numbers below 1
  * (e.g. an S01E00 pick) or above the season total after the total was
  * shrunk. Without this they were saved unreachable and could become the
@@ -290,6 +311,7 @@ fun MediaFormDialog(
     val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
     val duplicateMsg = stringResource(R.string.duplicate_media)
     val folderNoVideosMsg = stringResource(R.string.folder_no_videos)
+    val fetchQueryEmptyMsg = stringResource(R.string.fetch_query_empty)
     val scope = rememberCoroutineScope()
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
@@ -543,7 +565,10 @@ fun MediaFormDialog(
 
     fun doFetch() {
         val q = fetchQuery.trim()
-        if (q.isBlank()) return
+        if (q.isBlank()) {
+            fetchError = fetchQueryEmptyMsg
+            return
+        }
         fetchLoading = true
         fetchError = null
         hasSearched = true
@@ -560,6 +585,22 @@ fun MediaFormDialog(
         }
     }
 
+    // Applying a fetch result overwrites typed form data (issue #276), so
+    // when anything the user already entered would change, ask first with a
+    // summary. A pristine form applies immediately as before.
+    var pendingFetch by remember { mutableStateOf<MetadataResult?>(null) }
+
+    fun fetchWouldOverwrite(r: MetadataResult): Boolean =
+        (title.isNotBlank() && title.trim() != r.title) ||
+            type != r.type ||
+            (description.isNotBlank() && r.description.isNotBlank() &&
+                description.trim() != r.description.trim()) ||
+            (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) ||
+            (currentPoster().isNotBlank() && r.posterUrl.isNotBlank() && currentPoster() != r.posterUrl) ||
+            (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
+                (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
+            })
+
     fun applyFetch(r: MetadataResult) {
         title = r.title
         type = r.type
@@ -567,7 +608,7 @@ fun MediaFormDialog(
             posterUrl = r.posterUrl
             posterIsStorage = false
         }
-        description = r.description
+        if (r.description.isNotBlank()) description = r.description
         source = r.source
         sourceId = r.sourceId
         if (r.altTitles.isNotEmpty()) {
@@ -600,7 +641,6 @@ fun MediaFormDialog(
             ?: parseSeasonNumberFromText(r.title)
         // Season-scoped result: the source named one explicit season (TMDB
         // filter / single AniList entry), so counts hold just that season.
-        val isSeasonScoped = r.seasonEpisodeCounts.size == 1 && detectedSeason != null
         if (r.seasonEpisodeCounts.isNotEmpty()) {
             val scopedDrafts = r.seasonEpisodeCounts.mapIndexed { idx, total ->
                 val num = r.seasonNumbers.getOrNull(idx)?.takeIf { it > 0 }
@@ -612,20 +652,14 @@ fun MediaFormDialog(
                 val existing = seasonsDraft.firstOrNull { it.number == num }
                 SeasonDraft(num, total.toString(), existing?.currentEpStr ?: "0", existing?.episodes ?: emptyMap())
             }
-            seasonsDraft = if (isSeasonScoped && seasonsDraft.size > 1) {
-                // Editing a multi-season series with a single-season result:
-                // update only that season and preserve the other drafts
-                // (progress + episode files) instead of replacing the list.
-                val byNumber = seasonsDraft.associateBy { it.number }.toMutableMap()
-                scopedDrafts.forEach { byNumber[it.number] = it }
-                byNumber.values.sortedBy { it.number }.toMutableList()
-            } else {
-                scopedDrafts.sortedBy { it.number }.toMutableList()
-            }
+            seasonsDraft = mergeFetchedSeasonDrafts(seasonsDraft, scopedDrafts)
         } else if (detectedSeason != null) {
             val existing = seasonsDraft.firstOrNull { it.number == detectedSeason }
                 ?: if (seasonsDraft.size == 1) seasonsDraft.firstOrNull { it.episodes.isEmpty() } else null
             val single = existing?.copy(number = detectedSeason)
+                ?: seasonsDraft.singleOrNull()
+                    ?.takeIf { it.currentEpStr != "0" || it.episodes.isNotEmpty() }
+                    ?.copy(number = detectedSeason)
                 ?: SeasonDraft(detectedSeason, "12", "0", emptyMap())
             seasonsDraft = if (seasonsDraft.size > 1) {
                 // Same preservation for the no-counts path on multi-season drafts.
@@ -859,6 +893,58 @@ fun MediaFormDialog(
                     }
                 )
             }
+            pendingFetch?.let { r ->
+                AlertDialog(
+                    onDismissRequest = { pendingFetch = null },
+                    title = { Text(stringResource(R.string.fetch_apply_confirm_title)) },
+                    text = {
+                        val changes = mutableListOf<String>()
+                        if (title.isNotBlank() && title.trim() != r.title) {
+                            changes += stringResource(R.string.fetch_change_title, title.trim(), r.title)
+                        }
+                        if (type != r.type) {
+                            changes += stringResource(
+                                R.string.fetch_change_type,
+                                stringResource(type.labelRes), stringResource(r.type.labelRes)
+                            )
+                        }
+                        if (description.isNotBlank() && r.description.isNotBlank() &&
+                            description.trim() != r.description.trim()
+                        ) {
+                            changes += stringResource(R.string.fetch_change_description)
+                        }
+                        if (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) {
+                            changes += stringResource(R.string.fetch_change_tags)
+                        }
+                        if (currentPoster().isNotBlank() && r.posterUrl.isNotBlank() && currentPoster() != r.posterUrl) {
+                            changes += stringResource(R.string.fetch_change_poster)
+                        }
+                        if (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
+                                (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
+                            }
+                        ) {
+                            changes += stringResource(R.string.fetch_change_seasons)
+                        }
+                        Text(
+                            stringResource(
+                                R.string.fetch_apply_confirm_message,
+                                changes.joinToString("\n") { "• $it" }
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingFetch = null
+                            applyFetch(r)
+                        }) { Text(stringResource(R.string.fetch_apply_confirm_button)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingFetch = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -907,13 +993,22 @@ fun MediaFormDialog(
 
                 MediaFormFetchSection(
                     fetchQuery = fetchQuery,
-                    onFetchQueryChange = { fetchQuery = it },
+                    onFetchQueryChange = {
+                        fetchQuery = it
+                        // Results belong to the previous query; editing it
+                        // must not leave stale rows applyable (issue #285).
+                        if (fetchResults.isNotEmpty()) fetchResults = emptyList()
+                        hasSearched = false
+                    },
                     fetchLoading = fetchLoading,
                     fetchError = fetchError,
                     hasSearched = hasSearched,
                     fetchResults = fetchResults,
                     onFetch = { doFetch() },
-                    onApplyFetch = { applyFetch(it) }
+                    onApplyFetch = { r ->
+                        if (!fetchWouldOverwrite(r)) applyFetch(r)
+                        else pendingFetch = r
+                    }
                 )
 
                 MediaFormTitleDescriptionSection(
