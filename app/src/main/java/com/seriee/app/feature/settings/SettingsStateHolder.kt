@@ -1,0 +1,597 @@
+package com.seriee.app.feature.settings
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.os.LocaleListCompat
+import com.seriee.app.AppLockPolicy
+import com.seriee.app.R
+import com.seriee.app.StartTabRestorePolicy
+import com.seriee.app.data.AppLanguage
+import com.seriee.app.data.AppLockTimeout
+import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.FabStyle
+import com.seriee.app.data.MediaItem
+import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.StartTab
+import com.seriee.app.data.ThemePresetCodec
+import com.seriee.app.widget.SerieeWidgetProvider
+import com.seriee.app.ui.CyberAccent
+import com.seriee.app.ui.CyberColors
+import com.seriee.app.ui.MetroAccent
+import com.seriee.app.ui.MetroColors
+import com.seriee.app.ui.NeoBrutalistColors
+import com.seriee.app.ui.NeoTone
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Settings/theme preferences extracted from SerieeViewModel (tech-stack
+ * Task 4): owns every persisted preference's in-memory state and setter.
+ * Behavior is identical to the former ViewModel members; the ViewModel
+ * delegates here and still owns library state, loading, and derived data.
+ * [onThemeChanged] is the former `scheduleWidgetThemeRefresh()` hook.
+ */
+internal class SettingsStateHolder(
+    private val repo: SerieeRepository,
+    private val app: Application,
+    private val scope: CoroutineScope,
+    private val onThemeChanged: () -> Unit,
+) {
+
+    private val _themeMode = mutableStateOf(repo.loadThemeMode())
+    val themeMode: AppThemeMode get() = _themeMode.value
+    private val _themeStyle = mutableStateOf(repo.loadThemeStyle())
+    val themeStyle: AppThemeStyle get() = _themeStyle.value
+    private val _neoTone = mutableStateOf(
+        NeoTone.fromName(repo.loadNeoTone()).also { NeoBrutalistColors.setTone(it) }
+    )
+    val neoTone: NeoTone get() = _neoTone.value
+    private val _metroAccent = mutableStateOf(
+        MetroAccent.fromName(repo.loadMetroAccent()).also { MetroColors.setAccent(it) }
+    )
+    val metroAccent: MetroAccent get() = _metroAccent.value
+    private val _cyberAccent = mutableStateOf(
+        CyberAccent.fromName(repo.loadCyberAccent()).also { CyberColors.setAccent(it) }
+    )
+    val cyberAccent: CyberAccent get() = _cyberAccent.value
+    private val _customAccent = mutableStateOf(Color(repo.loadCustomAccent()))
+    val customAccent: Color get() = _customAccent.value
+    private val _customBackgroundStart = mutableStateOf(Color(repo.loadCustomBackgroundStart()))
+    val customBackgroundStart: Color get() = _customBackgroundStart.value
+    private val _customBackgroundEnd = mutableStateOf(Color(repo.loadCustomBackgroundEnd()))
+    val customBackgroundEnd: Color get() = _customBackgroundEnd.value
+    private val _customGradient = mutableStateOf(repo.loadCustomGradient())
+    val customGradient: Boolean get() = _customGradient.value
+    private val _customGlass = mutableStateOf(repo.loadCustomGlass())
+    val customGlass: Boolean get() = _customGlass.value
+    private val _customHighContrast = mutableStateOf(repo.loadCustomHighContrast())
+    val customHighContrast: Boolean get() = _customHighContrast.value
+    private val _customExtras = mutableStateOf(repo.loadCustomExtras())
+    val customExtras: CustomThemeExtras get() = _customExtras.value
+
+    private val _reduceTransparency = mutableStateOf(repo.loadReduceTransparency())
+    val reduceTransparency: Boolean get() = _reduceTransparency.value
+    private val _batterySaverAmoled = mutableStateOf(repo.loadBatterySaverAmoled())
+    val batterySaverAmoled: Boolean get() = _batterySaverAmoled.value
+    private val _hideStatusBar = mutableStateOf(repo.loadHideStatusBar())
+    val hideStatusBar: Boolean get() = _hideStatusBar.value
+    private val _hideNavigationBar = mutableStateOf(repo.loadHideNavigationBar())
+    val hideNavigationBar: Boolean get() = _hideNavigationBar.value
+    private val _keepScreenOn = mutableStateOf(repo.loadKeepScreenOn())
+    val keepScreenOn: Boolean get() = _keepScreenOn.value
+    private val _lensProbeVerdict = mutableStateOf(repo.loadLensProbeVerdict())
+    val lensProbeVerdict: Int get() = _lensProbeVerdict.value
+    private val _lensProbeKey = mutableStateOf(repo.loadLensProbeKey())
+    val lensProbeKey: String get() = _lensProbeKey.value
+    private val _notificationPermissionAsked =
+        mutableStateOf(repo.loadNotificationPermissionAsked())
+    val notificationPermissionAsked: Boolean get() = _notificationPermissionAsked.value
+    private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
+    val appLockEnabled: Boolean get() = _appLockEnabled.value
+
+    private val _appLockTimeout = mutableStateOf(repo.loadAppLockTimeout())
+    val appLockTimeout: AppLockTimeout get() = _appLockTimeout.value
+
+    private val _experimental120Hz = mutableStateOf(repo.loadExperimental120Hz())
+    val experimental120Hz: Boolean get() = _experimental120Hz.value
+
+    // Unlock state lives in the ViewModel: it survives configuration changes but not
+    // process death, so a killed process always starts locked.
+    private val _appUnlocked = mutableStateOf(false)
+    val appUnlocked: Boolean get() = _appUnlocked.value
+
+    /** Last ON_STOP time in uptime millis; 0 while the app is foregrounded. */
+    private var backgroundedAt = 0L
+
+    fun setAppUnlocked(value: Boolean) {
+        _appUnlocked.value = value
+    }
+
+    fun markAppBackgrounded() {
+        backgroundedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Returns whether the app must re-lock, consuming the background marker. */
+    fun shouldRelockOnResume(): Boolean {
+        val started = backgroundedAt
+        backgroundedAt = 0L
+        return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime(), _appLockTimeout.value.millis)
+    }
+
+    private val _gridView = mutableStateOf(repo.loadGridView())
+    val gridView: Boolean get() = _gridView.value
+
+    private val _startTab = mutableStateOf(repo.loadStartTab())
+    val startTab: StartTab get() = _startTab.value
+
+    private val _fabStyle = mutableStateOf(repo.loadFabStyle())
+    val fabStyle: FabStyle get() = _fabStyle.value
+
+    private val _hapticsEnabled = mutableStateOf(repo.loadHapticsEnabled())
+    val hapticsEnabled: Boolean get() = _hapticsEnabled.value
+
+    private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
+    val reduceMotion: Boolean get() = _reduceMotion.value
+
+    /** Pager index the app should open on, resolving the LastUsed choice. */
+    fun initialTabIndex(): Int = when (val start = _startTab.value) {
+        StartTab.LastUsed -> repo.loadLastTab()
+        else -> start.page
+    }
+
+    private var coldStartPageConsumed = false
+
+    /**
+     * One-shot cold-start page override (issue #110). SerieeApp calls this
+     * once when its pager is first composed and jumps to the returned page
+     * when it is non-null. The flag lives in the ViewModel — which survives
+     * configuration changes but not process death — so the override fires
+     * exactly once per process start: on a process-death restore the fixed
+     * start tab wins over the page `rememberSaveable` revived, while
+     * rotation restores and in-session navigation are never overridden.
+     */
+    fun consumeColdStartPage(restoredPage: Int): Int? {
+        if (coldStartPageConsumed) return null
+        coldStartPageConsumed = true
+        return StartTabRestorePolicy.coldStartPage(_startTab.value, restoredPage)
+    }
+
+    /** Records the tab the user is on, for the StartTab LastUsed choice. */
+    fun noteTabVisited(index: Int) {
+        repo.saveLastTab(index)
+    }
+
+    fun setStartTab(value: StartTab) {
+        if (_startTab.value == value) return
+        _startTab.value = value
+        repo.saveStartTab(value)
+    }
+
+    fun setFabStyle(value: FabStyle) {
+        if (_fabStyle.value == value) return
+        _fabStyle.value = value
+        repo.saveFabStyle(value)
+    }
+
+    fun setHapticsEnabled(value: Boolean) {
+        if (_hapticsEnabled.value == value) return
+        _hapticsEnabled.value = value
+        repo.saveHapticsEnabled(value)
+    }
+
+    fun setReduceMotion(value: Boolean) {
+        if (_reduceMotion.value == value) return
+        _reduceMotion.value = value
+        repo.saveReduceMotion(value)
+    }
+
+    private val _language = mutableStateOf(repo.loadLanguage())
+    val language: AppLanguage get() = _language.value
+
+    private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
+    val uiScalePercent: Int get() = _uiScalePercent.value
+    private val _tmdbKey = mutableStateOf(repo.loadTmdbKey())
+    val tmdbKey: String get() = _tmdbKey.value
+    private val _omdbKey = mutableStateOf(repo.loadOmdbKey())
+    val omdbKey: String get() = _omdbKey.value
+
+    /** True when the encrypted secret store was unavailable and keys are
+     *  kept unencrypted; the API-key settings warn about this. */
+    val secretStorePlaintextFallback: Boolean
+        get() = repo.secretStorePlaintextFallback()
+
+
+    // F3: AniList sync token + outbound progress push.
+    private val _anilistToken = mutableStateOf(repo.loadAniListToken())
+    val anilistToken: String get() = _anilistToken.value
+
+    fun setAniListToken(value: String) {
+        _anilistToken.value = value.trim()
+        repo.saveAniListToken(value.trim())
+    }
+
+    /** Fire-and-forget: push this item's progress to AniList when possible. */
+    fun pushProgressToAniList(item: MediaItem) {
+        val token = _anilistToken.value
+        if (token.isBlank()) return
+        if (!item.source.equals("AniList", ignoreCase = true)) return
+        // Linkage that arrived inside a backup file is untrusted: never let
+        // it write to the user's AniList account until re-confirmed by an
+        // in-app AniList list import.
+        if (!item.sourceTrusted) return
+        val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return
+        val progress = item.watchedEpisodes
+        val status = item.status
+        val score = item.rating
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                com.seriee.app.data.AniListSyncClient.pushProgress(token, mediaId, progress, status, score)
+            }
+        }
+    }
+
+    fun setTmdbKey(value: String) {
+        _tmdbKey.value = value.trim()
+        repo.saveTmdbKey(value.trim())
+    }
+
+    fun setOmdbKey(value: String) {
+        _omdbKey.value = value.trim()
+        repo.saveOmdbKey(value.trim())
+    }
+
+    fun setThemeMode(value: AppThemeMode) {
+        if (_themeMode.value == value) return
+        _themeMode.value = value
+        repo.saveTheme(_themeMode.value, _themeStyle.value)
+        onThemeChanged()
+    }
+
+    /** Falls back to the app defaults after repeated crashes and clears the crash streak. */
+    fun resetThemeToDefault() {
+        // Persisted side first (also deletes the background image file),
+        // then every in-memory appearance state and accent singleton, so
+        // nothing of the old theme survives in this process either.
+        repo.resetAppearanceToDefaults()
+        setThemeMode(AppThemeMode.System)
+        setThemeStyle(AppThemeStyle.Classic)
+        setNeoTone(NeoTone.Yellow)
+        setMetroAccent(MetroAccent.Cyan)
+        setCyberAccent(CyberAccent.Cyan)
+        _customAccent.value = Color(repo.loadCustomAccent())
+        _customBackgroundStart.value = Color(repo.loadCustomBackgroundStart())
+        _customBackgroundEnd.value = Color(repo.loadCustomBackgroundEnd())
+        _customGradient.value = repo.loadCustomGradient()
+        _customGlass.value = repo.loadCustomGlass()
+        _customHighContrast.value = repo.loadCustomHighContrast()
+        _customExtras.value = repo.loadCustomExtras()
+        _reduceTransparency.value = repo.loadReduceTransparency()
+        _reduceMotion.value = repo.loadReduceMotion()
+        _batterySaverAmoled.value = repo.loadBatterySaverAmoled()
+        onThemeChanged()
+        com.seriee.app.debug.AppLogger.dismissPendingCrash()
+        val ctx = app
+        Toast.makeText(ctx, ctx.getString(R.string.crash_theme_reset_done), Toast.LENGTH_SHORT).show()
+    }
+
+    fun setThemeStyle(value: AppThemeStyle) {
+        if (_themeStyle.value == value) return
+        _themeStyle.value = value
+        repo.saveTheme(_themeMode.value, _themeStyle.value)
+        onThemeChanged()
+    }
+
+    fun setMetroAccent(value: MetroAccent) {
+        if (_metroAccent.value == value) return
+        _metroAccent.value = value
+        MetroColors.setAccent(value)
+        repo.saveMetroAccent(value.name)
+        onThemeChanged()
+    }
+
+    fun setCyberAccent(value: CyberAccent) {
+        if (_cyberAccent.value == value) return
+        _cyberAccent.value = value
+        CyberColors.setAccent(value)
+        repo.saveCyberAccent(value.name)
+        onThemeChanged()
+    }
+
+    fun setNeoTone(value: NeoTone) {
+        if (_neoTone.value == value) return
+        _neoTone.value = value
+        NeoBrutalistColors.setTone(value)
+        repo.saveNeoTone(value.name)
+        onThemeChanged()
+    }
+
+    fun setCustomAccent(value: Color) {
+        _customAccent.value = value
+        repo.saveCustomAccent(value.toArgb())
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    fun setCustomBackground(start: Color, end: Color) {
+        _customBackgroundStart.value = start
+        _customBackgroundEnd.value = end
+        repo.saveCustomBackground(start.toArgb(), end.toArgb())
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    fun setCustomGradient(value: Boolean) {
+        _customGradient.value = value
+        repo.saveCustomGradient(value)
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    /** Glass and high contrast are two different surface treatments. */
+    fun setCustomGlass(value: Boolean) {
+        _customGlass.value = value
+        repo.saveCustomGlass(value)
+        if (value && _customHighContrast.value) {
+            _customHighContrast.value = false
+            repo.saveCustomHighContrast(false)
+        }
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    /** Neo-Brutalist treatment; mutually exclusive with glass surfaces. */
+    fun setCustomHighContrast(value: Boolean) {
+        _customHighContrast.value = value
+        repo.saveCustomHighContrast(value)
+        if (value && _customGlass.value) {
+            _customGlass.value = false
+            repo.saveCustomGlass(false)
+        }
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    /** Updates the fine-grained overrides (per-token colours, image tuning). */
+    fun updateCustomExtras(transform: (CustomThemeExtras) -> CustomThemeExtras) {
+        val next = transform(_customExtras.value)
+        _customExtras.value = next
+        repo.saveCustomExtras(next)
+        ensureCustomStyle()
+        onThemeChanged()
+    }
+
+    /**
+     * Copies the picked image into app storage (downscaled to the screen) so the
+     * background keeps working after the original is moved or deleted.
+     */
+    fun setCustomBackgroundImage(context: Context, uri: Uri) {
+        val app = app
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { importBackgroundImage(app, uri) }.getOrNull()
+            }
+            if (saved == null) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.theme_image_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            val old = _customExtras.value.imagePath
+            updateCustomExtras { it.copy(imagePath = saved, imageEnabled = true) }
+            if (old != null && old != saved) java.io.File(old).delete()
+        }
+    }
+
+    fun removeCustomBackgroundImage() {
+        val old = _customExtras.value.imagePath
+        updateCustomExtras { it.copy(imagePath = null, imageEnabled = false) }
+        if (old != null) scope.launch(Dispatchers.IO) { java.io.File(old).delete() }
+    }
+
+    /** Clears every per-token colour override but keeps the picked image. */
+    fun resetCustomColorOverrides() {
+        updateCustomExtras {
+            it.copy(
+                text = null, muted = null, card = null, surface = null, border = null,
+                success = null, warning = null, danger = null, info = null,
+                reminder = null, star = null
+            )
+        }
+    }
+
+    private fun importBackgroundImage(app: Application, uri: Uri): String {
+        val resolver = app.contentResolver
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        val metrics = app.resources.displayMetrics
+        val target = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = resolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, opts)
+        } ?: error("decode failed")
+        val dir = java.io.File(app.filesDir, "theme").apply { mkdirs() }
+        val file = java.io.File(dir, "background-${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        bitmap.recycle()
+        return file.absolutePath
+    }
+
+    /** Editing any custom colour moves the app onto the Custom style. */
+    private fun ensureCustomStyle() {
+        if (_themeStyle.value != AppThemeStyle.Custom) setThemeStyle(AppThemeStyle.Custom)
+    }
+
+    fun setReduceTransparency(value: Boolean) {
+        _reduceTransparency.value = value
+        repo.saveReduceTransparency(value)
+        onThemeChanged()
+    }
+
+    fun setBatterySaverAmoled(value: Boolean) {
+        _batterySaverAmoled.value = value
+        repo.saveBatterySaverAmoled(value)
+    }
+
+    fun setHideStatusBar(value: Boolean) {
+        _hideStatusBar.value = value
+        repo.saveHideStatusBar(value)
+    }
+
+    /** Records the Liquid Glass lens self-test result for [key]. */
+    fun setLensProbe(pass: Boolean, key: String) {
+        val verdict = if (pass) 1 else 0
+        _lensProbeVerdict.value = verdict
+        _lensProbeKey.value = key
+        repo.saveLensProbe(verdict, key)
+    }
+
+    /** Persists that the notification permission was requested once. */
+    fun markNotificationPermissionAsked() {
+        _notificationPermissionAsked.value = true
+        repo.saveNotificationPermissionAsked()
+    }
+
+    fun setHideNavigationBar(value: Boolean) {
+        _hideNavigationBar.value = value
+        repo.saveHideNavigationBar(value)
+    }
+
+    fun setKeepScreenOn(value: Boolean) {
+        _keepScreenOn.value = value
+        repo.saveKeepScreenOn(value)
+    }
+
+    fun setAppLockEnabled(value: Boolean) {
+        _appLockEnabled.value = value
+        repo.saveAppLock(value)
+        // Widgets live outside the lock, so refresh them right away:
+        // turning the lock on blanks their content (issue #102) instead of
+        // waiting for the next data change or daily cycle, and turning it
+        // off restores it.
+        val app = app
+        scope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
+    }
+
+    fun setAppLockTimeout(value: AppLockTimeout) {
+        if (_appLockTimeout.value == value) return
+        _appLockTimeout.value = value
+        repo.saveAppLockTimeout(value)
+    }
+
+
+    fun setExperimental120Hz(value: Boolean) {
+        _experimental120Hz.value = value
+        repo.saveExperimental120Hz(value)
+    }
+
+    /** Portable text snapshot of the current theme, shared through the clipboard. */
+    fun themeCode(): String = ThemePresetCodec.encode(
+        com.seriee.app.data.ThemePreset(
+            mode = _themeMode.value,
+            style = _themeStyle.value,
+            accent = _customAccent.value.toArgb().toLong() and 0xFFFFFFFFL,
+            backgroundStart = _customBackgroundStart.value.toArgb().toLong() and 0xFFFFFFFFL,
+            backgroundEnd = _customBackgroundEnd.value.toArgb().toLong() and 0xFFFFFFFFL,
+            gradient = _customGradient.value,
+            glass = _customGlass.value,
+            highContrast = _customHighContrast.value,
+            reduceTransparency = _reduceTransparency.value,
+            neoTone = _neoTone.value.name,
+            metroAccent = _metroAccent.value.name,
+            cyberAccent = _cyberAccent.value.name,
+            extras = _customExtras.value.copy(imagePath = null, imageEnabled = false)
+        )
+    )
+
+    /** Applies a pasted theme code. Returns false when the text is not a theme. */
+    fun applyThemeCode(raw: String?): Boolean {
+        val preset = ThemePresetCodec.decode(raw) ?: return false
+        _themeMode.value = preset.mode
+        _themeStyle.value = preset.style
+        _customAccent.value = Color(preset.accent.toInt())
+        _customBackgroundStart.value = Color(preset.backgroundStart.toInt())
+        _customBackgroundEnd.value = Color(preset.backgroundEnd.toInt())
+        _customGradient.value = preset.gradient
+        _customGlass.value = preset.glass
+        _customHighContrast.value = preset.highContrast
+        _reduceTransparency.value = preset.reduceTransparency
+        NeoTone.fromName(preset.neoTone).let { tone ->
+            _neoTone.value = tone
+            NeoBrutalistColors.setTone(tone)
+            repo.saveNeoTone(tone.name)
+        }
+        MetroAccent.fromName(preset.metroAccent).let { accent ->
+            _metroAccent.value = accent
+            MetroColors.setAccent(accent)
+            repo.saveMetroAccent(accent.name)
+        }
+        CyberAccent.fromName(preset.cyberAccent).let { accent ->
+            _cyberAccent.value = accent
+            CyberColors.setAccent(accent)
+            repo.saveCyberAccent(accent.name)
+        }
+        repo.saveTheme(preset.mode, preset.style)
+        repo.saveCustomAccent(_customAccent.value.toArgb())
+        repo.saveCustomBackground(
+            _customBackgroundStart.value.toArgb(),
+            _customBackgroundEnd.value.toArgb()
+        )
+        repo.saveCustomGradient(preset.gradient)
+        repo.saveCustomGlass(preset.glass)
+        repo.saveCustomHighContrast(preset.highContrast)
+        repo.saveReduceTransparency(preset.reduceTransparency)
+        // A code never carries the image file, so keep the one already on this device.
+        val current = _customExtras.value
+        _customExtras.value = preset.extras.copy(
+            imagePath = current.imagePath,
+            imageEnabled = current.imageEnabled
+        )
+        repo.saveCustomExtras(_customExtras.value)
+        onThemeChanged()
+        return true
+    }
+
+    /** Restore-only extras swap (backup restore): assignment only, matching the former direct `_customExtras.value` write in the ViewModel. */
+    internal fun applyRestoredCustomExtras(extras: CustomThemeExtras) {
+        _customExtras.value = extras
+    }
+
+    fun setGridView(value: Boolean) {
+        _gridView.value = value
+        repo.saveGridView(value)
+    }
+
+    fun setUiScalePercent(value: Int) {
+        val coerced = value.coerceIn(85, 125)
+        if (_uiScalePercent.value == coerced) return
+        _uiScalePercent.value = coerced
+        repo.saveUiScalePercent(coerced)
+    }
+
+    fun setLanguage(value: AppLanguage) {
+        if (_language.value == value) return
+        _language.value = value
+        repo.saveLanguage(value)
+        val locales = if (value.tag.isBlank()) {
+            LocaleListCompat.getEmptyLocaleList()
+        } else {
+            LocaleListCompat.forLanguageTags(value.tag)
+        }
+        AppCompatDelegate.setApplicationLocales(locales)
+    }
+}

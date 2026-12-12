@@ -86,6 +86,12 @@ class SerieeRepositoryPrefsTypeSafetyTest {
 
     @Test
     fun `wrong-typed legacy secret keys do not crash repository construction`() {
+        // Start from empty secrets: the DataStore secrets file persists
+        // across test classes in this sandbox (unlike shadowed prefs).
+        SerieeRepository(context).apply {
+            saveTmdbKey("")
+            saveOmdbKey("")
+        }
         // migrateLegacyKeys() runs in init and reads these from the main
         // prefs file; a wrong type there used to crash before anything else.
         prefs.edit()

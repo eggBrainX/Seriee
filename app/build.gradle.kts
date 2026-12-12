@@ -4,8 +4,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
     id("androidx.baselineprofile")
     id("com.google.devtools.ksp")
 }
@@ -24,13 +24,14 @@ val hasReleaseSigning = releasePropsFile.exists() &&
 
 android {
     namespace = "com.seriee.app"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 2
 
     lint {
-        // The Compose BOM is pinned to 2024.09.00 (see dependencies), which has no
-        // LocalResources. The Toast/getString calls flagged by this check run in
-        // click callbacks, so it is disabled until the BOM is upgraded.
-        disable += "LocalContextGetResourceValueCall"
+        // Captures the pre-existing LocalContextGetResourceValueCall errors
+        // (context.getString calls in click callbacks) so new occurrences
+        // still fail lint. Regenerate with: ./gradlew updateLintBaseline
+        baseline = file("lint-baseline.xml")
     }
 
     signingConfigs {
@@ -143,10 +144,18 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    // Declared explicitly: ~25 files import kotlinx.coroutines directly, so
+    // this must not rely on the version arriving transitively via lifecycle.
+    // Matches the version lifecycle 2.8.6 already resolves today (1.8.1).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Typed decoding for network responses (Phase 3 of the tech-stack upgrade).
+    // Persistence/backup JSON deliberately stays on org.json for byte-compatible formats.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // Settings persistence (Task 5): Preferences DataStore behind a
+    // synchronous SharedPreferences facade (see SettingsStore).
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
-    // Pinned to the last BOM whose Compose runtime works on AGP 8.x.
-    // Compose 1.10+ (BOM 2025.xx and later) requires AGP 9.1 and compileSdk 37.
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

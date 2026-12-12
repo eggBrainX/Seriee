@@ -101,7 +101,12 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
         val request = remember(model) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)
-                .crossfade(120)
+                // No crossfade: in the Library grid every poster a fling
+                // composes would otherwise run a 120 ms alpha animation
+                // (extra layer per entering card). Posters appear as soon
+                // as they decode; the chip background is the placeholder.
+                .crossfade(false)
+                .allowHardware(true)
                 .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                 .build()
         }

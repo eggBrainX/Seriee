@@ -1,7 +1,6 @@
 package com.seriee.app.data
 
 import androidx.test.core.app.ApplicationProvider
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,36 +18,26 @@ class AniListAiringTest {
         id: Int, title: String, status: String,
         nextEpisode: Int? = null, totalEpisodes: Int? = null,
         startYear: Int? = null, startMonth: Int? = null, startDay: Int? = null,
-    ): JSONObject {
-        val o = JSONObject().apply {
-            put("id", id)
-            put("title", JSONObject().apply { put("english", title); put("romaji", title) })
-            put("status", status)
-            if (totalEpisodes != null) put("episodes", totalEpisodes)
-            if (startYear != null) {
-                put("startDate", JSONObject().apply {
-                    put("year", startYear)
-                    put("month", startMonth ?: 1)
-                    put("day", startDay ?: 1)
-                })
-            }
-            if (nextEpisode != null) {
-                put("nextAiringEpisode", JSONObject().apply {
-                    put("episode", nextEpisode)
-                    put("airingAt", 1795788000)
-                })
-            }
-        }
-        return o
-    }
+    ): AniListMediaDto = AniListMediaDto(
+        id = id.toLong(),
+        title = AniListTitleDto(english = title, romaji = title),
+        status = status,
+        episodes = totalEpisodes,
+        startDate = startYear?.let {
+            AniListDateDto(year = it, month = startMonth ?: 1, day = startDay ?: 1)
+        },
+        nextAiringEpisode = nextEpisode?.let {
+            AniListNextAiringDto(episode = it, airingAt = 1795788000L)
+        },
+    )
 
     @Test
     fun `page results keep every season`() {
-        val json = JSONObject("""{"data":{"Page":{"media":[
+        val json = """{"data":{"Page":{"media":[
             {"id":161645,"title":{"english":"The Apothecary Diaries","romaji":"The Apothecary Diaries"},"format":"TV","episodes":24,"status":"FINISHED","startDate":{"year":2023,"month":10,"day":2}},
             {"id":176301,"title":{"english":"The Apothecary Diaries Season 2","romaji":"The Apothecary Diaries Season 2"},"format":"TV","episodes":24,"status":"FINISHED","startDate":{"year":2025,"month":1,"day":10}},
             {"id":195516,"title":{"english":"The Apothecary Diaries Season 3","romaji":"The Apothecary Diaries Season 3"},"format":"TV","episodes":12,"status":"RELEASING","startDate":{"year":2026,"month":10,"day":2},"nextAiringEpisode":{"episode":9,"airingAt":1795788000}}
-        ]}}}""")
+        ]}}}"""
         val results = parseAniListPage(json, "Kusuriya no Hitorigoto")
         assertEquals(listOf("161645", "176301", "195516"), results.map { it.sourceId })
         assertEquals(listOf(1, 2, 3), results.map { it.nextEpisodeSeason })
@@ -93,8 +82,10 @@ class AniListAiringTest {
 
     @Test
     fun `null English and romaji titles fall back to native title`() {
-        val media = JSONObject(
-            """{"id":42,"title":{"english":null,"romaji":null,"native":"魔法使いの夜"},"status":"FINISHED"}"""
+        val media = AniListMediaDto(
+            id = 42,
+            title = AniListTitleDto(english = null, romaji = null, native = "魔法使いの夜"),
+            status = "FINISHED",
         )
 
         val result = mapAniListMedia(media, "")!!
@@ -104,8 +95,10 @@ class AniListAiringTest {
 
     @Test
     fun `media without any usable title is ignored`() {
-        val media = JSONObject(
-            """{"id":42,"title":{"english":null,"romaji":null,"native":null},"status":"FINISHED"}"""
+        val media = AniListMediaDto(
+            id = 42,
+            title = AniListTitleDto(english = null, romaji = null, native = null),
+            status = "FINISHED",
         )
 
         assertEquals(null, mapAniListMedia(media, ""))

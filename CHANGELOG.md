@@ -6,7 +6,24 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Smoother theme switching**: changing style or light/dark mode now
+  cross-fades the whole screen over ~340 ms — colours morph on one shared
+  clock while a snapshot of the outgoing theme fades above the new one,
+  so shapes, typography and the backdrop no longer hard-cut underneath.
+  Accent picks and Theme Studio colour tweaks keep their colour-only
+  fade, and Reduce Motion still switches instantly.
+
 ### Fixed
+
+- **Library scroll smoothness**: scrolling the poster grid no longer
+  runs a marquee animation on nearly every card title (titles now
+  ellipsize), posters no longer crossfade in one by one during a
+  fling, entering cards no longer fade in, and the Cyber grid backdrop
+  and CRT overlay are cached as static layers instead of being
+  re-composited over every scroll frame. Applies in every theme, not
+  just Cyber.
 
 - **Touch targets**: small controls across the app now have at least a
   48dp touch target — Progress episode +/-, Library pin and rating

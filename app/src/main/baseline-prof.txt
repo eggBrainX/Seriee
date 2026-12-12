@@ -12,3 +12,8 @@ Landroidx/compose/foundation/**;
 Landroidx/compose/material3/**;
 Landroidx/compose/animation/**;
 Lkotlinx/coroutines/**;
+# Poster decode path: first Library scroll loads Coil + OkHttp classes;
+# pre-loading them keeps that class-loading off the fling.
+Lcoil/**;
+Lokhttp3/**;
+Lokio/**;

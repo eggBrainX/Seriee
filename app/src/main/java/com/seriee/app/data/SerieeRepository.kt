@@ -106,15 +106,17 @@ class SerieeRepository(context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs = appContext
-        .getSharedPreferences("seriee", Context.MODE_PRIVATE)
+    // Settings live in DataStore behind this synchronous facade (Task 5);
+    // the legacy "seriee" SharedPreferences file is migrated once, on
+    // first construction, and still read through this same interface.
+    private val prefs: SharedPreferences = SettingsStore.get(appContext).prefs
 
 
-    // API keys are kept in a separate preferences file that is excluded from
+    // API keys are kept in a separate DataStore file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
     // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
-    // rest (EncryptedSharedPreferences, Keystore-held key) and migrates any
-    // plaintext values written by older versions on first use.
+    // rest (AES-GCM, Keystore-held key) and migrates any values written by
+    // older versions (EncryptedSharedPreferences or plaintext) on first use.
     private val secretPrefs = SecretStore.prefs(
         context,
         listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)

@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -433,6 +434,9 @@ internal fun CyberBackdrop(p: SeriePalette, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
+            // Own layer: the static grid/glow raster is cached instead of
+            // being replayed into every scroll frame above it.
+            .graphicsLayer()
             .background(p.bg)
             .drawWithCache {
                 if (size.minDimension <= 0f) return@drawWithCache onDrawBehind { }
@@ -514,6 +518,10 @@ internal fun CyberOverlay(p: SeriePalette, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
+            // Own layer: scanlines/vignette/fringe are static after the
+            // boot sweep, so cache the full-screen raster instead of
+            // re-compositing ~800 scanline rects over every scroll frame.
+            .graphicsLayer()
             .drawWithCache {
                 if (size.minDimension <= 0f) return@drawWithCache onDrawBehind { }
                 val neon = p.accent

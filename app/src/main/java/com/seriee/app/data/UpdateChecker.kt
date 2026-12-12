@@ -1,5 +1,6 @@
 package com.seriee.app.data
 
+import kotlinx.serialization.Serializable
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -13,6 +14,21 @@ data class UpdateInfo(
     val pageUrl: String,
     /** Direct download of the first .apk asset, when the release carries one. */
     val apkUrl: String?
+)
+
+@Serializable
+private data class GithubReleaseDto(
+    val tag_name: String? = null,
+    val body: String? = null,
+    val html_url: String? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val assets: List<GithubAssetDto> = emptyList(),
+)
+
+@Serializable
+private data class GithubAssetDto(
+    val name: String? = null,
+    val browser_download_url: String? = null,
 )
 
 /**
@@ -33,24 +49,20 @@ object UpdateChecker {
         conn.setRequestProperty("User-Agent", "Seriee-Android")
         if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
         val text = conn.inputStream.use { it.readBoundedText() }
-        val root = parseUntrustedJsonObject(text)
-        val tag = root.optString("tag_name").trim()
+        val root = decodeNetworkJson<GithubReleaseDto>(text)
+        val tag = root.tag_name.orEmpty().trim()
         if (tag.isBlank()) return null
         var apk: String? = null
-        val assets = root.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                    apk = asset.optString("browser_download_url")
-                    break
-                }
+        for (asset in root.assets) {
+            if (asset.name.orEmpty().endsWith(".apk", ignoreCase = true)) {
+                apk = asset.browser_download_url.orEmpty()
+                break
             }
         }
         UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),
-            notes = root.optString("body").trim(),
-            pageUrl = root.optString("html_url"),
+            notes = root.body.orEmpty().trim(),
+            pageUrl = root.html_url.orEmpty(),
             apkUrl = apk
         )
     }.getOrNull()

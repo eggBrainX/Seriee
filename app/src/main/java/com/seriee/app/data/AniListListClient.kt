@@ -2,11 +2,60 @@ package com.seriee.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+
+@Serializable
+private data class AniListListResponseDto(
+    val data: AniListListDataDto? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val errors: List<AniListErrorDto>? = null,
+)
+
+@Serializable
+private data class AniListListDataDto(val Page: AniListListPageDto? = null)
+
+@Serializable
+private data class AniListListPageDto(
+    val pageInfo: AniListPageInfoDto? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val mediaList: List<AniListListRowDto> = emptyList(),
+)
+
+@Serializable
+private data class AniListPageInfoDto(val hasNextPage: Boolean? = null)
+
+@Serializable
+private data class AniListListRowDto(
+    val status: String? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val progress: Int? = null,
+    val score: Double? = null,
+    val notes: String? = null,
+    val media: AniListListMediaDto? = null,
+)
+
+@Serializable
+private data class AniListListMediaDto(
+    @Serializable(with = LenientLongSerializer::class)
+    val id: Long? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val episodes: Int? = null,
+    val format: String? = null,
+    @Serializable(with = LenientListSerializer::class)
+    val genres: List<String> = emptyList(),
+    val description: String? = null,
+    val title: AniListTitleDto? = null,
+    val coverImage: AniListCoverDto? = null,
+)
+
+@Serializable
+private data class AniListErrorDto(val message: String? = null)
+
+@Serializable
+private data class AniListListVariables(val userName: String, val page: Int)
 
 /**
  * Reads a public AniList anime list without authentication.
@@ -45,35 +94,32 @@ class AniListListClient(
                 }
             }
 
-            val pageObj = json.optJSONObject("data")?.optJSONObject("Page")
+            val pageObj = json.data?.Page
                 ?: throw ImportException(ImportError.Parse)
-            val rows = pageObj.optJSONArray("mediaList") ?: JSONArray()
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                val media = row.optJSONObject("media") ?: continue
-                val titleObj = media.optJSONObject("title")
-                val title = str(titleObj, "english")
-                    .ifBlank { str(titleObj, "romaji") }
-                    .ifBlank { str(titleObj, "native") }
+            for (row in pageObj.mediaList) {
+                val media = row.media ?: continue
+                val title = media.title?.english.trimmed()
+                    .ifBlank { media.title?.romaji.trimmed() }
+                    .ifBlank { media.title?.native.trimmed() }
                 if (title.isBlank()) continue
                 entries.add(
                     AniListEntry(
-                        id = media.optLong("id", 0L),
+                        id = media.id ?: 0L,
                         title = title,
-                        format = str(media, "format"),
-                        totalEpisodes = media.optInt("episodes", 0),
-                        progress = row.optInt("progress", 0),
-                        score10 = row.optDouble("score", 0.0),
-                        status = str(row, "status"),
-                        poster = str(media.optJSONObject("coverImage"), "large"),
-                        genres = stringList(media.optJSONArray("genres")),
-                        description = str(media, "description"),
-                        notes = str(row, "notes")
+                        format = media.format.trimmed(),
+                        totalEpisodes = media.episodes ?: 0,
+                        progress = row.progress ?: 0,
+                        score10 = row.score ?: 0.0,
+                        status = row.status.trimmed(),
+                        poster = media.coverImage?.large.trimmed(),
+                        genres = media.genres.map { it.trim() }.filter { it.isNotEmpty() },
+                        description = media.description.trimmed(),
+                        notes = row.notes.trimmed()
                     )
                 )
             }
 
-            hasNext = pageObj.optJSONObject("pageInfo")?.optBoolean("hasNextPage") ?: false
+            hasNext = pageObj.pageInfo?.hasNextPage ?: false
             page++
         }
 
@@ -81,7 +127,7 @@ class AniListListClient(
         entries
     }
 
-    private fun requestBody(userName: String, page: Int): JSONObject {
+    private fun requestBody(userName: String, page: Int): String {
         val query = """
             query (${'$'}userName: String, ${'$'}page: Int) {
               Page(page: ${'$'}page, perPage: 50) {
@@ -98,13 +144,10 @@ class AniListListClient(
               }
             }
         """.trimIndent()
-        return JSONObject().apply {
-            put("query", query)
-            put("variables", JSONObject().put("userName", userName).put("page", page))
-        }
+        return encodeGraphQlRequest(query, AniListListVariables(userName, page))
     }
 
-    private fun post(body: JSONObject): JSONObject {
+    private fun post(body: String): AniListListResponseDto {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
@@ -115,7 +158,7 @@ class AniListListClient(
         }
 
         val text = try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.use { it.readBoundedText() }.orEmpty()
@@ -143,14 +186,14 @@ class AniListListClient(
         }
 
         val json = try {
-            parseUntrustedJsonObject(text)
+            decodeNetworkJson<AniListListResponseDto>(text)
         } catch (e: Exception) {
             throw ImportException(ImportError.Parse, e)
         }
 
-        val errors = json.optJSONArray("errors")
-        if (errors != null && errors.length() > 0) {
-            val message = errors.optJSONObject(0)?.optString("message").orEmpty()
+        val errors = json.errors
+        if (!errors.isNullOrEmpty()) {
+            val message = errors.first().message.orEmpty()
             throw ImportException(
                 when {
                     message.contains("not found", ignoreCase = true) -> ImportError.UserNotFound
@@ -162,15 +205,6 @@ class AniListListClient(
         return json
     }
 
-    private fun str(obj: JSONObject?, key: String): String {
-        if (obj == null || obj.isNull(key)) return ""
-        return obj.optString(key, "").trim()
-    }
-
-    private fun stringList(array: JSONArray?): List<String> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { i ->
-            array.optString(i).trim().takeIf { it.isNotEmpty() }
-        }
-    }
+    /** DTO twin of the old `str(obj, key)`: null becomes "", everything else is trimmed. */
+    private fun String?.trimmed(): String = this?.trim().orEmpty()
 }

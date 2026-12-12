@@ -1,0 +1,672 @@
+package com.seriee.app.feature.backup
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.seriee.app.BackupImportResult
+import com.seriee.app.R
+import com.seriee.app.data.AniListListClient
+import com.seriee.app.data.AutoBackupInterval
+import com.seriee.app.data.AutoBackupRules
+import com.seriee.app.data.BackupArchiveException
+import com.seriee.app.data.BackupDataTooLargeException
+import com.seriee.app.data.BackupExportException
+import com.seriee.app.data.BackupExportRefusal
+import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.ImportError
+import com.seriee.app.data.ImportException
+import com.seriee.app.data.ImportMapper
+import com.seriee.app.data.ImportMode
+import com.seriee.app.data.ImportPhase
+import com.seriee.app.data.ImportSource
+import com.seriee.app.data.ImportUiState
+import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.MediaItem
+import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.StagedBackup
+import com.seriee.app.data.WatchEvent
+import com.seriee.app.data.WatchHistoryRules
+import com.seriee.app.data.planFullBackupExport
+import com.seriee.app.data.readPlainBackup
+import com.seriee.app.data.stageBackupArchive
+import com.seriee.app.data.validatePlainBackupExportSize
+import com.seriee.app.data.writeFullBackupArchive
+import com.seriee.app.feature.settings.SettingsStateHolder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Backup/export/import and auto-backup extracted from SerieeViewModel
+ * (tech-stack Task 4). Owns import UI state, auto-backup preferences and
+ * runner, plain/full backup export, and the staged all-or-nothing restore.
+ * Core library state stays in the ViewModel: it is read through the
+ * providers and replaced through [onRestored] / [commitItems] callbacks
+ * at exactly the points the former inline code mutated it.
+ */
+internal class BackupImportHolder(
+    private val repo: SerieeRepository,
+    private val app: Application,
+    private val scope: CoroutineScope,
+    private val settings: SettingsStateHolder,
+    private val itemsProvider: () -> List<MediaItem>,
+    private val historyProvider: () -> List<WatchEvent>,
+    private val isLoadedProvider: () -> Boolean,
+    private val loadIssueProvider: () -> LibraryLoadIssue?,
+    private val commitItems: (List<MediaItem>) -> Unit,
+    private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
+) {
+    private val aniListClient = AniListListClient()
+
+    var showBackupReminder by mutableStateOf(repo.loadPendingBackupPrompt())
+        internal set
+
+    private var importJob: Job? = null
+    private val _importState = mutableStateOf(ImportUiState())
+    val importState: ImportUiState get() = _importState.value
+
+    /** True while a .json/.zip backup restore is running. */
+    var backupImportInProgress by mutableStateOf(false)
+        internal set
+    private var backupImportJob: Job? = null
+
+    fun dismissBackupReminder() {
+        repo.savePendingBackupPrompt(false)
+        showBackupReminder = false
+    }
+
+    internal fun maybeTriggerBackupReminder(itemCount: Int, importedDelta: Int = 0) {
+        if (showBackupReminder || repo.loadPendingBackupPrompt()) return
+        val sevenDaysMs = 7L * 86_400_000L
+        val lastBackup = repo.loadLastBackupAt()
+        val backupIsStale = lastBackup == 0L || (System.currentTimeMillis() - lastBackup) > sevenDaysMs
+        if (!backupIsStale) return
+        val sinceLastPrompt = itemCount - repo.loadBackupPromptedAtCount()
+        val enoughNewItems = itemCount >= 10 && sinceLastPrompt >= 10
+        if (importedDelta >= 3 || enoughNewItems) {
+            repo.savePendingBackupPrompt(true)
+            repo.saveBackupPromptedAtCount(itemCount)
+            showBackupReminder = true
+        }
+    }
+
+    // F2: automatic backup state. Declared before `init` on purpose: the
+    // load coroutine below can complete and reach onDataLoaded ->
+    // maybeAutoBackup before the constructor has run initializers that
+    // sit after the init block, and reading a not-yet-initialized
+    // delegate there crashes the process (#154 follow-up).
+    var autoBackupEnabled by mutableStateOf(repo.loadAutoBackupEnabled())
+        internal set
+    var autoBackupFolderUri by mutableStateOf(repo.loadAutoBackupFolderUri())
+        internal set
+    var autoBackupInterval by mutableStateOf(repo.loadAutoBackupInterval())
+        internal set
+
+    /** Consecutive failed runs; the backup sheet warns once this repeats. */
+    var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
+        internal set
+
+    private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun beginImport() {
+        importJob?.cancel()
+        val current = _importState.value
+        _importState.value = ImportUiState(source = current.source, mode = current.mode)
+    }
+
+    fun setImportSource(source: ImportSource) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            source = source,
+            phase = ImportPhase.Idle,
+            fileName = "",
+            preview = null,
+            result = null,
+            error = null
+        )
+    }
+
+    fun setImportMode(mode: ImportMode) {
+        _importState.value = _importState.value.copy(mode = mode)
+    }
+
+    fun fetchAniList(username: String) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val rows = aniListClient.fetch(username)
+                val mapped = ImportMapper.fromAniList(rows)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
+    fun loadMalFile(context: Context, uri: Uri, displayName: String) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            fileName = displayName,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
+                    ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                }
+                if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(result, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
+            }
+        }
+    }
+
+    fun applyImport() {
+        val preview = _importState.value.preview ?: return
+        val result = if (_importState.value.mode == ImportMode.Replace) {
+            // Replace drops the old library, so clear its pending alarms first.
+            itemsProvider().forEach { old ->
+                if (old.reminderEnabled) {
+                    com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, old.id)
+                }
+            }
+            val (finalItems, result) = ImportMapper.replace(preview.entries)
+            commitItems(finalItems)
+            result
+        } else {
+            val (finalItems, result) = ImportMapper.merge(preview.entries, itemsProvider())
+            commitItems(finalItems)
+            result
+        }
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Done,
+            preview = null,
+            result = result
+        )
+        itemsProvider().forEach { item ->
+            if (item.reminderEnabled) {
+                com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+            }
+        }
+        maybeTriggerBackupReminder(itemsProvider().size, importedDelta = result.added)
+    }
+
+    fun dismissImport() {
+        importJob?.cancel()
+        _importState.value = ImportUiState(source = _importState.value.source, mode = _importState.value.mode)
+    }
+
+    // F2: automatic backup settings + runner (state declared above `init`).
+    // The runner is triggered from onDataLoaded (never before the library
+    // is in memory, #154) and again when the user switches it on, so
+    // re-picking a folder after a permission loss retries immediately
+    // instead of next start.
+    fun updateAutoBackupEnabled(value: Boolean) {
+        autoBackupEnabled = value
+        repo.saveAutoBackupEnabled(value)
+        if (value) maybeAutoBackup(app)
+    }
+
+    fun setAutoBackupFolder(uriString: String) {
+        autoBackupFolderUri = uriString
+        repo.saveAutoBackupFolderUri(uriString)
+        // A fresh folder grant is a fresh start for the failure warning.
+        autoBackupFailureCount = 0
+        repo.saveAutoBackupFailureCount(0)
+    }
+
+    fun updateAutoBackupInterval(value: AutoBackupInterval) {
+        if (autoBackupInterval == value) return
+        autoBackupInterval = value
+        repo.saveAutoBackupInterval(value)
+    }
+
+    /**
+     * Writes a backup into the picked folder when the last one is older
+     * than the chosen interval. Never runs before the library has loaded
+     * or while a load issue is present (#154): the in-memory library could
+     * be empty or a salvaged subset, and stamping the interval would lock
+     * out the real backup. Skipped runs do not stamp, so the next start
+     * retries.
+     */
+    fun maybeAutoBackup(context: Context) {
+        val nowMs = System.currentTimeMillis()
+        val due = AutoBackupRules.shouldRun(
+            enabled = autoBackupEnabled,
+            folderUri = autoBackupFolderUri,
+            isLoaded = isLoadedProvider(),
+            hasLoadIssue = loadIssueProvider() != null,
+            nowMs = nowMs,
+            lastAutoBackupAtMs = repo.loadLastAutoBackupAt(),
+            intervalMillis = autoBackupInterval.millis
+        )
+        if (!due) return
+        if (!autoBackupRunning.compareAndSet(false, true)) return
+        // Snapshot after the load guard so the export is one consistent
+        // library even if the user edits while the write is in flight.
+        val snapshotItems = itemsProvider()
+        val snapshotHistory = historyProvider()
+        val folderUri = autoBackupFolderUri
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val treeUri = Uri.parse(folderUri)
+                    val parentDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
+                        ?: error("folder")
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
+                        .format(java.util.Date(nowMs))
+                    val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                        .toByteArray(Charsets.UTF_8)
+                    // Never leave behind an auto-backup restore would reject.
+                    validatePlainBackupExportSize(jsonBytes.size.toLong())
+                    val file = parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
+                        ?: error("file")
+                    try {
+                        context.contentResolver.openOutputStream(file.uri)?.use { out ->
+                            out.write(jsonBytes)
+                        } ?: error("stream")
+                    } catch (e: Exception) {
+                        // Don't leave a corrupt partial file behind to
+                        // accumulate in the folder.
+                        runCatching { file.delete() }
+                        throw e
+                    }
+                    // Stamp only after the loaded library is fully written.
+                    repo.saveLastAutoBackupAt(nowMs)
+                    pruneAutoBackups(parentDoc)
+                }
+                autoBackupFailureCount = 0
+                repo.saveAutoBackupFailureCount(0)
+            } catch (e: Exception) {
+                // Counted, not swallowed: a revoked folder permission used
+                // to disable auto-backup silently forever. The backup
+                // sheet surfaces the warning after repeated failures.
+                val failures = repo.loadAutoBackupFailureCount() + 1
+                autoBackupFailureCount = failures
+                repo.saveAutoBackupFailureCount(failures)
+            } finally {
+                autoBackupRunning.set(false)
+            }
+        }
+    }
+
+    /** Best-effort: keep only the newest few auto-backups in the folder. */
+    private fun pruneAutoBackups(
+        parentDoc: androidx.documentfile.provider.DocumentFile
+    ) {
+        runCatching {
+            val files = parentDoc.listFiles()
+            val byName = files.mapNotNull { doc -> doc.name?.let { it to doc } }.toMap()
+            AutoBackupRules.fileNamesToPrune(byName.keys.toList())
+                .forEach { name -> runCatching { byName[name]?.delete() } }
+        }
+    }
+
+    /** Localized refusal for an export restore would reject (issue #194). */
+    private fun backupExportRefusalMessage(error: BackupExportException): String {
+        return when (error.refusal) {
+            BackupExportRefusal.BACKUP_JSON_TOO_LARGE,
+            BackupExportRefusal.EXTRAS_TOO_LARGE,
+            BackupExportRefusal.FILE_TOO_LARGE ->
+                app.getString(R.string.backup_export_file_too_large, error.detail)
+            BackupExportRefusal.TOTAL_TOO_LARGE ->
+                app.getString(R.string.backup_export_total_too_large)
+            BackupExportRefusal.TOO_MANY_FILES ->
+                app.getString(
+                    R.string.backup_export_too_many_files,
+                    error.detail.toIntOrNull() ?: 0
+                )
+            BackupExportRefusal.UNSAFE_FILE_NAME ->
+                app.getString(R.string.backup_export_unsafe_name, error.detail)
+        }
+    }
+
+    /**
+     * Plain JSON backup, serialized and written on IO. Refused up front when
+     * the payload exceeds what restore reads back, so the file left behind is
+     * never an unrestorable backup.
+     */
+    suspend fun exportBackup(context: Context, uri: Uri): Result<Int> {
+        val snapshotItems = itemsProvider()
+        val snapshotHistory = historyProvider()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                    .toByteArray(Charsets.UTF_8)
+                try {
+                    validatePlainBackupExportSize(jsonBytes.size.toLong())
+                } catch (error: BackupExportException) {
+                    throw IllegalStateException(backupExportRefusalMessage(error), error)
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(jsonBytes)
+                    out.flush()
+                } ?: error(app.getString(R.string.error_open_output))
+                snapshotItems.size
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+            .onSuccess {
+                markBackupExported()
+            }
+    }
+
+    private fun markBackupExported() {
+        repo.saveLastBackupAt(System.currentTimeMillis())
+        repo.savePendingBackupPrompt(false)
+        repo.saveBackupPromptedAtCount(itemsProvider().size)
+        showBackupReminder = false
+    }
+
+    /**
+     * Full backup: the same backup.json as [exportBackup], plus the custom theme
+     * extras and every app-owned image file (custom posters, theme background),
+     * packed into one .zip so a restore on a fresh install brings images back too.
+     *
+     * The theme code (mode, style, Custom settings and accent choices) is written
+     * as theme_preset.txt: it never carries the background image file, so
+     * theme_extras.json (with the bundled files/theme/ image) stays authoritative
+     * for that. Older app versions skip this unknown entry on restore.
+     *
+     * The archive is planned against the restore limits before the destination
+     * is opened (issue #194): an oversized file, too many files, an unsafe file
+     * name or an over-budget total refuses the export with a localized message
+     * instead of producing a backup restore would reject wholesale. All
+     * serialization and SAF writing runs on IO.
+     */
+    suspend fun exportFullBackup(context: Context, uri: Uri): Result<Int> {
+        val snapshotItems = itemsProvider()
+        val snapshotHistory = historyProvider()
+        val snapshotExtras = settings.customExtras
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
+                    .toByteArray(Charsets.UTF_8)
+                val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                val themePreset = settings.themeCode().toByteArray(Charsets.UTF_8)
+                try {
+                    val planned = planFullBackupExport(
+                        app.filesDir,
+                        backupJson.size.toLong(),
+                        extrasJson.size.toLong()
+                    )
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error(app.getString(R.string.error_open_output))
+                    out.use {
+                        writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
+                    }
+                } catch (error: BackupExportException) {
+                    throw IllegalStateException(backupExportRefusalMessage(error), error)
+                }
+                snapshotItems.size
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+            .onSuccess {
+                markBackupExported()
+            }
+    }
+
+    /**
+     * Restores a plain .json or full .zip backup. Only one restore may run at a
+     * time: concurrent imports could otherwise commit out of order or reuse the
+     * same staging directory. The result callback always runs on the main thread.
+     */
+    fun importBackup(
+        context: Context,
+        uri: Uri,
+        replace: Boolean,
+        onResult: (Result<BackupImportResult>) -> Unit
+    ) {
+        if (backupImportInProgress) {
+            onResult(Result.failure(IllegalStateException(
+                app.getString(R.string.error_import_in_progress)
+            )))
+            return
+        }
+        backupImportInProgress = true
+        backupImportJob = scope.launch {
+            // Staging lives in cacheDir: it is transient extraction scratch,
+            // so Auto Backup / device transfer must never copy it and the
+            // system may purge leftovers if the process dies mid-restore.
+            val stagingDir = java.io.File(app.cacheDir, ".restore-staging")
+            try {
+                val payloadResult = withContext(Dispatchers.IO) {
+                    val parsed = runCatching {
+                        try {
+                            stagingDir.deleteRecursively()
+                            // Leftover staging from versions that staged under
+                            // filesDir; excluded from backup, but reclaim disk.
+                            java.io.File(app.filesDir, ".restore-staging").deleteRecursively()
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: error(app.getString(R.string.error_read_backup))
+                            val staged = input.buffered().use { buffered ->
+                                val signature = ByteArray(2)
+                                val read = buffered.read(signature)
+                                val isZip = read == 2 &&
+                                    signature[0] == 0x50.toByte() &&
+                                    signature[1] == 0x4B.toByte()
+                                if (isZip) {
+                                    stageBackupArchive(
+                                        java.io.SequenceInputStream(
+                                            java.io.ByteArrayInputStream(signature),
+                                            buffered
+                                        ),
+                                        app.filesDir,
+                                        stagingDir
+                                    )
+                                } else {
+                                    java.io.SequenceInputStream(
+                                        java.io.ByteArrayInputStream(signature, 0, read.coerceAtLeast(0)),
+                                        buffered
+                                    ).readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
+                                        .toString(Charsets.UTF_8)
+                                        .let(StagedBackup::plain)
+                                }
+                            }
+                            PreparedBackup(staged, repo.parseBackupJson(staged.backupJson))
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: BackupArchiveException) {
+                            throw IllegalStateException(app.getString(R.string.error_read_backup), error)
+                        } catch (error: BackupDataTooLargeException) {
+                            throw IllegalStateException(
+                                app.getString(R.string.error_backup_too_large), error
+                            )
+                        }
+                    }
+                    if (parsed.isFailure) stagingDir.deleteRecursively()
+                    parsed
+                }
+
+                // Restore is staged so the reported result can never contradict
+                // what actually landed (#170): bundled files commit first
+                // (rollback-able), then items/history/streak/extras persist in
+                // ONE synchronous commit, and only then is in-memory state
+                // swapped. Any failure before the data commit rolls the files
+                // back with data and UI state untouched; once the data commit
+                // has landed, nothing rolls back and the restore reports
+                // success.
+                val result: Result<BackupImportResult> = try {
+                    val prepared = payloadResult.getOrThrow()
+                    val staged = prepared.staged
+                    try {
+                        val imported = prepared.parsed.payload.items
+                        if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
+
+                        val previousItems = itemsProvider()
+                        val finalItems = (if (replace) {
+                            imported
+                        } else {
+                            val importedIds = imported.map { it.id }.toSet()
+                            // Merging a backup over an item whose identical
+                            // AniList linkage was already confirmed in-app
+                            // keeps that trust; anything else stays
+                            // untrusted until re-confirmed.
+                            val localById = itemsProvider().associateBy { it.id }
+                            val mergedImported = imported.map { item ->
+                                val local = localById[item.id]
+                                if (!item.sourceTrusted && local != null && local.sourceTrusted &&
+                                    local.source.equals(item.source, ignoreCase = true) &&
+                                    local.sourceId == item.sourceId
+                                ) item.copy(sourceTrusted = true) else item
+                            }
+                            mergedImported + itemsProvider().filterNot { it.id in importedIds }
+                        }).distinctBy { it.id }
+                        // A backup without a history field (pre-history
+                        // format) keeps the current history, like an absent
+                        // streak; only an explicit history replaces or merges.
+                        val restoredHistory = WatchHistoryRules.restore(
+                            current = historyProvider(),
+                            imported = prepared.parsed.payload.history,
+                            replace = replace
+                        )
+
+                        var dataCommitted = false
+                        val extras = try {
+                            withContext(Dispatchers.IO) {
+                                try {
+                                    staged.commitFiles()
+                                } catch (error: BackupArchiveException) {
+                                    throw IllegalStateException(
+                                        app.getString(R.string.error_read_backup), error
+                                    )
+                                }
+                                // The bundled files are in place only now, so the
+                                // theme extras' background image is resolved here:
+                                // withRestoredImagePath keeps it only when the
+                                // backup actually restored the bundled file, and
+                                // drops the making device's absolute path otherwise.
+                                val resolvedExtras = staged.extrasJson?.let { raw ->
+                                    CustomThemeExtras.fromJson(raw)
+                                        .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
+                                }
+                                if (!repo.saveRestoredData(
+                                        finalItems,
+                                        restoredHistory,
+                                        prepared.parsed.streak,
+                                        resolvedExtras
+                                    )
+                                ) {
+                                    throw IllegalStateException(
+                                        app.getString(R.string.error_read_backup)
+                                    )
+                                }
+                                dataCommitted = true
+                                resolvedExtras
+                            }
+                        } catch (error: Throwable) {
+                            if (!dataCommitted) {
+                                runCatching { staged.rollbackFiles() }
+                                    .exceptionOrNull()
+                                    ?.let { error.addSuppressed(it) }
+                            }
+                            throw error
+                        }
+
+                        onRestored(finalItems, restoredHistory)
+                        // Apply the bundled theme snapshot (mode, style, Custom
+                        // settings, accent singletons) before the extras, so
+                        // theme_extras.json — which carries the restored
+                        // background image path — wins for extras. Backups from
+                        // older versions have no theme entry and keep the
+                        // current theme; an invalid code is ignored rather
+                        // than failing the whole restore.
+                        staged.themePresetCode?.let { settings.applyThemeCode(it) }
+                        if (extras != null) settings.applyRestoredCustomExtras(extras)
+
+                        // Reminder re-arming and the backup nudge are side
+                        // effects of a restore that already succeeded; their
+                        // failure must not flip the reported result.
+                        runCatching {
+                            // No ghost alarms after restore (issue #153):
+                            // cancel alarms of titles the restore removed,
+                            // then run every final title through the
+                            // scheduler — it cancels for disabled/muted/
+                            // completed/dropped and arms the rest, so a
+                            // restored reminderEnabled=false also clears
+                            // any alarm the old copy had armed.
+                            val finalIds = finalItems.map { it.id }.toSet()
+                            previousItems.forEach { old ->
+                                if (old.id !in finalIds && old.reminderEnabled) {
+                                    com.seriee.app.reminder.ReminderScheduler
+                                        .cancelReminder(app, old.id)
+                                }
+                            }
+                            finalItems.forEach { item ->
+                                com.seriee.app.reminder.ReminderScheduler
+                                    .scheduleReminder(app, item)
+                            }
+                            maybeTriggerBackupReminder(
+                                finalItems.size, importedDelta = imported.size
+                            )
+                        }
+
+                        Result.success(
+                            BackupImportResult(
+                                restoredCount = imported.size,
+                                // Nested season/episode entries dropped while
+                                // salvaging an item are data the user lost
+                                // in the restore, so report them too.
+                                skippedMalformed = prepared.parsed.skippedMalformedItems +
+                                    prepared.parsed.skippedMalformedSeasonEntries,
+                                skippedDuplicates = prepared.parsed.skippedDuplicateItems
+                            )
+                        )
+                    } finally {
+                        staged.discard()
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
+                withContext(Dispatchers.Main) { onResult(result) }
+            } finally {
+                backupImportInProgress = false
+                backupImportJob = null
+            }
+        }
+    }
+}
+
+internal const val MAX_PLAIN_BACKUP_BYTES = 64 * 1024 * 1024
+
+internal data class PreparedBackup(
+    val staged: StagedBackup,
+    val parsed: ParsedBackup
+)
