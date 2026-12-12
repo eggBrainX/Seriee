@@ -1037,6 +1037,9 @@ private fun RecentActivityCard(
 ) {
     val p = LocalPalette.current
     val byId = remember(items) { items.associateBy { it.id } }
+    // One clock for the whole card; rows used to each run their own
+    // minute ticker.
+    val now = rememberNow()
     val recentCount = insights.recent.size
 
     SerieeSurface(Modifier.fillMaxWidth()) {
@@ -1107,7 +1110,8 @@ private fun RecentActivityCard(
                     WatchEventRow(
                         event = event,
                         item = byId[event.itemId],
-                        onOpen = onOpen
+                        onOpen = onOpen,
+                        now = now
                     )
                 }
                 if (totalEvents > recentCount) {

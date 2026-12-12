@@ -86,6 +86,14 @@ dialog is generated from the `changelog_*` strings in
   repository instance across Application, activity and ViewModel
   instead of being rebuilt at each step. Splash timing, theme/lock
   first-frame state and widget behaviour are unchanged.
+- **Library filtering performance**: searching and dragging the
+  rating/year sliders no longer re-filter and re-sort the whole library
+  on the main thread for every keystroke — search input is debounced
+  and the filter pass runs in the background as a single pass with
+  precomputed sort keys. Tag and custom-list chip rows are lazy, the
+  Discover tab checks "already added" against a lookup set instead of
+  scanning the library per result, and watch-history rows share one
+  clock per screen instead of each running its own minute ticker.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now

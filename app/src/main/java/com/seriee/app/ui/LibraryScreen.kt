@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,13 +39,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -71,7 +70,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,19 +107,9 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
-
-private enum class LibrarySort(val labelRes: Int) {
-    RECENT(R.string.sort_recent),
-    TITLE(R.string.sort_title),
-    RATING(R.string.sort_rating),
-    PROGRESS(R.string.sort_progress),
-}
-
-private fun releaseYearOf(ts: Long): Int {
-    val cal = java.util.Calendar.getInstance()
-    cal.timeInMillis = ts
-    return cal.get(java.util.Calendar.YEAR)
-}
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Effective value for the Library year RangeSlider. The stored filter keeps
@@ -251,40 +239,39 @@ fun LibraryScreen(
         }
     }
 
-    val filtered by remember(list, query, typeFilter, statusFilter, tagFilter, listFilter, sortBy, ratingMin, ratingMax, yearMin, yearMax) {
-        derivedStateOf {
-            val matched = list.filter { it.title.contains(query.trim(), ignoreCase = true) }
-                .filter {
-                    when (typeFilter) {
-                        1 -> it.type == MediaType.Series
-                        2 -> it.type == MediaType.Movie
-                        else -> true
-                    }
-                }
-                .filter { statusFilter.matches(it) }
-                .filter { tagFilter == null || it.tags.any { tag -> tag.equals(tagFilter, ignoreCase = true) } }
-                .filter { listFilter == null || it.lists.any { name -> name.equals(listFilter, ignoreCase = true) } }
-                // Vetro P3a: rating range (unrated titles count as 0).
-                .filter { it.rating.toFloat() in ratingMin..ratingMax }
-                // Vetro P3a: release-year range; titles without a date pass
-                // unless the user actually narrowed the range.
-                .filter { item ->
-                    if (yearMin == 0f && yearMax == 0f) true
-                    else {
-                        val ts = item.releaseDate ?: return@filter true
-                        val yr = releaseYearOf(ts).toFloat()
-                        val lo = if (yearMin == 0f) yr else yearMin
-                        val hi = if (yearMax == 0f) yr else yearMax
-                        yr in lo..hi
-                    }
-                }
-            val secondary: Comparator<MediaItem> = when (sortBy) {
-                LibrarySort.RECENT -> compareByDescending { it.updatedAt }
-                LibrarySort.TITLE -> compareBy { it.title.lowercase() }
-                LibrarySort.RATING -> compareByDescending<MediaItem> { it.rating }.thenByDescending { it.updatedAt }
-                LibrarySort.PROGRESS -> compareByDescending<MediaItem> { it.fraction }.thenByDescending { it.updatedAt }
-            }
-            matched.sortedWith(compareByDescending<MediaItem> { it.pinned }.then(secondary))
+    // Search input is debounced and the filter+sort pass runs on a
+    // background dispatcher: previously every keystroke and slider tick
+    // re-ran seven filter passes plus the sort on the main thread during
+    // composition. Clearing the query applies immediately so the clear
+    // button and Clear-filters CTA feel instant; the first result is
+    // computed synchronously once so restored filters never flash the
+    // unfiltered library.
+    var debouncedQuery by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            debouncedQuery = query
+        } else {
+            delay(200)
+            debouncedQuery = query
+        }
+    }
+    var filtered by remember {
+        mutableStateOf(
+            filterLibraryItems(
+                list, query, typeFilter, statusFilter, tagFilter, listFilter,
+                sortBy, ratingMin, ratingMax, yearMin, yearMax
+            )
+        )
+    }
+    LaunchedEffect(
+        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+        sortBy, ratingMin, ratingMax, yearMin, yearMax
+    ) {
+        filtered = withContext(Dispatchers.Default) {
+            filterLibraryItems(
+                list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                sortBy, ratingMin, ratingMax, yearMin, yearMax
+            )
         }
     }
 
@@ -485,18 +472,20 @@ fun LibraryScreen(
 
             // Tag filter, only when at least one tag exists
             if (availableTags.isNotEmpty()) {
-                Row(
+                // LazyRow, not a scrolling Row: with many tags the old row
+                // composed every chip up front, however far off-screen.
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    FilterChip(
-                        label = stringResource(R.string.all_tags),
-                        selected = tagFilter == null,
-                        onClick = { tagFilter = null }
-                    )
-                    availableTags.forEach { tag ->
+                    item(key = "all-tags") {
+                        FilterChip(
+                            label = stringResource(R.string.all_tags),
+                            selected = tagFilter == null,
+                            onClick = { tagFilter = null }
+                        )
+                    }
+                    items(availableTags, key = { "tag-${it.lowercase()}" }) { tag ->
                         FilterChip(
                             label = "#$tag",
                             selected = tagFilter.equals(tag, ignoreCase = true),
@@ -510,18 +499,18 @@ fun LibraryScreen(
 
             // F6: custom-list filter, only when at least one list exists
             if (availableLists.isNotEmpty()) {
-                Row(
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    FilterChip(
-                        label = stringResource(R.string.all_lists),
-                        selected = listFilter == null,
-                        onClick = { listFilter = null }
-                    )
-                    availableLists.forEach { name ->
+                    item(key = "all-lists") {
+                        FilterChip(
+                            label = stringResource(R.string.all_lists),
+                            selected = listFilter == null,
+                            onClick = { listFilter = null }
+                        )
+                    }
+                    items(availableLists, key = { "list-${it.lowercase()}" }) { name ->
                         FilterChip(
                             label = name,
                             selected = listFilter.equals(name, ignoreCase = true),

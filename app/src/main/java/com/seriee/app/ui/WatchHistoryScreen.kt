@@ -61,13 +61,15 @@ internal fun WatchEventRow(
     event: WatchEvent,
     item: MediaItem?,
     onOpen: (MediaItem) -> Unit,
+    // Hoisted by the caller: one minute ticker per screen/card, not one
+    // coroutine + lifecycle observer per row. Relative labels still
+    // re-derive on the tick (and on resume) so "5m ago" does not stay
+    // frozen on a history left open across the hour.
+    now: Long,
     standalone: Boolean = false
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    // Re-derive on the shared minute ticker (and on resume) so "5m ago"
-    // does not stay frozen on a history left open across the hour.
-    val now = rememberNow()
     val relative = remember(event.watchedAt, now / 60_000L) {
         relativeTime(context, event.watchedAt)
     }
@@ -329,6 +331,7 @@ fun WatchHistoryView(
                             event = event,
                             item = byId[event.itemId],
                             onOpen = onOpen,
+                            now = now,
                             standalone = true
                         )
                     }
