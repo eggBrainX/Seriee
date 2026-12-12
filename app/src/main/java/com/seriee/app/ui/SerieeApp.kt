@@ -1856,7 +1856,8 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
         // the mascot compacts on short viewports and the whole column
         // scrolls: the Unlock button — the only retry path after a
         // dismissed prompt — must always be reachable (#340).
-        val compact = maxHeight < 480.dp
+        val viewportHeight = maxHeight
+        val compact = viewportHeight < 480.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1867,10 +1868,10 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = maxHeight)
+                .heightIn(min = viewportHeight)
                 .padding(horizontal = 32.dp, vertical = 24.dp)
         ) {
-            LockedCat(Modifier.size(appLockCatSizeDp(maxHeight.value.toInt()).dp))
+            LockedCat(Modifier.size(appLockCatSizeDp(viewportHeight.value.toInt()).dp))
             Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
             Text(
                 "Seriee",

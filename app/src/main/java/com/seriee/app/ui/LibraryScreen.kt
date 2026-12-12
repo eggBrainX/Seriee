@@ -367,6 +367,7 @@ fun LibraryScreen(
             .fillMaxSize()
             .nestedScroll(filterScrollConnection)
     ) {
+        val viewportHeightDp = maxHeight.value.toInt()
         Column(
             Modifier.fillMaxSize()
         ) {
@@ -379,7 +380,7 @@ fun LibraryScreen(
             ) {
                 Column(
                     Modifier
-                        .heightIn(max = libraryFilterMaxHeightDp(maxHeight.value.toInt()).dp)
+                        .heightIn(max = libraryFilterMaxHeightDp(viewportHeightDp).dp)
                         .verticalScroll(filterScrollState)
                         .padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
