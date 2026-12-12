@@ -2015,13 +2015,13 @@ class SerieeRepository(context: Context) {
             }
         }
 
-        const val WRITER_THREAD_NAME = "seriee-writer"
+        private const val WRITER_THREAD_NAME = "seriee-writer"
 
         /** One daemon thread serializes and writes queued snapshots in order. */
-        val writer = Executors.newSingleThreadExecutor { r ->
+        private val writer = Executors.newSingleThreadExecutor { r ->
             Thread(r, WRITER_THREAD_NAME).apply { isDaemon = true }
         }
-        val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
+        private val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
         const val KEY_DATA = "seriee_data_v2"
         const val KEY_DATA_CORRUPT = "seriee_data_corrupt_backup"
