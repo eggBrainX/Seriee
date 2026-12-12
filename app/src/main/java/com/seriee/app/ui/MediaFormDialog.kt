@@ -2067,6 +2067,12 @@ private fun MediaFormSeasonsSection(
                     if (isPaged) {
                         val gotoText = gotoEpBySeason[draft.number] ?: ""
                         val gotoContext = LocalContext.current
+                        // Resolved via stringResource (configuration-aware,
+                        // lint-clean) for the currently typed target.
+                        val gotoFilledMessage = stringResource(
+                            R.string.episode_go_to_filled,
+                            gotoText.toIntOrNull()?.coerceIn(1, total) ?: 0
+                        )
                         val goToPage: () -> Unit = {
                             val target = gotoText.toIntOrNull()
                             if (target != null) {
@@ -2083,10 +2089,7 @@ private fun MediaFormSeasonsSection(
                                     // clearing it with no navigation (#367).
                                     Toast.makeText(
                                         gotoContext,
-                                        gotoContext.getString(
-                                            R.string.episode_go_to_filled,
-                                            target.coerceIn(1, total)
-                                        ),
+                                        gotoFilledMessage,
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
