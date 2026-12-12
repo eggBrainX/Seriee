@@ -25,24 +25,30 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,6 +65,8 @@ import com.seriee.app.SerieeViewModel
  * These used to live at the bottom of [BackupRestoreDialog]; they now have
  * their own entry in the overflow menu so they are easier to find.
  */
+internal fun sanitizeApiKeyInput(raw: String): String = raw.filterNot { it.isWhitespace() }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApiKeysDialog(
@@ -67,9 +75,46 @@ fun ApiKeysDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    var dirtySections by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    fun requestDismiss() {
+        if (dirtySections.isEmpty()) onDismiss() else confirmDiscard = true
+    }
+    if (confirmDiscard) {
+        if (p.isNeoBrutalist) {
+            NeoBrutalistConfirmDialog(
+                title = stringResource(R.string.api_key_discard_title),
+                message = stringResource(R.string.api_key_discard_message),
+                confirmLabel = stringResource(R.string.api_key_discard_confirm),
+                dismissLabel = stringResource(R.string.cancel),
+                confirmColor = NeoBrutalistColors.CoralRed,
+                onConfirm = { confirmDiscard = false; onDismiss() },
+                onDismiss = { confirmDiscard = false }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text(stringResource(R.string.api_key_discard_title)) },
+                text = { Text(stringResource(R.string.api_key_discard_message)) },
+                confirmButton = {
+                    TextButton(onClick = { confirmDiscard = false; onDismiss() }) {
+                        Text(stringResource(R.string.api_key_discard_confirm), color = p.dangerForeground)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDiscard = false }) {
+                        Text(stringResource(R.string.cancel), color = p.muted)
+                    }
+                },
+                containerColor = p.elevated,
+                titleContentColor = p.text,
+                textContentColor = p.muted
+            )
+        }
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
@@ -130,7 +175,7 @@ fun ApiKeysDialog(
                     )
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
-                            onClick = onDismiss,
+                            onClick = { requestDismiss() },
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.OffWhite,
                             borderColor = p.border,
@@ -148,7 +193,7 @@ fun ApiKeysDialog(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onDismiss),
+                                .clickable(onClick = { requestDismiss() }),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close), tint = p.muted)
@@ -193,13 +238,16 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.tmdb_api_key_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "tmdb_api_key_title" else dirtySections - "tmdb_api_key_title"
+                    },
                     hint = stringResource(R.string.tmdb_api_key_hint),
                     savedKey = vm.tmdbKey,
                     saveLabel = stringResource(R.string.tmdb_api_key_save),
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setTmdbKey(it)
-                        Toast.makeText(context, context.getString(R.string.tmdb_api_key_save), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.tmdb_api_key_saved), Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setTmdbKey("")
@@ -209,13 +257,16 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.anilist_token_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "anilist_token_title" else dirtySections - "anilist_token_title"
+                    },
                     hint = stringResource(R.string.anilist_token_hint),
                     savedKey = vm.anilistToken,
                     saveLabel = stringResource(R.string.anilist_token_save),
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setAniListToken(it)
-                        Toast.makeText(context, context.getString(R.string.anilist_token_save), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.anilist_token_saved), Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setAniListToken("")
@@ -225,13 +276,16 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.omdb_api_key_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "omdb_api_key_title" else dirtySections - "omdb_api_key_title"
+                    },
                     hint = stringResource(R.string.omdb_api_key_hint),
                     savedKey = vm.omdbKey,
                     saveLabel = stringResource(R.string.omdb_api_key_save),
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setOmdbKey(it)
-                        Toast.makeText(context, context.getString(R.string.omdb_api_key_save), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.omdb_api_key_saved), Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setOmdbKey("")
@@ -246,6 +300,7 @@ fun ApiKeysDialog(
 @Composable
 private fun ApiKeySection(
     title: String,
+    onDirtyChange: (Boolean) -> Unit,
     hint: String,
     savedKey: String,
     saveLabel: String,
@@ -255,11 +310,61 @@ private fun ApiKeySection(
 ) {
     val p = LocalPalette.current
     // Keyed on savedKey so saving/clearing resets the field to the stored
-    // value; saveable so an unsaved draft survives rotation/process death
-    // instead of resetting to the stored key (issue #187).
-    var input by rememberSaveable(savedKey) { mutableStateOf(savedKey) }
-    var revealed by rememberSaveable(savedKey) { mutableStateOf(savedKey.isBlank()) }
+    // value. Deliberately NOT saveable: a draft secret and its revealed
+    // state must not sit in saved-instance-state or resurrect after the
+    // sheet is dismissed (issue #271); unsaved edits are guarded by the
+    // discard confirmation instead.
+    var input by remember(savedKey) { mutableStateOf(savedKey) }
+    var revealed by remember(savedKey) { mutableStateOf(savedKey.isBlank()) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val saved = savedKey.isNotBlank()
+    val sanitized = sanitizeApiKeyInput(input)
+    val dirty = sanitized != savedKey
+    val saveEnabled = sanitized.isNotEmpty() && dirty
+    LaunchedEffect(dirty) { onDirtyChange(dirty) }
+    val deleteLabel = stringResource(R.string.api_key_delete_for, title)
+    if (confirmDelete) {
+        if (p.isNeoBrutalist) {
+            NeoBrutalistConfirmDialog(
+                title = stringResource(R.string.api_key_delete_title, title),
+                message = stringResource(R.string.api_key_delete_message, title),
+                confirmLabel = stringResource(R.string.delete),
+                dismissLabel = stringResource(R.string.cancel),
+                confirmColor = NeoBrutalistColors.CoralRed,
+                onConfirm = {
+                    confirmDelete = false
+                    onClear()
+                    input = ""
+                    revealed = true
+                },
+                onDismiss = { confirmDelete = false }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text(stringResource(R.string.api_key_delete_title, title)) },
+                text = { Text(stringResource(R.string.api_key_delete_message, title)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDelete = false
+                        onClear()
+                        input = ""
+                        revealed = true
+                    }) {
+                        Text(stringResource(R.string.delete), color = p.dangerForeground)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDelete = false }) {
+                        Text(stringResource(R.string.cancel), color = p.muted)
+                    }
+                },
+                containerColor = p.elevated,
+                titleContentColor = p.text,
+                textContentColor = p.muted
+            )
+        }
+    }
 
     Column(
         modifier = if (p.isNeoBrutalist) {
@@ -327,7 +432,8 @@ private fun ApiKeySection(
                         Icon(
                             imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                             contentDescription = stringResource(
-                                if (revealed) R.string.api_key_hide else R.string.api_key_show
+                                if (revealed) R.string.api_key_hide_for else R.string.api_key_show_for,
+                                title
                             ),
                             tint = NeoBrutalistColors.Black,
                             modifier = Modifier.size(18.dp)
@@ -344,7 +450,8 @@ private fun ApiKeySection(
                         Icon(
                             imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                             contentDescription = stringResource(
-                                if (revealed) R.string.api_key_hide else R.string.api_key_show
+                                if (revealed) R.string.api_key_hide_for else R.string.api_key_show_for,
+                                title
                             ),
                             tint = p.muted,
                             modifier = Modifier.size(20.dp)
@@ -380,9 +487,13 @@ private fun ApiKeySection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (p.isNeoBrutalist) {
                 NeoBrutalistBox(
+                    modifier = Modifier.alpha(if (saveEnabled) 1f else 0.5f),
                     onClick = {
-                        onSave(input)
-                        revealed = false
+                        if (saveEnabled) {
+                            onSave(sanitized)
+                            input = sanitized
+                            revealed = false
+                        }
                     },
                     role = Role.Button,
                     backgroundColor = NeoBrutalistColors.Yellow,
@@ -403,11 +514,10 @@ private fun ApiKeySection(
                 }
                 if (saved) {
                     NeoBrutalistBox(
-                        onClick = {
-                            onClear()
-                            input = ""
-                            revealed = true
+                        modifier = Modifier.semantics {
+                            contentDescription = deleteLabel
                         },
+                        onClick = { confirmDelete = true },
                         role = Role.Button,
                         backgroundColor = NeoBrutalistColors.CoralRed,
                         borderColor = p.border,
@@ -429,11 +539,15 @@ private fun ApiKeySection(
             } else {
                 Box(
                     modifier = Modifier
+                        .alpha(if (saveEnabled) 1f else 0.5f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(p.primary)
-                        .clickable {
-                            onSave(input)
-                            revealed = false
+                        .clickable(role = Role.Button) {
+                            if (saveEnabled) {
+                                onSave(sanitized)
+                                input = sanitized
+                                revealed = false
+                            }
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
@@ -444,11 +558,8 @@ private fun ApiKeySection(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(p.chip)
-                            .clickable {
-                                onClear()
-                                input = ""
-                                revealed = true
-                            }
+                            .semantics { contentDescription = deleteLabel }
+                            .clickable(role = Role.Button) { confirmDelete = true }
                             .padding(horizontal = 14.dp, vertical = 9.dp)
                     ) {
                         Text(stringResource(R.string.delete), fontSize = 12.sp, color = p.muted)

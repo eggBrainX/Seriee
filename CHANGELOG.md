@@ -77,6 +77,18 @@ dialog is generated from the `changelog_*` strings in
   the steppers already did. Parsed data also enforces watched ≤ total,
   dedupes tags, keeps one file per episode, and preserves episode-note
   whitespace on round-trips.
+- **Import sheet recovery**: after a preview appears you can now fetch
+  again (AniList) or choose another file (MyAnimeList), or start over,
+  in both Merge and Replace modes — a mistyped username no longer traps
+  you. Source, mode, username and file controls are locked while a load
+  is in flight, and the username is trimmed and entered without
+  autocorrect.
+- **API keys sheet**: save buttons and confirmation toasts no longer
+  have swapped wording, the description mentions the AniList token,
+  pasted keys are cleaned of whitespace and empty/unchanged saves are
+  disabled, closing with an unsaved edit asks first, deleting a key
+  asks for confirmation, TalkBack labels name each service, and a
+  revealed key no longer resurrects after the sheet is closed.
 
 ### Changed
 

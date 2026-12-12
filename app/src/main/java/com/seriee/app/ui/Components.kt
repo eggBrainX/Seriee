@@ -283,19 +283,21 @@ fun SField(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    filled: Boolean = false
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    autoCorrect: Boolean? = null
 ) {
     // Secret fields must not feed the IME's learned dictionary or
     // suggestion strip: password keyboards get no autocorrect and no
     // auto-capitalization, whatever the visual masking state is.
     val keyboardOptions = KeyboardOptions(
         keyboardType = keyboardType,
-        capitalization = if (keyboardType == KeyboardType.Password) {
+        capitalization = if (keyboardType == KeyboardType.Password || autoCorrect == false) {
             KeyboardCapitalization.None
         } else {
             KeyboardCapitalization.Unspecified
         },
-        autoCorrect = keyboardType != KeyboardType.Password
+        autoCorrect = autoCorrect ?: (keyboardType != KeyboardType.Password)
     )
     val p = LocalPalette.current
     val fieldLabel = label.ifBlank { placeholder }
@@ -319,6 +321,7 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
@@ -381,6 +384,7 @@ fun SField(
             TextField(
                 value = value,
                 onValueChange = onChange,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
@@ -432,6 +436,7 @@ fun SField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
+                enabled = enabled,
         modifier = modifier.fillMaxWidth().then(glassModifier).then(labelModifier),
         singleLine = true,
         placeholder = {
