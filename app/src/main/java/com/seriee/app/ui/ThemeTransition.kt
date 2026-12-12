@@ -39,12 +39,17 @@ import com.seriee.app.data.AppThemeStyle
  *    image/gradient structure, accent singleton state — are revealed
  *    gradually instead of hard-cutting underneath the colour fade.
  *
- * The snapshot is a recorded [GraphicsLayer], not a bitmap: the content is
- * always recorded into one of two ping-pong layers, and on a theme change
- * the layer holding the outgoing frame is frozen and faded out while the
- * content re-records into the other layer. No GPU readback, no bitmap to
- * recycle, and rapid repeated switches just swap which layer is frozen —
- * overlays never stack.
+ * The snapshot is recorded on demand, never continuously: when a
+ * structural theme change is requested, `SerieeTheme` holds the outgoing
+ * resolved theme applied for two frames while [ThemeSnapshotCrossfade]
+ * records that frame into a [GraphicsLayer], then applies the new theme
+ * and fades the frozen layer out above it. Outside that capture window
+ * and the fade itself the host is a plain [Box] — no recording, no
+ * offscreen composite, and both layers' display lists are discarded once
+ * the fade ends, so scrolling never pays for the transition machinery.
+ * (The first version recorded the content into a ping-pong layer on
+ * every frame so the outgoing frame was always at hand; the perf audit
+ * flagged that full-screen record+composite per frame in every theme.)
  */
 internal object ThemeTransition {
     const val DURATION_MS = 340
@@ -95,30 +100,68 @@ internal enum class ThemeTransitionAction {
     /** Key unchanged: nothing to do. */
     None,
 
-    /** Freeze the outgoing frame and fade it out over the new theme. */
+    /** A captured outgoing frame is ready: freeze it and fade it out. */
     StartCrossfade,
 
-    /** A fade is already running: freeze the current frame instead and restart. */
+    /** A fade is already running: freeze the captured frame instead and restart. */
     RestartCrossfade,
 
-    /** Transitions disabled (Reduce Motion, locked, not loaded): switch instantly. */
+    /**
+     * No snapshot may be shown: transitions disabled (Reduce Motion,
+     * locked, not loaded), or the key changed without a preceding capture
+     * (e.g. the very first application). Switch instantly.
+     */
     SnapInstant
 }
 
 internal fun decideThemeTransition(
     keyChanged: Boolean,
     enabled: Boolean,
-    fading: Boolean
+    fading: Boolean,
+    hasCapture: Boolean
 ): ThemeTransitionAction = when {
     !keyChanged -> ThemeTransitionAction.None
-    !enabled -> ThemeTransitionAction.SnapInstant
+    !enabled || !hasCapture -> ThemeTransitionAction.SnapInstant
     fading -> ThemeTransitionAction.RestartCrossfade
     else -> ThemeTransitionAction.StartCrossfade
 }
 
 /**
+ * Whether `SerieeTheme` must hold the outgoing resolved theme applied for
+ * the capture window instead of applying the pending one immediately.
+ * Only a structural change with transitions enabled is worth a snapshot;
+ * everything else (colour tweaks, Reduce Motion, locked, not loaded)
+ * applies at once and records nothing.
+ */
+/**
+ * A resolved theme as applied to the composition: palette, backdrop and
+ * transition key move together, so holding one of these back for the
+ * capture window holds back the whole outgoing frame (shapes and
+ * typography derive from the palette flags).
+ */
+internal data class AppliedTheme(
+    val palette: SeriePalette,
+    val backdrop: ThemeBackdrop?,
+    val key: ThemeTransitionKey
+)
+
+internal fun shouldCaptureThemeFrame(
+    enabled: Boolean,
+    appliedKey: ThemeTransitionKey,
+    pendingKey: ThemeTransitionKey
+): Boolean = enabled && appliedKey != pendingKey
+
+/**
  * Hosts [content] and cross-fades a frozen snapshot of the outgoing frame
  * over it whenever [transitionKey] changes.
+ *
+ * Capture protocol: [transitionKey] is the key of the theme *currently
+ * applied* to [content]. When a structural change is pending, the caller
+ * keeps the outgoing theme applied and raises [captureFrame] for two
+ * frames; the host records the outgoing frame during that window. The
+ * caller then applies the new theme, [transitionKey] changes, and the
+ * host freezes the captured layer and fades it out. Recording therefore
+ * happens only during the capture window — never while scrolling.
  *
  * Safety properties:
  * - [enabled] false (Reduce Motion, app locked, library not loaded yet)
@@ -132,48 +175,84 @@ internal fun decideThemeTransition(
  *   content beneath it transitions.
  * - The overlay has no pointer input and no semantics: touches and
  *   TalkBack reach the real content underneath throughout the fade.
+ * - Once a fade ends (or is dropped), both layers' display lists are
+ *   discarded; the layer objects are retained empty so the next
+ *   transition does not reallocate them.
  */
 @Composable
 internal fun ThemeSnapshotCrossfade(
     transitionKey: ThemeTransitionKey,
+    captureFrame: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val layerA = rememberGraphicsLayer()
     val layerB = rememberGraphicsLayer()
-    var activeIsA by remember { mutableStateOf(true) }
     var frozen by remember { mutableStateOf<GraphicsLayer?>(null) }
     var lastKey by remember { mutableStateOf(transitionKey) }
     var fadeGeneration by remember { mutableIntStateOf(0) }
     var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    var clearPending by remember { mutableStateOf(false) }
 
-    // Adjust state during composition when the key changes (the Compose
-    // docs' pattern for prop-driven resets): this runs before the new
-    // theme is drawn, so the active layer still holds the outgoing frame
-    // when it is frozen.
+    // Capture bookkeeping that only this host reads, in composition or in
+    // draw; plain fields avoid snapshot writes (and recompositions) from
+    // the draw phase. `captured` is set when a capture frame has actually
+    // been recorded, so a key change that arrives without one (first
+    // application, transitions just re-enabled) snaps instead of fading
+    // a stale or empty layer.
+    val capture = remember {
+        object {
+            var layer: GraphicsLayer? = null
+            var captured: Boolean = false
+            var wasCapturing: Boolean = false
+        }
+    }
+
+    // Pick the capture layer when a capture window opens: never the layer
+    // currently frozen as the overlay, so a rapid re-switch records the
+    // current content alongside the in-flight fade and then replaces it —
+    // overlays never stack.
+    if (captureFrame && enabled && !capture.wasCapturing) {
+        capture.layer = if (frozen === layerA) layerB else layerA
+        capture.captured = false
+    }
+    capture.wasCapturing = captureFrame && enabled
+
+    // Adjust state during composition when the applied key changes: this
+    // runs before the new theme is drawn, and the captured layer still
+    // holds the outgoing frame when it is frozen.
     if (transitionKey != lastKey) {
         val action = decideThemeTransition(
             keyChanged = true,
             enabled = enabled,
-            fading = frozen != null
+            fading = frozen != null,
+            hasCapture = capture.captured
         )
         lastKey = transitionKey
         when (action) {
             ThemeTransitionAction.StartCrossfade,
             ThemeTransitionAction.RestartCrossfade -> {
-                frozen = if (activeIsA) layerA else layerB
-                activeIsA = !activeIsA
+                frozen = capture.layer
+                capture.captured = false
+                clearPending = false
                 fadeGeneration++
             }
-            ThemeTransitionAction.SnapInstant -> frozen = null
+            ThemeTransitionAction.SnapInstant -> {
+                frozen = null
+                capture.captured = false
+                clearPending = true
+            }
             ThemeTransitionAction.None -> Unit
         }
     }
-    // Lock engaging (or Reduce Motion turning on) mid-fade drops the
-    // overlay immediately, in this same composition pass.
-    if (!enabled && frozen != null) {
+    // Lock engaging (or Reduce Motion turning on) mid-fade or mid-capture
+    // drops the overlay and any captured frame immediately, in this same
+    // composition pass.
+    if (!enabled && (frozen != null || capture.captured)) {
         frozen = null
+        capture.captured = false
+        clearPending = true
     }
 
     // A fresh Animatable per fade starts at alpha 1 synchronously, so the
@@ -192,6 +271,7 @@ internal fun ThemeSnapshotCrossfade(
             // Only reached if this fade was not superseded by a newer one
             // (a newer generation cancels this effect first).
             frozen = null
+            clearPending = true
         }
     }
 
@@ -199,10 +279,13 @@ internal fun ThemeSnapshotCrossfade(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { size ->
-                // Rotation / resize mid-fade: the frozen layer has the old
-                // size; drop it rather than showing a mis-sized frame.
+                // Rotation / resize mid-fade or mid-capture: the frozen or
+                // captured layer has the old size; drop it rather than
+                // showing a mis-sized frame.
                 if (hostSize != IntSize.Zero && size != hostSize) {
                     frozen = null
+                    capture.captured = false
+                    clearPending = true
                 }
                 hostSize = size
             }
@@ -211,14 +294,26 @@ internal fun ThemeSnapshotCrossfade(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (enabled) {
-                        Modifier.drawWithContent {
-                            val layer = if (activeIsA) layerA else layerB
+                    when {
+                        // Capture window only: record the outgoing frame,
+                        // then composite it so this frame looks unchanged.
+                        captureFrame && enabled -> Modifier.drawWithContent {
+                            val layer = capture.layer ?: layerA
                             layer.record { this@drawWithContent.drawContent() }
+                            capture.captured = true
                             drawLayer(layer)
                         }
-                    } else {
-                        Modifier
+                        // One draw to discard both display lists after a
+                        // fade ends or is dropped, releasing the recorded
+                        // full-screen content while idle.
+                        clearPending && frozen == null -> Modifier.drawWithContent {
+                            layerA.record { }
+                            layerB.record { }
+                            clearPending = false
+                            drawContent()
+                        }
+                        // Idle: no recording, no offscreen composite.
+                        else -> Modifier
                     }
                 )
         ) {
