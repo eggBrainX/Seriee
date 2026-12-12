@@ -71,7 +71,7 @@ internal fun WatchEventRow(
     val p = LocalPalette.current
     val context = LocalContext.current
     val relative = remember(event.watchedAt, now / 60_000L) {
-        relativeTime(context, event.watchedAt)
+        relativeTime(context, event.watchedAt, now)
     }
     val meta = when {
         event.count > 1 -> pluralStringResource(

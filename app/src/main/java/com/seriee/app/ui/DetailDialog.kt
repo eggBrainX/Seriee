@@ -132,7 +132,7 @@ fun DetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onToggleReminder: (() -> Unit)? = null,
-    onTestReminder: (() -> Unit)? = null,
+    onTestReminder: (() -> Boolean)? = null,
     onUpdateReleaseDate: ((Long) -> Unit)? = null,
     onUpdateRating: ((Int) -> Unit)? = null,
     onSelectEpisode: ((Int, Int) -> Unit)? = null,
@@ -504,8 +504,10 @@ fun DetailDialog(
                                 var showAiringLabel by remember(item.id, headerUntilText) {
                                     mutableStateOf(true)
                                 }
-                                LaunchedEffect(item.id, headerUntilText) {
-                                    if (headerUntilText.isNotBlank()) {
+                                LaunchedEffect(item.id, headerUntilText, reduceMotion) {
+                                    // Reduce Motion (issue #363): no label
+                                    // rotation, the pill keeps its static name.
+                                    if (!reduceMotion && headerUntilText.isNotBlank()) {
                                         while (true) {
                                             delay(3000)
                                             showAiringLabel = !showAiringLabel
@@ -537,7 +539,7 @@ fun DetailDialog(
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     AnimatedContent(
-                                        targetState = if (headerUntilText.isNotBlank() && showAiringLabel) {
+                                        targetState = if (!reduceMotion && headerUntilText.isNotBlank() && showAiringLabel) {
                                             headerUntilText
                                         } else {
                                             stringResource(R.string.alarm_reminder_button)
@@ -1986,8 +1988,8 @@ fun DetailDialog(
                             if (p.isNeoBrutalist) {
                                 NeoBrutalistBox(
                                     onClick = {
-                                        onTestReminder()
-                                        android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
+                                        val sent = onTestReminder()
+                                        android.widget.Toast.makeText(context, context.getString(if (sent) R.string.notification_sent else R.string.notification_send_failed), android.widget.Toast.LENGTH_SHORT).show()
                                     },
                                     role = Role.Button,
                                     backgroundColor = NeoBrutalistColors.Yellow,
@@ -2015,8 +2017,8 @@ fun DetailDialog(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(p.primary.copy(alpha = 0.18f))
                                         .clickable {
-                                            onTestReminder()
-                                            android.widget.Toast.makeText(context, context.getString(R.string.notification_sent), android.widget.Toast.LENGTH_SHORT).show()
+                                            val sent = onTestReminder()
+                                            android.widget.Toast.makeText(context, context.getString(if (sent) R.string.notification_sent else R.string.notification_send_failed), android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(vertical = 9.dp),
                                     contentAlignment = Alignment.Center

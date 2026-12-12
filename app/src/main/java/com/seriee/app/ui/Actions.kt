@@ -240,18 +240,50 @@ fun displayName(context: Context, uri: Uri): String? {
     }
 }
 
-fun relativeTime(context: Context, ts: Long): String {
-    val diff = System.currentTimeMillis() - ts
-    val minutes = diff / 60_000
+/** Bucket a relative-time label falls into, with its (plural) count. */
+internal enum class RelativeTimeUnit { JUST_NOW, MINUTES, HOURS, YESTERDAY, DAYS, WEEKS, MONTHS, YEARS }
+
+internal data class RelativeTimeBucket(val unit: RelativeTimeUnit, val count: Long)
+
+/**
+ * Pure bucketing for [relativeTime] (issue #363): singular counts stay
+ * singular through `<plurals>` selection, and spans of 12+ months roll
+ * up into years instead of growing unbounded ("13 months ago").
+ */
+internal fun relativeTimeBucket(diffMs: Long): RelativeTimeBucket {
+    val minutes = diffMs / 60_000
     val hours = minutes / 60
     val days = hours / 24
+    val months = days / 30
     return when {
-        minutes < 1 -> context.getString(R.string.time_just_now)
-        minutes < 60 -> context.getString(R.string.time_minutes_ago, minutes)
-        hours < 24 -> context.getString(R.string.time_hours_ago, hours)
-        days < 2 -> context.getString(R.string.time_yesterday)
-        days < 7 -> context.getString(R.string.time_days_ago, days)
-        days < 30 -> context.getString(R.string.time_weeks_ago, days / 7)
-        else -> context.getString(R.string.time_months_ago, days / 30)
+        minutes < 1 -> RelativeTimeBucket(RelativeTimeUnit.JUST_NOW, 0)
+        minutes < 60 -> RelativeTimeBucket(RelativeTimeUnit.MINUTES, minutes)
+        hours < 24 -> RelativeTimeBucket(RelativeTimeUnit.HOURS, hours)
+        days < 2 -> RelativeTimeBucket(RelativeTimeUnit.YESTERDAY, 1)
+        days < 7 -> RelativeTimeBucket(RelativeTimeUnit.DAYS, days)
+        days < 30 -> RelativeTimeBucket(RelativeTimeUnit.WEEKS, days / 7)
+        months < 12 -> RelativeTimeBucket(RelativeTimeUnit.MONTHS, months)
+        else -> RelativeTimeBucket(RelativeTimeUnit.YEARS, months / 12)
+    }
+}
+
+fun relativeTime(context: Context, ts: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val bucket = relativeTimeBucket(nowMs - ts)
+    val count = bucket.count.toInt()
+    return when (bucket.unit) {
+        RelativeTimeUnit.JUST_NOW -> context.getString(R.string.time_just_now)
+        RelativeTimeUnit.YESTERDAY -> context.getString(R.string.time_yesterday)
+        RelativeTimeUnit.MINUTES ->
+            context.resources.getQuantityString(R.plurals.time_minutes_ago, count, count)
+        RelativeTimeUnit.HOURS ->
+            context.resources.getQuantityString(R.plurals.time_hours_ago, count, count)
+        RelativeTimeUnit.DAYS ->
+            context.resources.getQuantityString(R.plurals.time_days_ago, count, count)
+        RelativeTimeUnit.WEEKS ->
+            context.resources.getQuantityString(R.plurals.time_weeks_ago, count, count)
+        RelativeTimeUnit.MONTHS ->
+            context.resources.getQuantityString(R.plurals.time_months_ago, count, count)
+        RelativeTimeUnit.YEARS ->
+            context.resources.getQuantityString(R.plurals.time_years_ago, count, count)
     }
 }

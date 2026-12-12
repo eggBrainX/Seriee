@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.stringResource
+import com.seriee.app.R
 
 // ---------- Warna ----------
 private val Dark = Color(0xFF40251A)
@@ -87,7 +89,7 @@ private class TimeoutShapes {
     val clockFace = "M258,349 A16,16 0 1 1 267.5,339.5".toPath()
 }
 
-private class TimeoutTextAssets {
+private class TimeoutTextAssets(val label: String) {
     val paint = NativePaint().apply {
         isAntiAlias = true
         color = Dark.toArgb()
@@ -98,7 +100,7 @@ private class TimeoutTextAssets {
         textSize = 30f
         textAlign = NativePaint.Align.CENTER
         // rapatkan huruf agar lebar teks = 190 satuan (sesuai desain SVG)
-        textScaleX = 190f / measureText("CONNECTION TIMEOUT")
+        textScaleX = 190f / measureText(label)
     }
     // busur teks: radius 150 di sekitar (200,200), dari 215 derajat sapuan 110 derajat
     val arc = AndroidPath().apply { addArc(RectF(50f, 50f, 350f, 350f), 215f, 110f) }
@@ -122,7 +124,8 @@ private fun tri(c: Float, a: Float, peak: Float, b: Float): Float = when {
 @Composable
 fun TimeoutCat(modifier: Modifier = Modifier) {
     val shapes = remember { TimeoutShapes() }
-    val text = remember { TimeoutTextAssets() }
+    val label = stringResource(R.string.cat_connection_timeout)
+    val text = remember(label) { TimeoutTextAssets(label) }
     if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(modifier = modifier.aspectRatio(1f)) {
             val s = size.minDimension / 400f
@@ -324,7 +327,7 @@ private fun DrawScope.drawTimeoutCat(
     scale(1f + 0.06f * txtPulse, pivot = Offset(200f, 55f)) {
         drawIntoCanvas { canvas ->
             // 150 * 110 derajat dalam radian / 2 = pusat busur
-            canvas.nativeCanvas.drawTextOnPath("CONNECTION TIMEOUT", text.arc, 144f, 0f, text.paint)
+            canvas.nativeCanvas.drawTextOnPath(text.label, text.arc, 144f, 0f, text.paint)
         }
     }
 

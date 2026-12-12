@@ -803,7 +803,10 @@ private fun ProgressCard(
     // Airing episodes get the short pill; premieres keep their countdown badge.
     val airingBadge = remember(item, now) { progressBadgeLabel(context, item, now) }
     val premiereBadge = badgeText.takeIf { it.isNotBlank() }
-    val relTime = remember(item.updatedAt) { relativeTime(context, item.updatedAt) }
+    // Keyed on the minute tick too (issue #363): `now` comes from the
+    // screen's rememberNow(), which already parks while off-screen /
+    // animations are inactive, so the label cannot go stale on screen.
+    val relTime = remember(item.updatedAt, now / 60_000L) { relativeTime(context, item.updatedAt, now) }
     val visualProgress = remember(item.releaseDate, now) {
         val daysLeft = ReminderScheduler.daysUntilRelease(item.releaseDate, now)
         ((30 - daysLeft).coerceIn(1, 30) / 30f)
