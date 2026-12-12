@@ -35,7 +35,7 @@ object PosterStore {
     internal const val PRUNE_MIN_AGE_MS = 10L * 60 * 1000
 
     internal fun registerPendingPoster(relativePath: String, nowMs: Long = System.currentTimeMillis()) {
-        pendingPosters[relativePath] = nowMs
+        pendingPosters[normalizePosterPath(relativePath) ?: relativePath] = nowMs
     }
     private val ALLOWED_EXTENSIONS = setOf(
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"
@@ -675,12 +675,57 @@ object PosterStore {
     fun isRemoteUrl(poster: String): Boolean = poster.startsWith("http://") || poster.startsWith("https://")
 
     /**
+     * Normalizes a stored poster value to the canonical lowercase
+     * `posters/<name>` form [pruneUnused] compares against, or null when
+     * the value does not name a file directly inside `posters/`.
+     *
+     * Stored values can arrive via restored backups and need not be
+     * spelled canonically: `posters//x.jpg`, `./posters/x.jpg`,
+     * `posters/./x.jpg`, `posters/sub/../x.jpg`, backslash separators and
+     * case variants (`Posters/X.JPG`) can all reference the same file
+     * the prune scan sees as `posters/x.jpg`, and an exact-string match
+     * would delete that still-referenced poster as an orphan (#279).
+     * Comparison is case-insensitive on purpose: keeping a file is the
+     * safe direction, even on a case-sensitive filesystem.
+     *
+     * Remote URLs and values that escape `posters/` (`posters/../x.jpg`,
+     * `../posters/x.jpg`) normalize to null, so they neither protect a
+     * poster file nor weaken the traversal containment [resolveLocalFile]
+     * enforces — this is lexical comparison only and never resolves a
+     * path on disk.
+     */
+    internal fun normalizePosterPath(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.contains("://")) return null
+        val segments = mutableListOf<String>()
+        for (segment in trimmed.replace('\\', '/').split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> {
+                    if (segments.isEmpty()) return null
+                    segments.removeAt(segments.lastIndex)
+                }
+                else -> segments.add(segment)
+            }
+        }
+        if (segments.size != 2 || !segments[0].equals("posters", ignoreCase = true)) {
+            return null
+        }
+        return "posters/${segments[1]}".lowercase()
+    }
+
+    private fun normalizedPosterSet(paths: Set<String>): Set<String> =
+        paths.mapNotNullTo(mutableSetOf()) { normalizePosterPath(it) }
+
+    /**
      * Whether one poster file may be deleted by [pruneUnused]. A file is
      * kept when any library (or quarantined) entry still references it —
      * the active set is the reference count, so a path shared by several
      * items survives until the last reference goes — when it is pending
      * (copied for an unsaved form), or when it is younger than
      * [PRUNE_MIN_AGE_MS]. An unknown mtime (0) is kept rather than guessed.
+     * References are compared via [normalizePosterPath], so a
+     * non-canonical spelling of the same file still protects it.
      */
     internal fun shouldPrune(
         relativePath: String,
@@ -689,8 +734,11 @@ object PosterStore {
         lastModifiedMs: Long,
         nowMs: Long
     ): Boolean {
-        if (relativePath in activePosters) return false
-        if (relativePath in pendingPosters) return false
+        val normalized = normalizePosterPath(relativePath)
+        if (normalized != null) {
+            if (normalized in normalizedPosterSet(activePosters)) return false
+            if (normalized in normalizedPosterSet(pendingPosters)) return false
+        }
         if (lastModifiedMs <= 0L) return false
         return lastModifiedMs <= nowMs - PRUNE_MIN_AGE_MS
     }
@@ -708,18 +756,23 @@ object PosterStore {
         nowMs: Long = System.currentTimeMillis()
     ) {
         runCatching {
+            // Referenced paths are compared in normalized form (#279):
+            // a restored `posters//x.jpg` must protect `posters/x.jpg`
+            // exactly like the canonical spelling does.
+            val active = normalizedPosterSet(activePosters)
             // Pending entries that made it into the library, or were
             // abandoned long ago, no longer need protection.
             pendingPosters.entries.removeAll { (path, copiedAt) ->
-                path in activePosters || nowMs - copiedAt > PENDING_POSTER_TTL_MS
+                normalizePosterPath(path) in active ||
+                    nowMs - copiedAt > PENDING_POSTER_TTL_MS
             }
             val dir = File(context.filesDir, "posters")
             if (!dir.exists() || !dir.isDirectory) return
             val files = dir.listFiles() ?: return
-            val pending = pendingPosters.keys.toSet()
+            val pending = normalizedPosterSet(pendingPosters.keys.toSet())
             for (f in files) {
                 if (f.isFile && shouldPrune(
-                        "posters/${f.name}", activePosters, pending, f.lastModified(), nowMs
+                        "posters/${f.name}", active, pending, f.lastModified(), nowMs
                     )
                 ) {
                     f.delete()
