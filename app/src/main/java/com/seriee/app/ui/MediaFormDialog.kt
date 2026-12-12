@@ -586,36 +586,16 @@ fun MediaFormDialog(
     // summary. A pristine form applies immediately as before.
     var pendingFetch by remember { mutableStateOf<MetadataResult?>(null) }
 
-    fun fetchChangeSummary(r: MetadataResult): List<String> {
-        val changes = mutableListOf<String>()
-        if (title.isNotBlank() && title.trim() != r.title) {
-            changes += context.getString(R.string.fetch_change_title, title.trim(), r.title)
-        }
-        if (type != r.type) {
-            changes += context.getString(
-                R.string.fetch_change_type,
-                context.getString(type.labelRes), context.getString(r.type.labelRes)
-            )
-        }
-        if (description.isNotBlank() && r.description.isNotBlank() &&
-            description.trim() != r.description.trim()
-        ) {
-            changes += context.getString(R.string.fetch_change_description)
-        }
-        if (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) {
-            changes += context.getString(R.string.fetch_change_tags)
-        }
-        if (poster.isNotBlank() && r.posterUrl.isNotBlank() && poster != r.posterUrl) {
-            changes += context.getString(R.string.fetch_change_poster)
-        }
-        val localSeasonsTouched = seasonsDraft.any { d ->
-            (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
-        }
-        if (localSeasonsTouched && r.seasonEpisodeCounts.isNotEmpty()) {
-            changes += context.getString(R.string.fetch_change_seasons)
-        }
-        return changes
-    }
+    fun fetchWouldOverwrite(r: MetadataResult): Boolean =
+        (title.isNotBlank() && title.trim() != r.title) ||
+            type != r.type ||
+            (description.isNotBlank() && r.description.isNotBlank() &&
+                description.trim() != r.description.trim()) ||
+            (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) ||
+            (poster.isNotBlank() && r.posterUrl.isNotBlank() && poster != r.posterUrl) ||
+            (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
+                (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
+            })
 
     fun applyFetch(r: MetadataResult) {
         title = r.title
@@ -914,10 +894,37 @@ fun MediaFormDialog(
                     onDismissRequest = { pendingFetch = null },
                     title = { Text(stringResource(R.string.fetch_apply_confirm_title)) },
                     text = {
+                        val changes = mutableListOf<String>()
+                        if (title.isNotBlank() && title.trim() != r.title) {
+                            changes += stringResource(R.string.fetch_change_title, title.trim(), r.title)
+                        }
+                        if (type != r.type) {
+                            changes += stringResource(
+                                R.string.fetch_change_type,
+                                stringResource(type.labelRes), stringResource(r.type.labelRes)
+                            )
+                        }
+                        if (description.isNotBlank() && r.description.isNotBlank() &&
+                            description.trim() != r.description.trim()
+                        ) {
+                            changes += stringResource(R.string.fetch_change_description)
+                        }
+                        if (tags.isNotEmpty() && r.tags.isNotEmpty() && tags != r.tags) {
+                            changes += stringResource(R.string.fetch_change_tags)
+                        }
+                        if (poster.isNotBlank() && r.posterUrl.isNotBlank() && poster != r.posterUrl) {
+                            changes += stringResource(R.string.fetch_change_poster)
+                        }
+                        if (r.seasonEpisodeCounts.isNotEmpty() && seasonsDraft.any { d ->
+                                (d.currentEpStr.toIntOrNull() ?: 0) > 0 || d.episodes.isNotEmpty()
+                            }
+                        ) {
+                            changes += stringResource(R.string.fetch_change_seasons)
+                        }
                         Text(
                             stringResource(
                                 R.string.fetch_apply_confirm_message,
-                                fetchChangeSummary(r).joinToString("\n") { "• $it" }
+                                changes.joinToString("\n") { "• $it" }
                             )
                         )
                     },
@@ -990,7 +997,7 @@ fun MediaFormDialog(
                     fetchResults = fetchResults,
                     onFetch = { doFetch() },
                     onApplyFetch = { r ->
-                        if (fetchChangeSummary(r).isEmpty()) applyFetch(r)
+                        if (!fetchWouldOverwrite(r)) applyFetch(r)
                         else pendingFetch = r
                     }
                 )
