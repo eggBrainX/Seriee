@@ -72,7 +72,7 @@ object InsightsCalculator {
         // negative totals.
         val watchedEpisodes = items
             .filter { it.type == MediaType.Series && it.status.countsProgress() }
-            .sumOf { it.watchedEpisodes.toLong() }
+            .sumOf { episodesIncludingRewatches(it) }
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val moviesWatched = items.count {
             it.type == MediaType.Movie && it.status.countsProgress() && it.watchedEpisodes > 0
@@ -86,13 +86,16 @@ object InsightsCalculator {
         val seriesEstimatedMinutes = items
             .filter { it.type == MediaType.Series && it.status.countsProgress() }
             .sumOf {
-                it.watchedEpisodes.toLong() *
+                episodesIncludingRewatches(it) *
                     (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_EPISODE)
             }
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val movieEstimatedMinutes = items
             .filter { it.type == MediaType.Movie && it.status.countsProgress() && it.watchedEpisodes > 0 }
-            .sumOf { (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_MOVIE).toLong() }
+            .sumOf {
+                (it.episodeDurationMin.takeIf { d -> d > 0 } ?: MINUTES_PER_MOVIE).toLong() *
+                    (1L + it.rewatchCount.coerceAtLeast(0))
+            }
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         return Insights(
@@ -119,7 +122,11 @@ object InsightsCalculator {
             recent = history.sortedByDescending { it.watchedAt }.take(RECENT_LIMIT),
             genreOutcomes = genreOutcomes(items),
             episodesLast90Days = episodesSince(history, now - 90L * 86_400_000L),
-            episodesAllTime = history.sumOf { it.count.coerceAtLeast(1).toLong() }
+            // Retained history only (500 events / 365 days) — the UI
+            // labels this as the last year, not all time (issue #371).
+            episodesAllTime = history
+                .filter { it.type == MediaType.Series }
+                .sumOf { it.count.coerceAtLeast(1).toLong() }
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             monthlyCounts = monthlyCounts(history, now, zone)
         )
@@ -147,8 +154,19 @@ object InsightsCalculator {
             .take(8)
     }
 
+    /**
+     * Episodes actually watched including full rewatches (issue #371):
+     * each rewatch is one more pass over the whole title, so it adds the
+     * title's episode total on top of current progress.
+     */
+    private fun episodesIncludingRewatches(item: MediaItem): Long =
+        item.watchedEpisodes.toLong() +
+            item.rewatchCount.coerceAtLeast(0).toLong() * item.totalEpisodes.toLong()
+
     private fun episodesSince(history: List<WatchEvent>, cutoff: Long): Int =
-        history.filter { it.watchedAt >= cutoff }
+        // Episode aggregates count series events only; a movie watch is
+        // not an episode (issue #371).
+        history.filter { it.type == MediaType.Series && it.watchedAt >= cutoff }
             .sumOf { it.count.coerceAtLeast(1).toLong() }
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
@@ -163,7 +181,7 @@ object InsightsCalculator {
         val counts = months.associate { month ->
             "%04d-%02d".format(month.year, month.monthValue) to 0
         }.toMutableMap()
-        history.forEach { event ->
+        history.filter { it.type == MediaType.Series }.forEach { event ->
             // Absurd timestamps are dropped at parse (issue #195); guard
             // anyway so one in memory cannot crash the Insights tab.
             val date = runCatching {
@@ -192,7 +210,9 @@ object InsightsCalculator {
         // Key by lowercase tag, keep the first casing the user typed.
         val counts = LinkedHashMap<String, Pair<String, Int>>()
         items.forEach { item ->
-            item.tags.forEach { raw ->
+            // A title counts once per tag, even if its stored list carries
+            // the tag twice (issue #371; genre outcomes already dedupe).
+            item.tags.distinctBy { it.trim().lowercase(Locale.ROOT) }.forEach { raw ->
                 val tag = raw.trim()
                 if (tag.isEmpty()) return@forEach
                 val key = tag.lowercase(Locale.ROOT)

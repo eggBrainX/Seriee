@@ -91,7 +91,12 @@ internal fun WatchEventRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .semantics(mergeDescendants = true) {},
+                .then(
+                    // Deleted titles are not one merged, non-clickable
+                    // TalkBack stop; their texts read separately (#371).
+                    if (item != null) Modifier.semantics(mergeDescendants = true) {}
+                    else Modifier
+                ),
             onClick = if (item != null) ({ onOpen(item) }) else null,
             role = if (item != null) Role.Button else null,
             backgroundColor = p.chip,
@@ -159,7 +164,10 @@ internal fun WatchEventRow(
                         } else Modifier
                     )
                     .padding(8.dp)
-                    .semantics(mergeDescendants = true) {},
+                    .then(
+                        if (item != null) Modifier.semantics(mergeDescendants = true) {}
+                        else Modifier
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Poster(
@@ -254,10 +262,12 @@ fun WatchHistoryView(
                     color = p.text
                 )
                 Text(
+                    // Count what is actually shown: groupByDay drops
+                    // absurd/future-dated events (issue #371).
                     pluralStringResource(
                         R.plurals.insights_history_count,
-                        history.size,
-                        history.size
+                        groups.sumOf { it.events.size },
+                        groups.sumOf { it.events.size }
                     ),
                     fontSize = 12.sp,
                     color = p.muted

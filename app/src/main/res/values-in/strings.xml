@@ -904,7 +904,7 @@
     <string name="insights_finished_short">tamat</string>
     <string name="insights_dropped_short">berhenti</string>
     <string name="insights_last_90_days">90 hari terakhir</string>
-    <string name="insights_all_time">Sepanjang waktu</string>
+    <string name="insights_all_time">Setahun terakhir</string>
     <string name="insights_episodes_unit">episode</string>
     <string name="insights_monthly_title">Episode per bulan</string>
     <string name="rating_edit_title">Ubah rating</string>

@@ -22,7 +22,8 @@ class InsightsCalculatorTest {
         totalEp: Int = 1,
         rating: Int = 0,
         tags: List<String> = emptyList(),
-        episodeDurationMin: Int = 0
+        episodeDurationMin: Int = 0,
+        rewatchCount: Int = 0
     ) = MediaItem(
         id = id,
         title = id,
@@ -34,6 +35,7 @@ class InsightsCalculatorTest {
         rating = rating,
         tags = tags,
         episodeDurationMin = episodeDurationMin,
+        rewatchCount = rewatchCount,
         updatedAt = now
     )
 
@@ -223,5 +225,36 @@ class InsightsCalculatorTest {
         assertEquals(Int.MAX_VALUE, result.episodesAllTime)
         assertEquals(Int.MAX_VALUE, result.episodesLast90Days)
         assertEquals(Int.MAX_VALUE, result.dailyCounts[today])
+    }
+
+    // Issue #371: rewatches, movie events, duplicate tags.
+    @Test
+    fun rewatchesCountTowardWatchedEpisodesAndMinutes() {
+        val items = listOf(
+            item("s", status = WatchStatus.Completed, currentEp = 10, totalEp = 10, rewatchCount = 2),
+            item(
+                "m", type = MediaType.Movie, status = WatchStatus.Completed,
+                currentEp = 1, totalEp = 1, rewatchCount = 1,
+            ),
+        )
+        val result = InsightsCalculator.calculate(items, emptyList(), now = now, zone = zone)
+        assertEquals(10 + 2 * 10, result.watchedEpisodes)
+        assertEquals(30 * 24, result.seriesEstimatedMinutes)
+        assertEquals(2 * 90, result.movieEstimatedMinutes)
+        assertEquals(1, result.moviesWatched)
+    }
+
+    @Test
+    fun movieEventsAreNotEpisodes_andDuplicateTagsCountOncePerTitle() {
+        val history = listOf(
+            event(count = 3, watchedAt = now),
+            WatchEvent("m", "Film", MediaType.Movie, 1, 1, 1, now),
+        )
+        val items = listOf(item("a", tags = listOf("Action", "action", "Drama")))
+        val result = InsightsCalculator.calculate(items, history, now = now, zone = zone)
+        assertEquals(3, result.episodesAllTime)
+        assertEquals(3, result.episodesLast90Days)
+        assertEquals(3, result.monthlyCounts.last().second)
+        assertEquals(listOf("Action" to 1, "Drama" to 1), result.topTags)
     }
 }
