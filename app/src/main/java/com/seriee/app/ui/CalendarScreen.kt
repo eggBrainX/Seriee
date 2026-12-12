@@ -83,7 +83,7 @@ fun CalendarScreen(
             }
         }
         grouped.forEach { (date, dayEntries) ->
-            item(key = "day-$date") {
+            item(key = "day-$date", contentType = "day") {
                 val label = when (date) {
                     today -> stringResource(R.string.calendar_today, date.format(dayFmt))
                     today.plusDays(1) -> stringResource(R.string.calendar_tomorrow, date.format(dayFmt))
@@ -97,13 +97,13 @@ fun CalendarScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
-            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }) { (_, at, item) ->
+            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }, contentType = { "entry" }) { (_, at, item) ->
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                            fadeInSpec = null,
                             placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                            fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                            fadeOutSpec = null
                         )
                         .fillMaxWidth()
                         .clickable { onOpen(item) }

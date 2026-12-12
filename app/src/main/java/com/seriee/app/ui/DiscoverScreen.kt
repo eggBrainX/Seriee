@@ -147,14 +147,14 @@ fun DiscoverScreen(
                     )
                 }
             }
-            items(results, key = { "disc-${it.source}-${it.sourceId}" }) { r ->
+            items(results, key = { "disc-${it.source}-${it.sourceId}" }, contentType = { "result" }) { r ->
                 val alreadyAdded = list.any { it.source == r.source && it.sourceId == r.sourceId && r.sourceId.isNotBlank() }
                 Row(
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = motionSpec(SerieeMotion.enterTween()),
+                            fadeInSpec = null,
                             placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                            fadeOutSpec = motionSpec(SerieeMotion.exitTween())
+                            fadeOutSpec = null
                         )
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),

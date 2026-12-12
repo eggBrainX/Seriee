@@ -31,6 +31,13 @@ dialog is generated from the `changelog_*` strings in
   per card and chip). Colours are unchanged — only the repeated
   computation is gone, which also lightens theme cross-fades and
   Theme Studio slider drags.
+- **List scroll smoothness beyond Library**: Progress, Calendar and
+  Discover cards/rows no longer fade in one by one during a fling
+  (placement animation for genuine data changes is kept, matching
+  Library), and every lazy list now declares a constant content type
+  per row kind — Progress cards share one reuse pool instead of one
+  per media type — so scrolling recycles compositions instead of
+  rebuilding them.
 
 - **Touch targets**: small controls across the app now have at least a
   48dp touch target — Progress episode +/-, Library pin and rating
