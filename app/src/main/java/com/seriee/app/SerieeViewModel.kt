@@ -98,7 +98,7 @@ import kotlinx.coroutines.withContext
  */
 class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repo = SerieeRepository(app)
+    private val repo = SerieeRepository.shared(app)
 
     // Settings/theme preferences live in SettingsStateHolder (Task 4);
     // the delegated properties/setters below keep the existing API.

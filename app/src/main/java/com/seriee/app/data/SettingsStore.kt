@@ -205,6 +205,25 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
         @Volatile
         private var instancePath: String? = null
 
+        /**
+         * Stamp (lastModified, length) of the legacy prefs file as last
+         * inspected, per settings path. get() is called on every
+         * repository construction, and opening the legacy file to read
+         * `.all` forces a full XML parse each time; a stat is enough to
+         * prove nothing was written since the last check. Anything that
+         * does write the file (a crash-interrupted migration is already
+         * on disk at process start; tests seeding it) changes the stamp
+         * and is merged exactly as before.
+         */
+        private var legacyStampPath: String? = null
+        private var legacyStamp: Pair<Long, Long>? = null
+
+        private fun legacyFile(context: Context): File =
+            File(context.applicationInfo.dataDir, "shared_prefs/seriee.xml")
+
+        private fun stampOf(file: File): Pair<Long, Long> =
+            file.lastModified() to file.length()
+
         fun get(context: Context): SettingsStore {
             val appContext = context.applicationContext
             val path = settingsFile(appContext).absolutePath
@@ -216,11 +235,16 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         // between the DataStore write and the legacy clear,
                         // or a first migration that found nothing to copy),
                         // merge it in and clear it, exactly once per write.
-                        val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
-                        val pending = legacy.all.filterValues { it != null }
-                        if (pending.isNotEmpty()) {
-                            existing.mergeExternalEntries(pending)
-                            legacy.edit().clear().commit()
+                        val file = legacyFile(appContext)
+                        if (legacyStampPath != path || legacyStamp != stampOf(file)) {
+                            val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+                            val pending = legacy.all.filterValues { it != null }
+                            if (pending.isNotEmpty()) {
+                                existing.mergeExternalEntries(pending)
+                                legacy.edit().clear().commit()
+                            }
+                            legacyStampPath = path
+                            legacyStamp = stampOf(file)
                         }
                         return existing
                     }
@@ -234,6 +258,8 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 )
                 instance = created
                 instancePath = path
+                legacyStampPath = path
+                legacyStamp = stampOf(legacyFile(appContext))
                 created
             }
         }

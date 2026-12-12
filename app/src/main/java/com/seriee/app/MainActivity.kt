@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
-        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository(this).loadExperimental120Hz()) }
+        runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
         setContent {
             val vm: SerieeViewModel = viewModel()
 
@@ -326,7 +326,7 @@ class MainActivity : AppCompatActivity() {
         // The widget writes straight to storage, so re-read it on return.
         val vm = runCatching { ViewModelProvider(this)[SerieeViewModel::class.java] }.getOrNull()
         runCatching { vm?.refreshFromStorage() }
-        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository(this).loadExperimental120Hz()) }
+        runCatching { applyPreferredRefreshRate(enabled = vm?.experimental120Hz ?: SerieeRepository.shared(this).loadExperimental120Hz()) }
     }
 
     override fun onStop() {
@@ -340,7 +340,7 @@ class MainActivity : AppCompatActivity() {
      * themes no longer flash the dark window colour from themes.xml.
      */
     private fun applyWindowBackground() {
-        val repo = SerieeRepository(this)
+        val repo = SerieeRepository.shared(this)
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val palette = resolvePalette(

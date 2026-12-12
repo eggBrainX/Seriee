@@ -117,10 +117,18 @@ class SerieeRepository(context: Context) {
     // and res/xml/data_extraction_rules.xml). SecretStore encrypts the values at
     // rest (AES-GCM, Keystore-held key) and migrates any values written by
     // older versions (EncryptedSharedPreferences or plaintext) on first use.
-    private val secretPrefs = SecretStore.prefs(
-        context,
-        listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
-    )
+    // Resolved lazily: opening it costs a Keystore lookup plus a blocking
+    // DataStore read, and nothing on the startup path needs a secret — the
+    // first API-key read/write (or the plaintext-fallback check in the
+    // API-key settings) pays it instead of Application.onCreate.
+    // migrateLegacyKeys() below only touches it when legacy keys are
+    // actually pending in the settings file.
+    private val secretPrefs: SharedPreferences by lazy {
+        SecretStore.prefs(
+            appContext,
+            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+        )
+    }
 
     /**
      * Write-behind state, shared by every repository instance on the same
@@ -165,6 +173,26 @@ class SerieeRepository(context: Context) {
 
     init {
         migrateLegacyKeys()
+        ensureSeeded()
+    }
+
+    /**
+     * Runs the Application-registered seeding hook (accent singletons,
+     * approved poster hosts) exactly once per storage path, on whichever
+     * thread constructs the first repository. The startup warm thread
+     * normally wins; if a widget receiver in a fresh process gets there
+     * first, it seeds synchronously before resolving any palette, so
+     * the old onCreate guarantee — seeded before anything renders —
+     * still holds without blocking Application.onCreate on it.
+     */
+    private fun ensureSeeded() {
+        val hook = onFirstRepository ?: return
+        synchronized(SerieeRepository) {
+            val path = appContext.filesDir.absolutePath
+            if (seededPath == path) return
+            seededPath = path
+            runCatching { hook(this) }
+        }
     }
 
     /**
@@ -1249,8 +1277,14 @@ class SerieeRepository(context: Context) {
     }
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
-    fun secretStorePlaintextFallback(): Boolean =
-        SecretStore.isPlaintextFallback(appContext)
+    fun secretStorePlaintextFallback(): Boolean {
+        // Resolve the store first: the fallback outcome is only recorded
+        // when it is created, and this check is what surfaces the warning
+        // in the API-key settings (#179) — it must not read "not fallback"
+        // merely because nothing has needed a secret yet.
+        secretPrefs
+        return SecretStore.isPlaintextFallback(appContext)
+    }
 
     /** True once the first-run welcome slides were finished or skipped. */
     fun loadOnboardingDone(): Boolean = prefs.safeGetBoolean(KEY_ONBOARDING_DONE, false)
@@ -1932,7 +1966,55 @@ class SerieeRepository(context: Context) {
      */
     fun importBackupJson(rawJson: String): BackupPayload = parseBackupJson(rawJson).payload
 
-    private companion object {
+    internal companion object {
+        /**
+         * The one repository instance the startup path shares
+         * (Application accent seeding, MainActivity window background /
+         * refresh rate, the ViewModel). Construction opens the settings
+         * snapshot and the Room database, so building it four times
+         * before the first frame was pure waste; the instance itself is
+         * stateless apart from the write-behind state, which was already
+         * shared per prefs file. Keyed by filesDir path so a fresh test
+         * sandbox never inherits another sandbox's instance. Widgets and
+         * other callers may keep constructing their own — they share the
+         * same underlying stores either way.
+         */
+        @Volatile
+        private var sharedInstance: SerieeRepository? = null
+
+        @Volatile
+        private var sharedPath: String? = null
+
+        /**
+         * Seeding hook registered by SerieeApplication (accent
+         * singletons, approved poster hosts), run once per storage
+         * path from the first repository construction — see
+         * ensureSeeded. Kept as a callback so the data layer does not
+         * depend on the UI singletons it seeds.
+         */
+        @Volatile
+        var onFirstRepository: ((SerieeRepository) -> Unit)? = null
+
+        @Volatile
+        private var seededPath: String? = null
+
+        fun shared(context: Context): SerieeRepository {
+            val appContext = context.applicationContext
+            val path = appContext.filesDir.absolutePath
+            sharedInstance?.let { if (sharedPath == path) return it }
+            return synchronized(this) {
+                val existing = sharedInstance
+                if (existing != null && sharedPath == path) {
+                    existing
+                } else {
+                    SerieeRepository(appContext).also {
+                        sharedInstance = it
+                        sharedPath = path
+                    }
+                }
+            }
+        }
+
         const val WRITER_THREAD_NAME = "seriee-writer"
 
         /** One daemon thread serializes and writes queued snapshots in order. */
