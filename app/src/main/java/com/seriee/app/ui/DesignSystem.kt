@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -68,6 +69,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -229,7 +232,9 @@ internal fun SerieeCircularProgress(
     if (LocalReduceMotion.current) {
         CircularProgressIndicator(
             progress = { 0.75f },
-            modifier = modifier,
+            // Static arc only: a determinate 0.75 would make TalkBack
+            // announce a fake "75%" for indeterminate loading (#343).
+            modifier = modifier.clearAndSetSemantics {},
             color = color ?: androidx.compose.material3.MaterialTheme.colorScheme.primary,
             strokeWidth = strokeWidth ?: 4.dp
         )
@@ -249,7 +254,7 @@ internal fun SerieeLinearProgress(
     if (LocalReduceMotion.current) {
         LinearProgressIndicator(
             progress = { 0.5f },
-            modifier = modifier,
+            modifier = modifier.clearAndSetSemantics {},
             color = color,
             trackColor = trackColor
         )
@@ -858,13 +863,14 @@ fun SectionHeader(
     if (p.isCyber) {
         // Terminal comment header: `// TITLE` with a `> subtitle` prompt line.
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "//",
+                        modifier = Modifier.clearAndSetSemantics {},
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.accentForeground
@@ -885,7 +891,10 @@ fun SectionHeader(
                     Text(
                         "> $subtitle",
                         fontSize = 11.sp,
-                        color = p.muted
+                        color = p.muted,
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = subtitle
+                        }
                     )
                 }
             }
@@ -894,7 +903,7 @@ fun SectionHeader(
         return
     }
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -954,7 +963,7 @@ fun IconPillButton(
         ) {
             Icon(
                 icon,
-                contentDescription = contentDescription,
+                contentDescription = null,
                 // OffWhite is a light surface even in dark Neo-Brutalism, so the
                 // palette's light text colour would be almost invisible here.
                 tint = tint ?: NeoBrutalistColors.Black,
@@ -1059,7 +1068,7 @@ fun SettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1104,6 +1113,7 @@ fun RadioCard(
             modifier = modifier.fillMaxWidth(),
             onClick = onClick,
             role = Role.RadioButton,
+            selected = selected,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.surface,
             borderColor = p.border,
             shadowColor = p.border,
@@ -1800,7 +1810,7 @@ fun EmptyState(
                         elevated = p.isGlass,
                         lens = true
                     )
-                    .clickable(onClick = onCta)
+                    .clickable(role = Role.Button, onClick = onCta)
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1896,6 +1906,7 @@ fun GradientProgressBar(
     val pillShape = RoundedCornerShape(50)
     Box(
         modifier = modifier
+            .progressSemantics(clamped)
             .height(height ?: 6.dp)
             .clip(pillShape)
             .background(resolvedTrack)

@@ -9,6 +9,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -154,7 +156,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .selectable(
                 selected = selected,
-                role = Role.Tab,
+                role = Role.Checkbox,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -223,7 +225,7 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 selected = selected,
                 interactionSource = interaction,
                 indication = null,
-                role = Role.Tab,
+                role = Role.Checkbox,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -489,7 +491,11 @@ fun <T> DropdownField(
     } else {
         RoundedCornerShape(if (dense) 14.dp else 16.dp)
     }
-    val spokenLabel = if (accessibleLabel.isNullOrBlank()) valueLabel else "$accessibleLabel: $valueLabel"
+    val spokenLabel = when {
+        !accessibleLabel.isNullOrBlank() -> "$accessibleLabel: $valueLabel"
+        label.isNotBlank() -> "$label: $valueLabel"
+        else -> valueLabel
+    }
     val expandedState = stringResource(
         if (expanded) R.string.dropdown_expanded else R.string.dropdown_collapsed
     )
@@ -501,6 +507,7 @@ fun <T> DropdownField(
                 NeoBrutalistBox(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .semantics(mergeDescendants = true) {
                             contentDescription = spokenLabel
                             stateDescription = expandedState
@@ -537,6 +544,7 @@ fun <T> DropdownField(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .liquidGlass(
                             shape = fieldShape,
                             tint = if (p.isGlass) {
@@ -637,7 +645,14 @@ fun StarRatingBar(
         val labelInline = showLabel && !labelBelow &&
             maxWidth >= starsWidth + 90.dp
         val starSpacing = if (maxWidth >= starsWidth) 4.dp else 0.dp
-    Column {
+    val ratingDescription = stringResource(R.string.rating_content_desc, rating, maxStars)
+    Column(
+        modifier = if (onRatingChange == null) {
+            Modifier.clearAndSetSemantics { contentDescription = ratingDescription }
+        } else {
+            Modifier.selectableGroup()
+        }
+    ) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(starSpacing),
             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -645,7 +660,11 @@ fun StarRatingBar(
             for (i in 1..maxStars) {
                 val isFilled = i <= rating
                 val icon = if (isFilled) Icons.Filled.Star else Icons.Filled.StarBorder
-                val starDescription = stringResource(R.string.rating_content_desc, i, maxStars)
+                val starDescription = if (rating == i) {
+                    stringResource(R.string.rating_selected_clear, i, maxStars)
+                } else {
+                    stringResource(R.string.rating_content_desc, i, maxStars)
+                }
                 val tint = if (isFilled) {
                     if (p.isNeoBrutalist) NeoBrutalistColors.Black else starColor
                 } else {
@@ -655,12 +674,16 @@ fun StarRatingBar(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clickable(enabled = onRatingChange != null) {
+                        .then(
                             if (onRatingChange != null) {
-                                val newRating = if (rating == i) 0 else i
-                                onRatingChange(newRating)
-                            }
-                        }
+                                Modifier.selectable(
+                                    selected = rating == i,
+                                    role = Role.RadioButton
+                                ) {
+                                    onRatingChange(if (rating == i) 0 else i)
+                                }
+                            } else Modifier
+                        )
                         .semantics { contentDescription = starDescription },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1136,7 +1159,7 @@ fun TagInputField(
                       Box(
                         modifier = Modifier
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clickable(role = Role.Button) {
+                            .toggleable(value = isSelected, role = Role.Checkbox) {
                                 if (isSelected) {
                                     onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
                                 } else {
@@ -1178,7 +1201,7 @@ fun TagInputField(
                       Box(
                         modifier = Modifier
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clickable(role = Role.Button) {
+                            .toggleable(value = isSelected, role = Role.Checkbox) {
                                 if (isSelected) {
                                     onTagsChanged(tags.filterNot { it.equals(genre, ignoreCase = true) })
                                 } else {

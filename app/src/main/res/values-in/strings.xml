@@ -79,7 +79,13 @@
     <string name="all_types">Semua Tipe</string>
     <string name="no_library_results">Tidak ada hasil untuk "%1$s"</string>
     <string name="no_library_items">Tidak ada koleksi media.</string>
+    <string name="episode_assign_file">Tetapkan file untuk episode %1$d</string>
+    <string name="episode_replace_file">Ganti file episode %1$d</string>
     <string name="pin">Sematkan</string>
+    <string name="unpin">Lepas sematan</string>
+    <string name="rating_selected_clear">Rating %1$d dari %2$d, terpilih, ketuk untuk menghapus</string>
+    <string name="change_rating">Ubah rating</string>
+    <string name="reset_streak_confirm">Reset streak kamu?</string>
 
     <!-- Media form -->
     <string name="back_again_to_cancel">Tekan kembali lagi untuk membatalkan</string>

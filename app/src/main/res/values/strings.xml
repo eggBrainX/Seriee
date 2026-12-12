@@ -83,7 +83,13 @@
     <string name="all_types">All Types</string>
     <string name="no_library_results">No results for "%1$s"</string>
     <string name="no_library_items">No media in your collection.</string>
+    <string name="episode_assign_file">Assign file to episode %1$d</string>
+    <string name="episode_replace_file">Replace file for episode %1$d</string>
     <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="rating_selected_clear">Rating %1$d of %2$d, selected, tap to clear</string>
+    <string name="change_rating">Change rating</string>
+    <string name="reset_streak_confirm">Reset your streak?</string>
 
     <!-- Media form -->
     <string name="back_again_to_cancel">Press back again to cancel</string>

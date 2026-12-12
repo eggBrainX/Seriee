@@ -229,6 +229,15 @@ dialog is generated from the `changelog_*` strings in
   On This Day observes Feb 29 watches on Feb 28 in non-leap years,
   and an update whose APK asset has no download URL falls back to
   the release page instead of a dead Download button.
+- **Accessibility semantics**: star rating now announces its selected
+  value (and that tapping it again clears it), read-only ratings are a
+  single TalkBack stop, Neo radio cards and genre/poster-source chips
+  expose their selected state, progress bars announce their percentage
+  in every theme, Reduce-Motion loading indicators no longer announce a
+  fake percentage, filter chips are checkboxes instead of tabs, and
+  section headers are real headings (Cyber `//` decorations are no
+  longer read aloud).
+
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
