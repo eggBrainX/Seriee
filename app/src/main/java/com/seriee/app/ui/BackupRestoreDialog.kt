@@ -40,14 +40,17 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -74,12 +77,14 @@ import kotlinx.coroutines.launch
 private fun BackupActionButton(
     text: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
             onClick = onClick,
+            enabled = enabled,
             role = Role.Button,
             backgroundColor = NeoBrutalistColors.PureWhite,
             borderColor = p.border,
@@ -102,9 +107,10 @@ private fun BackupActionButton(
     } else {
         Row(
             modifier = modifier
+                .alpha(if (enabled) 1f else 0.45f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(p.chip)
-                .clickable(onClick = onClick)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -127,23 +133,32 @@ fun BackupRestoreDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    // Configuration-aware resources for toasts shown from coroutines.
+    val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     // Saveable: rotation before picking a file must not silently flip
     // Replace back to Merge (issue #187).
     var replaceMode by rememberSaveable { mutableStateOf(false) }
+    // One export/share at a time (#362): a double-tap used to launch two
+    // document pickers / share sheets. Set before launching, cleared when
+    // the picker returns (including cancel) or the share finishes.
+    var exportBusy by remember { mutableStateOf(false) }
 
     // Export launcher
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
+        if (uri == null) exportBusy = false
         if (uri != null) {
             coroutineScope.launch {
+                try {
                 vm.exportBackup(context, uri).onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
                     onDismiss()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
+                } finally { exportBusy = false }
             }
         }
     }
@@ -152,14 +167,17 @@ fun BackupRestoreDialog(
     val exportZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
+        if (uri == null) exportBusy = false
         if (uri != null) {
             coroutineScope.launch {
+                try {
                 vm.exportFullBackup(context, uri).onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
                     onDismiss()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
+                } finally { exportBusy = false }
             }
         }
     }
@@ -168,13 +186,16 @@ fun BackupRestoreDialog(
     val pdfExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
+        if (uri == null) exportBusy = false
         if (uri != null) {
             coroutineScope.launch {
+                try {
                 writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
+                } finally { exportBusy = false }
             }
         }
     }
@@ -185,14 +206,17 @@ fun BackupRestoreDialog(
     val csvExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
+        if (uri == null) exportBusy = false
         if (uri != null) {
             val items = vm.items
             coroutineScope.launch {
+                try {
                 writeCollectionCsv(context, uri, items).onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
+                } finally { exportBusy = false }
             }
         }
     }
@@ -465,9 +489,11 @@ fun BackupRestoreDialog(
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = {
+                                exportBusy = true
                                 val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                                 exportLauncher.launch("seriee_backup_$timeStamp.json")
                             },
+                            enabled = !exportBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -502,7 +528,9 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(p.primary)
-                                .clickable {
+                                .alpha(if (exportBusy) 0.45f else 1f)
+                                .clickable(enabled = !exportBusy, role = Role.Button) {
+                                    exportBusy = true
                                     val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                                     exportLauncher.launch("seriee_backup_$timeStamp.json")
                                 }
@@ -534,8 +562,10 @@ fun BackupRestoreDialog(
                     )
                     BackupActionButton(
                         text = stringResource(R.string.backup_all_button),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !exportBusy
                     ) {
+                        exportBusy = true
                         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                         exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
                     }
@@ -549,16 +579,26 @@ fun BackupRestoreDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BackupActionButton(
                             text = stringResource(R.string.export_pdf_button),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !exportBusy
                         ) {
+                            exportBusy = true
                             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                             pdfExportLauncher.launch("seriee_collection_$timeStamp.pdf")
                         }
                         BackupActionButton(
                             text = stringResource(R.string.share_pdf_button),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !exportBusy
                         ) {
-                            coroutineScope.launch { shareCollectionPdf(context, vm.items) }
+                            exportBusy = true
+                            coroutineScope.launch {
+                                try {
+                                    shareCollectionPdf(context, vm.items).onFailure { err ->
+                                        Toast.makeText(context, resources.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                    }
+                                } finally { exportBusy = false }
+                            }
                         }
                     }
                     // Issue #118: CSV export of the collection, beside the PDF export.
@@ -571,22 +611,28 @@ fun BackupRestoreDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BackupActionButton(
                             text = stringResource(R.string.export_csv_button),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !exportBusy
                         ) {
+                            exportBusy = true
                             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                             csvExportLauncher.launch("seriee_collection_$timeStamp.csv")
                         }
                         BackupActionButton(
                             text = stringResource(R.string.share_csv_button),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !exportBusy
                         ) {
                             // File rendering is on Dispatchers.IO inside
                             // shareCollectionCsv (issue #196).
+                            exportBusy = true
                             val items = vm.items
                             coroutineScope.launch {
-                                shareCollectionCsv(context, items).onFailure { err ->
-                                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                                }
+                                try {
+                                    shareCollectionCsv(context, items).onFailure { err ->
+                                        Toast.makeText(context, resources.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                    }
+                                } finally { exportBusy = false }
                             }
                         }
                     }

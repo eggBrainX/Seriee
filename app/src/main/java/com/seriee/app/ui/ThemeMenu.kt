@@ -564,6 +564,7 @@ fun SerieeOverflowMenu(
                             color = p.text,
                             modifier = Modifier.weight(1f)
                         )
+                        if (vm.changelogUnread) {
                         val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
                         Box(
                             Modifier
@@ -582,6 +583,7 @@ fun SerieeOverflowMenu(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
                             )
+                        }
                         }
                     }
                     SettingRow(
@@ -843,6 +845,11 @@ private fun ThemePage(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowStyles.forEach { style ->
                         val isSelected = style == vm.themeStyle
+                        // Material You needs Android 12+ dynamic colour;
+                        // pre-12 it silently fell back, so don't offer it
+                        // as selectable there (#362).
+                        val styleEnabled = style != AppThemeStyle.MaterialYou ||
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                         val selectedBg by animateColorAsState(
                             targetValue = when {
                                 !isSelected -> Color.Transparent
@@ -873,6 +880,7 @@ private fun ThemePage(
                                 )
                                 .selectable(
                                     selected = isSelected,
+                                    enabled = styleEnabled,
                                     role = Role.RadioButton
                                 ) {
                                     vm.setThemeStyle(style)
@@ -937,6 +945,14 @@ private fun ThemePage(
                 color = p.muted,
                 modifier = Modifier.padding(start = 2.dp, top = 2.dp)
             )
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                Text(
+                    stringResource(R.string.theme_material_you_unavailable),
+                    fontSize = 11.sp,
+                    color = p.muted,
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                )
+            }
             if (vm.themeStyle == AppThemeStyle.Metro) {
                 Column(
                     Modifier

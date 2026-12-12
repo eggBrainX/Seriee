@@ -86,28 +86,63 @@ class LibraryFilterEngineTest {
     }
 
     @Test
-    fun ratingRangeCountsUnratedAsZero() {
+    fun ratingRangeExcludesUnratedWhenNarrowed() {
         val list = listOf(item("a", rating = 0), item("b", rating = 3), item("c", rating = 5))
         assertEquals(listOf("b"), filter(list, ratingMin = 1f, ratingMax = 4f))
+        // Narrowed from the top only: unrated must not sneak in as "0 stars"
+        // (#364) - 0-4 means rated titles up to 4.
+        assertEquals(listOf("b"), filter(list, ratingMin = 0f, ratingMax = 4f))
+        assertEquals(listOf("b", "c"), filter(list, ratingMin = 1f, ratingMax = 5f).sorted())
+        // Full range keeps unrated titles.
         assertEquals(3, filter(list).size)
+        assertEquals(3, filter(list, ratingMin = 0f, ratingMax = 5f).size)
     }
 
     @Test
-    fun yearRangePassesUndatedTitlesAndHonoursSentinels() {
+    fun yearRangeExcludesUndatedTitlesWhenActiveAndHonoursSentinels() {
         val list = listOf(
             item("old", releaseYear = 1999),
             item("new", releaseYear = 2024),
             item("undated")
         )
+        // An active range on either side excludes undated titles (#364):
+        // they cannot be shown to fall inside it.
+        assertEquals(setOf("new"), filter(list, yearMin = 2020f).toSet())
+        assertEquals(setOf("old"), filter(list, yearMax = 2000f).toSet())
         assertEquals(
-            setOf("new", "undated"),
-            filter(list, yearMin = 2020f).toSet()
+            setOf("old", "new"),
+            filter(list, yearMin = 1990f, yearMax = 2030f).toSet()
         )
-        assertEquals(
-            setOf("old", "undated"),
-            filter(list, yearMax = 2000f).toSet()
-        )
+        // No year filter: undated titles pass.
         assertEquals(3, filter(list).size)
+    }
+
+    @Test
+    fun statusCountsHonourOtherFiltersButNotStatusItself() {
+        val list = listOf(
+            item("a", title = "Alpha", status = WatchStatus.Watching, rating = 4),
+            item("b", title = "Alpine", status = WatchStatus.Completed, rating = 4),
+            item("c", title = "Beta", status = WatchStatus.Watching, rating = 0),
+            item("d", title = "Alphabet", status = WatchStatus.Completed, rating = 2, type = MediaType.Movie)
+        )
+        // Search "alp" + rating narrowed to 3-5: only a and b survive the
+        // other filters, so counts must reflect that, split by status.
+        val counts = libraryStatusCounts(
+            list, query = "alp", typeFilter = 0, tagFilter = null, listFilter = null,
+            ratingMin = 3f, ratingMax = 5f, yearMin = 0f, yearMax = 0f
+        )
+        assertEquals(2, counts[LibraryFilter.All])
+        assertEquals(1, counts[LibraryFilter.Watching])
+        assertEquals(1, counts[LibraryFilter.Completed])
+        assertEquals(0, counts[LibraryFilter.Dropped])
+        // No other filters: counts cover the whole library.
+        val all = libraryStatusCounts(
+            list, query = "", typeFilter = 0, tagFilter = null, listFilter = null,
+            ratingMin = 0f, ratingMax = 5f, yearMin = 0f, yearMax = 0f
+        )
+        assertEquals(4, all[LibraryFilter.All])
+        assertEquals(2, all[LibraryFilter.Watching])
+        assertEquals(2, all[LibraryFilter.Completed])
     }
 
     @Test

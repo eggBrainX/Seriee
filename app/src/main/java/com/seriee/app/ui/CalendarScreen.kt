@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +45,9 @@ import java.util.Locale
 fun CalendarScreen(
     list: List<MediaItem>,
     padding: PaddingValues,
-    onOpen: (MediaItem) -> Unit
+    onOpen: (MediaItem) -> Unit,
+    onAdd: () -> Unit = {},
+    onDiscover: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // Follow the shared ticking clock (which also re-reads on resume) so
@@ -80,11 +85,18 @@ fun CalendarScreen(
         }
         if (grouped.isEmpty()) {
             item {
-                Text(
-                    stringResource(R.string.calendar_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.muted,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                // Empty calendar used to be a dead end (#362): offer the two
+                // ways to get a schedule - add a title, or find one in
+                // Discover.
+                EmptyState(
+                    icon = Icons.Filled.CalendarMonth,
+                    title = stringResource(R.string.calendar_empty_title),
+                    hint = stringResource(R.string.calendar_empty),
+                    ctaLabel = stringResource(R.string.add),
+                    onCta = onAdd,
+                    secondaryCtaLabel = stringResource(R.string.nav_discover),
+                    onSecondaryCta = onDiscover,
+                    modifier = Modifier.padding(top = 24.dp)
                 )
             }
         }
@@ -112,7 +124,7 @@ fun CalendarScreen(
                             fadeOutSpec = null
                         )
                         .fillMaxWidth()
-                        .clickable { onOpen(item) }
+                        .clickable(role = Role.Button) { onOpen(item) }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

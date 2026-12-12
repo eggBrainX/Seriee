@@ -229,7 +229,7 @@
     <!-- Backup & restore -->
     <string name="current_data">📦 Current data: %1$d items saved</string>
     <string name="backup_to_json">Back up to JSON file</string>
-    <string name="backup_description">Save your full list of series, episodes, poster covers, and release schedules to a JSON file on your device storage.</string>
+    <string name="backup_description">Save your full list of series, episodes, and release schedules to a JSON file on your device storage. Poster images are not included - use the full ZIP backup for those.</string>
     <string name="save_backup_file">Save backup file (.json)</string>
     <string name="restore_from_json">Restore from backup file</string>
     <string name="restore_description">Import a backup file (.json, or a full .zip backup with images) from your device storage. You can merge it with existing data or replace it.</string>
@@ -245,7 +245,7 @@
     <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
-    <string name="backup_to_json_desc">Save your full list of series, episodes, poster covers, and release schedules to a JSON file on your device storage.</string>
+    <string name="backup_to_json_desc">Save your full list of series, episodes, and release schedules to a JSON file on your device storage. Poster images are not included - use the full ZIP backup for those.</string>
     <string name="backup_full_desc">Or back up everything — the same data plus images (custom posters and your theme background) — in a single ZIP file.</string>
     <string name="backup_all_button">Back up everything (.zip)</string>
     <string name="backup_success_zip">✅ Successfully backed up %1$d items to ZIP!</string>
@@ -642,6 +642,8 @@
     <string name="accent">Accent</string>
     <string name="theme_accent_from_artwork">From artwork</string>
     <string name="theme_accent_low_contrast">Low contrast — pick a brighter accent</string>
+    <string name="theme_accent_low_contrast_on_light">Low contrast — pick a darker accent</string>
+    <string name="theme_material_you_unavailable">Material You needs Android 12 or newer, so it cannot be selected on this device.</string>
     <string name="theme_accent_blue">Blue</string>
     <string name="theme_accent_pink">Pink</string>
     <string name="theme_accent_violet">Violet</string>
@@ -666,9 +668,9 @@
     <string name="theme_hex_placeholder">RRGGBB</string>
     <string name="theme_surface">Surface</string>
     <string name="theme_glass_surfaces">Glass surfaces</string>
-    <string name="theme_glass_surfaces_desc">Translucent cards that let your background show through</string>
+    <string name="theme_glass_surfaces_desc">Translucent cards that let your background show through. Turning this on turns high contrast off.</string>
     <string name="theme_high_contrast">High contrast</string>
-    <string name="theme_high_contrast_desc">Neo-Brutalist borders, hard shadows and bold type</string>
+    <string name="theme_high_contrast_desc">Neo-Brutalist borders, hard shadows and bold type. Turning this on turns glass surfaces off.</string>
     <string name="theme_copy_code">Copy theme code</string>
     <string name="theme_paste_code">Paste theme code</string>
     <string name="theme_code_copied">Theme code copied to the clipboard</string>
@@ -1030,6 +1032,7 @@
     <string name="auto_backup_failing">Automatic backup keeps failing. The folder permission may have been revoked — choose the folder again.</string>
 
     <string name="calendar_title">Airing Calendar</string>
+    <string name="calendar_empty_title">No upcoming airings</string>
     <string name="calendar_empty">No airing schedule yet. Titles that are currently airing or Coming Soon will appear here.</string>
     <string name="calendar_today">Today • %1$s</string>
     <string name="calendar_tomorrow">Tomorrow • %1$s</string>

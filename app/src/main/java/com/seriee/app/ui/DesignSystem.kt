@@ -1708,6 +1708,8 @@ fun EmptyState(
     hint: String,
     ctaLabel: String? = null,
     onCta: (() -> Unit)? = null,
+    secondaryCtaLabel: String? = null,
+    onSecondaryCta: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     mascot: Boolean = false,
     notFound: Boolean = false
@@ -1768,6 +1770,29 @@ fun EmptyState(
                     )
                 }
             }
+            if (secondaryCtaLabel != null && onSecondaryCta != null) {
+                NeoBrutalistBox(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = onSecondaryCta,
+                    role = Role.Button,
+                    backgroundColor = NeoBrutalistColors.PureWhite,
+                    borderColor = p.border,
+                    shadowColor = p.border,
+                    borderWidth = 2.5.dp,
+                    shadowOffset = 4.dp,
+                    cornerRadius = 8.dp,
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        secondaryCtaLabel,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NeoBrutalistColors.Black
+                    )
+                }
+            }
             return
         }
         if (notFound) {
@@ -1815,6 +1840,19 @@ fun EmptyState(
                 contentAlignment = Alignment.Center
             ) {
                 Text(ctaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.onPrimary)
+            }
+        }
+        if (secondaryCtaLabel != null && onSecondaryCta != null) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(SerieeShape.pill)
+                    .border(1.dp, p.border, SerieeShape.pill)
+                    .clickable(role = Role.Button, onClick = onSecondaryCta)
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(secondaryCtaLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.text)
             }
         }
     }

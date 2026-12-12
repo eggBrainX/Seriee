@@ -563,6 +563,10 @@ fun ProgressScreen(
                             query = ""
                             filter = LibraryFilter.All
                         },
+                        // Filtered-empty is also where a missing title is
+                        // noticed (#362): offer Add beside Clear filters.
+                        secondaryCtaLabel = stringResource(R.string.add),
+                        onSecondaryCta = onAdd,
                         notFound = true,
                         modifier = Modifier.padding(top = 20.dp)
                     )
