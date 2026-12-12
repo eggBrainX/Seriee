@@ -82,9 +82,14 @@ class MediaFormDiscardTest {
             listOf("Drama", "Comedy"),
             mergePendingTag(listOf("Drama"), "  Comedy "),
         )
+        // Commas separate tags (issue #285): pasting a list adds each one.
         assertEquals(
-            listOf("Drama", "SciFi"),
+            listOf("Drama", "Sci", "Fi"),
             mergePendingTag(listOf("Drama"), "Sci,Fi"),
+        )
+        assertEquals(
+            listOf("Action", "Drama", "Comedy"),
+            mergePendingTag(emptyList(), "Action, Drama, Comedy"),
         )
     }
 

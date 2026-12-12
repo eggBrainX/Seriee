@@ -20,6 +20,15 @@ dialog is generated from the `changelog_*` strings in
   restore puts the original files back instead of leaving a half-restored
   mix, and a failed rollback no longer deletes the only copy of an
   original file.
+- **Media form guards against destructive mistakes**: removing a
+  season and switching Series to Movie now ask for confirmation, Add
+  Season refills a deleted season number, invalid episode counts and
+  dateless reminders/Coming Soon titles show a message instead of
+  being silently coerced, the release date survives toggling the
+  reminder off, and a possible duplicate can be saved anyway (remakes).
+  Creating a list with an existing name no longer removes the title
+  from it, pasting comma-separated tags adds each tag, and re-adding a
+  tag says so.
 
 ### Changed
 

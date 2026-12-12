@@ -123,6 +123,31 @@ internal data class SeasonDraft(
 )
 
 /**
+ * Smallest unused season number (issue #282): deleting S2 from S1/S2/S3
+ * and tapping Add Season recreates S2 instead of always appending max+1,
+ * which made gaps impossible to refill.
+ */
+internal fun nextSeasonNumber(existing: Collection<Int>): Int {
+    var n = 1
+    while (n in existing) n++
+    return n
+}
+
+/**
+ * Validates one season draft's counts (issue #283) instead of silently
+ * coercing them on save. Returns an error key, or null when valid:
+ * "total" = blank/zero/non-numeric total, "current" = non-numeric,
+ * negative, or above-total progress.
+ */
+internal fun seasonCountError(totalEpStr: String, currentEpStr: String): String? {
+    val total = totalEpStr.trim().toIntOrNull()
+    if (total == null || total < 1) return "total"
+    val current = currentEpStr.trim().toIntOrNull()
+    if (current == null || current < 0 || current > total) return "current"
+    return null
+}
+
+/**
  * Encodes the form signature as one unambiguous string so the *initial*
  * signature can live in saveable state (issue #163): with plain `remember`
  * it was recomputed from the restored dirty fields after rotation/process
@@ -574,6 +599,8 @@ fun MediaFormDialog(
     // re-encoded all episode files on every keystroke.
     fun isDirtyNow(): Boolean = formSignature() != initialSignature
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    var pendingTypeChange by remember { mutableStateOf<MediaType?>(null) }
+    var showDuplicateConfirm by remember { mutableStateOf(false) }
     fun requestDismiss() {
         if (isDirtyNow()) showDiscardConfirm = true else onDismiss()
     }
@@ -583,6 +610,107 @@ fun MediaFormDialog(
             target != SheetValue.Hidden || !isDirtyNow()
         }
     )
+
+        fun performSave(force: Boolean = false) {
+            error = null
+            val countError = if (type == MediaType.Series) {
+                seasonsDraft.firstNotNullOfOrNull { d ->
+                    seasonCountError(d.totalEpStr, d.currentEpStr)?.let { d.number to it }
+                }
+            } else null
+            if (title.isBlank()) {
+                error = context.getString(R.string.title_required)
+            } else if (!force && existing.any { other ->
+                    other.id != initial?.id && isDuplicateOf(other)
+                }) {
+                showDuplicateConfirm = true
+            } else if (countError != null) {
+                error = context.getString(
+                    if (countError.second == "total") R.string.season_total_invalid
+                    else R.string.season_current_invalid,
+                    countError.first
+                )
+            } else if (reminderEnabled && releaseDate == null &&
+                !(airing && airingStarted)
+            ) {
+                error = context.getString(R.string.reminder_needs_date)
+            } else if (status == WatchStatus.ComingSoon && releaseDate == null &&
+                !(airing && airingStarted)
+            ) {
+                error = context.getString(R.string.coming_soon_needs_date)
+            } else {
+                val base = initial ?: MediaItem(
+                    id = UUID.randomUUID().toString(),
+                    title = "",
+                    type = type,
+                    status = status,
+                    poster = ""
+                )
+                val builtSeasons: List<Season> = if (type == MediaType.Series) {
+                    seasonsDraft.sortedBy { it.number }.map { d ->
+                        val tot =
+                            (d.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+                        val cur =
+                            (d.currentEpStr.toIntOrNull() ?: 0).coerceIn(0, tot)
+                        Season(
+                            number = d.number,
+                            currentEp = cur,
+                            totalEp = tot,
+                            episodes = d.episodes.values.sortedBy { it.number })
+                    }
+                } else emptyList()
+                val legacyTotal =
+                    if (type == MediaType.Movie) 1 else builtSeasons.sumOf { it.totalEp }
+                        .coerceAtLeast(1)
+                val legacyCurrent =
+                    if (type == MediaType.Movie) (initial?.currentEp
+                        ?: 0) else builtSeasons.sumOf { it.currentEp }
+                        .coerceAtLeast(0)
+                val firstFileUri =
+                    builtSeasons.flatMap { it.episodes }.firstOrNull()?.uri
+                        ?: videoUri
+                val firstFilePath = builtSeasons.flatMap { it.episodes }
+                    .firstOrNull()?.displayName ?: videoPath
+                onSave(
+                    base.copy(
+                        title = title.trim(),
+                        type = type,
+                        status = status,
+                        poster = poster.trim(),
+                        description = description.trim(),
+                        source = source,
+                        sourceId = sourceId,
+                        season = builtSeasons.firstOrNull()?.number
+                            ?: base.season,
+                        currentEp = legacyCurrent,
+                        totalEp = legacyTotal,
+                        seasons = builtSeasons,
+                        streamUrl = streamUrl.trim(),
+                        videoPath = firstFilePath.trim(),
+                        videoUri = firstFileUri,
+                        // Keep the date when the reminder/status toggles
+                        // off instead of silently discarding it (#283).
+                        releaseDate = releaseDate,
+                        reminderEnabled = reminderEnabled && (releaseDate != null || (airing && airingStarted)),
+                        airing = airing,
+                        airingStarted = airingStarted,
+                        nextEpisode = nextEpisode,
+                        nextEpisodeSeason = nextEpisodeSeason,
+                        nextAirAt = nextAirAt,
+                        airingCheckedAt = airingCheckedAt,
+                        episodeDurationMin = episodeDurationMin,
+                        tags = mergePendingTag(tags, pendingTag),
+                        rating = rating,
+                        altTitles = altTitles
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinctBy { it.lowercase() },
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+
 
     ModalBottomSheet(
         onDismissRequest = { requestDismiss() },
@@ -612,6 +740,42 @@ fun MediaFormDialog(
                     dismissButton = {
                         TextButton(onClick = { showDiscardConfirm = false }) {
                             Text(stringResource(R.string.keep_editing))
+                        }
+                    }
+                )
+            }
+            if (pendingTypeChange != null) {
+                AlertDialog(
+                    onDismissRequest = { pendingTypeChange = null },
+                    title = { Text(stringResource(R.string.type_change_confirm_title)) },
+                    text = { Text(stringResource(R.string.type_change_confirm_message)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingTypeChange?.let { type = it }
+                            pendingTypeChange = null
+                        }) { Text(stringResource(R.string.type_change_confirm_button)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingTypeChange = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
+            }
+            if (showDuplicateConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDuplicateConfirm = false },
+                    title = { Text(stringResource(R.string.duplicate_confirm_title)) },
+                    text = { Text(stringResource(R.string.duplicate_confirm_message)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showDuplicateConfirm = false
+                            performSave(force = true)
+                        }) { Text(stringResource(R.string.duplicate_save_anyway)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDuplicateConfirm = false }) {
+                            Text(stringResource(R.string.cancel))
                         }
                     }
                 )
@@ -677,6 +841,7 @@ fun MediaFormDialog(
                     title = title,
                     onTitleChange = {
                         title = it
+                        error = null
                         val detected = parseSeasonNumberFromText(it)
                         if (detected != null && type == MediaType.Series && seasonsDraft.size == 1) {
                             val only = seasonsDraft.first()
@@ -694,7 +859,17 @@ fun MediaFormDialog(
                         label = stringResource(R.string.type_label),
                         valueLabel = stringResource(type.labelRes),
                         options = MediaType.entries.map { it to stringResource(it.labelRes) },
-                        onSelect = { type = it },
+                        onSelect = { selected ->
+                            val losesSeasons = selected == MediaType.Movie &&
+                                type == MediaType.Series &&
+                                seasonsDraft.any {
+                                    seasonsDraft.size > 1 ||
+                                        (it.currentEpStr.toIntOrNull() ?: 0) > 0 ||
+                                        it.episodes.isNotEmpty()
+                                }
+                            if (losesSeasons) pendingTypeChange = selected
+                            else type = selected
+                        },
                         selectedValue = type,
                         modifier = Modifier.weight(1f)
                     )
@@ -1157,85 +1332,6 @@ fun MediaFormDialog(
 
                 error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
-                val performSave = {
-                    error = null
-                    if (title.isBlank()) {
-                        error = context.getString(R.string.title_required)
-                    } else if (existing.any { other ->
-                            other.id != initial?.id && isDuplicateOf(other)
-                        }) {
-                        error = context.getString(R.string.duplicate_media)
-                    } else {
-                        val base = initial ?: MediaItem(
-                            id = UUID.randomUUID().toString(),
-                            title = "",
-                            type = type,
-                            status = status,
-                            poster = ""
-                        )
-                        val builtSeasons: List<Season> = if (type == MediaType.Series) {
-                            seasonsDraft.sortedBy { it.number }.map { d ->
-                                val tot =
-                                    (d.totalEpStr.toIntOrNull() ?: 1).coerceAtLeast(1)
-                                val cur =
-                                    (d.currentEpStr.toIntOrNull() ?: 0).coerceIn(0, tot)
-                                Season(
-                                    number = d.number,
-                                    currentEp = cur,
-                                    totalEp = tot,
-                                    episodes = d.episodes.values.sortedBy { it.number })
-                            }
-                        } else emptyList()
-                        val legacyTotal =
-                            if (type == MediaType.Movie) 1 else builtSeasons.sumOf { it.totalEp }
-                                .coerceAtLeast(1)
-                        val legacyCurrent =
-                            if (type == MediaType.Movie) (initial?.currentEp
-                                ?: 0) else builtSeasons.sumOf { it.currentEp }
-                                .coerceAtLeast(0)
-                        val firstFileUri =
-                            builtSeasons.flatMap { it.episodes }.firstOrNull()?.uri
-                                ?: videoUri
-                        val firstFilePath = builtSeasons.flatMap { it.episodes }
-                            .firstOrNull()?.displayName ?: videoPath
-                        onSave(
-                            base.copy(
-                                title = title.trim(),
-                                type = type,
-                                status = status,
-                                poster = poster.trim(),
-                                description = description.trim(),
-                                source = source,
-                                sourceId = sourceId,
-                                season = builtSeasons.firstOrNull()?.number
-                                    ?: base.season,
-                                currentEp = legacyCurrent,
-                                totalEp = legacyTotal,
-                                seasons = builtSeasons,
-                                streamUrl = streamUrl.trim(),
-                                videoPath = firstFilePath.trim(),
-                                videoUri = firstFileUri,
-                                releaseDate = if (status == WatchStatus.ComingSoon || reminderEnabled) releaseDate else null,
-                                reminderEnabled = reminderEnabled && (releaseDate != null || (airing && airingStarted)),
-                                airing = airing,
-                                airingStarted = airingStarted,
-                                nextEpisode = nextEpisode,
-                                nextEpisodeSeason = nextEpisodeSeason,
-                                nextAirAt = nextAirAt,
-                                airingCheckedAt = airingCheckedAt,
-                                episodeDurationMin = episodeDurationMin,
-                                tags = mergePendingTag(tags, pendingTag),
-                                rating = rating,
-                                altTitles = altTitles
-                                    .map { it.trim() }
-                                    .filter { it.isNotBlank() }
-                                    .distinctBy { it.lowercase() },
-                                updatedAt = System.currentTimeMillis()
-                            ).pruneEpisodeData()
-                        )
-                    }
-                }
-
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
@@ -1258,7 +1354,7 @@ fun MediaFormDialog(
                             )
                         }
                         NeoBrutalistBox(
-                            onClick = performSave,
+                            onClick = { performSave() },
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -1301,7 +1397,7 @@ fun MediaFormDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(onClick = performSave)
+                                .clickable(onClick = { performSave() })
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1578,6 +1674,25 @@ private fun MediaFormSeasonsSection(
 ) {
     val p = LocalPalette.current
     var seasonsDraft by seasonsDraftState
+    var pendingRemoveSeason by remember { mutableStateOf<Int?>(null) }
+    pendingRemoveSeason?.let { num ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveSeason = null },
+            title = { Text(stringResource(R.string.remove_season_confirm_title, num)) },
+            text = { Text(stringResource(R.string.remove_season_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    seasonsDraft = seasonsDraft.filter { it.number != num }.toMutableList()
+                    pendingRemoveSeason = null
+                }) { Text(stringResource(R.string.remove_season, num)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveSeason = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
     // Multi-season editor
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1592,8 +1707,7 @@ private fun MediaFormSeasonsSection(
             if (p.isNeoBrutalist) {
                 NeoBrutalistBox(
                     onClick = {
-                        val nextNum =
-                            (seasonsDraft.maxOfOrNull { it.number } ?: 0) + 1
+                        val nextNum = nextSeasonNumber(seasonsDraft.map { it.number })
                         seasonsDraft = (seasonsDraft + SeasonDraft(
                             nextNum,
                             "12",
@@ -1624,8 +1738,7 @@ private fun MediaFormSeasonsSection(
                         .background(p.chip)
                         .border(1.dp, p.border, RoundedCornerShape(8.dp))
                         .clickable {
-                            val nextNum =
-                                (seasonsDraft.maxOfOrNull { it.number } ?: 0) + 1
+                            val nextNum = nextSeasonNumber(seasonsDraft.map { it.number })
                             seasonsDraft = (seasonsDraft + SeasonDraft(
                                 nextNum,
                                 "12",
@@ -1679,11 +1792,7 @@ private fun MediaFormSeasonsSection(
                     if (seasonsDraft.size > 1) {
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
-                                onClick = {
-                                    seasonsDraft =
-                                        seasonsDraft.filter { it.number != draft.number }
-                                            .toMutableList()
-                                },
+                                onClick = { pendingRemoveSeason = draft.number },
                                 role = Role.Button,
                                 backgroundColor = NeoBrutalistColors.CoralRed,
                                 borderColor = p.border,
@@ -1706,11 +1815,7 @@ private fun MediaFormSeasonsSection(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(p.danger.copy(alpha = 0.15f))
-                                    .clickable {
-                                        seasonsDraft =
-                                            seasonsDraft.filter { it.number != draft.number }
-                                                .toMutableList()
-                                    }
+                                    .clickable { pendingRemoveSeason = draft.number }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) { Text(stringResource(R.string.remove_season, draft.number), fontSize = 10.sp, color = p.dangerForeground) }
                         }

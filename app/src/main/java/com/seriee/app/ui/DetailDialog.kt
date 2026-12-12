@@ -2197,25 +2197,53 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.detail_new_list_title)) },
             text = {
-                OutlinedTextField(
-                    value = newListName,
-                    onValueChange = { newListName = it },
-                    label = { Text(stringResource(R.string.detail_list_name_label)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = p.primary,
-                        unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
-                        focusedTextColor = p.text,
-                        unfocusedTextColor = p.text
+                Column {
+                    OutlinedTextField(
+                        value = newListName,
+                        onValueChange = { newListName = it },
+                        label = { Text(stringResource(R.string.detail_list_name_label)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
                     )
-                )
+                    // Creating a list whose name already exists must never
+                    // toggle this title OUT of it (issue #278).
+                    val trimmedName = newListName.trim()
+                    val alreadyMember = trimmedName.isNotEmpty() &&
+                        item.lists.any { it.equals(trimmedName, ignoreCase = true) }
+                    val listExists = trimmedName.isNotEmpty() &&
+                        (allListNames + item.lists).any { it.equals(trimmedName, ignoreCase = true) }
+                    if (alreadyMember) {
+                        Text(
+                            stringResource(R.string.detail_list_already_member),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    } else if (listExists) {
+                        Text(
+                            stringResource(R.string.detail_list_exists_add),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (newListName.isNotBlank()) onToggleList?.invoke(newListName.trim())
-                    newListOpen = false
-                    newListName = ""
-                }) { Text(stringResource(R.string.detail_create), color = p.primary) }
+                val trimmedName = newListName.trim()
+                val alreadyMember = trimmedName.isNotEmpty() &&
+                    item.lists.any { it.equals(trimmedName, ignoreCase = true) }
+                TextButton(
+                    enabled = trimmedName.isNotEmpty() && !alreadyMember,
+                    onClick = {
+                        onToggleList?.invoke(trimmedName)
+                        newListOpen = false
+                        newListName = ""
+                    }
+                ) { Text(stringResource(R.string.detail_create), color = p.primary) }
             },
             dismissButton = {
                 TextButton(onClick = {

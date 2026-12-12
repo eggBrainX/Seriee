@@ -121,6 +121,21 @@
     <string name="pick_file">Pick File</string>
     <string name="title_required">Title is required</string>
     <string name="duplicate_media">This title is already in your library.</string>
+    <string name="duplicate_confirm_title">Already in your library?</string>
+    <string name="duplicate_confirm_message">A title with the same name, type and season already exists. Save this as a separate entry anyway (for example a remake)?</string>
+    <string name="duplicate_save_anyway">Save anyway</string>
+    <string name="season_total_invalid">Season %1$d needs a total of at least 1 episode.</string>
+    <string name="season_current_invalid">Season %1$d progress must be between 0 and its total.</string>
+    <string name="reminder_needs_date">Pick a release date for the reminder, or turn the reminder off.</string>
+    <string name="coming_soon_needs_date">Coming Soon titles need a release date.</string>
+    <string name="remove_season_confirm_title">Remove Season %1$d?</string>
+    <string name="remove_season_confirm_message">Its progress and assigned episode files will be discarded.</string>
+    <string name="type_change_confirm_title">Change to Movie?</string>
+    <string name="type_change_confirm_message">Season progress and assigned episode files will not be saved for a movie.</string>
+    <string name="type_change_confirm_button">Change type</string>
+    <string name="detail_list_already_member">This title is already in that list.</string>
+    <string name="detail_list_exists_add">That list already exists; this title will be added to it.</string>
+    <string name="tag_already_added">That tag is already added.</string>
 
     <!-- Detail dialog -->
     <string name="episode_colon">Episode: %1$d / %2$d</string>
