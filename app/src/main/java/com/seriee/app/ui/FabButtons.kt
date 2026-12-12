@@ -454,7 +454,7 @@ private fun LiquidAddOrb(
     ) {
         Icon(
             Icons.Filled.Add,
-            contentDescription = stringResource(R.string.add),
+            contentDescription = null,
             tint = p.onPrimaryAccent,
             modifier = Modifier.size(26.dp)
         )

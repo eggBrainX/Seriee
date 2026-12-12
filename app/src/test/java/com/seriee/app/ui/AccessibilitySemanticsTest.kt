@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -47,7 +48,7 @@ class AccessibilitySemanticsTest {
     }
 
     @Test
-    fun filterChip_exposesSelectedStateAndTabRole() {
+    fun filterChip_exposesSelectedStateAndCheckboxRole() {
         composeRule.setContent {
             Column {
                 FilterChip(label = "Action", selected = true, onClick = {})
@@ -62,7 +63,7 @@ class AccessibilitySemanticsTest {
             .assertIsNotSelected()
             .assertHasClickAction()
         assertEquals(
-            Role.Tab,
+            Role.Checkbox,
             composeRule.onNodeWithText("Action").fetchSemanticsNode()
                 .config[SemanticsProperties.Role]
         )
@@ -175,5 +176,40 @@ class AccessibilitySemanticsTest {
             Role.Button,
             button.fetchSemanticsNode().config[SemanticsProperties.Role]
         )
+    }
+
+    @Test
+    fun starRatingBar_editable_exposesRadioSelectionAndClearHint() {
+        composeRule.setContent {
+            StarRatingBar(rating = 3, onRatingChange = {})
+        }
+        composeRule.onNodeWithContentDescription("Rating 3 of 5, selected, tap to clear")
+            .assertIsSelected()
+            .assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Rating 5 of 5")
+            .assertIsNotSelected()
+    }
+
+    @Test
+    fun starRatingBar_readOnly_isSingleNonClickableNode() {
+        composeRule.setContent {
+            StarRatingBar(rating = 4, onRatingChange = null)
+        }
+        composeRule.onNodeWithContentDescription("Rating 4 of 5")
+            .assertHasNoClickAction()
+        composeRule.onNodeWithContentDescription("Rating 1 of 5").assertDoesNotExist()
+    }
+
+    @Test
+    fun gradientProgressBar_exposesProgressRange() {
+        composeRule.setContent {
+            GradientProgressBar(fraction = 0.4f)
+        }
+        val node = composeRule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                SemanticsProperties.ProgressBarRangeInfo
+            )
+        ).fetchSemanticsNode()
+        assertEquals(0.4f, node.config[SemanticsProperties.ProgressBarRangeInfo].current, 0.001f)
     }
 }
