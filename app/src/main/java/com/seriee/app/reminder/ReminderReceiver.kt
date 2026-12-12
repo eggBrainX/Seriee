@@ -37,7 +37,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
     private fun handle(context: Context, id: String, episode: Int) {
         val repo = SerieeRepository(context)
-        val item = repo.loadItems().firstOrNull { it.id == id }
+        val item = repo.loadItem(id)
         // Ghost-alarm guard (issue #153): the title may have been deleted,
         // reminder-disabled, muted, completed or dropped after this alarm
         // was armed (e.g. a replace-restore). Stay silent instead of
