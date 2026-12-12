@@ -190,6 +190,13 @@ dialog is generated from the `changelog_*` strings in
   the stored goal. A Coming Soon title's Progress badge reads
   "Coming Soon" instead of "Ongoing", and its premiere countdown keeps
   precedence over the generic label.
+- **Discover / sync identity**: TMDB movie and TV ids share one numeric
+  space, so Discover no longer marks a show as already added just
+  because you own the movie with the same id (or vice versa). AniList
+  progress sync now pushes the active season's progress instead of the
+  all-seasons total, airing refresh updates duplicate and
+  leading-zero AniList ids instead of skipping them, and a releasing
+  show on hiatus (no next-episode data) no longer reads as not started.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

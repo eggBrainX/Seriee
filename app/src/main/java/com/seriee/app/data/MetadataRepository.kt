@@ -405,7 +405,15 @@ internal fun airingFromAniList(
 ): AiringInfo = when {
     status.equals("RELEASING", ignoreCase = true) -> AiringInfo(
         airing = true,
-        airingStarted = (nextEpisode ?: 1) > 1,
+        // Unknown next episode on a RELEASING show means hiatus/no
+        // schedule data, not "not started" — unless the start date is
+        // still in the future. nextEpisode == 1 is the only clear
+        // not-started signal.
+        airingStarted = when {
+            nextEpisode != null -> nextEpisode > 1
+            startAtMillis != null -> startAtMillis <= System.currentTimeMillis()
+            else -> true
+        },
         nextEpisode = nextEpisode,
         nextEpisodeSeason = nextEpisodeSeason,
         nextAirAt = nextAiringAtMillis,

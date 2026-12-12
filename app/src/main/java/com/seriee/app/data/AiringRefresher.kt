@@ -43,14 +43,21 @@ internal class AiringRefresher(
             .mapNotNull { it.sourceId.toIntOrNull()?.toString() }
             .distinct()
             .toList()
-        // sourceId -> item id, built once (first item wins, as the old
-        // per-id firstOrNull scan did) instead of rescanning the whole
-        // library for every id in every chunk.
-        val itemIdBySourceId = HashMap<String, String>()
-        for (item in items) itemIdBySourceId.putIfAbsent(item.sourceId, item.id)
+        // Normalised sourceId -> every matching item id, built once
+        // instead of rescanning the whole library per id. Normalising
+        // both sides matters: ids are fetched as "123" even when stored
+        // as "0123" (the exact-string map silently dropped those
+        // updates), and duplicate items sharing one AniList id all
+        // receive the update instead of only the first.
+        val itemIdsBySourceId = HashMap<String, MutableList<String>>()
+        for (item in items) {
+            if (!item.source.equals("AniList", ignoreCase = true)) continue
+            val normalized = item.sourceId.toIntOrNull()?.toString() ?: continue
+            itemIdsBySourceId.getOrPut(normalized) { ArrayList() }.add(item.id)
+        }
         aniListIds.chunked(ANILIST_CHUNK).forEach { chunk ->
             fetchAniList(chunk).forEach { (id, info) ->
-                itemIdBySourceId[id]?.let { itemId -> updates[itemId] = info }
+                itemIdsBySourceId[id]?.forEach { itemId -> updates[itemId] = info }
             }
         }
 
