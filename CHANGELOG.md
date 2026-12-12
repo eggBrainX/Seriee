@@ -253,6 +253,21 @@ dialog is generated from the `changelog_*` strings in
   and reads as one "Seriee" node to TalkBack; the notification
   permission request also waits until the app is unlocked instead of
   appearing over the lock gate.
+- **Theme Studio guards and preview fidelity**: theme codes and backups can
+  no longer make text, background or accent invisible through a near-zero
+  alpha (text/background/accent are clamped opaque, surfaces keep a 50%
+  floor), and pasting an 8-digit ARGB value into a hex field now reads as
+  ARGB instead of a different hue. The Material You swatch shows true light
+  and dark halves, the Neo swatch uses the selected tone, the Custom swatch
+  reflects gradient/photo/glass/high-contrast state, and the theme preview
+  chip uses the readable accent foreground with Neo treatment only for Neo
+  palettes. In Theme Studio, Reset all, pasting a theme code and removing
+  the background image ask for confirmation first; applying a non-Custom
+  code closes the Studio coherently instead of leaving a mixed editor.
+  Action chips are 48dp, the colour picker and sliders announce their
+  values to TalkBack, colour rows expose expanded state, switch rows are a
+  single toggle control, and a stale background-image import can no longer
+  overwrite a newer pick or undo a removal.
 
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the

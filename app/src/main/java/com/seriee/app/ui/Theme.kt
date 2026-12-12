@@ -44,6 +44,8 @@ import androidx.core.view.WindowCompat
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.clampThemeAlpha
+import com.seriee.app.data.minAlphaForExtra
 import java.util.Locale
 
 object SerieColors {
@@ -793,18 +795,23 @@ private fun customPalette(custom: CustomThemeColors): SeriePalette =
 /** Layers per-token overrides and the image-friendly translucency on a base palette. */
 internal fun applyCustomExtras(base: SeriePalette, x: CustomThemeExtras): SeriePalette {
     var p = base
-    fun color(v: Long?): Color? = v?.let { Color(it.toInt()) }
-    color(x.text)?.let { p = p.copy(text = it) }
-    color(x.muted)?.let { p = p.copy(muted = it) }
-    color(x.border)?.let { p = p.copy(border = it) }
-    color(x.success)?.let { p = p.copy(success = it) }
-    color(x.warning)?.let { p = p.copy(warning = it) }
-    color(x.danger)?.let { p = p.copy(danger = it) }
-    color(x.info)?.let { p = p.copy(info = it) }
-    color(x.reminder)?.let { p = p.copy(reminder = it) }
-    color(x.star)?.let { p = p.copy(star = it) }
-    color(x.card)?.let { p = p.copy(card = it) }
-    color(x.surface)?.let { surface ->
+    // Alpha guard at apply time too (#326): overrides can also arrive from
+    // Studio edits or old prefs, not only from a parsed theme code. Text is
+    // forced opaque; card/surface/signals keep a 50% floor (photo opacity
+    // below may still thin surfaces deliberately). Borders stay exempt.
+    fun color(key: String, v: Long?): Color? =
+        v?.let { Color(clampThemeAlpha(it, minAlphaForExtra(key)).toInt()) }
+    color("text", x.text)?.let { p = p.copy(text = it) }
+    color("muted", x.muted)?.let { p = p.copy(muted = it) }
+    color("border", x.border)?.let { p = p.copy(border = it) }
+    color("success", x.success)?.let { p = p.copy(success = it) }
+    color("warning", x.warning)?.let { p = p.copy(warning = it) }
+    color("danger", x.danger)?.let { p = p.copy(danger = it) }
+    color("info", x.info)?.let { p = p.copy(info = it) }
+    color("reminder", x.reminder)?.let { p = p.copy(reminder = it) }
+    color("star", x.star)?.let { p = p.copy(star = it) }
+    color("card", x.card)?.let { p = p.copy(card = it) }
+    color("surface", x.surface)?.let { surface ->
         p = p.copy(
             surface = surface,
             elevated = surface,
@@ -825,9 +832,14 @@ internal fun applyCustomExtras(base: SeriePalette, x: CustomThemeExtras): SerieP
 }
 
 private fun baseCustomPalette(custom: CustomThemeColors): SeriePalette {
-    val bg = custom.backgroundStart
-    val accent = custom.accent
-    val gradient = if (custom.gradient) listOf(bg, custom.backgroundEnd) else null
+    // Background and accent are opaque tokens (#326): whatever alpha a
+    // code, backup or picker edit carried is dropped here, so the window
+    // background and accent fills can never go invisible.
+    val bg = custom.backgroundStart.copy(alpha = 1f)
+    val accent = custom.accent.copy(alpha = 1f)
+    val gradient = if (custom.gradient) {
+        listOf(bg, custom.backgroundEnd.copy(alpha = 1f))
+    } else null
     val stops = gradient ?: listOf(bg)
 
     // Classify by which text treatment actually reads better across BOTH
@@ -1011,6 +1023,22 @@ fun rememberMaterialYouScheme(enabled: Boolean, dark: Boolean): ColorScheme? {
     return remember(context, dark) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
+}
+
+/**
+ * Which dynamic scheme a Material You swatch half must use (#327): the
+ * System swatch shows a light/dark split, so each half needs its own
+ * scheme instead of whichever matches the current system state.
+ */
+internal fun <T> materialYouSchemeForMode(
+    mode: AppThemeMode,
+    systemDark: Boolean,
+    lightScheme: T?,
+    darkScheme: T?
+): T? = when (mode) {
+    AppThemeMode.Light -> lightScheme
+    AppThemeMode.Dark -> darkScheme
+    AppThemeMode.System -> if (systemDark) darkScheme else lightScheme
 }
 
 // ------------------------------------------------------------- Material theme

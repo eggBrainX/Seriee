@@ -84,8 +84,12 @@ data class CustomThemeExtras(
                 // recursive org.json parse, exactly as parseBackupJson does.
                 requireJsonDepthWithinCap(raw)
                 val o = org.json.JSONObject(raw)
+                // Same alpha guard as theme codes: a restored backup must
+                // not resurrect near-invisible text/surfaces either.
                 fun color(key: String): Long? =
-                    if (o.has(key)) o.getLong(key) and 0xFFFFFFFFL else null
+                    if (o.has(key)) clampThemeAlpha(
+                        o.getLong(key) and 0xFFFFFFFFL, minAlphaForExtra(key)
+                    ) else null
                 val d = CustomThemeExtras()
                 CustomThemeExtras(
                     text = color("text"), muted = color("muted"), card = color("card"),
@@ -200,11 +204,14 @@ object ThemePresetCodec {
             AppThemeStyle.entries.firstOrNull { it.name.equals(v, ignoreCase = true) }
                 ?: return null
         } ?: defaults.style
-        val accent = fields["accent"]?.let { parseColor(it) ?: return null }
+        // Alpha guard (#326): accent/background are fills and text bases;
+        // a shared code carrying alpha 00 would make the UI invisible, so
+        // they are clamped fully opaque at parse time.
+        val accent = fields["accent"]?.let { parseColor(it, 0xFF) ?: return null }
             ?: defaults.accent
-        val backgroundStart = fields["bg1"]?.let { parseColor(it) ?: return null }
+        val backgroundStart = fields["bg1"]?.let { parseColor(it, 0xFF) ?: return null }
             ?: defaults.backgroundStart
-        val backgroundEnd = fields["bg2"]?.let { parseColor(it) ?: return null }
+        val backgroundEnd = fields["bg2"]?.let { parseColor(it, 0xFF) ?: return null }
             ?: defaults.backgroundEnd
         val gradient = fields["gradient"]?.let { parseBool(it) ?: return null }
             ?: defaults.gradient
@@ -231,7 +238,8 @@ object ThemePresetCodec {
         val extraColors = HashMap<String, Long>()
         for (key in EXTRA_COLOR_FIELDS) {
             val v = fields[key] ?: continue
-            extraColors[key] = parseColor(v) ?: return null
+            extraColors[key] = parseColor(v, minAlphaForExtra(key.removePrefix("t_")))
+                ?: return null
         }
         val imageDim = fields["i_dim"]?.let { parseFloat(it) ?: return null }
             ?.coerceIn(0f, 0.85f) ?: defaults.extras.imageDim
@@ -292,13 +300,15 @@ object ThemePresetCodec {
      * Strict ARGB colour: exactly 8 hex digits, or 6 (alpha FF implied),
      * with an optional leading '#'. Short, signed or overlong values are
      * rejected instead of being masked into a colour nobody chose.
+     * [minAlpha] floors the alpha byte (see [clampThemeAlpha]).
      */
-    private fun parseColor(value: String): Long? {
+    private fun parseColor(value: String, minAlpha: Int = 0): Long? {
         val hex = value.removePrefix("#")
         if (hex.length != 6 && hex.length != 8) return null
         if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
         val rgb = hex.toLong(16)
-        return if (hex.length == 6) 0xFF000000L or rgb else rgb
+        val argb = if (hex.length == 6) 0xFF000000L or rgb else rgb
+        return clampThemeAlpha(argb, minAlpha)
     }
 
     private val EXTRA_COLOR_FIELDS = listOf(
@@ -326,4 +336,24 @@ object ThemePresetCodec {
         "Cyan", "Matrix", "Magenta", "Violet", "Amber", "Crimson", "Lime",
         "Azure"
     )
+}
+
+/**
+ * Alpha floor for a custom-theme token, by extras key. Text tokens must be
+ * opaque (near-zero alpha text is simply invisible); card/surface and the
+ * signal colours keep a 50% floor so deliberate translucency (glass/photo
+ * surfaces) survives while a crafted code/backup cannot erase them.
+ * Borders are exempt: a faint hairline is a legitimate choice.
+ */
+internal fun minAlphaForExtra(key: String): Int = when (key) {
+    "text", "muted" -> 0xFF
+    "card", "surface", "success", "warning", "danger", "info", "reminder", "star" -> 0x80
+    else -> 0
+}
+
+/** Raises the alpha byte of an ARGB [value] to at least [minAlpha] (0..255). */
+internal fun clampThemeAlpha(value: Long, minAlpha: Int): Long {
+    val floor = minAlpha.coerceIn(0, 0xFF).toLong()
+    val alpha = (value ushr 24) and 0xFFL
+    return if (alpha >= floor) value else (value and 0x00FFFFFFL) or (floor shl 24)
 }
