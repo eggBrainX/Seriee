@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Benchmark variant only (merged by AGP into the `benchmark` build type).
+  The variant is not debuggable so R8 optimizes and obfuscates it exactly
+  like release; <profileable> is what lets the baseline-profile generator
+  and Macrobenchmark collect traces from it instead.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+    </application>
+</manifest>
