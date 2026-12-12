@@ -110,7 +110,7 @@ private class NotFoundTextAssets {
 fun NotFoundCat(modifier: Modifier = Modifier) {
     val shapes = remember { NotFoundShapes() }
     val text = remember { NotFoundTextAssets() }
-    if (LocalReduceMotion.current) {
+    if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(modifier = modifier.aspectRatio(1f)) {
             val s = size.minDimension / 400f
             scale(s, s, pivot = Offset.Zero) {

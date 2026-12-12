@@ -91,7 +91,7 @@ fun CatPlusButton(
 ) {
     val shapes = remember { Shapes() }
     val addLabel = stringResource(R.string.add)
-    if (LocalReduceMotion.current) {
+    if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(
             modifier = modifier
                 .aspectRatio(1f)

@@ -102,7 +102,8 @@ fun WelcomeScreen(onFinish: () -> Unit) {
     val reduceMotion = LocalReduceMotion.current
     // Kept as State<Float> (not delegated) so the values are only read in
     // the pages' graphicsLayer blocks, never in composition.
-    val (bob, breathe) = if (reduceMotion) {
+    val animationsActive = LocalAnimationsActive.current
+    val (bob, breathe) = if (reduceMotion || !animationsActive) {
         remember { mutableFloatStateOf(0f) } to remember { mutableFloatStateOf(1.06f) }
     } else {
         val floatAnim = rememberInfiniteTransition(label = "welcomeFloat")

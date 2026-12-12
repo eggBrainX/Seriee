@@ -47,7 +47,6 @@ internal class SerieeShellCoordinator(
     var chromeScrolling by mutableStateOf(false)
     val scrollPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     var comingSoonTick by mutableIntStateOf(0)
-    var pagerPrefetch by mutableIntStateOf(1)
     var tapTargetPage by mutableStateOf<Int?>(null)
     val lastTickPage = mutableIntStateOf(initialTab)
     var bannerHeightPx by mutableIntStateOf(0)

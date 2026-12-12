@@ -66,6 +66,13 @@ dialog is generated from the `changelog_*` strings in
   same ~340 ms fade) and discards the recorded layers when the fade
   ends, so scrolling in every theme no longer pays for the transition
   machinery. Reduce Motion, app-lock and rapid re-switch behaviour are
+- **Idle animation cost**: the tab pager no longer keeps all five
+  screens composed forever — only the neighbouring tabs stay ready, so
+  off-screen minute tickers and perpetual animations (idle cats, FAB
+  styles, indeterminate bars) pause instead of redrawing unseen content
+  every frame. They also pause while a dialog covers the screen or the
+  app is backgrounded, and resume the moment the page is visible again.
+  Adjacent swipes and tab taps feel the same; Reduce Motion is
   unchanged.
 - **Library storage efficiency**: reordering titles no longer rewrites
   every shifted title's stored data — only its position column changes.

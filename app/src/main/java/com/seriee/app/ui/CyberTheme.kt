@@ -695,7 +695,7 @@ internal fun CyberIndeterminateProgressBar(
     cells: Int = 16
 ) {
     val reduceMotion = LocalReduceMotion.current
-    if (reduceMotion) {
+    if (reduceMotion || !LocalAnimationsActive.current) {
         CyberIndeterminateProgressBarStatic(modifier, fillColor, trackColor, height, cells)
     } else {
         CyberIndeterminateProgressBarAnimated(modifier, fillColor, trackColor, height, cells)

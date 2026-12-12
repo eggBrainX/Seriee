@@ -1340,6 +1340,17 @@ fun SegmentedTabs(
 val LocalReduceMotion = compositionLocalOf { false }
 
 /**
+ * False while the content is not actually visible — a non-active pager
+ * page, a dialog covering the shell, or the app backgrounded. Perpetual
+ * (infinite) animations and minute tickers check this and rest in their
+ * static pose instead of redrawing unseen content every frame. Defaults
+ * to true so dialogs, the lock gate and previews animate normally; the
+ * shell narrows it for the pager/chrome subtree. This is visibility
+ * gating only — it never changes what is drawn, just whether it moves.
+ */
+val LocalAnimationsActive = compositionLocalOf { true }
+
+/**
  * Icon-only sibling of [SegmentedTabs]: the same sliding pill, but each
  * tab shows an icon instead of a text label. Used for the appearance
  * mode (system / light / dark), whose symbols are self-explanatory; the

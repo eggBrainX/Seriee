@@ -709,7 +709,7 @@ fun NeoBrutalistIndeterminateProgressBar(
 
     // Reduce Motion (#183): mirror Cyber's static variant — the block rests
     // mid-track instead of sliding forever, and no infinite transition runs.
-    if (LocalReduceMotion.current) {
+    if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         NeoIndeterminateBar(
             modifier, resolvedFill, resolvedTrack, resolvedBorder, resolvedShadow,
             borderWidth, shadowOffset, cornerRadius, height, travel = 0.5f

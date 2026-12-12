@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -33,8 +34,14 @@ fun rememberNow(intervalMs: Long = 60_000L): Long {
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    return produceState(System.currentTimeMillis(), intervalMs, resumeTick) {
+    // Off-screen pages (and content under a dialog) do not tick: the
+    // value is read once, then the producer parks until the content
+    // becomes visible again, at which point it re-reads immediately —
+    // so "today"/countdowns are never stale on the visible page.
+    val animationsActive = LocalAnimationsActive.current
+    return produceState(System.currentTimeMillis(), intervalMs, resumeTick, animationsActive) {
         value = System.currentTimeMillis()
+        if (!animationsActive) awaitCancellation()
         while (true) {
             delay(intervalMs)
             value = System.currentTimeMillis()
