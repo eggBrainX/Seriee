@@ -114,6 +114,16 @@ class SerieeRepository(context: Context) {
     // first construction, and still read through this same interface.
     private val prefs: SharedPreferences = SettingsStore.get(appContext).prefs
 
+    /**
+     * Device-local preferences that must never leave the device:
+     * user-approved poster hosts (#335) and the app-lock flag (#337).
+     * The file is excluded from Auto Backup / device transfer in
+     * res/xml/backup_rules.xml and data_extraction_rules.xml, unlike
+     * the settings DataStore behind [prefs].
+     */
+    internal val deviceLocalPrefs: SharedPreferences =
+        appContext.getSharedPreferences(DEVICE_LOCAL_PREFS, Context.MODE_PRIVATE)
+
 
     // API keys are kept in a separate DataStore file that is excluded from
     // Android Auto Backup and device-to-device transfer (see res/xml/backup_rules.xml
@@ -220,7 +230,7 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB).mapNotNull { key ->
+        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -1362,7 +1372,18 @@ class SerieeRepository(context: Context) {
      * contain no commas.
      */
     fun loadApprovedPosterHosts(): Set<String> = runCatching {
-        prefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
+        // One-time move out of the backup-eligible settings store
+        // (#335): a value still sitting there (written by an older
+        // version, or restored by Auto Backup) is adopted once and
+        // removed, so approvals stop travelling between devices.
+        if (prefs.contains(KEY_APPROVED_POSTER_HOSTS)) {
+            val legacy = prefs.safeGetString(KEY_APPROVED_POSTER_HOSTS, null)
+            if (!legacy.isNullOrBlank()) {
+                deviceLocalPrefs.edit().putString(KEY_APPROVED_POSTER_HOSTS, legacy).commit()
+            }
+            prefs.edit().remove(KEY_APPROVED_POSTER_HOSTS).commit()
+        }
+        deviceLocalPrefs.getString(KEY_APPROVED_POSTER_HOSTS, null)
             ?.split(',')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
@@ -1371,7 +1392,7 @@ class SerieeRepository(context: Context) {
     }.getOrDefault(emptySet())
 
     fun saveApprovedPosterHosts(hosts: Set<String>) {
-        prefs.edit()
+        deviceLocalPrefs.edit()
             .putString(KEY_APPROVED_POSTER_HOSTS, hosts.sorted().joinToString(","))
             .apply()
     }
@@ -2484,5 +2505,6 @@ class SerieeRepository(context: Context) {
         const val KEY_WATCH_DAYS = "watch_days"
         const val KEY_HISTORY = "watch_history_v1"
         const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
+        const val DEVICE_LOCAL_PREFS = "seriee_device_local"
     }
 }

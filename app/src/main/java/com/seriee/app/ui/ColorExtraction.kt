@@ -17,8 +17,18 @@ import kotlin.math.max
  */
 suspend fun accentFromPoster(context: Context, data: String): Color? =
     withContext(Dispatchers.IO) {
+        // Same poster-form policy as Poster() (#334): remote URLs and
+        // app-local `posters/...` files only; crafted content/file/
+        // absolute values never reach Coil.
+        val model: Any = when {
+            com.seriee.app.data.PosterStore.isRemoteUrl(data) -> data
+            com.seriee.app.data.PosterStore.isLocalPath(data) ->
+                com.seriee.app.data.PosterStore.fileFor(context, data)
+                    ?: return@withContext null
+            else -> return@withContext null
+        }
         val request = ImageRequest.Builder(context)
-            .data(data)
+            .data(model)
             .size(64)
             .allowHardware(false)
             .build()

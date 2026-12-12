@@ -319,14 +319,11 @@ internal fun posterBitmap(
     return initialTile(item.title, palette, widthPx, heightPx)
 }
 
-private fun posterFile(context: Context, item: MediaItem): File? {
-    PosterStore.fileFor(context, item.poster)?.let { return it }
-    if (item.poster.startsWith("/")) {
-        val direct = File(item.poster)
-        if (direct.isFile) return direct
-    }
-    return null
-}
+private fun posterFile(context: Context, item: MediaItem): File? =
+    // Only app-local `posters/...` files that resolve inside the poster
+    // store (#334). An absolute path planted by a crafted backup must
+    // not surface arbitrary app-readable images on the home screen.
+    PosterStore.fileFor(context, item.poster)
 
 private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

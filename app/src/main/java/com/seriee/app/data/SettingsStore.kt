@@ -238,6 +238,19 @@ internal fun MutablePreferences.putTyped(key: String, value: Any?) {
     }
 }
 
+/**
+ * Keys that hold secrets (API keys / AniList token, mirroring
+ * SerieeRepository's KEY_TMDB / KEY_OMDB / KEY_ANILIST_TOKEN). They may
+ * pass through the in-memory snapshot — legacy values still have to be
+ * readable so the repository can migrate them into the secret store —
+ * but they are never written into the settings DataStore file, which
+ * Auto Backup / device transfer may copy off the device (#333). Every
+ * persist therefore strips them, and the repository's migration commit
+ * (which rewrites the whole file) also scrubs any copy an older version
+ * already persisted there.
+ */
+internal val SETTINGS_SECRET_KEYS = setOf("tmdb_api_key", "omdb_api_key", "anilist_access_token")
+
 private fun settingsFile(context: Context): File =
     File(context.filesDir, "datastore/settings.preferences_pb").apply { parentFile?.mkdirs() }
 
@@ -398,7 +411,9 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 runBlocking {
                     dataStore.edit { edited ->
                         edited.clear()
-                        snapshot.forEach { (key, value) -> edited.putTyped(key, value) }
+                        snapshot.forEach { (key, value) ->
+                            if (key !in SETTINGS_SECRET_KEYS) edited.putTyped(key, value)
+                        }
                         edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                     }
                 }
@@ -418,7 +433,11 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         runBlocking {
                             dataStore.edit { edited ->
                                 edited.clear()
-                                snap.forEach { (key, value) -> if (value != null) edited.putTyped(key, value) }
+                                snap.forEach { (key, value) ->
+                                    if (value != null && key !in SETTINGS_SECRET_KEYS) {
+                                        edited.putTyped(key, value)
+                                    }
+                                }
                                 edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                             }
                         }
