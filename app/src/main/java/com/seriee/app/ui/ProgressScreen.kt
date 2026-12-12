@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -87,6 +88,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -125,8 +127,9 @@ fun ProgressScreen(
     watchDays: Set<String> = emptySet(),
     history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
-    comingSoonTick: Int = 0,
-    onComingSoonHandled: () -> Unit = {}
+    // Neighbour pages stay composed in the pager; only the current tab's
+    // BackHandler may close transient UI (issue #349).
+    isCurrentTab: Boolean = false
 ) {
     val p = LocalPalette.current
     // One clock for the whole screen. Each card used to own a produceState +
@@ -207,15 +210,6 @@ fun ProgressScreen(
         }
     }
 
-    // The tick is a one-shot request from the top bar. Consume it so that
-    // returning to Progress later keeps whatever filter the user left.
-    LaunchedEffect(comingSoonTick) {
-        if (comingSoonTick > 0) {
-            filter = LibraryFilter.ComingSoon
-            onComingSoonHandled()
-        }
-    }
-
     val filterOptions = libraryFilters.map { it to stringResource(it.labelRes) }
     val filterCounts = remember(list) {
         libraryFilters.associate { it to list.countMatching(it) }
@@ -267,6 +261,28 @@ fun ProgressScreen(
         if (!controlsScrolledAway) {
             pillSearchOpen = false
             pillFilterOpen = false
+        }
+    }
+
+    // Back closes one transient layer at a time (issue #349): the pill
+    // filter menu, then the pill search field, then the strip search
+    // field. The query is kept (the pill/strip still show it); only the
+    // open UI closes. With nothing open this handler is disabled and the
+    // shell ladder applies (Progress + nothing open exits).
+    val focusManager = LocalFocusManager.current
+    BackHandler(
+        enabled = isCurrentTab && (pillFilterOpen || pillSearchOpen || searchExpanded)
+    ) {
+        when {
+            pillFilterOpen -> pillFilterOpen = false
+            pillSearchOpen -> {
+                pillSearchOpen = false
+                focusManager.clearFocus()
+            }
+            else -> {
+                searchExpanded = false
+                focusManager.clearFocus()
+            }
         }
     }
 
@@ -361,6 +377,14 @@ fun ProgressScreen(
                     )
                     .animateContentSize(motionSpec(tween(220, easing = SerieeMotion.StandardEasing)))
                     .padding(horizontal = 8.dp, vertical = pillVPad)
+                    // Once scrolled away the floating pill is the visible
+                    // control set; keeping this strip in semantics too
+                    // duplicates search/filter/lock for TalkBack (#348).
+                    .hiddenFromSemantics(
+                        progressStripSemanticsHidden(
+                            controlsScrolledAway, searchExpanded, pillSearchOpen
+                        )
+                    )
             ) {
                 if (searchExpanded) {
                     Row(
@@ -599,6 +623,9 @@ fun ProgressScreen(
                         lens = true
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp)
+                    // During the exit animation this form is no longer the
+                    // visible set; keep it out of semantics (#348).
+                    .hiddenFromSemantics(!(controlsScrolledAway && pillSearchOpen))
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -661,7 +688,12 @@ fun ProgressScreen(
                         tint = p.surface,
                         lens = true
                     )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .hiddenFromSemantics(
+                        progressPillSemanticsHidden(
+                            controlsScrolledAway, searchExpanded, pillSearchOpen
+                        )
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {

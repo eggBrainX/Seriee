@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -84,6 +85,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -94,6 +97,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -183,7 +188,14 @@ fun LibraryScreen(
     onPin: (String) -> Unit,
     onUpdateRating: (MediaItem, Int) -> Unit,
     onAdd: () -> Unit,
-    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    // Neighbour pages stay composed in the pager; only the current tab's
+    // BackHandler may close transient UI (issue #349).
+    isCurrentTab: Boolean = false,
+    // One-shot widget Search request: expand the filter block and focus
+    // the search field, then consume via onSearchHandled (issue #349).
+    searchTick: Int = 0,
+    onSearchHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -312,6 +324,31 @@ fun LibraryScreen(
     // — the user is typing in it.
     var filtersCollapsed by rememberSaveable { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Widget Search (issue #349): switching to this tab alone leaves the
+    // field hidden behind the collapsed-filter pill. Expand the block,
+    // wait for the expand animation so the field is composed/attached,
+    // then focus it and show the keyboard. The tick is consumed only
+    // after handling, so a not-yet-composed Library (far tab) still
+    // honours the request on first composition.
+    LaunchedEffect(searchTick) {
+        if (searchTick > 0) {
+            filtersCollapsed = false
+            delay(320)
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+            onSearchHandled()
+        }
+    }
+    // Back closes the expanded search/filter block first (issue #349);
+    // the next Back is the shell's return-to-Progress step. Query and
+    // filter selections are kept — the pill badge still shows them.
+    BackHandler(enabled = isCurrentTab && !filtersCollapsed) {
+        filtersCollapsed = true
+        focusManager.clearFocus()
+    }
     val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
         (if (typeFilter != 0) 1 else 0) +
         (if (statusFilter != LibraryFilter.All) 1 else 0) +
@@ -394,7 +431,9 @@ fun LibraryScreen(
                 // TextField, so observe hasFocus (this node or a child) —
                 // isFocused would stay false and the block could collapse
                 // while the user is typing.
-                modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
+                modifier = Modifier
+                    .onFocusChanged { searchFocused = it.hasFocus }
+                    .focusRequester(searchFocusRequester),
                 leading = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailing = if (query.isNotBlank()) {
                     {

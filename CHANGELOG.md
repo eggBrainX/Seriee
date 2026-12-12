@@ -163,6 +163,17 @@ dialog is generated from the `changelog_*` strings in
   clearing logs asks for confirmation first, and an expanded log entry
   stays expanded on the same entry when newer logs arrive.
 
+- **Top bar, widget Search and Back navigation**: the top bar no longer
+  stays in the TalkBack semantics tree while hidden on scroll, and
+  Progress no longer exposes duplicate search/filter/lock controls
+  (sticky strip plus floating pill) to TalkBack — only the visible set
+  is announced. The top-bar Schedule action now opens the Calendar tab
+  its icon and label promise instead of the Progress Coming Soon filter.
+  The Quick Actions widget Search action expands the Library filter
+  block, focuses the search field and shows the keyboard instead of
+  only switching tabs. Back now closes open search/filter UI first,
+  then returns from another tab to Progress, and only exits from
+  Progress with nothing open.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

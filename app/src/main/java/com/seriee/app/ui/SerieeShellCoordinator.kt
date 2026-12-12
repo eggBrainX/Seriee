@@ -46,7 +46,10 @@ internal class SerieeShellCoordinator(
     var topBarVisible by mutableStateOf(true)
     var chromeScrolling by mutableStateOf(false)
     val scrollPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    var comingSoonTick by mutableIntStateOf(0)
+    // One-shot widget Search request for the Library screen (issue #349):
+    // bumped by the shell, consumed (reset to 0) by LibraryScreen once it
+    // has expanded its filter block and focused the search field.
+    var librarySearchTick by mutableIntStateOf(0)
     var tapTargetPage by mutableStateOf<Int?>(null)
     val lastTickPage = mutableIntStateOf(initialTab)
     var bannerHeightPx by mutableIntStateOf(0)
