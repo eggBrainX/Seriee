@@ -23,7 +23,7 @@ class EpisodeGoToPageTest {
     @Test
     fun `episodes beyond 9999 are reachable`() {
         assertEquals(
-            240,
+            246,
             episodeGoToPage(12_345, total = 20_000, missingOnly = false, missingEpisodes = emptyList(), pageSize = 50)
         )
     }
