@@ -19,36 +19,39 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * Two kinds of host are allowed:
  * - The poster CDNs of the metadata sources the app itself queries
  *   (AniList, TMDB, TVMaze, MyAnimeList, and the IMDb image CDN
- *   behind OMDb poster URLs), matched by registrable-domain suffix
- *   so CDN subdomain changes keep working.
+ *   behind OMDb poster URLs), matched by exact host (#335): a
+ *   registrable-domain suffix would also allow every other tenant
+ *   subdomain of those domains.
  * - Hosts the user explicitly entered a poster URL for in the
  *   add/edit form. Typing a URL is intent to fetch from that host,
  *   so saving the form approves it (see `SerieeViewModel.upsert`);
  *   imported or restored poster values never pass through that path
  *   with a changed value, so crafted data cannot pre-approve its
  *   own phone-home host. Approvals live in device-local preferences
- *   and are never written into backups.
+ *   excluded from Auto Backup / device transfer (#335) and are never
+ *   written into manual backups.
  *
  * A blocked poster simply fails its Coil load and renders as the
  * same placeholder tile as a missing poster — no crash, no prompt.
  */
 internal object PosterHostPolicy {
 
-    /** Registrable domains of the poster CDNs the app's own sources use. */
-    private val cdnSuffixes = listOf(
-        "anilist.co", // AniList covers (s4.anilist.co)
-        "tmdb.org", // TMDB posters (image.tmdb.org)
-        "tvmaze.com", // TVMaze images (static.tvmaze.com)
-        "myanimelist.net", // MAL import images (cdn.myanimelist.net)
-        "media-amazon.com", // IMDb posters behind OMDb URLs (m.media-amazon.com)
-    )
-
     /**
-     * Exact hosts outside those domains. The legacy MAL CDN is a
-     * single tenant host on a shared CDN domain, so it is matched
-     * exactly rather than by suffix.
+     * Exact poster CDN hosts of the app's own sources. AniList also
+     * serves covers from s4.anilist.co only in practice; TMDB poster
+     * URLs are built on image.tmdb.org; TVMaze image URLs come back
+     * on static.tvmaze.com; MAL import images on cdn.myanimelist.net
+     * (legacy: myanimelist.cdn-dena.com); OMDb poster URLs point at
+     * the IMDb CDN on m.media-amazon.com.
      */
-    private val cdnExactHosts = setOf("myanimelist.cdn-dena.com")
+    private val cdnExactHosts = setOf(
+        "s4.anilist.co",
+        "image.tmdb.org",
+        "static.tvmaze.com",
+        "cdn.myanimelist.net",
+        "myanimelist.cdn-dena.com",
+        "m.media-amazon.com",
+    )
 
     /** Hosts approved by the user entering a poster URL in the form. */
     @Volatile
@@ -70,10 +73,7 @@ internal object PosterHostPolicy {
 
     fun isAllowedHost(host: String): Boolean {
         val normalized = host.lowercase()
-        if (normalized in cdnExactHosts || normalized in userApprovedHosts) return true
-        // Suffix match on a label boundary only, so lookalikes such as
-        // "anilist.co.evil.com" or "evilanilist.co" stay blocked.
-        return cdnSuffixes.any { normalized == it || normalized.endsWith(".$it") }
+        return normalized in cdnExactHosts || normalized in userApprovedHosts
     }
 
     /**

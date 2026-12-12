@@ -90,14 +90,21 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
         p.isCyber -> Modifier.border(1.dp, p.accent.copy(alpha = if (p.isLight) 0.8f else 0.45f), effectiveShape)
         else -> Modifier
     }
-    if (url.isNotBlank()) {
-        val model: Any? = remember(url) {
-            when {
-                com.seriee.app.data.PosterStore.isRemoteUrl(url) -> url
-                com.seriee.app.data.PosterStore.isLocalPath(url) -> com.seriee.app.data.PosterStore.fileFor(context, url) ?: url
-                else -> url
-            }
+    // Only two poster forms are ever rendered (#334): remote http(s)
+    // URLs (host-checked by the Coil interceptor) and app-local
+    // `posters/...` files that resolve inside the poster store.
+    // Anything else — content://, file://, absolute paths,
+    // `posters/../../...` traversal from a crafted backup/import —
+    // renders the placeholder instead of reaching Coil's mappers.
+    val model: Any? = remember(url) {
+        when {
+            com.seriee.app.data.PosterStore.isRemoteUrl(url) -> url
+            com.seriee.app.data.PosterStore.isLocalPath(url) ->
+                com.seriee.app.data.PosterStore.fileFor(context, url)
+            else -> null
         }
+    }
+    if (model != null) {
         val request = remember(model) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)

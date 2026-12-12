@@ -7,6 +7,9 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="seriee_secrets.xml" />
+    <!-- Device-local prefs (approved poster hosts, app-lock flag):
+         trust decisions made on this device must not transfer. -->
+    <exclude domain="sharedpref" path="seriee_device_local.xml" />
     <!-- Secrets now live in a DataStore file (AES-GCM ciphertext, or plaintext
          in the recorded fallback): same never-back-up rule as the legacy file. -->
     <exclude domain="file" path="datastore/secrets.preferences_pb" />

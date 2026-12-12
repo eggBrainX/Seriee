@@ -101,6 +101,14 @@ dialog is generated from the `changelog_*` strings in
   notes that belonged to the removed episodes instead of leaving them
   orphaned or attached to the wrong episode; backup files with junk
   rating keys or oversized notes are cleaned up on restore.
+- **Secret and poster-host hardening**: legacy API keys and the AniList
+  token are never written into the backup-eligible settings store while
+  they migrate into the secret store, user-approved poster hosts now
+  live in device-local preferences excluded from Auto Backup/device
+  transfer, poster CDN allowlisting matches exact image hosts instead
+  of whole domains, and crafted poster values (content/file URIs,
+  absolute paths, traversal) render the placeholder instead of
+  reaching the image loader or widgets.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
