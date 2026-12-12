@@ -53,21 +53,9 @@ The app has five tabs: **Progress · Library · Insights · Calendar · Discover
 
 ## 🛠️ Tech Stack
 
-| Component | Version / Library |
-|---|---|
-| Language | Kotlin `2.4.21` |
-| UI | Jetpack Compose + Material 3 (BOM `2024.09.00`), Lottie `6.7.1` |
-| Architecture | Single-Activity, `AndroidViewModel` + unidirectional state (`lifecycle-viewmodel-compose` `2.8.6`) |
-| Images | [Coil](https://coil-kt.github.io/coil/) `2.7.0` (HTTPS-only, known-host poster policy) |
-| Storage | Room `2.8.5` via KSP (library + watch history, `seriee.db`); DataStore Preferences (settings; secrets AES-GCM encrypted in a separate DataStore file) |
-| Auth | AndroidX Biometric `1.4.0` (optional app lock) |
-| Networking | `HttpURLConnection` + `org.json`, size/depth-bounded parsing |
-| Performance | Baseline Profile (`:macrobenchmark` module, profile installer `1.4.1`) |
-| AGP / Gradle / Java | `8.13.2` / wrapper `9.5.1` / `17` |
-| SDK | min `26` (Android 8.0), target & compile `36` (Android 16) |
-| Minification | R8 + resource shrinking (release) |
+Kotlin + Jetpack Compose (Material 3), Room, DataStore, Coil, and R8 on AGP 9.5.3 / Gradle 9.6.0 (JDK 17) — minSdk 26, targetSdk 36.
 
-No DI framework or navigation library: state lives in one `SerieeViewModel` and screens are plain Composables. Room backs the library and watch-history store; settings stay in `SharedPreferences`. JVM unit tests (including Robolectric) live under `app/src/test/`.
+Full versions, architecture notes, and storage details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#tech-stack).
 
 ---
 
@@ -122,6 +110,7 @@ Both values reach Kotlin through `BuildConfig` for the changelog and About UI �
 
 Technical details live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
 
+- [Tech stack](docs/ARCHITECTURE.md#tech-stack) — languages, libraries, and toolchain versions
 - [Architecture](docs/ARCHITECTURE.md#architecture) — how the UI, ViewModel, Room store, widgets, and reminders fit together
 - [Project structure](docs/ARCHITECTURE.md#project-structure)
 - [Data, storage & backup](docs/ARCHITECTURE.md#data-storage--backup) — where everything is stored, backup formats, merge/replace rules

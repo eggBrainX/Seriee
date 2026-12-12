@@ -10,6 +10,29 @@ backups work, and the metadata sources with their API-key setup.
 
 ---
 
+## Tech stack
+
+Versions follow the build files (`build.gradle.kts`, `app/build.gradle.kts`, wrapper).
+
+| Component | Version / Library |
+|---|---|
+| Language | Kotlin `2.4.21` |
+| UI | Jetpack Compose + Material 3 (BOM `2026.12.00`), Lottie `6.7.1` |
+| Architecture | Single-Activity, `AndroidViewModel` + unidirectional state (`lifecycle-viewmodel-compose` `2.8.6`) |
+| Images | [Coil](https://coil-kt.github.io/coil/) `2.7.0` (HTTPS-only, known-host poster policy) |
+| Storage | Room `2.8.5` via KSP (library + watch history, `seriee.db`); DataStore Preferences `1.3.0` (settings; secrets AES-GCM encrypted in a separate DataStore file) |
+| Auth | AndroidX Biometric `1.4.0` (optional app lock) |
+| Networking | `HttpURLConnection` + typed kotlinx-serialization DTOs (`kotlinx-serialization-json` `1.13.0`), size/depth-bounded parsing |
+| Coroutines | `kotlinx-coroutines` `1.8.1` |
+| Performance | Baseline Profile (`:macrobenchmark` module, profile installer `1.4.1`) |
+| AGP / Gradle / Java | `9.5.3` / wrapper `9.6.0` / `17` |
+| SDK | min `26` (Android 8.0), target `36` (Android 16), compile `37.2` |
+| Minification | R8 + resource shrinking (release) |
+
+No DI framework or navigation library: state lives in one `SerieeViewModel` (a composition root delegating to feature holders) and screens are plain Composables. Room backs the library and watch-history store; settings and secrets live in DataStore behind synchronous snapshot facades. JVM unit tests (including Robolectric) live under `app/src/test/`.
+
+---
+
 ## Architecture
 
 ```
