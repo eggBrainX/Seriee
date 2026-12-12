@@ -2001,7 +2001,20 @@ class SerieeRepository(context: Context) {
         fun shared(context: Context): SerieeRepository {
             val appContext = context.applicationContext
             val path = appContext.filesDir.absolutePath
-            sharedInstance?.let { if (sharedPath == path) return it }
+            sharedInstance?.let {
+                if (sharedPath == path) {
+                    // Construction used to re-run the legacy-settings
+                    // merge check on every ViewModel creation; keep that
+                    // semantics (it is stat-guarded and normally a no-op)
+                    // so entries appearing in the legacy file after the
+                    // shared instance was built are still picked up.
+                    // Outside the companion lock: construction takes the
+                    // settings lock before the seeding lock, and this
+                    // must not invert that order.
+                    SettingsStore.get(appContext)
+                    return it
+                }
+            }
             return synchronized(this) {
                 val existing = sharedInstance
                 if (existing != null && sharedPath == path) {
