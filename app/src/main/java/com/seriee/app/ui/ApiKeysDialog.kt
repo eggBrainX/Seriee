@@ -224,7 +224,7 @@ fun ApiKeysDialog(
                         Icon(
                             Icons.Filled.Warning,
                             contentDescription = null,
-                            tint = p.primary,
+                            tint = p.primaryForeground,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(

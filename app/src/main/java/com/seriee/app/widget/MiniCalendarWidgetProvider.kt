@@ -70,7 +70,7 @@ class MiniCalendarWidgetProvider : SerieeWidgetBase() {
             textSize = cellH * 0.46f
         }
         val todayTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.onAccent.toArgb()
+            color = palette.onPrimary.toArgb()
             textAlign = Paint.Align.CENTER
             textSize = cellH * 0.46f
             isFakeBoldText = true

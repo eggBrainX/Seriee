@@ -29,7 +29,7 @@ class BacklogWidgetProvider : SerieeWidgetBase() {
             views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
             return views
         }
-        views.setTextColor(R.id.backlog_count, palette.primary.toArgb())
+        views.setTextColor(R.id.backlog_count, palette.primaryForeground.toArgb())
         views.setTextColor(R.id.backlog_label, palette.muted.toArgb())
         views.setTextColor(R.id.backlog_line, palette.text.toArgb())
         views.setTextColor(R.id.backlog_evenings, palette.muted.toArgb())

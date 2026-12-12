@@ -716,7 +716,8 @@
     <string name="theme_reduce_transparency">Reduce transparency</string>
     <string name="theme_reduce_transparency_desc">Solid surfaces instead of glass</string>
     <string name="theme_battery_amoled">AMOLED in battery saver</string>
-    <string name="theme_battery_amoled_desc">Use pure black while battery saver is on</string>
+    <string name="theme_battery_amoled_desc">Classic dark only — pure black in battery saver</string>
+    <string name="theme_battery_amoled_inert_desc">Only for Classic style in dark mode</string>
     <string name="settings_hide_status_bar">Hide status bar</string>
     <string name="settings_hide_status_bar_desc">Immersive mode — swipe from the top edge to peek at it</string>
     <string name="settings_hide_nav_bar">Hide navigation bar</string>

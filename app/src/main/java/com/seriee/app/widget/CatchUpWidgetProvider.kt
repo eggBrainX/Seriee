@@ -84,7 +84,7 @@ class CatchUpWidgetProvider : SerieeWidgetBase() {
             views.setViewVisibility(incIds[i], if (canIncrement) View.VISIBLE else View.GONE)
             if (canIncrement) {
                 views.setImageViewBitmap(incBgIds[i], buttonBitmap)
-                views.setTextColor(incTextIds[i], palette.onAccent.toArgb())
+                views.setTextColor(incTextIds[i], palette.onPrimary.toArgb())
                 views.setOnClickPendingIntent(incIds[i], incrementPendingIntent(context, item.id))
                 views.setContentDescription(
                     incIds[i],

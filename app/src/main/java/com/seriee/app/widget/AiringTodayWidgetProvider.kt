@@ -78,7 +78,7 @@ class AiringTodayWidgetProvider : SerieeWidgetBase() {
             views.setViewVisibility(badgeIds[i], if (aired) View.VISIBLE else View.GONE)
             if (aired) {
                 views.setImageViewBitmap(badgeBgIds[i], badgeBitmap)
-                views.setTextColor(badgeTextIds[i], palette.onAccent.toArgb())
+                views.setTextColor(badgeTextIds[i], palette.onPrimary.toArgb())
             }
         }
         return views

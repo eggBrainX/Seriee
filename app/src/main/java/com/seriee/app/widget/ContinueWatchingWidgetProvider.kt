@@ -41,7 +41,7 @@ class ContinueWatchingWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.continue_name, palette.text.toArgb())
         views.setTextColor(R.id.continue_sub, palette.muted.toArgb())
         views.setTextColor(R.id.continue_last, palette.muted.toArgb())
-        views.setTextColor(R.id.continue_inc_text, palette.onAccent.toArgb())
+        views.setTextColor(R.id.continue_inc_text, palette.onPrimary.toArgb())
         views.setTextViewText(R.id.continue_name, item.title)
         views.setImageViewBitmap(
             R.id.continue_poster,

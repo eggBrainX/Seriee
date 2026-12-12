@@ -1608,7 +1608,7 @@ fun DetailDialog(
                         onEpisodeNote?.invoke(seasonNo, epNo, episodeNoteDraft)
                     }
                     closeEpisodeEditor()
-                }) { Text(stringResource(R.string.save), color = p.primary) }
+                }) { Text(stringResource(R.string.save), color = p.primaryForeground) }
             },
             dismissButton = {
                 TextButton(onClick = { closeEpisodeEditor() }) {
@@ -2314,7 +2314,7 @@ fun DetailDialog(
                         newListOpen = false
                         newListName = ""
                     }
-                ) { Text(stringResource(R.string.detail_create), color = p.primary) }
+                ) { Text(stringResource(R.string.detail_create), color = p.primaryForeground) }
             },
             dismissButton = {
                 TextButton(onClick = {

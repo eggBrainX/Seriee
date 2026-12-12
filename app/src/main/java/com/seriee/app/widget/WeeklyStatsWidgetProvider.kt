@@ -40,7 +40,7 @@ class WeeklyStatsWidgetProvider : SerieeWidgetBase() {
             return views
         }
         views.setTextColor(R.id.stats_title, palette.text.toArgb())
-        views.setTextColor(R.id.stats_streak, palette.primary.toArgb())
+        views.setTextColor(R.id.stats_streak, palette.primaryForeground.toArgb())
         views.setTextColor(R.id.stats_episodes, palette.text.toArgb())
         views.setTextColor(R.id.stats_duration, palette.muted.toArgb())
         if (stats.streakDays > 0) {

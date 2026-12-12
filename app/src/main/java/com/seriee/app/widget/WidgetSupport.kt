@@ -194,7 +194,7 @@ internal fun paintSurface(
     val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, maxH.toInt())
     val widthDp = ((minWidth + maxWidth) / 2f).coerceIn(minW, maxW)
     val heightDp = ((minHeight + maxHeight) / 2f).coerceIn(minH, maxH)
-    val neo = palette.isNeoBrutalist
+    val style = widgetSurfaceStyle(palette, WidgetSurfaceKind.Root, renderDensity)
     views.setImageViewBitmap(
         R.id.widget_surface_bg,
         widgetSurface(
@@ -202,41 +202,44 @@ internal fun paintSurface(
             heightPx = px(heightDp),
             fill = palette.surface.toArgb(),
             border = palette.border.toArgb(),
-            borderPx = if (neo) 2.5f * renderDensity else 1f * renderDensity,
-            radiusPx = if (neo) 8f * renderDensity else 16f * renderDensity,
-            shadow = if (neo) android.graphics.Color.BLACK else null,
-            shadowOffsetPx = if (neo) 3f * renderDensity else 0f,
+            borderPx = style.borderPx,
+            radiusPx = style.radiusPx,
+            shadow = style.shadow,
+            shadowOffsetPx = style.shadowOffsetPx,
+            chamferPx = style.chamferPx,
         ),
     )
 }
 
 /** A palette-tinted rounded card bitmap, used behind rows and buttons. */
 internal fun cardBitmap(palette: SeriePalette, widthPx: Int, heightPx: Int, density: Float): Bitmap {
-    val neo = palette.isNeoBrutalist
+    val style = widgetSurfaceStyle(palette, WidgetSurfaceKind.Card, density)
     return widgetSurface(
         widthPx = widthPx,
         heightPx = heightPx,
         fill = palette.card.toArgb(),
         border = palette.border.toArgb(),
-        borderPx = if (neo) 2f * density else 1f * density,
-        radiusPx = if (neo) 8f * density else 10f * density,
-        shadow = if (neo) android.graphics.Color.BLACK else null,
-        shadowOffsetPx = if (neo) 2f * density else 0f,
+        borderPx = style.borderPx,
+        radiusPx = style.radiusPx,
+        shadow = style.shadow,
+        shadowOffsetPx = style.shadowOffsetPx,
+        chamferPx = style.chamferPx,
     )
 }
 
-/** A palette-primary rounded button bitmap (the +1 / dice buttons). */
+/** A palette-primary button bitmap (the +1 / dice buttons), shaped per style. */
 internal fun accentBitmap(palette: SeriePalette, widthPx: Int, heightPx: Int, density: Float): Bitmap {
-    val neo = palette.isNeoBrutalist
+    val style = widgetSurfaceStyle(palette, WidgetSurfaceKind.Button, density)
     return widgetSurface(
         widthPx = widthPx,
         heightPx = heightPx,
         fill = palette.primary.toArgb(),
         border = palette.border.toArgb(),
-        borderPx = if (neo) 2f * density else 0f,
-        radiusPx = if (neo) 6f * density else 8f * density,
-        shadow = if (neo) android.graphics.Color.BLACK else null,
-        shadowOffsetPx = if (neo) 2f * density else 0f,
+        borderPx = style.borderPx,
+        radiusPx = style.radiusPx,
+        shadow = style.shadow,
+        shadowOffsetPx = style.shadowOffsetPx,
+        chamferPx = style.chamferPx,
     )
 }
 
@@ -385,17 +388,21 @@ private fun decodePoster(file: File, widthPx: Int, heightPx: Int): Bitmap {
 
 /** Palette tile with the title's first letter, drawn like a widget surface. */
 internal fun initialTile(title: String, palette: SeriePalette, widthPx: Int, heightPx: Int): Bitmap {
+    val square = palette.isMetro || palette.isCyber
     val bitmap = widgetSurface(
         widthPx = widthPx,
         heightPx = heightPx,
         fill = palette.card.toArgb(),
         border = palette.border.toArgb(),
-        borderPx = 1f,
-        radiusPx = minOf(widthPx, heightPx) * 0.08f,
+        borderPx = if (palette.isMetro) 0f else if (palette.isNeoBrutalist) 2f else 1f,
+        radiusPx = if (square) 0f else minOf(widthPx, heightPx) * 0.08f,
+        shadow = if (palette.isNeoBrutalist) palette.border.toArgb() else null,
+        shadowOffsetPx = if (palette.isNeoBrutalist) 2f else 0f,
+        chamferPx = if (palette.isCyber) minOf(widthPx, heightPx) * 0.06f else 0f,
     )
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = palette.primary.toArgb()
+        color = palette.primaryForeground.toArgb()
         textAlign = Paint.Align.CENTER
         textSize = heightPx * 0.44f
         isFakeBoldText = true

@@ -1174,6 +1174,24 @@ private val FallbackPalette = ClassicDark
 
 val LocalPalette = compositionLocalOf { FallbackPalette }
 
+/**
+ * The style actually rendered: battery-saver AMOLED only ever replaces
+ * Classic in dark mode (every other style/mode is inert — the settings copy
+ * says so and the switch is disabled there). Shared by the app theme and
+ * the home-screen widgets so both mirror the same effective palette (#325).
+ */
+internal fun effectiveThemeStyle(
+    style: AppThemeStyle,
+    dark: Boolean,
+    batterySaverAmoled: Boolean,
+    powerSave: Boolean
+): AppThemeStyle =
+    if (batterySaverAmoled && powerSave && dark && style == AppThemeStyle.Classic) {
+        AppThemeStyle.Amoled
+    } else {
+        style
+    }
+
 /** True while the system is in battery-saver mode; drives the smart theme. */
 @Composable
 fun rememberPowerSaveMode(): Boolean {
@@ -1230,11 +1248,7 @@ fun SerieeTheme(
         AppThemeMode.Light -> false
         AppThemeMode.Dark -> true
     }
-    val effectiveStyle = if (batterySaverAmoled && powerSave && isDark && style == AppThemeStyle.Classic) {
-        AppThemeStyle.Amoled
-    } else {
-        style
-    }
+    val effectiveStyle = effectiveThemeStyle(style, isDark, batterySaverAmoled, powerSave)
     val dynamicScheme = rememberMaterialYouScheme(effectiveStyle == AppThemeStyle.MaterialYou, isDark)
 
     val target = resolvePalette(

@@ -32,7 +32,7 @@ class OnThisDayWidgetProvider : SerieeWidgetBase() {
         val item = data.item
         views.setTextColor(R.id.onthisday_kicker, palette.muted.toArgb())
         views.setTextColor(R.id.onthisday_title, palette.text.toArgb())
-        views.setTextColor(R.id.onthisday_stars, palette.primary.toArgb())
+        views.setTextColor(R.id.onthisday_stars, palette.primaryForeground.toArgb())
         views.setTextColor(R.id.onthisday_comment, palette.muted.toArgb())
         views.setTextViewText(
             R.id.onthisday_kicker,
