@@ -1142,6 +1142,18 @@ dialog is generated from the `changelog_*` strings in
   surfaces, and a desaturated steel-blue accent. Liquid Glass is unchanged
   and stays the colourful glass theme.
 
+### Fixed
+
+- **Biometric lock prompt**: rapid Unlock taps (or repeated taps on the
+  disable-lock switch) no longer stack multiple biometric prompts, rotating
+  while locked no longer re-fires the automatic prompt after it was
+  cancelled, and a failed prompt launch now shows an error instead of a
+  dead Unlock button. On Android 9/10 the app-lock copy no longer promises
+  a device PIN, which is only available on Android 11+.
+- **Share cards**: cards for titles with an uploaded poster now include
+  that poster instead of a gradient fallback, and a card that cannot be
+  prepared or shared now shows a message instead of failing silently.
+
 ## [0.6.0-stable] — 2026-11-29
 
 ### Added

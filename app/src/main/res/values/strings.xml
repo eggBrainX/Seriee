@@ -913,6 +913,7 @@
     <string name="share_card_magazine">Magazine</string>
     <string name="share_card_preview">Preview</string>
     <string name="share_card_style">Style</string>
+    <string name="share_card_failed">Could not share the card. Try again.</string>
     <string name="share_caption_rating">★ %1$d/5</string>
     <string name="share_caption_comment">💬 “%1$s”</string>
     <string name="share_caption_via">— via Seriee</string>
@@ -1066,6 +1067,9 @@
     <string name="app_lock_title">Biometric lock</string>
     <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>
     <string name="app_lock_unavailable">No fingerprint, face unlock, or device PIN is set up on this device</string>
+    <string name="app_lock_desc_biometric_only">Require fingerprint or face unlock when opening Seriee (device PIN needs Android 11 or newer)</string>
+    <string name="app_lock_unavailable_biometric_only">No fingerprint or face unlock is set up on this device (device PIN needs Android 11 or newer)</string>
+    <string name="app_lock_activity_unavailable">Could not open the unlock prompt. Try again.</string>
     <string name="app_lock_disable_title">Verify to turn off biometric lock</string>
     <string name="app_lock_disable_subtitle">Confirm it\'s you before disabling app lock</string>
     <string name="app_lock_verification_failed">Could not verify identity</string>
