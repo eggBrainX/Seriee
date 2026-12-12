@@ -243,6 +243,13 @@ fun MediaFormDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val fetchFailedMsg = stringResource(R.string.fetch_failed)
+    val fetchAppliedMsg = stringResource(R.string.fetch_applied)
+    val titleRequiredMsg = stringResource(R.string.title_required)
+    val reminderNeedsDateMsg = stringResource(R.string.reminder_needs_date)
+    val comingSoonNeedsDateMsg = stringResource(R.string.coming_soon_needs_date)
+    val seasonTotalInvalidTemplate = stringResource(R.string.season_total_invalid)
+    val seasonCurrentInvalidTemplate = stringResource(R.string.season_current_invalid)
     val scope = rememberCoroutineScope()
 
     var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
@@ -453,7 +460,7 @@ fun MediaFormDialog(
                         poster = rel
                         posterIsStorage = true
                     } else {
-                        Toast.makeText(context, context.getString(R.string.fetch_failed), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, fetchFailedMsg, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -473,7 +480,7 @@ fun MediaFormDialog(
                 res.onSuccess { fetchResults = it }
                     .onFailure {
                         fetchResults = emptyList()
-                        fetchError = context.getString(R.string.fetch_failed)
+                        fetchError = fetchFailedMsg
                     }
             }
         }
@@ -559,7 +566,7 @@ fun MediaFormDialog(
         }
         fetchResults = emptyList()
         fetchError = null
-        Toast.makeText(context, context.getString(R.string.fetch_applied), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, fetchAppliedMsg, Toast.LENGTH_SHORT).show()
     }
 
     fun normalizedTitle(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase()
@@ -619,25 +626,22 @@ fun MediaFormDialog(
                 }
             } else null
             if (title.isBlank()) {
-                error = context.getString(R.string.title_required)
+                error = titleRequiredMsg
             } else if (!force && existing.any { other ->
                     other.id != initial?.id && isDuplicateOf(other)
                 }) {
                 showDuplicateConfirm = true
             } else if (countError != null) {
-                error = context.getString(
-                    if (countError.second == "total") R.string.season_total_invalid
-                    else R.string.season_current_invalid,
-                    countError.first
-                )
+                error = (if (countError.second == "total") seasonTotalInvalidTemplate
+                    else seasonCurrentInvalidTemplate).format(countError.first)
             } else if (reminderEnabled && releaseDate == null &&
                 !(airing && airingStarted)
             ) {
-                error = context.getString(R.string.reminder_needs_date)
+                error = reminderNeedsDateMsg
             } else if (status == WatchStatus.ComingSoon && releaseDate == null &&
                 !(airing && airingStarted)
             ) {
-                error = context.getString(R.string.coming_soon_needs_date)
+                error = comingSoonNeedsDateMsg
             } else {
                 val base = initial ?: MediaItem(
                     id = UUID.randomUUID().toString(),
