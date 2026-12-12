@@ -19,6 +19,7 @@ import com.seriee.app.debug.AppLogger
 import com.seriee.app.ui.findActivity
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
 /** The single future timestamp an item's alarm should use, if any. */
@@ -275,17 +276,25 @@ object ReminderScheduler {
      * SimpleDateFormat construction parses the pattern and clones locale
      * symbols, and these formatters run inside card/detail composition.
      * Cache one per pattern per thread (SimpleDateFormat is not
-     * thread-safe), rebuilt when the default locale changes.
+     * thread-safe), rebuilt when the default locale or timezone changes.
      */
-    private val formatters = ThreadLocal<MutableMap<String, Pair<Locale, SimpleDateFormat>>>()
+    private val formatters =
+        ThreadLocal<MutableMap<String, Triple<Locale, String, SimpleDateFormat>>>()
 
     private fun formatter(pattern: String): SimpleDateFormat {
         val locale = Locale.getDefault()
-        val map = formatters.get() ?: mutableMapOf<String, Pair<Locale, SimpleDateFormat>>()
-            .also { formatters.set(it) }
+        // SimpleDateFormat captures the default zone at construction, so
+        // the cache key must include it: travelling across timezones (or
+        // a test setting Asia/Jakarta) must not reuse a stale-zone format.
+        val zoneId = TimeZone.getDefault().id
+        val map = formatters.get()
+            ?: mutableMapOf<String, Triple<Locale, String, SimpleDateFormat>>()
+                .also { formatters.set(it) }
         val cached = map[pattern]
-        if (cached != null && cached.first == locale) return cached.second
-        return SimpleDateFormat(pattern, locale).also { map[pattern] = locale to it }
+        if (cached != null && cached.first == locale && cached.second == zoneId) {
+            return cached.third
+        }
+        return SimpleDateFormat(pattern, locale).also { map[pattern] = Triple(locale, zoneId, it) }
     }
 
     fun formatReleaseDate(context: Context, ts: Long?): String {
