@@ -89,8 +89,9 @@ class ThemeCodeResetSchemeTest {
             0xFF112233L,
             ThemePresetCodec.decode("seriee-theme:1;accent=112233")!!.accent
         )
+        // 8 digits parse as ARGB, but accent alpha is clamped opaque (#326).
         assertEquals(
-            0x80112233L,
+            0xFF112233L,
             ThemePresetCodec.decode("seriee-theme:1;accent=#80112233")!!.accent
         )
     }
