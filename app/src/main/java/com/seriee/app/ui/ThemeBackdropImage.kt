@@ -251,6 +251,15 @@ internal fun applyBackdropExifOrientation(path: String, bitmap: Bitmap): Bitmap 
             ExifInterface.ORIENTATION_NORMAL
         )
     }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    return applyBackdropOrientation(bitmap, orientation)
+}
+
+/**
+ * Bakes an EXIF [orientation] value into [bitmap]'s pixels. Shared by the
+ * render path (file on disk) and the import path (orientation read from
+ * the picked stream before re-encoding strips the tag).
+ */
+internal fun applyBackdropOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
     val matrix = Matrix()
     when (orientation) {
         ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)

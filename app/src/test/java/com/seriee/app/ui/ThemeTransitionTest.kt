@@ -54,8 +54,22 @@ class ThemeTransitionTest {
         mode: AppThemeMode = AppThemeMode.Dark,
         isDark: Boolean = true,
         palette: SeriePalette = palette(),
-        backdropPath: String? = null
-    ): ThemeTransitionKey = themeTransitionKey(style, mode, isDark, palette, backdropPath)
+        backdropPath: String? = null,
+        customGradient: Boolean = false,
+        highContrast: Boolean = false,
+        backdropDim: Float? = null,
+        backdropBlur: Float? = null,
+        backdropOpacity: Float? = null,
+        backdropIdentity: String? = null
+    ): ThemeTransitionKey = themeTransitionKey(
+        style, mode, isDark, palette, backdropPath,
+        customGradient = customGradient,
+        highContrast = highContrast,
+        backdropDim = backdropDim,
+        backdropBlur = backdropBlur,
+        backdropOpacity = backdropOpacity,
+        backdropIdentity = backdropIdentity
+    )
 
     @Test
     fun `unchanged key never transitions`() {
@@ -142,6 +156,41 @@ class ThemeTransitionTest {
         assertFalse(shouldCaptureThemeFrame(enabled = true, appliedKey = applied, pendingKey = applied))
         // Reduce Motion / locked / not loaded: never capture.
         assertFalse(shouldCaptureThemeFrame(enabled = false, appliedKey = applied, pendingKey = pending))
+    }
+
+    @Test
+    fun `custom structural changes change the key`() {
+        // Gradient on/off, high contrast and backdrop tuning used to
+        // hard-cut under the colour fade (#322).
+        val base = key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg")
+        assertNotEquals(base, key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", customGradient = true))
+        assertNotEquals(base, key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", highContrast = true))
+        assertNotEquals(
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropDim = 0.2f),
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropDim = 0.6f)
+        )
+        assertNotEquals(
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropBlur = 0f),
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropBlur = 12f)
+        )
+        assertNotEquals(
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropOpacity = 0.25f),
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropOpacity = 1f)
+        )
+        // Same path, different file (length/mtime): still structural.
+        assertNotEquals(
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropIdentity = "/data/theme/bg.jpg|100|1"),
+            key(style = AppThemeStyle.Custom, backdropPath = "/data/theme/bg.jpg", backdropIdentity = "/data/theme/bg.jpg|200|2")
+        )
+    }
+
+    @Test
+    fun `backdrop tuning inside one quantum keeps the key`() {
+        // Studio slider micro-movement must not freeze a snapshot per tick.
+        assertEquals(
+            key(style = AppThemeStyle.Custom, backdropPath = "/bg.jpg", backdropDim = 0.30f, backdropOpacity = 0.70f),
+            key(style = AppThemeStyle.Custom, backdropPath = "/bg.jpg", backdropDim = 0.31f, backdropOpacity = 0.71f)
+        )
     }
 
     @Test

@@ -30,6 +30,7 @@ import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.NeoTone
+import com.seriee.app.ui.applyBackdropOrientation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -457,17 +458,44 @@ internal class SettingsStateHolder(
         val resolver = app.contentResolver
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("decode failed")
+        // Read EXIF orientation from the source stream now: re-encoding
+        // strips the tag, so a portrait camera photo stored landscape
+        // would otherwise be baked in sideways.
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use { stream ->
+                android.media.ExifInterface(stream).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
+                )
+            }
+        }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
         val metrics = app.resources.displayMetrics
         val target = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use {
+        val decoded = resolver.openInputStream(uri)?.use {
             android.graphics.BitmapFactory.decodeStream(it, null, opts)
         } ?: error("decode failed")
+        val bitmap = applyBackdropOrientation(decoded, orientation)
+        if (bitmap !== decoded) decoded.recycle()
+        // Transparent PNG/WebP picks keep their alpha as PNG (the palette
+        // background shows through) instead of flattening onto black in
+        // JPEG; opaque photos stay compact JPEG.
+        val transparent = bitmap.hasAlpha() && hasTransparentPixel(bitmap)
         val dir = java.io.File(app.filesDir, "theme").apply { mkdirs() }
-        val file = java.io.File(dir, "background-${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        val file = java.io.File(
+            dir,
+            "background-${System.currentTimeMillis()}." + if (transparent) "png" else "jpg"
+        )
+        file.outputStream().use { out ->
+            if (transparent) {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            } else {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            }
+        }
         bitmap.recycle()
         return file.absolutePath
     }
@@ -643,3 +671,14 @@ internal class SettingsStateHolder(
         AppCompatDelegate.setApplicationLocales(locales)
     }
 }
+
+/** True when any pixel of [bitmap] is not fully opaque. */
+internal fun hasTransparentPixel(bitmap: android.graphics.Bitmap): Boolean {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    return hasTransparentPixel(pixels)
+}
+
+/** Pure seam for [hasTransparentPixel] over packed ARGB pixels. */
+internal fun hasTransparentPixel(pixels: IntArray): Boolean =
+    pixels.any { (it ushr 24) != 0xFF }

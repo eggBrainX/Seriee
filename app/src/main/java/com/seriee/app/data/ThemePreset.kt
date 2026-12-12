@@ -28,14 +28,16 @@ data class CustomThemeExtras(
     val surfaceOpacity: Float = 0.72f
 ) {
     /**
-     * True only when the backdrop file is actually there. Prefs can outlive
-     * the file (device transfer, prefs-only restore, manual deletion); a
+     * True only when the backdrop file is actually there and decodable.
+     * Prefs can outlive the file (device transfer, prefs-only restore,
+     * manual deletion) and a corrupt file renders nothing; either way a
      * dead path must not keep surfaces translucent over a picture that
-     * never renders.
+     * never renders. The bounds decode is cached by path+length+mtime so
+     * repeated reads (every palette resolve) only stat the file.
      */
     val hasImage: Boolean
         get() = imageEnabled && !imagePath.isNullOrBlank() &&
-            java.io.File(imagePath).isFile
+            isDecodableBackdropFile(imagePath)
 
     /**
      * This extras copy as a backup restore may keep it. [imagePath] names a
@@ -357,3 +359,31 @@ internal fun clampThemeAlpha(value: Long, minAlpha: Int): Long {
     val alpha = (value ushr 24) and 0xFFL
     return if (alpha >= floor) value else (value and 0x00FFFFFFL) or (floor shl 24)
 }
+
+/**
+ * Single-entry cache for the backdrop decodability check behind
+ * [CustomThemeExtras.hasImage]. Keyed by path, length and mtime so a
+ * replaced file is revalidated while steady-state reads stay a stat.
+ */
+private object BackdropFileValidity {
+    private var key: String? = null
+    private var valid: Boolean = false
+
+    @Synchronized
+    fun isDecodable(path: String): Boolean {
+        val file = java.io.File(path)
+        if (!file.isFile) return false
+        val candidate = "$path|${file.length()}|${file.lastModified()}"
+        if (candidate == key) return valid
+        val bounds = android.graphics.BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        runCatching { android.graphics.BitmapFactory.decodeFile(path, bounds) }
+        valid = bounds.outWidth > 0 && bounds.outHeight > 0
+        key = candidate
+        return valid
+    }
+}
+
+internal fun isDecodableBackdropFile(path: String): Boolean =
+    BackdropFileValidity.isDecodable(path)
