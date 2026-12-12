@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,14 @@ fun DiscoverScreen(
     listState: LazyListState
 ) {
     val p = LocalPalette.current
+    // One lookup set for the whole results list; the row used to scan the
+    // entire library per result to decide the Add/Added state.
+    val addedKeys = remember(list) {
+        list.asSequence()
+            .filter { it.sourceId.isNotBlank() }
+            .map { it.source to it.sourceId }
+            .toHashSet()
+    }
 
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
@@ -148,7 +157,7 @@ fun DiscoverScreen(
                 }
             }
             items(results, key = { "disc-${it.source}-${it.sourceId}" }, contentType = { "result" }) { r ->
-                val alreadyAdded = list.any { it.source == r.source && it.sourceId == r.sourceId && r.sourceId.isNotBlank() }
+                val alreadyAdded = r.sourceId.isNotBlank() && (r.source to r.sourceId) in addedKeys
                 Row(
                     modifier = Modifier
                         .animateItem(
