@@ -305,12 +305,15 @@
     <string name="episode_all_picked">All episodes picked</string>
     <string name="episode_page_label">Page %1$d / %2$d</string>
     <string name="episode_go">Go</string>
+    <string name="episode_go_to_filled">Episode %1$d is already filled — turn off \"Missing only\" to jump to it</string>
 
     <string name="streak_label">Daily streak</string>
     <string name="streak_days">%1$d days</string>
     <string name="best_streak">Best: %1$d days</string>
     <string name="reset_streak">Reset streak</string>
     <string name="streak_reset_done">Streak reset</string>
+    <string name="streak_day_done">%1$s, watched</string>
+    <string name="streak_day_not_done">%1$s, not watched</string>
 
     <!-- About / credits -->
     <string name="about_title">About Seriee</string>
@@ -766,6 +769,7 @@
         <item quantity="one">%1$d movie watched</item>
         <item quantity="other">%1$d movies watched</item>
     </plurals>
+    <string name="insights_a11y_hero_hours_completion">%1$s hours of series, %2$s hours of movies, %3$d%% completed</string>
     <plurals name="insights_completed_titles">
         <item quantity="one">%1$d of %2$d title</item>
         <item quantity="other">%1$d of %2$d titles</item>

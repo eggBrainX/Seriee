@@ -29,6 +29,20 @@ dialog is generated from the `changelog_*` strings in
   Creating a list with an existing name no longer removes the title
   from it, pasting comma-separated tags adds each tag, and re-adding a
   tag says so.
+- **Clipping, go-to episode and rotation leftovers**: go-to episode now
+  accepts up to 6 digits (matching episode totals) and explains itself
+  when the target is already filled in "Missing only" mode instead of
+  silently clearing. Discover chips, the detail episode header and the
+  reminder/streaming preset rows scroll sideways instead of clipping;
+  the poster preview is capped by screen height in landscape, the
+  add-to-list popup scrolls, the Look & Feel popup never exceeds the
+  window width, list-card tags share the row width, and the Insights
+  month label can grow. The weekly-goal stepper disables at 1/99, the
+  Insights hero summary for TalkBack includes hours and completion, and
+  streak days announce their day and watched state. The Library rating
+  dialog, confirm-delete, share mode, poster/list popups and import
+  replace confirmation survive rotation, and opening import no longer
+  restarts (wiping a preview) after recreation.
 
 ### Changed
 

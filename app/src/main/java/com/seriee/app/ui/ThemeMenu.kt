@@ -256,7 +256,12 @@ fun SerieeThemeMenu(
         tonalElevation = 0.dp,
         shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
         border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
-        modifier = Modifier.width(336.dp)
+        // Never wider than the window: fixed 336dp clipped in narrow
+        // windows / split-screen (#367).
+        modifier = Modifier.width(
+            minOf(336.dp, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
+                .coerceAtLeast(240.dp)
+        )
     ) {
         ThemePage(
             vm = vm,

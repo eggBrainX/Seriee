@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -265,7 +266,13 @@ private fun HeroCard(insights: Insights) {
         insights.moviesWatched,
         insights.moviesWatched
     )
-    val heroDescription = "$seriesPart, $moviesPart"
+    // Include the hours and completion figures the card shows, not just
+    // the counts, so TalkBack hears the whole hero (#367).
+    val heroExtra = stringResource(
+        R.string.insights_a11y_hero_hours_completion,
+        seriesHoursLabel, movieHoursLabel, insights.completionRate
+    )
+    val heroDescription = "$seriesPart, $moviesPart, $heroExtra"
     val completedLabel = pluralStringResource(
         R.plurals.insights_completed_titles,
         insights.totalTitles,
@@ -767,7 +774,9 @@ private fun AdvancedInsightsCard(insights: Insights) {
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
                             color = p.muted,
-                            modifier = Modifier.width(64.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(min = 64.dp, max = 96.dp)
                         )
                         Box(
                             Modifier

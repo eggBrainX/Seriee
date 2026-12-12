@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,6 +109,30 @@ private const val EPISODES_UNPAGED_LIMIT = 100
  * episode count) would otherwise hide the chip and leave the list filtered to
  * nothing with no control to switch back to the full list.
  */
+/**
+ * Page a go-to-episode target lands on, or null when there is nowhere to
+ * go: in missing-only mode a filled episode is not in the list, so the
+ * caller must say so instead of silently clearing the field (#367).
+ * [target] is clamped to 1..[total] first, matching the field's 6-digit
+ * cap (totals may exceed 9999).
+ */
+internal fun episodeGoToPage(
+    target: Int,
+    total: Int,
+    missingOnly: Boolean,
+    missingEpisodes: List<Int>,
+    pageSize: Int
+): Int? {
+    if (total <= 0 || pageSize <= 0) return null
+    val clamped = target.coerceIn(1, total)
+    return if (missingOnly) {
+        val idx = missingEpisodes.indexOf(clamped)
+        if (idx >= 0) idx / pageSize else null
+    } else {
+        (clamped - 1) / pageSize
+    }
+}
+
 internal fun showMissingOnlyChip(
     hasEpisodes: Boolean,
     missingCount: Int,
@@ -1097,7 +1122,11 @@ fun MediaFormDialog(
                                         Text(stringResource(R.string.pick_release_date), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.reminderForeground)
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(stringResource(R.string.preset), fontSize = 11.sp, color = p.muted)
                                     val now = System.currentTimeMillis()
                                     PresetChip(stringResource(R.string.preset_tomorrow)) { releaseDate = now + 86400000L }
@@ -1273,7 +1302,11 @@ fun MediaFormDialog(
                     FieldLabel(stringResource(R.string.streaming_link_optional))
                     SField(streamUrl, { streamUrl = it }, placeholder = "https://www.netflix.com/title/...", label = stringResource(R.string.streaming_link_optional), keyboardType = KeyboardType.Uri)
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(stringResource(R.string.preset), fontSize = 11.sp, color = p.muted)
                         PresetChip("Netflix") { streamUrl = "https://www.netflix.com" }
                         PresetChip("Bilibili") { streamUrl = "https://www.bilibili.tv" }
@@ -2033,18 +2066,30 @@ private fun MediaFormSeasonsSection(
                 if (listOpen) {
                     if (isPaged) {
                         val gotoText = gotoEpBySeason[draft.number] ?: ""
+                        val gotoContext = LocalContext.current
                         val goToPage: () -> Unit = {
                             val target = gotoText.toIntOrNull()
                             if (target != null) {
-                                val clamped = target.coerceIn(1, total)
-                                val destPage = if (showMissingOnly) {
-                                    val idx = missingEps.indexOf(clamped)
-                                    if (idx >= 0) idx / EPISODES_PAGE_SIZE else safePage
+                                val destPage = episodeGoToPage(
+                                    target, total, showMissingOnly,
+                                    missingEps, EPISODES_PAGE_SIZE
+                                )
+                                if (destPage != null) {
+                                    episodePageBySeason[draft.number] = destPage
+                                    gotoEpBySeason[draft.number] = ""
                                 } else {
-                                    (clamped - 1) / EPISODES_PAGE_SIZE
+                                    // Missing-only + filled episode: keep the
+                                    // typed number and explain, instead of
+                                    // clearing it with no navigation (#367).
+                                    Toast.makeText(
+                                        gotoContext,
+                                        gotoContext.getString(
+                                            R.string.episode_go_to_filled,
+                                            target.coerceIn(1, total)
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
-                                episodePageBySeason[draft.number] = destPage
-                                gotoEpBySeason[draft.number] = ""
                             }
                         }
                         // Pager controls
@@ -2087,7 +2132,7 @@ private fun MediaFormSeasonsSection(
                         ) {
                             SField(
                                 value = gotoText,
-                                onChange = { gotoEpBySeason[draft.number] = it.filter(Char::isDigit).take(4) },
+                                onChange = { gotoEpBySeason[draft.number] = it.filter(Char::isDigit).take(6) },
                                 placeholder = stringResource(R.string.episode_go_to_hint),
                                 keyboardType = KeyboardType.Number,
                                 modifier = Modifier.weight(1f)
