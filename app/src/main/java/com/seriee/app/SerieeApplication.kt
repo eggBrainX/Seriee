@@ -51,9 +51,17 @@ class SerieeApplication : Application(), ImageLoaderFactory {
         // receiver) simply waits for this same load — never a second
         // one — so first-frame palette and app-lock state stay exactly
         // as correct as before.
-        Thread({
+        if (isUnitTestRuntime()) {
+            // Unit tests seed storage directly and expect Application
+            // init to be complete when it returns; the warm thread would
+            // race that seeding. It is a performance overlap only, so
+            // under Robolectric it runs inline exactly as before.
             runCatching { SerieeRepository.shared(this) }
-        }, "seriee-startup-warm").apply { isDaemon = true }.start()
+        } else {
+            Thread({
+                runCatching { SerieeRepository.shared(this) }
+            }, "seriee-startup-warm").apply { isDaemon = true }.start()
+        }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")
     }
@@ -152,6 +160,10 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     companion object {
         const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
         private const val SAFE_MODE_CRASH_STREAK = 2
+
+        /** True under Robolectric unit tests; the class is absent from the APK. */
+        private fun isUnitTestRuntime(): Boolean =
+            runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
 
         /**
          * The single OkHttp client behind every Coil loader this
