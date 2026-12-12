@@ -192,9 +192,13 @@ class StorePersistOrderingTest {
         assertEquals(ciphertextK2, captured["k2"])
 
         // Explicit delete of an unreadable key drops its ciphertext.
+        // Nothing preserved remains, so the store returns to plain mode
+        // with values under their real names.
         assertTrue(prefs.edit().remove("k2").commit())
         assertFalse(captured.containsKey("k2"))
-        assertEquals("new-v1", captured[SecretStore.PLAIN_ENTRY_PREFIX + "k1"])
+        assertEquals("new-v1", captured["k1"])
+        assertEquals("v3", captured["k3"])
+        assertEquals("plain", captured["__secrets_mode_v2"])
     }
 
     @Test
