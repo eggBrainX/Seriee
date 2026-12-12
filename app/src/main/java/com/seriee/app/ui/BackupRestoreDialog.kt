@@ -142,13 +142,21 @@ fun BackupRestoreDialog(
     // Configuration-aware resources for toasts shown from coroutines.
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
-    // Saveable: rotation before picking a file must not silently flip
-    // Replace back to Merge (issue #187).
-    var replaceMode by rememberSaveable { mutableStateOf(false) }
+    // Held by the ViewModel: survives rotation (#187) but is reset on
+    // every sheet open, so Replace never stays selected across sessions
+    // (issue #291).
+    val replaceMode = vm.restoreReplaceMode
     // One export/share at a time (#362): a double-tap used to launch two
     // document pickers / share sheets. Set before launching, cleared when
     // the picker returns (including cancel) or the share finishes.
     var exportBusy by remember { mutableStateOf(false) }
+    // Pending replace-restore awaiting confirmation: picked file + the
+    // incoming title count read from it (issue #291).
+    var pendingReplaceUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingReplaceCount by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Read via stringResource (configuration-aware) for use in click lambdas.
+    val streakResetDoneText = stringResource(R.string.streak_reset_done)
+    val chooseFolderFirstText = stringResource(R.string.auto_backup_choose_folder_first)
 
     var confirmResetStreak by rememberSaveable { mutableStateOf(false) }
 
@@ -254,40 +262,68 @@ fun BackupRestoreDialog(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            // Honest failure (issue #294): without the persistable grant the
+            // folder is unusable after restart, so do not save it, do not
+            // enable, and do not toast success.
+            val granted = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
+            }.isSuccess
+            if (!granted) {
+                Toast.makeText(context, context.getString(R.string.auto_backup_folder_permission_failed), Toast.LENGTH_LONG).show()
+            } else {
+                vm.setAutoBackupFolder(uri.toString())
+                vm.updateAutoBackupEnabled(true)
+                Toast.makeText(context, context.getString(R.string.auto_backup_enabled_toast), Toast.LENGTH_SHORT).show()
             }
-            vm.setAutoBackupFolder(uri.toString())
-            vm.updateAutoBackupEnabled(true)
-            Toast.makeText(context, context.getString(R.string.auto_backup_enabled_toast), Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Import launcher
+    fun runImport(uri: android.net.Uri, replace: Boolean) {
+        vm.importBackup(context, uri, replace = replace) { result ->
+            result.onSuccess { outcome ->
+                if (outcome.skippedTotal > 0) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
+                }
+                onDismiss()
+            }.onFailure { err ->
+                Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // Import launcher. Merge runs straight away; Replace first reads the
+    // incoming title count and asks for confirmation (issue #291) — a
+    // wrong tap in the picker must never wipe the library unannounced.
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            coroutineScope.launch {
-                vm.importBackup(context, uri, replace = replaceMode) { result ->
-                    result.onSuccess { outcome ->
-                        if (outcome.skippedTotal > 0) {
+            if (!replaceMode) {
+                runImport(uri, replace = false)
+            } else {
+                coroutineScope.launch {
+                    vm.previewBackupTitleCount(context, uri)
+                        .onSuccess { count ->
+                            pendingReplaceUri = uri.toString()
+                            pendingReplaceCount = count
+                        }
+                        .onFailure { err ->
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
+                                context.getString(R.string.restore_failed, err.localizedMessage ?: ""),
                                 Toast.LENGTH_LONG
                             ).show()
-                        } else {
-                            Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
                         }
-                        onDismiss()
-                    }.onFailure { err ->
-                        Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                    }
-                    }
+                }
             }
         }
     }
@@ -680,7 +716,16 @@ fun BackupRestoreDialog(
                         val autoBackupLabel = stringResource(R.string.auto_backup_title)
                         Switch(
                             checked = vm.autoBackupEnabled,
-                            onCheckedChange = { vm.updateAutoBackupEnabled(it) },
+                            onCheckedChange = { wanted ->
+                                if (wanted && vm.autoBackupFolderUri.isBlank()) {
+                                    // No folder yet: picking one is the
+                                    // enable step (issue #294).
+                                    Toast.makeText(context, chooseFolderFirstText, Toast.LENGTH_SHORT).show()
+                                    autoBackupFolderLauncher.launch(null)
+                                } else {
+                                    vm.updateAutoBackupEnabled(wanted)
+                                }
+                            },
                             modifier = Modifier.semantics { contentDescription = autoBackupLabel }
                         )
                     }
@@ -690,11 +735,22 @@ fun BackupRestoreDialog(
                         color = p.muted,
                         lineHeight = 17.sp
                     )
+                    val folderName = androidx.compose.runtime.remember(vm.autoBackupFolderUri) {
+                        if (vm.autoBackupFolderUri.isBlank()) null
+                        else runCatching {
+                            androidx.documentfile.provider.DocumentFile.fromTreeUri(
+                                context, android.net.Uri.parse(vm.autoBackupFolderUri)
+                            )?.name
+                        }.getOrNull()
+                    }
                     Text(
-                        stringResource(
-                            if (vm.autoBackupFolderUri.isBlank()) R.string.auto_backup_folder_unset
-                            else R.string.auto_backup_folder_set
-                        ),
+                        when {
+                            vm.autoBackupFolderUri.isBlank() ->
+                                stringResource(R.string.auto_backup_folder_unset)
+                            folderName != null ->
+                                stringResource(R.string.auto_backup_folder_named, folderName)
+                            else -> stringResource(R.string.auto_backup_folder_set)
+                        },
                         fontSize = 12.sp,
                         color = p.muted
                     )
@@ -712,6 +768,21 @@ fun BackupRestoreDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         autoBackupFolderLauncher.launch(null)
+                    }
+                    if (vm.autoBackupFolderUri.isNotBlank()) {
+                        BackupActionButton(
+                            text = stringResource(R.string.auto_backup_detach_folder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            runCatching {
+                                context.contentResolver.releasePersistableUriPermission(
+                                    android.net.Uri.parse(vm.autoBackupFolderUri),
+                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                )
+                            }
+                            vm.clearAutoBackupFolder()
+                        }
                     }
                     if (vm.autoBackupEnabled) {
                         Text(
@@ -837,7 +908,7 @@ fun BackupRestoreDialog(
                                     }
                                 )
                                 .heightIn(min = 48.dp)
-                                .selectable(selected = !replaceMode, role = Role.RadioButton) { replaceMode = false }
+                                .selectable(selected = !replaceMode, role = Role.RadioButton) { vm.setRestoreReplaceMode(false) }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -881,7 +952,7 @@ fun BackupRestoreDialog(
                                     }
                                 )
                                 .heightIn(min = 48.dp)
-                                .selectable(selected = replaceMode, role = Role.RadioButton) { replaceMode = true }
+                                .selectable(selected = replaceMode, role = Role.RadioButton) { vm.setRestoreReplaceMode(true) }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -985,5 +1056,46 @@ fun BackupRestoreDialog(
 
             }
         }
+    }
+
+    val pendingUri = pendingReplaceUri
+    val pendingCount = pendingReplaceCount
+    if (pendingUri != null && pendingCount != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingReplaceUri = null
+                pendingReplaceCount = null
+            },
+            title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.restore_replace_confirm_message,
+                        vm.items.size,
+                        pendingCount
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingReplaceUri = null
+                    pendingReplaceCount = null
+                    runImport(android.net.Uri.parse(pendingUri), replace = true)
+                }) {
+                    Text(
+                        stringResource(R.string.restore_replace_confirm),
+                        color = p.dangerForeground
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingReplaceUri = null
+                    pendingReplaceCount = null
+                }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }

@@ -560,6 +560,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupFolderUri get() = backupHolder.autoBackupFolderUri
     val autoBackupInterval get() = backupHolder.autoBackupInterval
     val autoBackupFailureCount get() = backupHolder.autoBackupFailureCount
+    val restoreReplaceMode get() = backupHolder.restoreReplaceMode
 
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
@@ -876,6 +877,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAutoBackupEnabled(value: Boolean) = backupHolder.updateAutoBackupEnabled(value)
 
     fun setAutoBackupFolder(uriString: String) = backupHolder.setAutoBackupFolder(uriString)
+
+    fun clearAutoBackupFolder() = backupHolder.clearAutoBackupFolder()
+
+    fun setRestoreReplaceMode(value: Boolean) = backupHolder.setRestoreReplaceMode(value)
+
+    fun resetRestoreMode() = backupHolder.resetRestoreMode()
+
+    suspend fun previewBackupTitleCount(context: Context, uri: Uri): Result<Int> =
+        backupHolder.previewBackupTitleCount(context, uri)
 
     fun updateAutoBackupInterval(value: AutoBackupInterval) =
         backupHolder.updateAutoBackupInterval(value)
