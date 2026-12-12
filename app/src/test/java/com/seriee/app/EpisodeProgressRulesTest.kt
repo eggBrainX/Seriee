@@ -1,6 +1,8 @@
 package com.seriee.app
 
+import com.seriee.app.data.EpisodeFile
 import com.seriee.app.data.EpisodeProgressRules
+import com.seriee.app.data.normalizeSeasons
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.Season
@@ -276,5 +278,61 @@ class EpisodeProgressRulesTest {
         assertEquals(13, result.item.seasons[0].totalEp)
         assertEquals(15, result.item.currentEp)
         assertEquals(25, result.item.totalEp)
+    }
+
+    // Issue #370: manual progress syncs status.
+    @Test
+    fun increment_fromNotStartedStatusesBecomesWatching() {
+        for (status in listOf(
+            WatchStatus.PlanToWatch, WatchStatus.ComingSoon,
+            WatchStatus.OnHold, WatchStatus.Dropped,
+        )) {
+            val legacy = EpisodeProgressRules.increment(
+                series(currentEp = 0, totalEp = 5, status = status), now = 1L,
+            )!!
+            assertEquals(status.name, WatchStatus.Watching, legacy.item.status)
+            val seasonal = EpisodeProgressRules.increment(
+                series(
+                    currentEp = 0, totalEp = 5, status = status,
+                    seasons = listOf(Season(number = 1, currentEp = 0, totalEp = 5)),
+                ), now = 1L,
+            )!!
+            assertEquals(status.name, WatchStatus.Watching, seasonal.item.status)
+        }
+    }
+
+    @Test
+    fun increment_toTotalCompletesFromAnyStatus_andDecrementToZeroKeepsStatus() {
+        val done = EpisodeProgressRules.increment(
+            series(currentEp = 4, totalEp = 5, status = WatchStatus.PlanToWatch), now = 1L,
+        )!!
+        assertEquals(WatchStatus.Completed, done.item.status)
+        val back = EpisodeProgressRules.decrement(
+            series(currentEp = 1, totalEp = 5, status = WatchStatus.Watching), now = 1L,
+        )!!
+        assertEquals(0, back.item.currentEp)
+        assertEquals(WatchStatus.Watching, back.item.status)
+    }
+
+    // Issue #370: parse/normalize invariants.
+    @Test
+    fun normalizeSeasons_clampsWatchedToKnownTotal_andKeepsOneFilePerEpisode() {
+        val normalized = normalizeSeasons(
+            listOf(
+                Season(
+                    number = 1, currentEp = 30, totalEp = 12,
+                    episodes = listOf(
+                        EpisodeFile(number = 2, uri = "content://b", displayName = "b.mkv"),
+                        EpisodeFile(number = 2, uri = "content://a", displayName = "a.mkv"),
+                        EpisodeFile(number = 1, uri = "content://c", displayName = "c.mkv"),
+                    ),
+                ),
+                // Zero total = unknown yet: progress is preserved.
+                Season(number = 2, currentEp = 5, totalEp = 0),
+            )
+        )
+        assertEquals(12, normalized[0].currentEp)
+        assertEquals(listOf(1, 2), normalized[0].episodes.map { it.number })
+        assertEquals(5, normalized[1].currentEp)
     }
 }

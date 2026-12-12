@@ -1887,8 +1887,11 @@ class SerieeRepository(context: Context) {
         while (keys.hasNext() && out.size < cap) {
             val k = keys.next()
             val (season, episode) = parseEpisodeKey(k) ?: continue
-            val v = o.optString(k).trim().take(MAX_EPISODE_NOTE_CHARS)
-            if (v.isNotEmpty()) out[episodeKey(season, episode)] = v
+            // Preserve the note exactly as written (issue #370): trimming
+            // here silently ate intentional leading/trailing whitespace on
+            // every save/load round-trip. Blank-only notes still drop.
+            val v = o.optString(k).take(MAX_EPISODE_NOTE_CHARS)
+            if (v.isNotBlank()) out[episodeKey(season, episode)] = v
         }
         return out
     }
@@ -2102,11 +2105,12 @@ class SerieeRepository(context: Context) {
         val parsedTags = if (tagsArr != null) {
             (0 until minOf(tagsArr.length(), BackupDataCaps.MAX_TAGS)).mapNotNull { i ->
                 tagsArr.optString(i).trim().takeIf { it.isNotEmpty() }
-            }
+            }.distinctBy { it.lowercase() }
         } else {
             val tagsStr = o.optString("tags")
             if (tagsStr.isNotBlank()) {
                 tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
                     .take(BackupDataCaps.MAX_TAGS)
             } else emptyList()
         }
@@ -2125,6 +2129,8 @@ class SerieeRepository(context: Context) {
             .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER)
         val safeCurrentEp = o.optInt("currentEp", 0)
             .coerceIn(0, BackupDataCaps.MAX_EPISODE_NUMBER)
+            // Invariant (issue #370): flat watched never exceeds flat total.
+            .coerceAtMost(safeTotalEp)
 
         return MediaItem(
             id = safeId,
