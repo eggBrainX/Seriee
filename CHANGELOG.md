@@ -109,6 +109,13 @@ dialog is generated from the `changelog_*` strings in
   of whole domains, and crafted poster values (content/file URIs,
   absolute paths, traversal) render the placeholder instead of
   reaching the image loader or widgets.
+- **Privacy and log hygiene**: the privacy policy now describes the
+  AniList sync token, Discover, airing refresh, the GitHub update
+  check, folder auto-backup and Room/DataStore storage accurately;
+  the unused wake-lock permission is gone; auto-backup pruning only
+  ever deletes files with the exact generated name shape; and crash
+  logs redact file paths, URL query strings and credential-looking
+  values before they can be shared in a bug report.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

@@ -14,7 +14,11 @@ object AutoBackupRules {
     /** Consecutive failures after which the problem is surfaced in the UI. */
     const val FAILURE_SURFACE_THRESHOLD = 3
 
-    private val FILE_NAME = Regex("""seriee_autobackup_\d{8}_\d{6}.*\.json""")
+    // Exact generated shape only (#339): the old `.*` tail also matched
+    // user files that merely started with the auto-backup prefix, and
+    // pruning could delete them. SAF clash copies append " (n)".
+    private val FILE_NAME =
+        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.json""")
 
     /**
      * True only when an auto-backup may run right now. The load guards are
