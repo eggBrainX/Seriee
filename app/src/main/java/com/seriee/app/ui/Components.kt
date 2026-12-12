@@ -364,7 +364,8 @@ fun SField(
                     blurRadius = 12.dp,
                     refractionHeight = 10.dp,
                     refractionAmount = 16.dp,
-                    chromaticAberration = false
+                    chromaticAberration = false,
+                    lens = true
                 )
         ) {
             TextField(

@@ -426,7 +426,8 @@ private fun LiquidAddOrb(
                 chromaticAberration = true,
                 elevated = true,
                 withHighlight = true,
-                withBorder = true
+                withBorder = true,
+                lens = true
             )
             .background(
                 Brush.linearGradient(

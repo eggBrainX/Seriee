@@ -196,7 +196,8 @@ fun DiscoverScreen(
                                 .heightIn(min = 48.dp)
                                 .liquidGlass(
                                     shape = CircleShape,
-                                    tint = if (alreadyAdded) p.chip else p.primaryForeground
+                                    tint = if (alreadyAdded) p.chip else p.primaryForeground,
+                                    lens = true
                                 )
                                 .clickable(
                                     enabled = !alreadyAdded,
