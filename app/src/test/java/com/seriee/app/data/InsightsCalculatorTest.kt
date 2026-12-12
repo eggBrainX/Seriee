@@ -163,7 +163,9 @@ class InsightsCalculatorTest {
 
         val result = InsightsCalculator.calculate(items, emptyList(), now = now, zone = zone)
 
-        assertEquals("Action" to 3, result.topTags.first())
+        // Issue #371: a title counts once per tag, so item a's duplicate
+        // "action" no longer inflates the count.
+        assertEquals("Action" to 2, result.topTags.first())
         assertEquals(3, result.topTags.size)
         assertEquals(listOf("Comedy", "Drama"), result.topTags.drop(1).map { it.first })
     }
