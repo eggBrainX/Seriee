@@ -90,12 +90,14 @@ android {
         // Used by the baseline-profile generator (issue #93): the profile has to
         // be collected from the release code path, so this mirrors `release`
         // (R8 minify + resource shrinking, same proguard files) and only differs
-        // in signing (debug key, so it installs anywhere) and isDebuggable,
-        // which profile collection requires. Without isMinifyEnabled the
-        // proguardFiles below were inert and the journey profiled unshrunk,
-        // unobfuscated code that release never ships.
+        // in signing (debug key, so it installs anywhere). It is deliberately
+        // NOT debuggable: AGP disables all optimizations and obfuscation for
+        // debuggable builds, so a debuggable benchmark would profile code
+        // release never ships (and AGP warns about exactly that). Profile
+        // collection instead relies on <profileable> in
+        // src/benchmark/AndroidManifest.xml, which AGP only merges into this
+        // variant. Without isMinifyEnabled the proguardFiles below were inert.
         create("benchmark") {
-            isDebuggable = true
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
