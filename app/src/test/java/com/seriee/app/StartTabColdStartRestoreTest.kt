@@ -1,6 +1,7 @@
 package com.seriee.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -110,8 +111,12 @@ class StartTabColdStartRestoreTest {
     }
 
     private fun awaitDataLoaded() {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            ViewModelProvider(composeRule.activity)[SerieeViewModel::class.java].isLoaded &&
+                // Splash consumes touches now (#345); wait it out instead
+                // of tapping through it.
+                composeRule.onAllNodesWithContentDescription("Seriee")
+                    .fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
     }
