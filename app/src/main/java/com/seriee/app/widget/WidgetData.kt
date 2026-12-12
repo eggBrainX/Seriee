@@ -41,14 +41,28 @@ object WidgetData {
     )
 
     /**
-     * Episodes airing today: items whose [MediaItem.nextAirAt] falls on the
-     * current local day. Sorted by air time so the next one up comes first.
+     * Episodes airing today: active items whose [MediaItem.nextAirAt]
+     * falls on the current local day. Completed/dropped/planned titles
+     * and episodes already watched never surface (issue #288). Sorted
+     * by air time so the next one up comes first.
      */
     fun airingToday(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<AiringRow> {
         val today = dateOf(now, zone)
         return items.mapNotNull { item ->
+            if (item.status != WatchStatus.Watching &&
+                item.status != WatchStatus.OnHold &&
+                item.status != WatchStatus.ComingSoon
+            ) return@mapNotNull null
             val airAt = item.nextAirAt ?: return@mapNotNull null
             if (dateOf(airAt, zone) != today) return@mapNotNull null
+            // Already watched this episode: not "airing today" anymore.
+            val nextEp = item.nextEpisode
+            if (nextEp != null) {
+                val seasonNo = item.nextEpisodeSeason ?: item.season
+                val watchedInSeason = item.effectiveSeasons
+                    .firstOrNull { it.number == seasonNo }?.currentEp ?: item.currentEp
+                if (watchedInSeason >= nextEp) return@mapNotNull null
+            }
             AiringRow(
                 item = item,
                 season = item.nextEpisodeSeason ?: item.season,

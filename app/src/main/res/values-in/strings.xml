@@ -15,6 +15,7 @@
     <string name="discover_add">+ Tambah</string>
     <string name="discover_already_added">Sudah Ada</string>
     <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
+    <string name="discover_stale_failed">Gagal memperbarui. Menampilkan hasil sebelumnya.</string>
     <string name="discover_retry">Coba Lagi</string>
     <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
     <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
@@ -1006,6 +1007,7 @@
 
     <string name="notification_in_days">dalam %1$d hari</string>
     <string name="notification_today">hari ini</string>
+    <string name="notification_aired">sudah tayang</string>
     <string name="notification_paused_detail">Dijeda %1$d hari • %2$d/%3$d episode</string>
 
     <string name="episode_page_empty">0 dari %1$d</string>

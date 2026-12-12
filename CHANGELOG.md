@@ -144,6 +144,15 @@ dialog is generated from the `changelog_*` strings in
   full backoff, granting the exact-alarm permission re-arms reminders
   immediately, and the reminder popup now warns with a settings link
   when notifications are turned off for the app.
+- **Airing surfaces and Discover**: the Airing Today widget and the
+  notification centre no longer show completed, dropped or planned
+  titles (or episodes already watched), a past airing is labelled
+  "aired" instead of "today" forever, the Calendar follows the device
+  12/24-hour preference and a stale past air date no longer hides a
+  future release date. Discover now backs off after a failed load
+  instead of retrying on every mode switch, a pull-to-refresh during
+  a load runs when the load finishes, and a failed refresh over
+  cached results shows a stale-data banner with retry.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

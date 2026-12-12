@@ -49,7 +49,11 @@ fun notificationCentreEntries(
     now: Long = System.currentTimeMillis()
 ): Pair<List<NotificationEntry>, List<NotificationEntry>> {
     val airing = items
-        .filter { !it.notificationsMuted && AiringRules.isOngoing(it) && it.nextAirAt != null }
+        .filter {
+            !it.notificationsMuted && AiringRules.isOngoing(it) && it.nextAirAt != null &&
+                (it.status == WatchStatus.Watching || it.status == WatchStatus.OnHold ||
+                    it.status == WatchStatus.ComingSoon)
+        }
         .sortedBy { it.nextAirAt }
         .map { item ->
             NotificationEntry(
@@ -57,9 +61,18 @@ fun notificationCentreEntries(
                 detail = listOfNotNull(
                     item.nextEpisode?.let { "E$it" },
                     item.nextAirAt?.let { ts ->
+                        // A nextAirAt on a past local day already aired;
+                        // labelling it "today" forever was issue #288.
+                        val zone = java.time.ZoneId.systemDefault()
+                        val airDay = java.time.Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+                        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
                         val days = ReminderScheduler.daysUntilRelease(ts, now)
-                        if (days > 0) context.getString(R.string.notification_in_days, days)
-                        else context.getString(R.string.notification_today)
+                        when {
+                            airDay.isBefore(today) ->
+                                context.getString(R.string.notification_aired)
+                            days > 0 -> context.getString(R.string.notification_in_days, days)
+                            else -> context.getString(R.string.notification_today)
+                        }
                     }
                 ).joinToString(" • ")
             )
