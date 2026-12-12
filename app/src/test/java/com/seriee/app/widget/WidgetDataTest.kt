@@ -85,6 +85,18 @@ class WidgetDataTest {
     }
 
     @Test
+    fun airingToday_excludesInactiveAndWatched() {
+        val at = ts(LocalDate.of(2026, 12, 2), 9)
+        val done = item("done", status = WatchStatus.Completed, nextAirAt = at, nextEpisode = 5)
+        val dropped = item("drop", status = WatchStatus.Dropped, nextAirAt = at, nextEpisode = 5)
+        val planned = item("plan", status = WatchStatus.PlanToWatch, nextAirAt = at, nextEpisode = 5)
+        val watched = item("seen", nextAirAt = at, nextEpisode = 5, currentEp = 5)
+        val active = item("live", nextAirAt = at, nextEpisode = 5, currentEp = 4)
+        val rows = WidgetData.airingToday(listOf(done, dropped, planned, watched, active), now, zone)
+        assertEquals(listOf("live"), rows.map { it.item.id })
+    }
+
+    @Test
     fun airingToday_sortedByAirTime() {
         val late = item("late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 23))
         val early = item("early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 8))

@@ -54,7 +54,13 @@ fun CalendarScreen(
     val today = state.today
     val grouped = state.grouped
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
-    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
+    // Follow the device 12/24-hour preference instead of hardcoding
+    // 24-hour times for 12-hour users (issue #288).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val timeFmt = remember(context) {
+        val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+        DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
+    }
 
     LazyColumn(
         // Saveable holder: scroll survives rotation/pager disposal (#187).
@@ -181,10 +187,14 @@ internal fun groupCalendarEntries(
     today: LocalDate
 ): Map<LocalDate, List<CalendarEntry>> {
     val entries = list.mapNotNull { item ->
-        val at = item.nextAirAt ?: item.releaseDate ?: return@mapNotNull null
+        // Earliest upcoming of the two known dates: a stale past
+        // nextAirAt must not hide a future releaseDate (issue #288).
+        val at = listOfNotNull(item.nextAirAt, item.releaseDate)
+            .filter { !Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) }
+            .minOrNull() ?: return@mapNotNull null
         val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
         CalendarEntry(date, at, item)
-    }.filter { !it.date.isBefore(today) }
+    }
         .sortedWith(compareBy({ it.date }, { it.at }))
     return entries.groupBy { it.date }
 }

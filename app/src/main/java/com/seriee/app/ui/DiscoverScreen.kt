@@ -156,6 +156,27 @@ fun DiscoverScreen(
                     )
                 }
             }
+            if (failed && results.isNotEmpty()) {
+                // Cached list + failed refresh: say the data may be stale
+                // instead of failing silently (issue #289).
+                item(key = "disc-stale", contentType = "stale") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.discover_stale_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.muted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.discover_retry), color = p.text)
+                        }
+                    }
+                }
+            }
             items(results, key = { "disc-${it.source}-${it.sourceId}" }, contentType = { "result" }) { r ->
                 val alreadyAdded = r.sourceId.isNotBlank() && (r.source to r.sourceId) in addedKeys
                 Row(

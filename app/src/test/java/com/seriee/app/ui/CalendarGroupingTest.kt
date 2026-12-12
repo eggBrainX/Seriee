@@ -56,6 +56,17 @@ class CalendarGroupingTest {
     }
 
     @Test
+    fun `past nextAirAt does not hide a future releaseDate`() {
+        val item = item(
+            "1",
+            nextAirAt = millis(today.minusDays(2)),
+            releaseDate = millis(today.plusDays(4)),
+        )
+        val grouped = groupCalendarEntries(listOf(item), zone, today)
+        assertEquals(listOf("1"), grouped[today.plusDays(4)]?.map { it.item.id })
+    }
+
+    @Test
     fun `release date is the fallback and is filtered the same way`() {
         val upcoming = item("1", releaseDate = millis(today.plusDays(3)))
         val elapsed = item("2", releaseDate = millis(today.minusDays(3)))

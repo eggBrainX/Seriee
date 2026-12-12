@@ -23,6 +23,22 @@ class RefreshPolicyTest {
     }
 
     @Test
+    fun `discover failure backs off auto retry`() {
+        assertFalse(RefreshPolicy.isDiscoverFailureBackedOff(0L, now))
+        assertTrue(RefreshPolicy.isDiscoverFailureBackedOff(now, now))
+        assertTrue(
+            RefreshPolicy.isDiscoverFailureBackedOff(
+                now - RefreshPolicy.DISCOVER_FAILURE_BACKOFF_MS + 1, now
+            )
+        )
+        assertFalse(
+            RefreshPolicy.isDiscoverFailureBackedOff(
+                now - RefreshPolicy.DISCOVER_FAILURE_BACKOFF_MS, now
+            )
+        )
+    }
+
+    @Test
     fun `airing refresh backs off across app opens`() {
         // Never attempted: always runs.
         assertTrue(RefreshPolicy.shouldRefreshAiring(now, 0L, urgent = false))

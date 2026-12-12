@@ -40,6 +40,11 @@ internal class DiscoverStateHolder(
     var discoverFailed by mutableStateOf(false)
         private set
     private val discoverLoadedAt = mutableMapOf<Int, Long>()
+    private val discoverFailedAt = mutableMapOf<Int, Long>()
+    private val discoverFailedModes = mutableSetOf<Int>()
+
+    /** A forced refresh requested while a load was in flight (issue #289). */
+    private var pendingForceRefresh = false
 
     /**
      * Held here so each Discover mode keeps its own scroll position. One
@@ -59,33 +64,48 @@ internal class DiscoverStateHolder(
     fun selectDiscoverMode(mode: Int) {
         if (mode == discoverMode) return
         discoverMode = mode
-        discoverFailed = false
+        discoverFailed = mode in discoverFailedModes
         loadDiscover()
     }
 
     fun loadDiscover(force: Boolean = false) {
         val mode = discoverMode
-        if (discoverLoading) return
-        if (!force && RefreshPolicy.isDiscoverCacheFresh(
-                discoverLoadedAt[mode] ?: 0L, System.currentTimeMillis()
-            )
-        ) return
+        if (discoverLoading) {
+            // Pull-to-refresh during a load used to be swallowed; queue
+            // it so it runs when the in-flight load finishes (#289).
+            if (force) pendingForceRefresh = true
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) return
+        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) return
         discoverLoading = true
-        discoverFailed = false
         scope.launch {
             val res = if (mode == 0) metadataRepo.discoverTrending() else metadataRepo.discoverSeasonal()
             res.onSuccess {
                 if (mode == 0) discoverTrending = it else discoverSeasonal = it
                 discoverLoadedAt[mode] = System.currentTimeMillis()
+                discoverFailedAt.remove(mode)
+                discoverFailedModes.remove(mode)
+                if (discoverMode == mode) discoverFailed = false
             }.onFailure {
-                // Keep showing any cached list; only surface the failure
-                // when this mode has nothing cached to show.
-                if (discoverResultsFor(mode).isEmpty()) discoverFailed = true
+                // Stamp the failure for backoff and surface it even when
+                // a cached list is shown (as a stale-data banner), so a
+                // silent failure no longer looks like fresh data (#289).
+                discoverFailedAt[mode] = System.currentTimeMillis()
+                discoverFailedModes.add(mode)
+                if (discoverMode == mode) discoverFailed = true
             }
             discoverLoading = false
-            // The user switched modes while this load was in flight and
-            // that load was skipped by the guard above — run it now.
-            if (discoverMode != mode) loadDiscover()
+            when {
+                pendingForceRefresh -> {
+                    pendingForceRefresh = false
+                    loadDiscover(force = true)
+                }
+                // The user switched modes while this load was in flight
+                // and that load was skipped by the guard — run it now.
+                discoverMode != mode -> loadDiscover()
+            }
         }
     }
 }
