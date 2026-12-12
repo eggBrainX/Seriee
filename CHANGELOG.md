@@ -64,6 +64,14 @@ dialog is generated from the `changelog_*` strings in
   discard-protection signature is now checked only when a dismiss is
   attempted, and the fetch, title/description and seasons sections are
   separate composables so typing recomposes only its own section.
+- **Startup main-thread work**: opening the app no longer blocks the
+  first frame on the secret store (Keystore + DataStore) or on parsing
+  the stored debug log — secrets resolve on first API-key use and the
+  log loads in the background. The settings snapshot and database now
+  warm up on a background thread behind the splash, shared as one
+  repository instance across Application, activity and ViewModel
+  instead of being rebuilt at each step. Splash timing, theme/lock
+  first-frame state and widget behaviour are unchanged.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
