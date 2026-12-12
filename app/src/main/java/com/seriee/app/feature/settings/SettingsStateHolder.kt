@@ -32,6 +32,8 @@ import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.NeoTone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -375,11 +377,32 @@ internal class SettingsStateHolder(
      * Copies the picked image into app storage (downscaled to the screen) so the
      * background keeps working after the original is moved or deleted.
      */
+    // Backdrop import generation (#329): each pick/remove bumps the counter
+    // and cancels the previous job, so a slower earlier import finishing
+    // late is discarded (its file deleted) instead of overwriting the newer
+    // pick or resurrecting a just-removed image.
+    private var backgroundImportGeneration = 0
+    private var backgroundImportJob: Job? = null
+
     fun setCustomBackgroundImage(context: Context, uri: Uri) {
         val app = app
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
+        val generation = ++backgroundImportGeneration
+        backgroundImportJob?.cancel()
+        backgroundImportJob = scope.launch {
+            // NonCancellable: cancelling this job (newer pick / remove) must
+            // not strand the half-imported file; the generation check below
+            // decides whether the result is applied or deleted.
+            val saved = withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { importBackgroundImage(app, uri) }.getOrNull()
+            }
+            if (generation != backgroundImportGeneration) {
+                // Superseded by a newer pick or a remove while importing.
+                if (saved != null) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        java.io.File(saved).delete()
+                    }
+                }
+                return@launch
             }
             if (saved == null) {
                 Toast.makeText(
@@ -396,6 +419,10 @@ internal class SettingsStateHolder(
     }
 
     fun removeCustomBackgroundImage() {
+        // Cancel/invalidate any in-flight import so it cannot undo the remove.
+        backgroundImportGeneration++
+        backgroundImportJob?.cancel()
+        backgroundImportJob = null
         val old = _customExtras.value.imagePath
         updateCustomExtras { it.copy(imagePath = null, imageEnabled = false) }
         if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }

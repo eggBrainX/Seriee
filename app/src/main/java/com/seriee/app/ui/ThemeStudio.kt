@@ -44,12 +44,14 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,9 +75,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +95,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.ThemePresetCodec
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
@@ -158,6 +165,10 @@ fun ThemeStudioDialog(
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var pickingArtwork by remember { mutableStateOf(false) }
     var codeMessage by remember { mutableStateOf<Int?>(null) }
+    // Destructive Studio actions ask first (#329): reset-all, pasting a code
+    // over the current theme, and removing the background image.
+    var pendingConfirm by remember { mutableStateOf<StudioConfirm?>(null) }
+    var pendingPaste by remember { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -233,7 +244,7 @@ fun ThemeStudioDialog(
                             ImageBackgroundControls(
                                 extras = extras,
                                 onPick = launchPicker,
-                                onRemove = vm::removeCustomBackgroundImage,
+                                onRemove = { pendingConfirm = StudioConfirm.RemoveImage },
                                 onChange = { transform -> vm.updateCustomExtras(transform) }
                             )
                         }
@@ -408,7 +419,7 @@ fun ThemeStudioDialog(
                                 ActionChip(
                                     icon = Icons.Filled.RestartAlt,
                                     label = stringResource(R.string.studio_reset_colors)
-                                ) { vm.resetCustomColorOverrides() }
+                                ) { pendingConfirm = StudioConfirm.ResetColors }
                             }
                         } else null
                     ) {
@@ -461,8 +472,13 @@ fun ThemeStudioDialog(
                             icon = Icons.Filled.ContentPaste,
                             label = stringResource(R.string.theme_paste_code)
                         ) {
-                            val applied = vm.applyThemeCode(clipboard.getText()?.text)
-                            codeMessage = if (applied) R.string.theme_code_applied else R.string.theme_code_invalid
+                            val text = clipboard.getText()?.text
+                            if (ThemePresetCodec.decode(text) == null) {
+                                codeMessage = R.string.theme_code_invalid
+                            } else {
+                                pendingPaste = text
+                                pendingConfirm = StudioConfirm.PasteCode
+                            }
                         }
                         codeMessage?.let {
                             Text(
@@ -478,6 +494,93 @@ fun ThemeStudioDialog(
             }
         }
     }
+
+    pendingConfirm?.let { confirm ->
+        val pasteStyle = if (confirm == StudioConfirm.PasteCode) {
+            ThemePresetCodec.decode(pendingPaste)?.style
+        } else null
+        StudioConfirmDialog(
+            confirm = confirm,
+            pasteStyleName = pasteStyle?.name,
+            onCancel = {
+                pendingConfirm = null
+                pendingPaste = null
+            },
+            onConfirm = {
+                pendingConfirm = null
+                when (confirm) {
+                    StudioConfirm.ResetColors -> vm.resetCustomColorOverrides()
+                    StudioConfirm.RemoveImage -> vm.removeCustomBackgroundImage()
+                    StudioConfirm.PasteCode -> {
+                        val applied = vm.applyThemeCode(pendingPaste)
+                        pendingPaste = null
+                        if (applied && pasteStyle != null &&
+                            pasteStyle != AppThemeStyle.Custom
+                        ) {
+                            // Coherent state (#329): Studio only edits the
+                            // Custom theme, so a non-Custom code closes it
+                            // (the confirm dialog said so) instead of leaving
+                            // a mixed editor that silently switches back on
+                            // the next edit.
+                            onDismiss()
+                        } else {
+                            codeMessage = if (applied) {
+                                R.string.theme_code_applied
+                            } else {
+                                R.string.theme_code_invalid
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
+}
+
+private enum class StudioConfirm { ResetColors, PasteCode, RemoveImage }
+
+@Composable
+private fun StudioConfirmDialog(
+    confirm: StudioConfirm,
+    pasteStyleName: String?,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val titleRes: Int
+    val body: String
+    val confirmRes: Int
+    when (confirm) {
+        StudioConfirm.ResetColors -> {
+            titleRes = R.string.studio_reset_confirm_title
+            body = stringResource(R.string.studio_reset_confirm_body)
+            confirmRes = R.string.studio_reset_colors
+        }
+        StudioConfirm.RemoveImage -> {
+            titleRes = R.string.studio_remove_image_confirm_title
+            body = stringResource(R.string.studio_remove_image_confirm_body)
+            confirmRes = R.string.studio_remove_image
+        }
+        StudioConfirm.PasteCode -> {
+            titleRes = R.string.studio_paste_confirm_title
+            body = if (pasteStyleName != null && pasteStyleName != AppThemeStyle.Custom.name) {
+                stringResource(R.string.studio_paste_confirm_body_style, pasteStyleName)
+            } else {
+                stringResource(R.string.studio_paste_confirm_body)
+            }
+            confirmRes = R.string.theme_paste_code
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(titleRes)) },
+        text = { Text(body) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(confirmRes)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }
 
 @Composable
@@ -560,11 +663,12 @@ private fun ActionChip(
     val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 10.dp)
     Row(
         Modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (enabled) p.chip else p.chip.copy(alpha = p.chip.alpha * 0.5f))
             .then(if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, shape) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
@@ -622,16 +726,19 @@ private fun ImageBackgroundControls(
         }
         StudioSlider(
             label = stringResource(R.string.studio_image_dim, (extras.imageDim * 100).roundToInt()),
+            valueDescription = "${(extras.imageDim * 100).roundToInt()}%",
             value = extras.imageDim,
             range = 0f..0.85f
         ) { v -> onChange { it.copy(imageDim = v) } }
         StudioSlider(
             label = stringResource(R.string.studio_image_blur, extras.imageBlur.roundToInt()),
+            valueDescription = extras.imageBlur.roundToInt().toString(),
             value = extras.imageBlur,
             range = 0f..25f
         ) { v -> onChange { it.copy(imageBlur = v) } }
         StudioSlider(
             label = stringResource(R.string.studio_surface_opacity, (extras.surfaceOpacity * 100).roundToInt()),
+            valueDescription = "${(extras.surfaceOpacity * 100).roundToInt()}%",
             value = extras.surfaceOpacity,
             range = 0.25f..1f
         ) { v -> onChange { it.copy(surfaceOpacity = v) } }
@@ -647,6 +754,7 @@ private fun ImageBackgroundControls(
 @Composable
 private fun StudioSlider(
     label: String,
+    valueDescription: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
@@ -658,6 +766,11 @@ private fun StudioSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             valueRange = range,
+            // Announce "Overlay: 35%" instead of the raw 0.35 fraction (#329).
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = valueDescription
+            },
             colors = SliderDefaults.colors(
                 thumbColor = p.accentForeground,
                 activeTrackColor = p.accentForeground,
@@ -685,12 +798,18 @@ private fun ColorRow(
     val p = LocalPalette.current
     val open = expandedKey == id
     val swatchShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 10.dp)
+    val expandedDescription = stringResource(
+        if (open) R.string.studio_color_expanded else R.string.studio_color_collapsed
+    )
     Column {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button) { onExpand(if (open) null else id) }
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = expandedDescription
+                ) { onExpand(if (open) null else id) }
                 .heightIn(min = 48.dp)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -707,7 +826,15 @@ private fun ColorRow(
                     )
             )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    // Expanded/collapsed state for TalkBack (#329); on the
+                    // label column so the reset button stays its own node.
+                    .semantics(mergeDescendants = true) {
+                        stateDescription = expandedDescription
+                    }
+            ) {
                 Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.text)
                 Text(
                     if (onReset != null && !overridden) stringResource(R.string.studio_color_auto)
@@ -789,6 +916,14 @@ internal fun ColorPickerPanel(
 
     val p = LocalPalette.current
     val boxShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 12.dp)
+    // TalkBack descriptions for the touch-only picker surfaces (#329).
+    val svLabel = stringResource(R.string.studio_picker_sv)
+    val svValue = stringResource(
+        R.string.studio_picker_sv_value,
+        (sat * 100).roundToInt(), (value * 100).roundToInt()
+    )
+    val hueLabel = stringResource(R.string.studio_picker_hue)
+    val hueValue = stringResource(R.string.studio_picker_hue_value, hue.roundToInt())
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Saturation (x) and value (y) for the current hue.
         Box(
@@ -803,6 +938,16 @@ internal fun ColorPickerPanel(
                     val center = Offset(sat * size.width, (1f - value) * size.height)
                     drawCircle(Color.Black, radius = 11.dp.toPx(), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     drawCircle(Color.White, radius = 9.dp.toPx(), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                }
+                .semantics {
+                    contentDescription = svLabel
+                    stateDescription = svValue
+                    progressBarRangeInfo = ProgressBarRangeInfo(sat, 0f..1f)
+                    setProgress { target ->
+                        sat = target.coerceIn(0f, 1f)
+                        emit()
+                        true
+                    }
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -828,7 +973,7 @@ internal fun ColorPickerPanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(26.dp)
+                .heightIn(min = 48.dp)
                 .clip(CircleShape)
                 .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, CircleShape)
                 .drawBehind {
@@ -837,6 +982,16 @@ internal fun ColorPickerPanel(
                     val center = Offset(x.coerceIn(13.dp.toPx(), size.width - 13.dp.toPx()), size.height / 2)
                     drawCircle(Color.Black, radius = 12.dp.toPx(), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     drawCircle(Color.White, radius = 10.dp.toPx(), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                }
+                .semantics {
+                    contentDescription = hueLabel
+                    stateDescription = hueValue
+                    progressBarRangeInfo = ProgressBarRangeInfo(hue, 0f..360f)
+                    setProgress { target ->
+                        hue = target.coerceIn(0f, 360f)
+                        emit()
+                        true
+                    }
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {

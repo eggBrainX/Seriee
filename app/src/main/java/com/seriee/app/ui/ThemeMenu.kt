@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -86,7 +87,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1457,7 +1457,11 @@ internal fun SwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    /** Set false when [onCheckedChange] must be invoked exactly once (e.g. it opens a prompt). */
+    /**
+     * Kept for call-site compatibility: the row is now the single toggleable
+     * node and the inner Switch never handles clicks, so [onCheckedChange]
+     * is always invoked exactly once per tap either way.
+     */
     switchHandlesClick: Boolean = true,
     /** Tighter padding and a single-line subtitle; used where many rows must fit one screen. */
     compact: Boolean = false
@@ -1466,7 +1470,12 @@ internal fun SwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = 48.dp)
+            // One toggleable Switch node for the whole row (#329): merging
+            // descendants keeps TalkBack from meeting the row and the inner
+            // Switch as two separate controls for the same setting.
+            .semantics(mergeDescendants = true) {}
+            .toggleable(value = checked, role = Role.Switch) { onCheckedChange(it) }
             .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1489,7 +1498,8 @@ internal fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = if (switchHandlesClick) onCheckedChange else null,
+            // Visual only: the row above owns the toggle (see toggleable).
+            onCheckedChange = null,
             colors = if (p.isNeoBrutalist) {
                 SwitchDefaults.colors(
                     checkedThumbColor = NeoBrutalistColors.Black,
@@ -1530,7 +1540,11 @@ private fun ThemeSwatch(
         AppThemeMode.Light -> false
         AppThemeMode.Dark -> true
     }
-    val dynamicScheme = rememberMaterialYouScheme(style == AppThemeStyle.MaterialYou, dark)
+    // Both dynamic schemes (#327): the System swatch is a light/dark split,
+    // so its halves must not share whichever scheme matches right now.
+    val lightScheme = rememberMaterialYouScheme(style == AppThemeStyle.MaterialYou, false)
+    val darkScheme = rememberMaterialYouScheme(style == AppThemeStyle.MaterialYou, true)
+    val dynamicScheme = materialYouSchemeForMode(mode, systemDark, lightScheme, darkScheme)
     val palette = previewPalette(
         mode, style, systemDark, custom, dynamicScheme, reduceTransparency
     )
@@ -1540,8 +1554,8 @@ private fun ThemeSwatch(
                 .size(32.dp)
                 .neoBrutalist(
                     backgroundColor = palette.bg,
-                    borderColor = NeoBrutalistColors.Black,
-                    shadowColor = NeoBrutalistColors.Black,
+                    borderColor = palette.border,
+                    shadowColor = palette.border,
                     borderWidth = 2.dp,
                     shadowOffset = 2.dp,
                     cornerRadius = 8.dp
@@ -1553,8 +1567,9 @@ private fun ThemeSwatch(
                     .padding(3.dp)
                     .size(11.dp)
                     .clip(PreviewShape(3.dp))
-                    .background(NeoBrutalistColors.Yellow)
-                    .border(1.5.dp, NeoBrutalistColors.Black, PreviewShape(3.dp))
+                    // palette.primary is the selected Neo tone (#327).
+                    .background(palette.primary)
+                    .border(1.5.dp, palette.border, PreviewShape(3.dp))
             )
         }
         return
@@ -1621,41 +1636,92 @@ private fun ThemeSwatch(
         return
     }
     if (style == AppThemeStyle.Custom) {
-        // An artist's palette: this style is the user's own mix of colours.
-        Canvas(Modifier.size(32.dp)) {
-            drawRoundRect(
-                color = palette.card,
-                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx())
-            )
-            drawRoundRect(
-                color = palette.text.copy(alpha = 0.28f),
-                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = Color(0xFFC69868),
-                radius = size.minDimension * 0.34f,
-                center = Offset(size.width * 0.50f, size.height * 0.48f)
-            )
-            drawCircle(
-                color = palette.accent,
-                radius = size.minDimension * 0.10f,
-                center = Offset(size.width * 0.38f, size.height * 0.34f)
-            )
-            drawCircle(
-                color = Color(0xFFE95A82),
-                radius = size.minDimension * 0.10f,
-                center = Offset(size.width * 0.62f, size.height * 0.32f)
-            )
-            drawCircle(
-                color = Color(0xFFF9BC05),
-                radius = size.minDimension * 0.10f,
-                center = Offset(size.width * 0.33f, size.height * 0.58f)
-            )
-            drawCircle(
-                color = palette.card,
-                radius = size.minDimension * 0.09f,
-                center = Offset(size.width * 0.63f, size.height * 0.60f)
+        // Resolved custom palette (#327): gradient/photo/glass/high-contrast
+        // state shows through the actual colours instead of a fixed
+        // artist-palette illustration. High contrast resolves to the Neo
+        // treatment (isNeoBrutalist), glass/photo thin the card alpha.
+        val corner = if (palette.isNeoBrutalist) 4.dp else 9.dp
+        val swatchShape = PreviewShape(corner)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(swatchShape)
+                .background(
+                    palette.gradient?.let { Brush.linearGradient(it) }
+                        ?: Brush.linearGradient(listOf(palette.bg, palette.bg))
+                )
+                .border(
+                    if (palette.isNeoBrutalist) 2.dp else 1.dp,
+                    if (palette.isNeoBrutalist) palette.border
+                    else palette.text.copy(alpha = 0.28f),
+                    swatchShape
+                )
+        ) {
+            if (custom.extras.hasImage) {
+                // Photo backdrop: sun + ridge over the base colour.
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = palette.star,
+                        radius = size.minDimension * 0.11f,
+                        center = Offset(size.width * 0.72f, size.height * 0.28f)
+                    )
+                    val ridge = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(0f, size.height)
+                        lineTo(size.width * 0.38f, size.height * 0.45f)
+                        lineTo(size.width * 0.62f, size.height * 0.68f)
+                        lineTo(size.width * 0.82f, size.height * 0.52f)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    drawPath(ridge, color = palette.text.copy(alpha = 0.35f))
+                }
+            }
+            // Card surface at its resolved alpha (glass/photo translucency).
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .size(width = 17.dp, height = 13.dp)
+                    .clip(PreviewShape(if (palette.isNeoBrutalist) 3.dp else 4.dp))
+                    .background(palette.card)
+                    .border(
+                        if (palette.isNeoBrutalist) 1.5.dp else 1.dp,
+                        if (palette.isNeoBrutalist) palette.border
+                        else palette.text.copy(alpha = 0.25f),
+                        PreviewShape(if (palette.isNeoBrutalist) 3.dp else 4.dp)
+                    )
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 3.dp, top = 3.dp)
+                        .size(width = 8.dp, height = 2.5.dp)
+                        .clip(PreviewShape(1.5.dp))
+                        .background(palette.text.copy(alpha = 0.55f))
+                )
+            }
+            if (palette.isGlass) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color.White.copy(alpha = 0.38f), Color.Transparent)
+                            )
+                        )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(9.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(palette.accent)
+                    .border(
+                        1.dp, Color.White.copy(alpha = 0.35f),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
             )
         }
         return
@@ -1664,10 +1730,10 @@ private fun ThemeSwatch(
         mode == AppThemeMode.System -> Brush.linearGradient(
             listOf(
                 previewPalette(
-                    AppThemeMode.Light, style, false, custom, dynamicScheme, reduceTransparency
+                    AppThemeMode.Light, style, false, custom, lightScheme, reduceTransparency
                 ).bg,
                 previewPalette(
-                    AppThemeMode.Dark, style, true, custom, dynamicScheme, reduceTransparency
+                    AppThemeMode.Dark, style, true, custom, darkScheme, reduceTransparency
                 ).bg
             )
         )
@@ -1765,9 +1831,16 @@ internal fun HexColorField(
 ) {
     val p = LocalPalette.current
     val canonical = color.toHexRgb()
-    // Keyed on the applied colour so preset picks refresh the text but partial
-    // typing is never overwritten mid-edit.
-    var text by remember(canonical) { mutableStateOf(canonical) }
+    var text by remember { mutableStateOf(canonical) }
+    var lastEmittedRgb by remember { mutableStateOf<String?>(null) }
+    // Outside changes (preset pick, reset) refresh the text; our own edits
+    // must not, or typing/pasting an 8-digit ARGB value would be truncated
+    // back to 6 digits the moment the 6-digit prefix applies (#326).
+    LaunchedEffect(canonical) {
+        if (canonical != lastEmittedRgb && canonical != text.takeLast(6)) {
+            text = canonical
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             label,
@@ -1797,14 +1870,11 @@ internal fun HexColorField(
                 onChange = { raw ->
                     val clean = raw.uppercase()
                         .filter { it in '0'..'9' || it in 'A'..'F' }
-                        .take(6)
+                        .take(8)
                     text = clean
-                    if (clean.length == 6) {
-                        clean.toLongOrNull(16)?.let { value ->
-                            // Keep the token's alpha: hex edits the hue, not
-                            // the translucency of card/border surfaces.
-                            onColorChange(Color(0xFF000000L or value).copy(alpha = color.alpha))
-                        }
+                    parseHexColorInput(clean, color.alpha)?.let { parsed ->
+                        lastEmittedRgb = parsed.toHexRgb()
+                        onColorChange(parsed)
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -1819,10 +1889,27 @@ internal fun HexColorField(
 internal fun Color.toHexRgb(): String =
     (toArgb() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
 
+/**
+ * Hex field input (#326): 8 digits are ARGB (alpha first, so pasting
+ * `80FF0000` gives translucent red, not RGB `80FF00`); 6 digits are RGB and
+ * keep the token's current alpha, since hex edits the hue, not the
+ * translucency of card/border surfaces. Anything else is still being typed.
+ * Alpha floors for text/surface tokens are applied later, at palette
+ * resolution, so an ARGB paste can never make text invisible.
+ */
+internal fun parseHexColorInput(clean: String, currentAlpha: Float): Color? = when {
+    clean.length == 8 -> clean.toLongOrNull(16)?.let { Color(it.toInt()) }
+    clean.length == 6 -> clean.toLongOrNull(16)?.let {
+        Color(0xFF000000L or it).copy(alpha = currentAlpha)
+    }
+    else -> null
+}
+
 @Composable
 internal fun ThemePreview(palette: SeriePalette) {
-    val p = LocalPalette.current
-    val useNeo = p.isNeoBrutalist || palette.isNeoBrutalist
+    // Neo treatment follows the previewed palette only (#327): previewing a
+    // non-Neo theme while Neo is active (or vice versa) must not borrow it.
+    val useNeo = palette.isNeoBrutalist
     val shape = RoundedCornerShape(if (useNeo) 8.dp else 16.dp)
     val previewModifier = if (useNeo) {
         Modifier
@@ -1884,7 +1971,7 @@ internal fun ThemePreview(palette: SeriePalette) {
                         fontSize = 8.sp,
                         fontFamily = if (useNeo || palette.isCyber) FontFamily.Monospace else FontFamily.Default,
                         fontWeight = FontWeight.Bold,
-                        color = if (useNeo) NeoBrutalistColors.Black else palette.accent
+                        color = if (useNeo) NeoBrutalistColors.Black else palette.accentForeground
                     )
                 }
             }
