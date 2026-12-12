@@ -71,6 +71,12 @@ dialog is generated from the `changelog_*` strings in
   backgrounds, Glass/High contrast explain that turning one on turns the
   other off, and the What's New "New" badge only shows while this
   version's notes are unread.
+- **Progress status sync**: watching an episode of a Plan to Watch,
+  Coming Soon, On Hold or Dropped title now moves it to Watching, and
+  episode jumps / mark-season-complete push progress to AniList like
+  the steppers already did. Parsed data also enforces watched ≤ total,
+  dedupes tags, keeps one file per episode, and preserves episode-note
+  whitespace on round-trips.
 
 ### Changed
 

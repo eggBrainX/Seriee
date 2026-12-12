@@ -118,14 +118,13 @@ internal class ProgressHolder(
             // double-count the same episodes in history totals.
             unlogWatchJump(id, seasonNo, -delta)
         }
+        // Jumps and mark-season-complete (which delegates here) push to
+        // AniList exactly like the steppers do (issue #370).
+        if (delta != 0) settings.pushProgressToAniList(after)
     }
 
-    /** Completed when everything is watched; a finished item moved backwards becomes active again. */
-    private fun statusAfterProgress(current: WatchStatus, watched: Int, total: Int): WatchStatus = when {
-        total > 0 && watched >= total -> WatchStatus.Completed
-        current == WatchStatus.Completed -> WatchStatus.Watching
-        else -> current
-    }
+    private fun statusAfterProgress(current: WatchStatus, watched: Int, total: Int): WatchStatus =
+        EpisodeProgressRules.statusAfterProgress(current, watched, total)
 
     /** Marks every episode of [seasonNum] as watched in one step. */
     fun markSeasonComplete(id: String, seasonNum: Int) {

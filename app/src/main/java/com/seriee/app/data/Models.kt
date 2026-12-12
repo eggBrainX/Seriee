@@ -197,15 +197,24 @@ internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
         .entries
         .sortedBy { it.key }
         .map { (number, duplicates) ->
+            val total = duplicates.maxOf { it.totalEp }.coerceAtLeast(0)
             Season(
                 number = number,
-                currentEp = duplicates.maxOf { it.currentEp }.coerceAtLeast(0),
-                totalEp = duplicates.maxOf { it.totalEp }.coerceAtLeast(0),
+                // Invariant (issue #370): watched never exceeds a known
+                // total. A zero total means "not known yet" in memory and
+                // keeps its progress; the parser coerces stored totals to
+                // at least 1, so parsed data is always clamped.
+                currentEp = duplicates.maxOf { it.currentEp }.coerceAtLeast(0)
+                    .let { if (total > 0) it.coerceAtMost(total) else it },
+                totalEp = total,
                 episodes = duplicates
                     .flatMap { it.episodes }
                     .map { it.copy(number = it.number.coerceAtLeast(1)) }
                     .distinct()
                     .sortedWith(compareBy<EpisodeFile> { it.number }.thenBy { it.uri }.thenBy { it.displayName })
+                    // One file per episode number: duplicates with a
+                    // different URI/name made playback choice ambiguous.
+                    .distinctBy { it.number }
             )
         }
 

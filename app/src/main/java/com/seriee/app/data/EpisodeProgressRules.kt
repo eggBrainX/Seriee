@@ -22,6 +22,20 @@ data class EpisodeDecrement(
  */
 object EpisodeProgressRules {
 
+    /**
+     * Status after a manual progress change (issue #370): finishing
+     * everything completes the title; any progress at all means the user
+     * has started (or resumed) it, so Plan to Watch / Coming Soon /
+     * On Hold / Dropped become Watching instead of carrying progress
+     * under a not-started status. Dropping back to zero keeps the
+     * current status — un-watching does not un-plan a title.
+     */
+    fun statusAfterProgress(current: WatchStatus, watched: Int, total: Int): WatchStatus = when {
+        total > 0 && watched >= total -> WatchStatus.Completed
+        watched > 0 && current != WatchStatus.Watching -> WatchStatus.Watching
+        else -> current
+    }
+
     /** True when [item] has at least one episode left to watch. */
     fun canIncrement(item: MediaItem): Boolean = when {
         item.type == MediaType.Movie -> item.currentEp < 1
@@ -67,7 +81,7 @@ object EpisodeProgressRules {
                     season = activeSeason.number,
                     currentEp = watched,
                     totalEp = total.coerceAtLeast(1),
-                    status = if (total > 0 && watched >= total) WatchStatus.Completed else item.status,
+                    status = statusAfterProgress(item.status, watched, total),
                     updatedAt = now,
                 ),
                 season = incremented.number,
@@ -80,7 +94,7 @@ object EpisodeProgressRules {
         return EpisodeIncrement(
             item = item.copy(
                 currentEp = next,
-                status = if (next >= item.totalEp) WatchStatus.Completed else item.status,
+                status = statusAfterProgress(item.status, next, item.totalEp),
                 updatedAt = now,
             ),
             season = item.season,
@@ -131,11 +145,7 @@ object EpisodeProgressRules {
                     season = activeSeason.number,
                     currentEp = watched,
                     totalEp = total.coerceAtLeast(1),
-                    status = if (item.status == WatchStatus.Completed && watched < total) {
-                        WatchStatus.Watching
-                    } else {
-                        item.status
-                    },
+                    status = statusAfterProgress(item.status, watched, total),
                     updatedAt = now,
                 ),
                 season = decremented.number,
@@ -148,11 +158,7 @@ object EpisodeProgressRules {
         return EpisodeDecrement(
             item = item.copy(
                 currentEp = next,
-                status = if (item.status == WatchStatus.Completed && next < item.totalEp) {
-                    WatchStatus.Watching
-                } else {
-                    item.status
-                },
+                status = statusAfterProgress(item.status, next, item.totalEp),
                 updatedAt = now,
             ),
             season = item.season,
