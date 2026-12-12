@@ -17,6 +17,14 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
+  queried in parallel instead of one after another (results keep the
+  same priority order, and one source failing still doesn't fail the
+  search), per-hit detail calls overlap too, TVMaze posters use the
+  card-sized `medium` image instead of the multi-megapixel `original`,
+  and the airing refresh fetches TVMaze shows four at a time instead
+  of sequentially.
+
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
   ellipsize), posters no longer crossfade in one by one during a
