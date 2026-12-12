@@ -94,7 +94,7 @@ class AiringRefresherTest {
         val ids = mutableListOf<String>()
         val refresher = AiringRefresher(
             fetchAniList = { emptyMap() },
-            fetchTvmaze = { id -> ids.add(id); AiringInfo(airing = false, airingStarted = true) },
+            fetchTvmaze = { id -> synchronized(ids) { ids.add(id) }; AiringInfo(airing = false, airingStarted = true) },
             now = { NOW },
         )
         runBlocking { refresher.refresh(stale) }
@@ -108,14 +108,38 @@ class AiringRefresherTest {
             tvmazeItem("B", nextAirAt = NOW + 1000, checkedAt = NOW), // fresh: skipped
             tvmazeItem("C", nextAirAt = null, checkedAt = 0L),         // never checked: included
         )
-        val order = mutableListOf<String>()
+        val fetched = mutableListOf<String>()
         val refresher = AiringRefresher(
             fetchAniList = { emptyMap() },
-            fetchTvmaze = { id -> order.add(id); null },
+            fetchTvmaze = { id -> synchronized(fetched) { fetched.add(id) }; null },
             now = { NOW },
         )
         runBlocking { refresher.refresh(items) }
-        assertEquals(listOf("A", "C"), order)
+        // Fetches run with bounded parallelism, so invocation order is not
+        // guaranteed; selection (stale in, fresh out) is what matters.
+        assertEquals(setOf("A", "C"), fetched.toSet())
+    }
+
+    @Test
+    fun `tv maze fetches overlap but stay within the parallelism bound`() {
+        val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val refresher = AiringRefresher(
+            fetchAniList = { emptyMap() },
+            fetchTvmaze = {
+                val now = inFlight.incrementAndGet()
+                maxInFlight.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+                kotlinx.coroutines.delay(30)
+                inFlight.decrementAndGet()
+                AiringInfo(airing = false, airingStarted = true)
+            },
+            now = { NOW },
+        )
+        val stale = (1..10).map { tvmazeItem("S$it", nextAirAt = NOW - 1) }
+        val result = runBlocking { refresher.refresh(stale) }
+        assertEquals(10, result.updates.size)
+        assertTrue("max concurrency ${maxInFlight.get()} exceeds bound", maxInFlight.get() <= 4)
+        assertTrue("expected actual parallelism", maxInFlight.get() > 1)
     }
 
     @Test
