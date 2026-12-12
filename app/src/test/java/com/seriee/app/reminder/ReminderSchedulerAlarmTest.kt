@@ -87,6 +87,39 @@ class ReminderSchedulerAlarmTest {
     }
 
     @Test
+    fun `re-scheduling an unchanged reminder keeps exactly one alarm`() {
+        ReminderScheduler.scheduleReminder(context, item())
+        ReminderScheduler.scheduleReminder(context, item())
+        ReminderScheduler.scheduleReminder(context, item())
+        assertEquals(1, scheduledCount())
+        assertEquals(
+            future,
+            Shadows.shadowOf(alarmManager).scheduledAlarms.single().triggerAtMs,
+        )
+    }
+
+    @Test
+    fun `changed air date replaces the armed alarm`() {
+        ReminderScheduler.scheduleReminder(context, item())
+        val later = future + 3_600_000L
+        ReminderScheduler.scheduleReminder(context, item(nextAirAt = later))
+        assertEquals(1, scheduledCount())
+        assertEquals(
+            later,
+            Shadows.shadowOf(alarmManager).scheduledAlarms.single().triggerAtMs,
+        )
+    }
+
+    @Test
+    fun `cancel then re-schedule same item re-arms`() {
+        ReminderScheduler.scheduleReminder(context, item())
+        ReminderScheduler.cancelReminder(context, "x")
+        assertTrue(Shadows.shadowOf(alarmManager).scheduledAlarms.isEmpty())
+        ReminderScheduler.scheduleReminder(context, item())
+        assertEquals(1, scheduledCount())
+    }
+
+    @Test
     fun `no future target arms nothing`() {
         ReminderScheduler.scheduleReminder(context, item(nextAirAt = past))
         assertTrue(Shadows.shadowOf(alarmManager).scheduledAlarms.isEmpty())

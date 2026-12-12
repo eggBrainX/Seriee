@@ -61,6 +61,7 @@ object AppLogger {
     private const val MAX_STACK_CHARS = 6000
     private const val RELAUNCH_WINDOW_MS = 60_000L
     private const val MAX_RELAUNCHES_PER_WINDOW = 3
+    private const val PERSIST_DEBOUNCE_MS = 1_000L
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -378,16 +379,23 @@ object AppLogger {
     /**
      * Coalesces writes: at most one pending task, which keeps re-reading the
      * latest snapshot until no new entries arrived while it was writing.
+     * A short debounce window collapses a burst of log calls into one
+     * whole-blob prefs write instead of one per entry; the crash path
+     * bypasses this with a synchronous commit, so only ordinary info/warn
+     * entries can be lost if the process dies inside the window.
      */
     private fun schedulePersist() {
         if (!persistPending.compareAndSet(false, true)) return
         persistExecutor.execute {
             try {
+                Thread.sleep(PERSIST_DEBOUNCE_MS)
                 while (true) {
                     persistPending.set(false)
                     synchronized(lock) { persistNow(commit = false) }
                     if (!persistPending.get()) break
                 }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             } finally {
                 persistPending.set(false)
             }

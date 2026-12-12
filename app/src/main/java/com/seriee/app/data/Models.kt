@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.seriee.app.R
 
 enum class MediaType(@StringRes val labelRes: Int) {
@@ -139,6 +140,7 @@ enum class AppLanguage(@StringRes val labelRes: Int, val tag: String) {
     }
 }
 
+@Immutable
 data class EpisodeFile(
     val number: Int,
     val uri: String,
@@ -171,6 +173,7 @@ internal fun sanitizeVideoUriString(raw: String): String? {
     return trimmed
 }
 
+@Immutable
 data class Season(
     val number: Int,
     val currentEp: Int = 0,
@@ -206,6 +209,7 @@ internal fun normalizeSeasons(seasons: List<Season>): List<Season> =
             )
         }
 
+@Immutable
 data class MediaItem(
     val id: String,
     val title: String,

@@ -428,15 +428,29 @@ internal object WidgetFanout {
         val manager = AppWidgetManager.getInstance(appContext)
         widgetExecutor.execute {
             runCatching {
+                // Check placement first: with no feature widget on the
+                // launcher (the common case) there is nothing to render,
+                // so the full library + history snapshot load is skipped
+                // entirely instead of being paid on every edit burst.
+                val placed = providerClasses.mapNotNull { cls ->
+                    runCatching {
+                        val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
+                        if (ids.isEmpty()) null else cls to ids
+                    }.onFailure { err ->
+                        AppLogger.w("Widget", "Fan-out check failed for ${cls.simpleName}", err)
+                    }.getOrNull()
+                }
+                if (placed.isEmpty()) return@runCatching
+                // A feature widget is placed, so the shared daily refresh
+                // must stay armed even when the main widget is not.
+                SerieeWidgetProvider.scheduleRefresh(appContext)
                 // Load the full library + history once and share across every
                 // placed widget; no per-widget re-read or concurrent work.
                 val snapshot = loadWidgetSnapshot(appContext)
-                for (cls in providerClasses) {
+                for ((cls, ids) in placed) {
                     runCatching {
-                        val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
-                        if (ids.isNotEmpty()) {
-                            cls.getDeclaredConstructor().newInstance().renderAll(appContext, manager, ids, snapshot)
-                        }
+                        cls.getDeclaredConstructor().newInstance()
+                            .renderAll(appContext, manager, ids, snapshot)
                     }.onFailure { err ->
                         AppLogger.w("Widget", "Fan-out failed for ${cls.simpleName}", err)
                     }
