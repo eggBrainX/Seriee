@@ -118,8 +118,9 @@ private fun SpinPlusFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
         )
     }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
+    val animationsActive = LocalAnimationsActive.current
+    LaunchedEffect(reduceMotion, animationsActive) {
+        if (reduceMotion || !animationsActive) {
             rotation.snapTo(0f)
         } else {
             while (true) {
@@ -160,8 +161,9 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
+    val animationsActive = LocalAnimationsActive.current
     val t = rememberInfiniteTransition(label = "neonGlow")
-    val glowState = if (reduceMotion) {
+    val glowState = if (reduceMotion || !animationsActive) {
         remember { mutableStateOf(1f) }
     } else {
         t.animateFloat(
@@ -171,7 +173,7 @@ private fun NeonFab(modifier: Modifier, onClick: () -> Unit) {
         )
     }
     val glow by glowState
-    LaunchedEffect(reduceMotion) {
+    LaunchedEffect(reduceMotion, animationsActive) {
         if (reduceMotion) flash.snapTo(0f)
     }
     Canvas(
@@ -221,8 +223,9 @@ private fun CoinFab(modifier: Modifier, onClick: () -> Unit) {
         flip.snapTo(0f)
         flip.animateTo(360f, tween(550, easing = FastOutSlowInEasing))
     }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
+    val animationsActive = LocalAnimationsActive.current
+    LaunchedEffect(reduceMotion, animationsActive) {
+        if (reduceMotion || !animationsActive) {
             flip.snapTo(0f)
         } else {
             while (true) {
@@ -279,8 +282,9 @@ private fun ClapperFab(modifier: Modifier, onClick: () -> Unit) {
             spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
         )
     }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
+    val animationsActive = LocalAnimationsActive.current
+    LaunchedEffect(reduceMotion, animationsActive) {
+        if (reduceMotion || !animationsActive) {
             clap.snapTo(-26f)
         } else {
             while (true) {

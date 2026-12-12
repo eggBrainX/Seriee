@@ -70,6 +70,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -171,6 +172,16 @@ internal fun pagerTabOnPageChanged(tapTargetPage: Int?, currentPage: Int): Pair<
 internal fun pagerTabOnScrollStopped(settledPage: Int): Pair<Int, Int?> =
     settledPage to null
 
+/**
+ * Whether perpetual animations/tickers on pager [page] may run: only the
+ * page the pager is on and the page it is heading to are (partly)
+ * visible. Neighbour pages stay composed for swipe feel
+ * (beyondViewportPageCount = 1) but rest — their cats, indeterminate
+ * bars and minute tickers pause until the page becomes current/target.
+ */
+internal fun pagerPageAnimationsActive(page: Int, currentPage: Int, targetPage: Int): Boolean =
+    page == currentPage || page == targetPage
+
 @Composable
 fun SerieeApp(
     vm: SerieeViewModel,
@@ -209,12 +220,17 @@ fun SerieeApp(
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
     val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
+    // Perpetual animations/tickers pause while backgrounded (the frame
+    // clock mostly stops anyway; this also parks the minute tickers).
+    var appResumed by remember { mutableStateOf(true) }
     DisposableEffect(lockLifecycleOwner, vm.appLockEnabled) {
         val owner = lockLifecycleOwner ?: return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> vm.markAppBackgrounded()
                 Lifecycle.Event.ON_START -> if (vm.shouldRelockOnResume()) vm.setAppUnlocked(false)
+                Lifecycle.Event.ON_RESUME -> appResumed = true
+                Lifecycle.Event.ON_PAUSE -> appResumed = false
                 else -> Unit
             }
         }
@@ -293,17 +309,14 @@ fun SerieeApp(
     // Keep the "last used" start-shell.tab target current.
     LaunchedEffect(shell.tab) { vm.noteTabVisited(shell.tab) }
 
-    // Pre-compose the rest of the pager once the first screen has settled, so
-    // a swipe never has to compose a whole screen mid-gesture. The window is
-    // widened one page at a time and pauses while the pager is moving, so the
-    // work is spread into small stalls instead of one long freeze.
-    LaunchedEffect(pagerState) {
-        while (shell.pagerPrefetch < 4) {
-            delay(900)
-            while (pagerState.isScrollInProgress) delay(120)
-            shell.pagerPrefetch++
-        }
-    }
+    // The pager keeps only the neighbouring pages composed
+    // (beyondViewportPageCount = 1 below). It used to widen to all five
+    // tabs seconds after start so a swipe never composed mid-gesture,
+    // but that kept five screens' tickers, perpetual animations and
+    // recomposition work alive permanently. Adjacent swipes are still
+    // pre-composed; far tab taps teleport beside the target first
+    // (goToTab), so the only newly composed page is the target itself,
+    // composed during the teleport frame rather than mid-spring.
 
     // Tab haptics: exactly ONE light tick per shell.tab change, fired at the moment
     // of interaction — never after the pager settles.
@@ -479,7 +492,19 @@ fun SerieeApp(
         return
     }
 
+    // While a dialog covers the shell (or the app is backgrounded),
+    // perpetual animations and tickers underneath pause. Dialogs are
+    // composed outside this provider, so their own content still
+    // animates; the FAB picker preview lives in the top-bar menu, which
+    // does not set a dialog flag, so previews keep animating too.
+    val shellDialogOpen = shell.showForm || shell.detailId != null ||
+        shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
+        shell.showThemeStudio || shell.showImport || shell.showNotifications ||
+        shell.showLibraryRecovery
     Box(Modifier.fillMaxSize()) {
+      CompositionLocalProvider(
+        LocalAnimationsActive provides (appResumed && !shellDialogOpen)
+      ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // The background doubles as the liquid-glass lens source: it is
             // recorded into a layer that liquidGlass surfaces refract. Only
@@ -503,7 +528,7 @@ fun SerieeApp(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = shell.pagerPrefetch,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         // Sliding up `topChromePx` would otherwise pull the
@@ -540,6 +565,14 @@ fun SerieeApp(
                                 } else Modifier
                             )
                     ) {
+                      CompositionLocalProvider(
+                        LocalAnimationsActive provides (
+                            LocalAnimationsActive.current &&
+                                pagerPageAnimationsActive(
+                                    page, pagerState.currentPage, pagerState.targetPage
+                                )
+                            )
+                      ) {
                         when (page) {
                             0 -> ProgressScreen(
                                 list = vm.items,
@@ -609,6 +642,7 @@ fun SerieeApp(
                                 listState = vm.discoverListState(vm.discoverMode)
                             )
                         }
+                      }
                     }
                 }
             }
@@ -862,6 +896,7 @@ fun SerieeApp(
         // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
+      }
     }
 
     if (shell.showForm && !appLocked) {
