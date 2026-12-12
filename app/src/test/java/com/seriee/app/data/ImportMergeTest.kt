@@ -95,6 +95,25 @@ class ImportMergeTest {
     }
 
     @Test
+    fun `merge never truncates local tags to the imported cap`() {
+        val localTags = (1..12).map { "Tag$it" }
+        val local = item("anilist-1", tags = localTags)
+        val imported = item("anilist-1", tags = listOf("Genre1", "Genre2"))
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(localTags + listOf("Genre1", "Genre2"), merged.single().tags)
+    }
+
+    @Test
+    fun `mal numeric status codes map to watch statuses`() {
+        assertEquals(WatchStatus.Watching, ImportMapper.malStatus("1"))
+        assertEquals(WatchStatus.Completed, ImportMapper.malStatus("2"))
+        assertEquals(WatchStatus.OnHold, ImportMapper.malStatus("3"))
+        assertEquals(WatchStatus.Dropped, ImportMapper.malStatus("4"))
+        assertEquals(WatchStatus.PlanToWatch, ImportMapper.malStatus("6"))
+        assertEquals(WatchStatus.Watching, ImportMapper.malStatus("Watching"))
+    }
+
+    @Test
     fun `local-only fields survive the merge`() {
         val local = item("anilist-1", pinned = true).copy(streamUrl = "https://stream", poster = "posters/local.jpg")
         val imported = item("anilist-1").copy(streamUrl = "", poster = "https://remote/poster.jpg")

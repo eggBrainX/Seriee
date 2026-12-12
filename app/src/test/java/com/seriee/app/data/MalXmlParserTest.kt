@@ -70,6 +70,93 @@ class MalXmlParserTest {
     }
 
     @Test
+    fun `parses a real MAL export shape - fields under anime, numeric status`() {
+        // Shape of an actual myanimelist.net export: no <entry> wrapper,
+        // my_status is a numeric code, my_score may be decimal.
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8" ?>
+            <myanimelist>
+              <myinfo>
+                <user_id>12345</user_id>
+                <user_name>tester</user_name>
+                <user_export_type>1</user_export_type>
+              </myinfo>
+              <anime>
+                <series_animedb_id>21</series_animedb_id>
+                <series_title><![CDATA[One Piece]]></series_title>
+                <series_type>TV</series_type>
+                <series_episodes>0</series_episodes>
+                <series_status>1</series_status>
+                <series_start>1999-10-20</series_start>
+                <series_end>0000-00-00</series_end>
+                <series_image>https://cdn.myanimelist.net/images/anime/6/73245.jpg</series_image>
+                <my_id>0</my_id>
+                <my_watched_episodes>1100</my_watched_episodes>
+                <my_start_date>0000-00-00</my_start_date>
+                <my_finish_date>0000-00-00</my_finish_date>
+                <my_rated></my_rated>
+                <my_score>9</my_score>
+                <my_storage></my_storage>
+                <my_storage_value>0.00</my_storage_value>
+                <my_status>1</my_status>
+                <my_comments><![CDATA[]]></my_comments>
+                <my_times_watched>0</my_times_watched>
+                <my_rewatch_value>0</my_rewatch_value>
+                <my_priority>LOW</my_priority>
+                <my_tags><![CDATA[]]></my_tags>
+                <my_rewatching>0</my_rewatching>
+                <my_rewatching_ep>0</my_rewatching_ep>
+                <my_discuss>1</my_discuss>
+                <my_sns>default</my_sns>
+                <update_on_import>0</update_on_import>
+              </anime>
+              <anime>
+                <series_animedb_id>199</series_animedb_id>
+                <series_title><![CDATA[Spirited Away]]></series_title>
+                <series_type>Movie</series_type>
+                <series_episodes>1</series_episodes>
+                <series_image>https://cdn.myanimelist.net/images/anime/6/79597.jpg</series_image>
+                <my_watched_episodes>1</my_watched_episodes>
+                <my_score>8.50</my_score>
+                <my_status>2</my_status>
+                <my_tags><![CDATA[favorite]]></my_tags>
+                <my_comments><![CDATA[]]></my_comments>
+                <update_on_import>0</update_on_import>
+              </anime>
+              <anime>
+                <series_animedb_id>5114</series_animedb_id>
+                <series_title><![CDATA[Fullmetal Alchemist: Brotherhood]]></series_title>
+                <series_type>TV</series_type>
+                <series_episodes>64</series_episodes>
+                <series_image></series_image>
+                <my_watched_episodes>0</my_watched_episodes>
+                <my_score>0</my_score>
+                <my_status>6</my_status>
+                <my_tags><![CDATA[]]></my_tags>
+                <my_comments><![CDATA[]]></my_comments>
+                <update_on_import>0</update_on_import>
+              </anime>
+            </myanimelist>
+        """.trimIndent()
+
+        val entries = MalXmlParser.parseBytes(xml.toByteArray(Charsets.UTF_8))
+        assertEquals(3, entries.size)
+        assertEquals("21", entries[0].id)
+        assertEquals("One Piece", entries[0].title)
+        assertEquals(1100, entries[0].watchedEpisodes)
+        assertEquals(9, entries[0].score)
+        assertEquals("1", entries[0].status)
+        assertEquals(9, entries[1].score) // 8.50 rounds
+        assertEquals(listOf("favorite"), entries[1].tags)
+
+        val mapped = ImportMapper.fromMal(entries)
+        assertEquals(WatchStatus.Watching, mapped[0].status)
+        assertEquals(WatchStatus.Completed, mapped[1].status)
+        assertEquals(MediaType.Movie, mapped[1].type)
+        assertEquals(WatchStatus.PlanToWatch, mapped[2].status)
+    }
+
+    @Test
     fun `reads gzip exports`() {
         val gz = ByteArrayOutputStream().also { out ->
             GZIPOutputStream(out).use { it.write(sampleXml.toByteArray(Charsets.UTF_8)) }

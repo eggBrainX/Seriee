@@ -86,12 +86,14 @@ object ImportMapper {
 
     fun malStatus(raw: String?): WatchStatus {
         val key = raw.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+        // Real MAL exports write my_status as a numeric code:
+        // 1 Watching, 2 Completed, 3 On-Hold, 4 Dropped, 6 Plan to Watch.
         return when {
-            key == "watching" || key == "current" || key == "repeating" -> WatchStatus.Watching
-            key == "completed" -> WatchStatus.Completed
-            key == "plantowatch" || key == "planning" -> WatchStatus.PlanToWatch
-            key == "onhold" || key == "paused" -> WatchStatus.OnHold
-            key == "dropped" -> WatchStatus.Dropped
+            key == "watching" || key == "current" || key == "repeating" || key == "1" -> WatchStatus.Watching
+            key == "completed" || key == "2" -> WatchStatus.Completed
+            key == "plantowatch" || key == "planning" || key == "6" -> WatchStatus.PlanToWatch
+            key == "onhold" || key == "paused" || key == "3" -> WatchStatus.OnHold
+            key == "dropped" || key == "4" -> WatchStatus.Dropped
             else -> WatchStatus.PlanToWatch
         }
     }
@@ -113,7 +115,11 @@ object ImportMapper {
     // ------------------------------------------------------------------ merge
 
     /** Computes counts without writing anything; used by the preview step. */
-    fun preview(imported: List<MediaItem>, existing: List<MediaItem>): ImportPreview {
+    fun preview(
+        imported: List<MediaItem>,
+        existing: List<MediaItem>,
+        truncated: Boolean = false
+    ): ImportPreview {
         val lookup = Lookup(existing)
         val unique = uniqueById(imported)
         val now = System.currentTimeMillis()
@@ -136,7 +142,8 @@ object ImportMapper {
             updatedCount = updated,
             unchangedCount = unchanged,
             seriesCount = unique.count { it.type == MediaType.Series },
-            movieCount = unique.count { it.type == MediaType.Movie }
+            movieCount = unique.count { it.type == MediaType.Movie },
+            truncated = truncated
         )
     }
 
@@ -200,7 +207,7 @@ object ImportMapper {
             status = reconcileStatus(local, imported, mergedSeasons, mergedCurrent, mergedTotal, progressChanged),
             rating = if (local.rating > 0) local.rating else imported.rating,
             description = local.description.ifBlank { imported.description },
-            tags = (local.tags + imported.tags).cleanTags(),
+            tags = mergeTags(local.tags, imported.tags),
             poster = local.poster.ifBlank { imported.poster },
             source = local.source.ifBlank { imported.source },
             sourceId = local.sourceId.ifBlank { imported.sourceId },
@@ -449,6 +456,19 @@ object ImportMapper {
         return map { it.trim() }
             .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
             .take(8)
+    }
+
+    /**
+     * Tag union for a merge. The 8-tag cap in [cleanTags] is for imported
+     * genre lists; applying it to the union silently deleted local tags
+     * beyond the eighth on every re-import. Local tags are preserved in
+     * full, imported tags are capped, then the union is deduped.
+     */
+    private fun mergeTags(local: List<String>, imported: List<String>): List<String> {
+        val seen = HashSet<String>()
+        return (local + imported.cleanTags())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
     }
 
     /** Minimal HTML stripping for AniList descriptions (`<br>`, entities). */

@@ -150,12 +150,14 @@ internal class BackupImportHolder(
         )
         importJob = scope.launch {
             try {
-                val rows = aniListClient.fetch(username)
-                val mapped = ImportMapper.fromAniList(rows)
+                val fetched = aniListClient.fetchResult(username)
+                val mapped = ImportMapper.fromAniList(fetched.entries)
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(mapped, itemsProvider())
+                    preview = ImportMapper.preview(
+                        mapped, itemsProvider(), truncated = fetched.truncated
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e

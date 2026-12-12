@@ -67,16 +67,34 @@ class AniListListClient(
     private val endpoint: String = "https://graphql.anilist.co"
 ) {
 
-    suspend fun fetch(userName: String): List<AniListEntry> = withContext(Dispatchers.IO) {
+    companion object {
+        const val PAGE_SIZE = 50
+
+        /**
+         * Page cap: 200 pages = 10,000 entries (the library cap is
+         * 20,000). The old 40-page cap silently truncated lists over
+         * 2,000 entries; hitting this cap now reports
+         * [AniListFetchResult.truncated] so the preview can warn.
+         */
+        const val MAX_PAGES = 200
+    }
+
+    suspend fun fetch(userName: String): List<AniListEntry> = fetchResult(userName).entries
+
+    suspend fun fetchResult(userName: String): AniListFetchResult = withContext(Dispatchers.IO) {
         val user = userName.trim()
         if (user.isBlank()) throw ImportException(ImportError.UserNotFound)
 
         val entries = ArrayList<AniListEntry>()
+        // Sort is UPDATED_TIME_DESC, so a list edited mid-pagination can
+        // serve the same media twice (and skip another); dedupe by id,
+        // keeping the first (most recently updated) copy.
+        val seenIds = HashSet<Long>()
         var page = 1
         var hasNext = true
         var retried = false
 
-        while (hasNext && page <= 40) {
+        while (hasNext && page <= MAX_PAGES) {
             val payload = requestBody(user, page)
             val json = try {
                 post(payload)
@@ -102,6 +120,8 @@ class AniListListClient(
                     .ifBlank { media.title?.romaji.trimmed() }
                     .ifBlank { media.title?.native.trimmed() }
                 if (title.isBlank()) continue
+                val mediaId = media.id ?: 0L
+                if (mediaId > 0 && !seenIds.add(mediaId)) continue
                 entries.add(
                     AniListEntry(
                         id = media.id ?: 0L,
@@ -124,7 +144,7 @@ class AniListListClient(
         }
 
         if (entries.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-        entries
+        AniListFetchResult(entries = entries, truncated = hasNext)
     }
 
     private fun requestBody(userName: String, page: Int): String {
