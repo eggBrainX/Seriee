@@ -1880,18 +1880,36 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
     val promptTitle = stringResource(R.string.biometric_prompt_title)
     val promptSubtitle = stringResource(R.string.biometric_prompt_subtitle)
     val negativeButtonText = stringResource(R.string.cancel)
-    var promptShown by remember { mutableStateOf(false) }
+    // Saveable so rotating while locked does not re-fire the automatic
+    // prompt after the user cancelled it (issue #346). Reset on unlock
+    // below, so the next lock engagement auto-prompts again; the Unlock
+    // button always allows a manual retry.
+    var promptShown by rememberSaveable { mutableStateOf(false) }
+    var promptInFlight by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val temporarilyUnavailableText = stringResource(R.string.app_lock_temporarily_unavailable)
+    val activityUnavailableText = stringResource(R.string.app_lock_activity_unavailable)
+
+    fun unlock() {
+        promptShown = false
+        promptInFlight = false
+        onUnlocked()
+    }
 
     fun authenticate() {
-        val activity = context.findActivity() as? FragmentActivity ?: return
+        if (promptInFlight) return
+        val activity = context.findActivity() as? FragmentActivity
+        if (activity == null) {
+            // Never a dead Unlock button: say why nothing happened.
+            errorText = activityUnavailableText
+            return
+        }
         // Fail open only when no credential can ever be presented (no
         // hardware / nothing enrolled) so the user is never trapped.
         // Transient failures stay locked; the Unlock button retries.
         when (AppLock.availability(context)) {
             AppLock.Availability.PermanentlyUnavailable -> {
-                onUnlocked()
+                unlock()
                 return
             }
             AppLock.Availability.TemporarilyUnavailable -> {
@@ -1901,14 +1919,21 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             AppLock.Availability.Available -> Unit
         }
         errorText = null
-        AppLock.authenticate(
+        promptInFlight = true
+        val started = AppLock.authenticate(
             activity = activity,
             title = promptTitle,
             subtitle = promptSubtitle,
             negativeButtonText = negativeButtonText,
-            onSuccess = onUnlocked,
-            onError = { message -> errorText = message?.toString() }
+            onSuccess = { unlock() },
+            onError = { message ->
+                promptInFlight = false
+                errorText = message?.toString()
+            }
         )
+        // A prompt is already showing (e.g. it survived rotation while this
+        // state reset): AppLock dropped the call, so don't stay disabled.
+        if (!started) promptInFlight = false
     }
 
     LaunchedEffect(Unit) {
@@ -1963,7 +1988,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(if (compact) 16.dp else 28.dp))
-            Button(onClick = { authenticate() }) {
+            Button(onClick = { authenticate() }, enabled = !promptInFlight) {
                 Text(stringResource(R.string.unlock))
             }
             errorText?.let { message ->

@@ -16,6 +16,7 @@ import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Biometric app lock helpers: fingerprint / face with the device PIN,
@@ -44,15 +45,43 @@ object AppLock {
      * older releases must use strong biometrics only.
      */
     private val authenticators: Int
-        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        get() = authenticatorsFor(Build.VERSION.SDK_INT)
+
+    internal fun authenticatorsFor(sdkInt: Int): Int =
+        if (deviceCredentialAllowed(sdkInt)) {
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
         } else {
             BiometricManager.Authenticators.BIOMETRIC_STRONG
         }
 
-    private val deviceCredentialAllowed: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    /**
+     * Whether the device PIN/pattern/password may be offered alongside the
+     * crypto object. Only API 30+ supports that combination, so UI copy must
+     * not promise a device PIN below it (issue #346).
+     */
+    internal fun deviceCredentialAllowed(sdkInt: Int): Boolean =
+        sdkInt >= Build.VERSION_CODES.R
+
+    val deviceCredentialAllowed: Boolean
+        get() = deviceCredentialAllowed(Build.VERSION.SDK_INT)
+
+    /**
+     * One prompt at a time, process-wide (issue #346): rapid Unlock taps, a
+     * tap while the gate's auto-prompt is up, or repeated disable-switch taps
+     * must not stack BiometricPrompts. Released by the prompt's terminal
+     * callback (success or error); a failed biometric attempt keeps the
+     * prompt open and does not release it.
+     */
+    private val promptInFlight = AtomicBoolean(false)
+
+    internal fun tryBeginPrompt(): Boolean = promptInFlight.compareAndSet(false, true)
+
+    internal fun endPrompt() {
+        promptInFlight.set(false)
+    }
+
+    internal fun isPromptInFlight(): Boolean = promptInFlight.get()
 
     /**
      * Whether the lock gate can prompt, and if not, whether that is
@@ -77,6 +106,11 @@ object AppLock {
     fun isAvailable(context: Context): Boolean =
         availability(context) == Availability.Available
 
+    /**
+     * Shows the prompt unless one is already in flight. Returns false when
+     * the call was dropped because a prompt is already showing (the caller
+     * should simply wait for that prompt's callback).
+     */
     fun authenticate(
         activity: FragmentActivity,
         title: String,
@@ -84,12 +118,14 @@ object AppLock {
         negativeButtonText: String,
         onSuccess: () -> Unit,
         onError: (CharSequence?) -> Unit
-    ) {
+    ): Boolean {
+        if (!tryBeginPrompt()) return false
         val cipher = try {
             createCipher(activity)
         } catch (e: Exception) {
+            endPrompt()
             onError(e.message)
-            return
+            return true
         }
 
         val prompt = BiometricPrompt(
@@ -97,6 +133,7 @@ object AppLock {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    endPrompt()
                     val authenticatedCipher = result.cryptoObject?.cipher
                     if (authenticatedCipher == null) {
                         onError(null)
@@ -112,6 +149,7 @@ object AppLock {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    endPrompt()
                     val dismissed = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
                         errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                         errorCode == BiometricPrompt.ERROR_CANCELED
@@ -131,7 +169,13 @@ object AppLock {
             }
             .build()
 
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        try {
+            prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        } catch (e: Exception) {
+            endPrompt()
+            onError(e.message)
+        }
+        return true
     }
 
     private fun createCipher(context: Context): Cipher {

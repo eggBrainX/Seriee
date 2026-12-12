@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -23,6 +24,8 @@ import coil.request.ImageRequest
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.PosterStore
+import com.seriee.app.debug.AppLogger
 import com.seriee.app.data.MediaType
 import java.io.File
 import java.io.FileOutputStream
@@ -101,18 +104,40 @@ private fun writeShareCardFile(
     return file
 }
 
-/** Opens the share sheet with an already prepared card (no rendering here). */
-fun sharePreparedCard(context: Context, prepared: PreparedShareCard) {
-    val uri = FileProvider.getUriForFile(
-        context, "${context.packageName}.fileprovider", prepared.file
-    )
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, prepared.caption)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+/**
+ * Opens the share sheet with an already prepared card (no rendering here).
+ * Returns false instead of crashing when the file can no longer be shared
+ * or no activity can take it, so the caller can tell the user (issue #347).
+ * The URI grant rides in [ClipData] as well as the flag, which is what lets
+ * it propagate through the chooser to the app the user picks.
+ */
+fun sharePreparedCard(context: Context, prepared: PreparedShareCard): Boolean {
+    return try {
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", prepared.file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, prepared.caption)
+            clipData = ClipData.newUri(
+                context.contentResolver,
+                context.getString(R.string.share_card_share),
+                uri
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(
+            intent, context.getString(R.string.share_card_share)
+        ).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+        true
+    } catch (e: Exception) {
+        AppLogger.w("ShareCard", "Could not open the share sheet", e)
+        false
     }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_card_share)))
 }
 
 /** One-shot convenience: render and share immediately, without a preview. */
@@ -125,20 +150,38 @@ suspend fun shareTitleCard(
     sharePreparedCard(context, prepareShareCard(context, item, profileName, mode))
 }
 
-/** Best-effort poster decode: Coil for remote/local URIs, direct file decode as fallback. */
+/**
+ * What to load the share-card poster from (issue #347). Uploaded posters are
+ * stored as relative `posters/...` paths and must be resolved through
+ * [PosterStore.fileFor] exactly like `Poster()` does; handing Coil (or
+ * `File`) the raw relative path silently missed, so those cards fell back
+ * to gradient + initials. Returns a [File] for a local poster, the URL for
+ * a remote one, or null when there is nothing loadable.
+ */
+internal fun sharePosterSource(poster: String, localFile: File?): Any? = when {
+    poster.isBlank() -> null
+    PosterStore.isLocalPath(poster) -> localFile
+    PosterStore.isRemoteUrl(poster) -> poster
+    // Absolute/content/file values are never rendered (#334/#355): a
+    // crafted backup or import must not point the decoder at a raw path.
+    else -> null
+}
+
+/** Best-effort poster decode from [sharePosterSource]. */
 private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? {
-    if (poster.isBlank()) return null
-    // Same poster-form policy as Poster() (#334): only remote URLs and
-    // app-local `posters/...` files inside the poster store decode;
-    // crafted absolute/content/file values render no poster.
-    val localFile = com.seriee.app.data.PosterStore.fileFor(context, poster)
-    if (localFile != null) {
-        return runCatching { BitmapFactory.decodeFile(localFile.absolutePath) }.getOrNull()
+    val source = sharePosterSource(
+        poster,
+        if (PosterStore.isLocalPath(poster)) PosterStore.fileFor(context, poster) else null
+    ) ?: return null
+    if (source is File) {
+        val fromFile = runCatching {
+            BitmapFactory.decodeFile(source.absolutePath)
+        }.getOrNull()
+        if (fromFile != null) return fromFile
     }
-    if (!com.seriee.app.data.PosterStore.isRemoteUrl(poster)) return null
     return runCatching {
         val request = ImageRequest.Builder(context)
-            .data(poster)
+            .data(source)
             .allowHardware(false)
             .build()
         (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap

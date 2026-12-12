@@ -601,7 +601,12 @@ fun SerieeOverflowMenu(
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SwitchRow(
                         title = stringResource(R.string.app_lock_title),
-                        subtitle = stringResource(R.string.app_lock_desc),
+                        // Device PIN is only offered on API 30+; below that
+                        // the copy must not promise it (issue #346).
+                        subtitle = stringResource(
+                            if (AppLock.deviceCredentialAllowed) R.string.app_lock_desc
+                            else R.string.app_lock_desc_biometric_only
+                        ),
                         checked = vm.appLockEnabled,
                         onCheckedChange = { enable ->
                             val availability = AppLock.availability(context)
@@ -611,8 +616,10 @@ fun SerieeOverflowMenu(
                                         context,
                                         if (availability == AppLock.Availability.TemporarilyUnavailable) {
                                             R.string.app_lock_temporarily_unavailable
-                                        } else {
+                                        } else if (AppLock.deviceCredentialAllowed) {
                                             R.string.app_lock_unavailable
+                                        } else {
+                                            R.string.app_lock_unavailable_biometric_only
                                         },
                                         Toast.LENGTH_LONG
                                     ).show()

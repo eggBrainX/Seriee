@@ -1641,8 +1641,15 @@ fun DetailDialog(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    sharePreparedCard(context, prepared)
-                    sharePreview = null
+                    // Keep the preview open on failure so the user can
+                    // retry instead of losing the prepared card (#347).
+                    if (sharePreparedCard(context, prepared)) {
+                        sharePreview = null
+                    } else {
+                        Toast.makeText(
+                            context, R.string.share_card_failed, Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }) { Text(stringResource(R.string.share_card_share)) }
             },
             dismissButton = {
@@ -1729,6 +1736,11 @@ fun DetailDialog(
                                     "Could not prepare the share card",
                                     t
                                 )
+                                // The popup already closed, so a log line
+                                // alone looks like nothing happened (#347).
+                                Toast.makeText(
+                                    context, R.string.share_card_failed, Toast.LENGTH_LONG
+                                ).show()
                             } finally {
                                 sharePreparing = false
                             }

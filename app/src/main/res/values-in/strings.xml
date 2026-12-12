@@ -881,6 +881,7 @@
     <string name="share_card_magazine">Majalah</string>
     <string name="share_card_preview">Pratinjau</string>
     <string name="share_card_style">Gaya</string>
+    <string name="share_card_failed">Tidak bisa membagikan kartu. Coba lagi.</string>
     <string name="share_caption_rating">★ %1$d/5</string>
     <string name="share_caption_comment">💬 “%1$s”</string>
     <string name="share_caption_via">— via Seriee</string>
@@ -1034,6 +1035,9 @@
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>
     <string name="app_lock_unavailable">Belum ada sidik jari, face unlock, atau PIN perangkat di HP ini</string>
+    <string name="app_lock_desc_biometric_only">Minta sidik jari atau face unlock saat membuka Seriee (PIN perangkat butuh Android 11 atau lebih baru)</string>
+    <string name="app_lock_unavailable_biometric_only">Belum ada sidik jari atau face unlock di HP ini (PIN perangkat butuh Android 11 atau lebih baru)</string>
+    <string name="app_lock_activity_unavailable">Tidak bisa membuka prompt buka kunci. Coba lagi.</string>
     <string name="app_lock_disable_title">Verifikasi untuk mematikan kunci biometrik</string>
     <string name="app_lock_disable_subtitle">Konfirmasi identitasmu sebelum menonaktifkan kunci aplikasi</string>
     <string name="app_lock_verification_failed">Gagal memverifikasi identitas</string>
