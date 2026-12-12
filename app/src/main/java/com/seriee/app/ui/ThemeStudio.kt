@@ -383,7 +383,16 @@ fun ThemeStudioDialog(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    stringResource(R.string.theme_accent_low_contrast),
+                                    // Direction-aware (#362): brighter helps
+                                    // on a dark background, darker on a light
+                                    // one - the old copy always said brighter.
+                                    stringResource(
+                                        if (live.bg.luminance() > 0.35f) {
+                                            R.string.theme_accent_low_contrast_on_light
+                                        } else {
+                                            R.string.theme_accent_low_contrast
+                                        }
+                                    ),
                                     fontSize = 10.sp,
                                     color = p.warningForeground
                                 )

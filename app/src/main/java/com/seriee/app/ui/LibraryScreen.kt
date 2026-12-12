@@ -235,9 +235,6 @@ fun LibraryScreen(
     )
 
     val statusOptions = libraryFilters.map { it to stringResource(it.labelRes) }
-    val statusCounts = remember(list) {
-        libraryFilters.associate { it to list.countMatching(it) }
-    }
     val statusValueLabel = statusOptions.firstOrNull { it.first == statusFilter }?.second ?: ""
 
     val sortOptions = LibrarySort.entries.map { it to stringResource(it.labelRes) }
@@ -284,6 +281,19 @@ fun LibraryScreen(
             delay(200)
             debouncedQuery = query
         }
+    }
+    // Status counts honour every other active filter/search (but not the
+    // status selection itself) so the menu numbers match what selecting
+    // each status would show (#364). Keyed on the debounced query, like
+    // the filtered list itself.
+    val statusCounts = remember(
+        list, debouncedQuery, typeFilter, tagFilter, listFilter,
+        ratingMin, ratingMax, yearMin, yearMax
+    ) {
+        libraryStatusCounts(
+            list, debouncedQuery, typeFilter, tagFilter, listFilter,
+            ratingMin, ratingMax, yearMin, yearMax
+        )
     }
     var filtered by remember {
         mutableStateOf(

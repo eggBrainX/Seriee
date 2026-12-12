@@ -223,7 +223,7 @@
     <!-- Backup & restore -->
     <string name="current_data">📦 Data Saat Ini: %1$d item tersimpan</string>
     <string name="backup_to_json">Cadangkan ke File JSON</string>
-    <string name="backup_description">Simpan seluruh daftar serial, episode, poster cover, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda.</string>
+    <string name="backup_description">Simpan seluruh daftar serial, episode, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda. Gambar poster tidak termasuk - gunakan backup ZIP lengkap untuk itu.</string>
     <string name="save_backup_file">Simpan File Backup (.json)</string>
     <string name="restore_from_json">Pulihkan dari File Backup</string>
     <string name="restore_description">Impor kembali file cadangan (.json, atau backup lengkap .zip beserta gambar) dari memori HP. Anda dapat menggabungkan dengan data yang ada atau menimpanya.</string>
@@ -239,7 +239,7 @@
     <string name="restore_success_with_skipped">✅ Berhasil memulihkan %1$d item dari file cadangan! %2$d entri rusak atau duplikat dilewati.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
-    <string name="backup_to_json_desc">Simpan seluruh daftar series, episode, poster cover, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda.</string>
+    <string name="backup_to_json_desc">Simpan seluruh daftar series, episode, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda. Gambar poster tidak termasuk - gunakan backup ZIP lengkap untuk itu.</string>
     <string name="backup_full_desc">Atau cadangkan semuanya — data yang sama plus gambar (poster kustom dan latar tema Anda) — dalam satu file ZIP.</string>
     <string name="backup_all_button">Cadangkan Semua (.zip)</string>
     <string name="backup_success_zip">✅ Berhasil mencadangkan %1$d item ke file ZIP!</string>
@@ -617,6 +617,8 @@
     <string name="accent">Aksen</string>
     <string name="theme_accent_from_artwork">Dari sampul</string>
     <string name="theme_accent_low_contrast">Kontras rendah — pilih aksen lebih terang</string>
+    <string name="theme_accent_low_contrast_on_light">Kontras rendah — pilih aksen lebih gelap</string>
+    <string name="theme_material_you_unavailable">Material You membutuhkan Android 12 atau lebih baru, jadi tidak bisa dipilih di perangkat ini.</string>
     <string name="theme_accent_blue">Biru</string>
     <string name="theme_accent_pink">Merah muda</string>
     <string name="theme_accent_violet">Violet</string>
@@ -641,9 +643,9 @@
     <string name="theme_hex_placeholder">RRGGBB</string>
     <string name="theme_surface">Permukaan</string>
     <string name="theme_glass_surfaces">Permukaan kaca</string>
-    <string name="theme_glass_surfaces_desc">Kartu transparan yang memperlihatkan latar belakangmu</string>
+    <string name="theme_glass_surfaces_desc">Kartu transparan yang memperlihatkan latar belakangmu. Mengaktifkan ini mematikan kontras tinggi.</string>
     <string name="theme_high_contrast">Kontras tinggi</string>
-    <string name="theme_high_contrast_desc">Garis Neo-Brutalis, bayangan solid, dan teks tebal</string>
+    <string name="theme_high_contrast_desc">Garis Neo-Brutalis, bayangan solid, dan teks tebal. Mengaktifkan ini mematikan permukaan kaca.</string>
     <string name="theme_copy_code">Salin kode tema</string>
     <string name="theme_paste_code">Tempel kode tema</string>
     <string name="theme_code_copied">Kode tema disalin ke papan klip</string>
@@ -998,6 +1000,7 @@
     <string name="auto_backup_failing">Backup otomatis terus gagal. Izin folder mungkin telah dicabut — pilih foldernya lagi.</string>
 
     <string name="calendar_title">Kalender Tayang</string>
+    <string name="calendar_empty_title">Belum ada tayangan mendatang</string>
     <string name="calendar_empty">Belum ada jadwal tayang. Judul yang sedang tayang (airing) atau Coming Soon akan muncul di sini.</string>
     <string name="calendar_today">Hari ini • %1$s</string>
     <string name="calendar_tomorrow">Besok • %1$s</string>

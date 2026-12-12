@@ -24,11 +24,15 @@ internal fun releaseYearOf(ts: Long): Int {
  * the screen can run it debounced on a background dispatcher instead of
  * re-filtering on the main thread for every keystroke and slider tick.
  *
- * Semantics are exactly the previous in-composition chain: title search
- * (trimmed, case-insensitive), type, status, tag, custom list, rating
- * range (unrated counts as 0), release-year range (undated titles pass
- * unless the range is narrowed; 0f is the unbounded sentinel per side),
- * pinned first, then the selected sort. The wins over the old chain:
+ * Semantics: title search (trimmed, case-insensitive), type, status,
+ * tag, custom list, rating range, release-year range, pinned first, then
+ * the selected sort. A narrowed rating range (min > 0 or max < 5, the
+ * slider's full span) excludes unrated titles: "0-4 stars" means rated
+ * titles up to 4, not "everything except 5-star" (#364). Likewise an
+ * active year range (either side set; 0f is the unbounded sentinel per
+ * side) excludes undated titles, which cannot be shown to fall inside
+ * the range (#364). On the full rating range / with no year range set,
+ * unrated and undated titles pass as before. The wins over the old chain:
  * one pass instead of seven, the query needle lowercased once,
  * each title lowercased at most once (shared by search and title sort
  * instead of once per sort comparison), and release years memoized per
@@ -49,6 +53,7 @@ internal fun filterLibraryItems(
 ): List<MediaItem> {
     val needle = query.trim().lowercase()
     val yearFilterActive = yearMin != 0f || yearMax != 0f
+    val ratingNarrowed = ratingMin > 0f || ratingMax < 5f
     val needLowerTitles = needle.isNotEmpty() || sortBy == LibrarySort.TITLE
     val lowerTitles = if (needLowerTitles) HashMap<String, String>(list.size) else null
     val yearByTimestamp = if (yearFilterActive) HashMap<Long, Int>() else null
@@ -67,15 +72,14 @@ internal fun filterLibraryItems(
         if (!statusFilter.matches(item)) continue
         if (tagFilter != null && item.tags.none { it.equals(tagFilter, ignoreCase = true) }) continue
         if (listFilter != null && item.lists.none { it.equals(listFilter, ignoreCase = true) }) continue
+        if (ratingNarrowed && item.rating == 0) continue
         if (item.rating.toFloat() !in ratingMin..ratingMax) continue
         if (yearFilterActive) {
-            val ts = item.releaseDate
-            if (ts != null) {
-                val yr = yearByTimestamp!!.getOrPut(ts) { releaseYearOf(ts) }.toFloat()
-                val lo = if (yearMin == 0f) yr else yearMin
-                val hi = if (yearMax == 0f) yr else yearMax
-                if (yr !in lo..hi) continue
-            }
+            val ts = item.releaseDate ?: continue
+            val yr = yearByTimestamp!!.getOrPut(ts) { releaseYearOf(ts) }.toFloat()
+            val lo = if (yearMin == 0f) yr else yearMin
+            val hi = if (yearMax == 0f) yr else yearMax
+            if (yr !in lo..hi) continue
         }
         matched.add(item)
     }
@@ -93,4 +97,29 @@ internal fun filterLibraryItems(
             compareByDescending<MediaItem> { it.fraction }.thenByDescending { it.updatedAt }
     }
     return matched.sortedWith(compareByDescending<MediaItem> { it.pinned }.then(secondary))
+}
+
+/**
+ * Per-status counts for the Library filter menu, computed against every
+ * other active filter (search, type, tag, list, rating, year) but not the
+ * status selection itself, so each count matches what choosing that
+ * status would actually show (#364). One [filterLibraryItems] pass with
+ * [LibraryFilter.All], then a count per status over the survivors.
+ */
+internal fun libraryStatusCounts(
+    list: List<MediaItem>,
+    query: String,
+    typeFilter: Int,
+    tagFilter: String?,
+    listFilter: String?,
+    ratingMin: Float,
+    ratingMax: Float,
+    yearMin: Float,
+    yearMax: Float
+): Map<LibraryFilter, Int> {
+    val base = filterLibraryItems(
+        list, query, typeFilter, LibraryFilter.All, tagFilter, listFilter,
+        LibrarySort.RECENT, ratingMin, ratingMax, yearMin, yearMax
+    )
+    return libraryFilters.associateWith { base.countMatching(it) }
 }

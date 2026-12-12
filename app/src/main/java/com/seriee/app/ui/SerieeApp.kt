@@ -702,7 +702,12 @@ fun SerieeApp(
                             3 -> CalendarScreen(
                                 list = vm.items,
                                 padding = contentInsets,
-                                onOpen = { shell.detailId = it.id }
+                                onOpen = { shell.detailId = it.id },
+                                onAdd = {
+                                    shell.editingId = null
+                                    shell.showForm = true
+                                },
+                                onDiscover = { goToTab(4) }
                             )
                             else -> DiscoverScreen(
                                 list = vm.items,

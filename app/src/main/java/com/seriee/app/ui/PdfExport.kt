@@ -112,7 +112,8 @@ suspend fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem
     }
 
 /** Renders the collection PDF into the cache on IO, then opens the share sheet. */
-suspend fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
+suspend fun shareCollectionPdf(context: Context, items: List<MediaItem>): Result<Unit> =
+    runCatching {
     val file = withContext(Dispatchers.IO) {
         val document = buildCollectionPdf(context, items)
         try {
@@ -135,4 +136,4 @@ suspend fun shareCollectionPdf(context: Context, items: List<MediaItem>) {
     withContext(Dispatchers.Main) {
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_pdf_button)))
     }
-}
+    }.onFailure { if (it is CancellationException) throw it }

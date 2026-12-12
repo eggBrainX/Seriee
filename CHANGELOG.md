@@ -52,6 +52,25 @@ dialog is generated from the `changelog_*` strings in
   device locale, progress percentages clamp at 100%, multi-season share
   cards label overall progress unambiguously ("S2 • Episode 30/36"),
   and long Receipt values ellipsize instead of overlapping their label.
+- **Library filters mean what they say**: narrowing the rating range now
+  excludes unrated titles (0-4 stars no longer includes everything
+  unrated), an active release-year range excludes undated titles, and the
+  status counts in the filter menu are computed against your other active
+  filters and search, so each count matches what selecting it shows.
+- **Empty states offer a next step**: an empty Calendar now offers Add and
+  Discover, Progress's filtered-empty state offers Add beside Clear
+  filters, and Insights hides its Share button while the library is empty.
+- **Honest backup copy and safer exports**: the JSON backup description no
+  longer claims poster covers are included (poster images live in the full
+  ZIP backup), export/share buttons guard against double-taps while an
+  export is in progress, and a failed Share PDF now shows an error instead
+  of failing silently.
+- **Theme discoverability**: Material You is not selectable before
+  Android 12 (with an explanation), the low-contrast accent hint suggests
+  a brighter accent on dark backgrounds and a darker one on light
+  backgrounds, Glass/High contrast explain that turning one on turns the
+  other off, and the What's New "New" badge only shows while this
+  version's notes are unread.
 
 ### Changed
 

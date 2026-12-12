@@ -249,6 +249,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val showWelcome: Boolean get() = _showWelcome.value
     private val _showChangelog = mutableStateOf(false)
     val showChangelog: Boolean get() = _showChangelog.value
+    // True while this version's What's New is unread, so the menu badge
+    // only shows until it has been seen (#362).
+    private val _changelogUnread = mutableStateOf(false)
+    val changelogUnread: Boolean get() = _changelogUnread.value
 
     var showBackupReminder: Boolean
         get() = backupHolder.showBackupReminder
@@ -584,6 +588,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (loaded.isNotEmpty() || lastSeen > 0) repo.saveOnboardingDone(true)
             else _showWelcome.value = true
         }
+        _changelogUnread.value = lastSeen < currentVersionCode
         // Show changelog once per version upgrade (never on top of the welcome)
         if (!_showWelcome.value && lastSeen < currentVersionCode) {
             _showChangelog.value = true
@@ -798,6 +803,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Closes the welcome slides (finished or skipped) and never shows them again. */
     fun finishWelcome() {
         _showWelcome.value = false
+        _changelogUnread.value = false
         repo.saveOnboardingDone(true)
         repo.saveLastSeenVersionCode(currentVersionCode)
     }
@@ -813,6 +819,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissChangelog() {
         _showChangelog.value = false
+        _changelogUnread.value = false
         repo.saveLastSeenVersionCode(currentVersionCode)
     }
 

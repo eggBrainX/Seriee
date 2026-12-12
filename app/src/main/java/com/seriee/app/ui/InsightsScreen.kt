@@ -138,11 +138,14 @@ fun InsightsScreen(
                     fontWeight = if (p.isNeoBrutalist) FontWeight.SemiBold else FontWeight.Normal,
                     color = p.muted
                 )
-                // F8: share the stats as an image card.
-                val shareContext = LocalContext.current
-                val shareScope = rememberCoroutineScope()
-                TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
-                    Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                // F8: share the stats as an image card. Hidden while the
+                // library is empty - there is nothing to share (#362).
+                if (list.isNotEmpty()) {
+                    val shareContext = LocalContext.current
+                    val shareScope = rememberCoroutineScope()
+                    TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
+                        Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                    }
                 }
             }
         }
