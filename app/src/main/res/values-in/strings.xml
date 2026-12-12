@@ -117,6 +117,21 @@
     <string name="pick_file">Pilih File</string>
     <string name="title_required">Judul wajib diisi</string>
     <string name="duplicate_media">Judul ini sudah ada di pustaka kamu.</string>
+    <string name="duplicate_confirm_title">Sudah ada di pustaka?</string>
+    <string name="duplicate_confirm_message">Judul dengan nama, tipe, dan season yang sama sudah ada. Tetap simpan sebagai entri terpisah (misalnya remake)?</string>
+    <string name="duplicate_save_anyway">Tetap simpan</string>
+    <string name="season_total_invalid">Season %1$d butuh total minimal 1 episode.</string>
+    <string name="season_current_invalid">Progres Season %1$d harus antara 0 dan totalnya.</string>
+    <string name="reminder_needs_date">Pilih tanggal rilis untuk pengingat, atau matikan pengingatnya.</string>
+    <string name="coming_soon_needs_date">Judul Coming Soon butuh tanggal rilis.</string>
+    <string name="remove_season_confirm_title">Hapus Season %1$d?</string>
+    <string name="remove_season_confirm_message">Progres dan file episode-nya akan dibuang.</string>
+    <string name="type_change_confirm_title">Ubah ke Movie?</string>
+    <string name="type_change_confirm_message">Progres season dan file episode tidak akan disimpan untuk movie.</string>
+    <string name="type_change_confirm_button">Ubah tipe</string>
+    <string name="detail_list_already_member">Judul ini sudah ada di list itu.</string>
+    <string name="detail_list_exists_add">List itu sudah ada; judul ini akan ditambahkan ke sana.</string>
+    <string name="tag_already_added">Tag itu sudah ditambahkan.</string>
 
     <!-- Detail dialog -->
     <string name="episode_colon">Episode: %1$d / %2$d</string>
