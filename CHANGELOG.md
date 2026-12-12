@@ -153,6 +153,16 @@ dialog is generated from the `changelog_*` strings in
   instead of retrying on every mode switch, a pull-to-refresh during
   a load runs when the load finishes, and a failed refresh over
   cached results shows a stale-data banner with retry.
+- **Landscape / large-text layout traps**: the app-lock gate now compacts
+  its mascot and scrolls on short viewports, so the Unlock button is always
+  reachable in landscape or at 125% font/display size. The Library filter
+  block is height-capped relative to the viewport and scrolls internally,
+  so results — and the empty-state Clear-filters button — always keep a
+  usable share of the screen. The debug-log overlay now closes on Back,
+  its buttons and filter chips meet the 48 dp touch-target minimum,
+  clearing logs asks for confirmation first, and an expanded log entry
+  stays expanded on the same entry when newer logs arrive.
+
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

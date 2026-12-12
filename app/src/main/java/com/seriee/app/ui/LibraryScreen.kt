@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -155,6 +159,18 @@ internal fun yearFilterLabel(yearMin: Float, yearMax: Float): String? = when {
     yearMin != 0f -> "${yearMin.toInt()} –"
     else -> "– ${yearMax.toInt()}"
 }
+
+/**
+ * Height cap for the Library filter block at a given viewport height (#341).
+ * The block (search, dropdowns, chip rows, sliders) is taller than a
+ * landscape viewport, and the results only get the leftover weight(1f), so
+ * uncapped it can squeeze results — and the empty-state Clear-filters CTA —
+ * to a sliver. Capping at 55% of the viewport (and scrolling the block
+ * internally) always leaves the results a usable share; on tall portrait
+ * screens the cap is above the block's natural height, so nothing changes.
+ */
+internal fun libraryFilterMaxHeightDp(viewportHeightDp: Int): Int =
+    (viewportHeightDp * 55 / 100).coerceIn(160, 560)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -304,6 +320,7 @@ fun LibraryScreen(
         (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
         (if (yearMin != 0f || yearMax != 0f) 1 else 0)
     val density = LocalDensity.current
+    val filterScrollState = rememberScrollState()
     val filterScrollConnection = remember(density) {
         val collapseThreshold = with(density) { 72.dp.toPx() }
         val expandThreshold = with(density) { 24.dp.toPx() }
@@ -314,6 +331,12 @@ fun LibraryScreen(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
+                // Scrolling inside the (height-capped) filter block must not
+                // collapse it out from under the user's finger (#341).
+                if (filterScrollState.isScrollInProgress) {
+                    accumulated = 0f
+                    return Offset.Zero
+                }
                 when {
                     consumed.y < 0f -> {
                         accumulated += consumed.y
@@ -339,7 +362,7 @@ fun LibraryScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .nestedScroll(filterScrollConnection)
@@ -355,7 +378,10 @@ fun LibraryScreen(
                     fadeOut(motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
             ) {
                 Column(
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
+                    Modifier
+                        .heightIn(max = libraryFilterMaxHeightDp(maxHeight.value.toInt()).dp)
+                        .verticalScroll(filterScrollState)
+                        .padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
             SField(

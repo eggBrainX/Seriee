@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,12 +33,14 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -78,12 +81,34 @@ fun DebugOverlay(
     val clipboard = LocalClipboardManager.current
     val logs by AppLogger.logs.collectAsState()
     var errorsOnly by remember { mutableStateOf(false) }
-    var expandedIndex by remember { mutableStateOf<Int?>(0) }
+    // Expansion is keyed by stable entry identity, not list index: new logs
+    // are prepended, so an index would shift the expanded row on every
+    // arrival (#342). Null = nothing expanded; the first entry starts open
+    // via the default below until the user toggles anything.
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    var expansionTouched by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    // Back dismisses the overlay instead of acting on the screen behind it.
+    BackHandler { onDismiss() }
 
     val displayed = remember(logs, errorsOnly) {
         if (errorsOnly) logs.filter { it.level == LogLevel.ERROR || it.level == LogLevel.CRASH || it.level == LogLevel.WARN }
         else logs
     }
+
+    // Stable per-entry keys, with an occurrence suffix so exact-duplicate
+    // entries still get distinct lazy-item identities.
+    val displayedKeys = remember(displayed) {
+        val seen = mutableMapOf<String, Int>()
+        displayed.map { entry ->
+            val base = debugLogEntryKey(entry)
+            val occurrence = seen.getOrDefault(base, 0)
+            seen[base] = occurrence + 1
+            debugLogEntryKey(entry, occurrence)
+        }
+    }
+    val effectiveExpandedKey = if (expansionTouched) expandedKey else displayedKeys.firstOrNull()
 
     val panelBg = Color(0xEE11131A)
     val panelBorder = Color(0xFF334155)
@@ -113,26 +138,23 @@ fun DebugOverlay(
                         clipboard.setText(AnnotatedString(AppLogger.formatAllLogs()))
                         Toast.makeText(context, context.getString(R.string.debug_logs_copied), Toast.LENGTH_SHORT).show()
                     },
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.debug_copy_logs), tint = Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
                 }
                 IconButton(
                     onClick = { AppLogger.shareLogs(context) },
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.debug_share_logs), tint = Color(0xFF93C5FD), modifier = Modifier.size(16.dp))
                 }
                 IconButton(
-                    onClick = {
-                        AppLogger.clearLogs()
-                        expandedIndex = null
-                    },
-                    modifier = Modifier.size(30.dp),
+                    onClick = { showClearConfirm = true },
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.debug_clear_logs), tint = Color(0xFFFCA5A5), modifier = Modifier.size(17.dp))
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color(0xFFCBD5E1), modifier = Modifier.size(17.dp))
                 }
             }
@@ -162,14 +184,20 @@ fun DebugOverlay(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 ) {
-                    itemsIndexed(displayed, contentType = { _, _ -> "log" }) { idx, entry ->
+                    itemsIndexed(
+                        displayed,
+                        key = { idx, _ -> displayedKeys[idx] },
+                        contentType = { _, _ -> "log" }
+                    ) { idx, entry ->
+                        val key = displayedKeys[idx]
                         LogRow(
                             entry = entry,
-                            expanded = expandedIndex == idx,
+                            expanded = effectiveExpandedKey == key,
                             onToggle = {
-                                expandedIndex = if (expandedIndex == idx) null else idx
+                                expansionTouched = true
+                                expandedKey = if (effectiveExpandedKey == key) null else key
                             },
                         )
                     }
@@ -177,7 +205,36 @@ fun DebugOverlay(
             }
         }
     }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(stringResource(R.string.debug_clear_logs)) },
+            text = { Text(stringResource(R.string.debug_clear_logs_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearConfirm = false
+                    AppLogger.clearLogs()
+                    expansionTouched = true
+                    expandedKey = null
+                }) { Text(stringResource(R.string.debug_clear_logs)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
+
+/**
+ * Stable identity for a debug-log entry (#342): content-derived, so
+ * prepending newer entries never changes an existing entry's key the way a
+ * list index does. [occurrence] disambiguates exact duplicates.
+ */
+internal fun debugLogEntryKey(entry: LogEntry, occurrence: Int = 0): String =
+    "${entry.timestampMs}|${entry.level}|${entry.tag}|${entry.message}|${entry.stackTrace.hashCode()}|$occurrence"
 
 @Composable
 private fun OverlayFilterChip(
@@ -188,11 +245,13 @@ private fun OverlayFilterChip(
     val bg = if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B)
     val fg = if (selected) Color(0xFF091324) else Color(0xFFCBD5E1)
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg)
     }
