@@ -25,6 +25,13 @@ dialog is generated from the `changelog_*` strings in
   re-composited over every scroll frame. Applies in every theme, not
   just Cyber.
 
+- **Derived theme colours cached**: the accessible foreground/on-fill
+  colour tokens are now computed once per palette instead of on every
+  read (each read ran a contrast binary search, and the tokens are read
+  per card and chip). Colours are unchanged — only the repeated
+  computation is gone, which also lightens theme cross-fades and
+  Theme Studio slider drags.
+
 - **Touch targets**: small controls across the app now have at least a
   48dp touch target — Progress episode +/-, Library pin and rating
   badge, search clear icons, filter/tag/genre chips, top-bar pills,

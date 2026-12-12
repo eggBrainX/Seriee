@@ -119,32 +119,63 @@ data class SeriePalette(
      */
     val reduceTransparency: Boolean = false
 ) {
+    // Derived tokens are computed lazily once per palette instance and then
+    // cached in the delegate: accessibleForeground() runs a 24-step binary
+    // search over every foreground background, and these tokens are read per
+    // card/chip (200+ call sites), so recomputing on every read was pure
+    // waste. The values are pure functions of the constructor colours, so
+    // copy() — which builds a fresh instance with fresh delegates — is the
+    // invalidation: a copied palette can never serve a stale derived colour.
+    // PUBLICATION mode is enough because racing threads compute the identical
+    // value; palettes are also read off the main thread (widget rendering).
+
     /** Text/icon colour readable on the [primary] fill (WCAG AA). */
-    val onPrimary: Color get() = fillTextOn(primary)
+    val onPrimary: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(primary) }
 
     /** Text/icon colour readable on the [accent] fill (WCAG AA). */
-    val onAccent: Color get() = fillTextOn(accent)
+    val onAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(accent) }
 
     /** Single text colour for a primary-to-accent gradient fill. */
-    val onPrimaryAccent: Color
-        get() = contrastOnAll(listOf(primary, accent), fillTextCandidates())
+    val onPrimaryAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        contrastOnAll(listOf(primary, accent), fillTextCandidates())
+    }
 
     /**
      * Gradient stops adjusted just enough that [onPrimaryAccent] clears AA on
      * both ends. Solid fills keep using [primary] / [accent] unchanged.
      */
-    val primaryGradientFill: Color get() = accessibleForeground(primary, listOf(onPrimaryAccent))
-    val accentGradientFill: Color get() = accessibleForeground(accent, listOf(onPrimaryAccent))
+    val primaryGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(primary, listOf(onPrimaryAccent))
+    }
+    val accentGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(accent, listOf(onPrimaryAccent))
+    }
 
     // Foreground (text/icon) variants of the fill hues, AA on palette surfaces.
-    val primaryForeground: Color get() = accessibleForeground(primary, foregroundBackgrounds())
-    val accentForeground: Color get() = accessibleForeground(accent, foregroundBackgrounds())
-    val successForeground: Color get() = accessibleForeground(success, foregroundBackgrounds())
-    val warningForeground: Color get() = accessibleForeground(warning, foregroundBackgrounds())
-    val dangerForeground: Color get() = accessibleForeground(danger, foregroundBackgrounds())
-    val infoForeground: Color get() = accessibleForeground(info, foregroundBackgrounds())
-    val reminderForeground: Color get() = accessibleForeground(reminder, foregroundBackgrounds())
-    val starForeground: Color get() = accessibleForeground(star, foregroundBackgrounds())
+    val primaryForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(primary, foregroundBackgrounds())
+    }
+    val accentForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(accent, foregroundBackgrounds())
+    }
+    val successForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(success, foregroundBackgrounds())
+    }
+    val warningForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(warning, foregroundBackgrounds())
+    }
+    val dangerForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(danger, foregroundBackgrounds())
+    }
+    val infoForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(info, foregroundBackgrounds())
+    }
+    val reminderForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(reminder, foregroundBackgrounds())
+    }
+    val starForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        accessibleForeground(star, foregroundBackgrounds())
+    }
 
     private fun fillTextCandidates(): List<Color> = when {
         isCyber -> listOf(CyberColors.Void, Color.White)
@@ -158,7 +189,16 @@ data class SeriePalette(
      * stops (or [bg]) plus each surface composited over those stops, so
      * translucent glass surfaces are judged by what actually shows through.
      */
-    internal fun foregroundBackgrounds(): List<Color> {
+    // Built once per instance: every *Foreground derivation and every
+    // foregroundOnTint() call walks this list, and rebuilding it (surface x
+    // stop composites + distinct) per read multiplied the binary-search cost.
+    private val cachedForegroundBackgrounds: List<Color> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        computeForegroundBackgrounds()
+    }
+
+    internal fun foregroundBackgrounds(): List<Color> = cachedForegroundBackgrounds
+
+    private fun computeForegroundBackgrounds(): List<Color> {
         val stops = gradient?.takeIf { it.isNotEmpty() } ?: listOf(bg)
         // A translucent chip over a bright gradient stop cannot share one AA
         // foreground colour with the dark stop; including it would wash every
@@ -171,14 +211,30 @@ data class SeriePalette(
         }).map { it.copy(alpha = 1f) }.distinct()
     }
 
+    // foregroundOnTint() is called per badge/chip (twice per status badge),
+    // always with one of a handful of (colour, alpha) pairs, so memoise per
+    // instance. The cap keeps a pathological caller passing arbitrary colours
+    // from growing the map without bound; past it we just compute directly.
+    private val foregroundOnTintCache: HashMap<Pair<Color, Float>, Color> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) { HashMap() }
+
     /** AA foreground variant of [color] for text/icons on a tint of itself. */
-    internal fun foregroundOnTint(color: Color, alpha: Float): Color =
-        accessibleForeground(
+    internal fun foregroundOnTint(color: Color, alpha: Float): Color {
+        val key = color to alpha
+        synchronized(foregroundOnTintCache) {
+            foregroundOnTintCache[key]?.let { return it }
+        }
+        val result = accessibleForeground(
             color,
             foregroundBackgrounds().map { background ->
                 color.copy(alpha = alpha).compositeOver(background)
             }
         )
+        synchronized(foregroundOnTintCache) {
+            if (foregroundOnTintCache.size < 64) foregroundOnTintCache[key] = result
+        }
+        return result
+    }
 }
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
