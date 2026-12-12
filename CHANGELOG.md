@@ -126,6 +126,15 @@ dialog is generated from the `changelog_*` strings in
   temporarily unavailable; backdrop replacement only deletes files
   inside the theme folder; and update-check download/page URLs are
   pinned to GitHub HTTPS hosts.
+- **Reminder taps and re-arming**: tapping a reminder notification now
+  opens that title's detail (the tap extra was never read), a widget
+  deep link tapped on cold start is no longer consumed before the
+  library loads, the next-episode alarm still arms from locally known
+  dates when the airing refresh fails or returns nothing, a failed
+  airing refresh retries after 15 minutes instead of consuming the
+  full backoff, granting the exact-alarm permission re-arms reminders
+  immediately, and the reminder popup now warns with a settings link
+  when notifications are turned off for the app.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

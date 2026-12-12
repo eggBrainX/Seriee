@@ -218,6 +218,10 @@ fun DetailDialog(
     val hasExactAlarmPermission = remember(item.reminderEnabled, resumeTick) {
         ReminderScheduler.canScheduleExactAlarms(context)
     }
+    // Re-read on resume so returning from system settings clears the hint.
+    val notificationsEnabled = remember(item.reminderEnabled, resumeTick) {
+        ReminderScheduler.notificationsEnabled(context)
+    }
 
     // Artwork-driven accent (frosted-glass apps like BitChord tint the UI from
     // the artwork): extract the poster's dominant colour and let it glow
@@ -1971,6 +1975,54 @@ fun DetailDialog(
                                         color = p.primaryForeground
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    if (item.reminderEnabled && !notificationsEnabled) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.warning.copy(alpha = 0.16f))
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    tint = p.warningForeground,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_disabled_hint),
+                                    fontSize = 12.sp,
+                                    color = p.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(p.chip)
+                                    .clickable(role = Role.Button) {
+                                        ReminderScheduler.openNotificationSettings(context)
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    stringResource(R.string.open_notification_settings),
+                                    color = p.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }

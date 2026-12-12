@@ -490,6 +490,8 @@
     <string name="watched_prompt_action">Mark Watched</string>
     <string name="exact_alarm_disabled_hint">Exact alarms are disabled by Android. Enable for on-time reminders.</string>
     <string name="enable_exact_alarm">Allow Exact Alarms</string>
+    <string name="notifications_disabled_hint">Notifications are turned off for Seriee, so this reminder will not be shown.</string>
+    <string name="open_notification_settings">Open Notification Settings</string>
 
     <!-- Changelog -->
     <string name="changelog_title">What\'s New</string>

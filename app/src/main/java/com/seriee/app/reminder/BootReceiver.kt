@@ -14,13 +14,20 @@ import com.seriee.app.widget.SerieeWidgetProvider
  * reboot in the morning, don't open Seriee before air time, and the
  * notification never fired while widgets froze on yesterday's data.
  *
- * Both actions are protected system broadcasts, so the receiver can stay
+ * Also re-arms reminders when the exact-alarm permission state changes
+ * (issue #287): granting it in Settings upgrades inexact fallbacks to
+ * exact alarms without waiting for the next app open, and the
+ * scheduler's armed-state cache treats exactness as part of the state,
+ * so the sweep re-arms exactly the alarms whose strength changed.
+ *
+ * All actions are protected system broadcasts, so the receiver can stay
  * non-exported in the manifest.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
-            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED &&
+            intent.action != ACTION_EXACT_ALARM_PERMISSION_CHANGED
         ) {
             return
         }
@@ -45,3 +52,11 @@ class BootReceiver : BroadcastReceiver() {
         }.start()
     }
 }
+
+/**
+ * `AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`
+ * (API 31+), spelled out so the receiver and manifest can reference it
+ * without an API-level guard at the call site.
+ */
+const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+    "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"

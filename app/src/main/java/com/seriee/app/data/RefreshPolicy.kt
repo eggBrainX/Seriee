@@ -33,6 +33,20 @@ object RefreshPolicy {
      * forever: it counts as due once the routine interval has passed in
      * absolute terms, and urgent titles are never blocked by it.
      */
+    /** Retry delay after an airing refresh that produced no updates. */
+    const val AIRING_FAILURE_RETRY_MS = 15L * 60 * 1000
+
+    /**
+     * The `lastAiringRefreshAt` value to persist after a refresh that
+     * produced no updates (offline / source failure): backdated so the
+     * next attempt is allowed after [AIRING_FAILURE_RETRY_MS] instead of
+     * the full minimum interval a successful pass earns (issue #287).
+     * Stamping `now` before the fetch used to make failures consume the
+     * whole backoff.
+     */
+    fun airingFailureStamp(now: Long): Long =
+        now - (AIRING_MIN_INTERVAL_MS - AIRING_FAILURE_RETRY_MS)
+
     fun shouldRefreshAiring(now: Long, lastAttemptAt: Long, urgent: Boolean): Boolean {
         if (lastAttemptAt <= 0L) return true
         val elapsed = now - lastAttemptAt

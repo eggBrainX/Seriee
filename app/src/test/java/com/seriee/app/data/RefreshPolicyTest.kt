@@ -42,6 +42,19 @@ class RefreshPolicyTest {
                 now, now - RefreshPolicy.AIRING_ROUTINE_INTERVAL_MS, urgent = false
             )
         )
+        // A failed/empty pass stamps a backdated value: retry is allowed
+        // after the failure delay, not the full minimum interval (#287).
+        val failureStamp = RefreshPolicy.airingFailureStamp(now)
+        assertFalse(
+            RefreshPolicy.shouldRefreshAiring(
+                now + RefreshPolicy.AIRING_FAILURE_RETRY_MS - 1, failureStamp, urgent = true
+            )
+        )
+        assertTrue(
+            RefreshPolicy.shouldRefreshAiring(
+                now + RefreshPolicy.AIRING_FAILURE_RETRY_MS, failureStamp, urgent = true
+            )
+        )
         // Clock moved backwards: urgent is not blocked, routine waits.
         assertTrue(RefreshPolicy.shouldRefreshAiring(now, now + 3_600_000, urgent = true))
         assertFalse(RefreshPolicy.shouldRefreshAiring(now, now + 3_600_000, urgent = false))

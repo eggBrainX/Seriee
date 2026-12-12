@@ -489,6 +489,8 @@
     <string name="watched_prompt_action">Tandai Ditonton</string>
     <string name="exact_alarm_disabled_hint">Alarm tepat waktu dinonaktifkan oleh Android. Aktifkan agar pengingat akurat.</string>
     <string name="enable_exact_alarm">Izinkan Alarm Tepat</string>
+    <string name="notifications_disabled_hint">Notifikasi untuk Seriee dimatikan, jadi pengingat ini tidak akan tampil.</string>
+    <string name="open_notification_settings">Buka Pengaturan Notifikasi</string>
 
     <!-- Changelog -->
     <string name="changelog_title">Yang Baru</string>
