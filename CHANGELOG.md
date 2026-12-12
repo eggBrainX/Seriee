@@ -53,6 +53,12 @@ dialog is generated from the `changelog_*` strings in
   ends, so scrolling in every theme no longer pays for the transition
   machinery. Reduce Motion, app-lock and rapid re-switch behaviour are
   unchanged.
+- **Library storage efficiency**: reordering titles no longer rewrites
+  every shifted title's stored data — only its position column changes.
+  Single-title lookups (episode reminders) and payload-free listings
+  read just the rows/columns they need instead of parsing the whole
+  library, and locked widgets no longer load the library only to
+  discard it for their empty state.
 
 - **Library scroll smoothness**: scrolling the poster grid no longer
   runs a marquee animation on nearly every card title (titles now
