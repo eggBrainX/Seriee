@@ -88,9 +88,16 @@ android {
             )
         }
         // Used by the baseline-profile generator (issue #93): the profile has to
-        // be collected from the release-like code path, not a debuggable build.
+        // be collected from the release code path, so this mirrors `release`
+        // (R8 minify + resource shrinking, same proguard files) and only differs
+        // in signing (debug key, so it installs anywhere) and isDebuggable,
+        // which profile collection requires. Without isMinifyEnabled the
+        // proguardFiles below were inert and the journey profiled unshrunk,
+        // unobfuscated code that release never ships.
         create("benchmark") {
             isDebuggable = true
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             proguardFiles(
