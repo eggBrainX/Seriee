@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import java.util.Locale
 
 data class StreamCandidate(val name: String, val url: String)
 
@@ -594,6 +595,17 @@ internal suspend fun <T, R> List<T>.mapBoundedParallel(
 internal fun tvmazePosterUrl(image: TvmazeImageDto?): String =
     image?.medium?.takeIf { it.isNotBlank() } ?: image?.original.orEmpty()
 
+/**
+ * Region TMDB queries (watch providers) run for: the device's region, read
+ * at call time so a system region change is picked up by the next search
+ * without a restart. When the locale carries no ISO 3166-1 country code the
+ * English (TMDB default) market is used, so the fallback is `US`.
+ */
+internal fun systemRegion(locale: Locale = Locale.getDefault()): String =
+    locale.country.takeIf { it.length == 2 }?.uppercase(Locale.ROOT)
+        ?: Locale.ENGLISH.country.takeIf { it.length == 2 }
+        ?: "US"
+
 class MetadataRepository {
 
     /**
@@ -656,7 +668,12 @@ class MetadataRepository {
         }
     }
 
-    suspend fun search(query: String, tmdbKey: String? = null, omdbKey: String? = null, region: String = "ID"): Result<List<MetadataResult>> =
+    suspend fun search(
+        query: String,
+        tmdbKey: String? = null,
+        omdbKey: String? = null,
+        region: String = systemRegion()
+    ): Result<List<MetadataResult>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isBlank()) return@withContext Result.failure(IllegalArgumentException("blank query"))
