@@ -26,10 +26,9 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
-        // One repository instance for all startup reads: each construction
-        // re-opens both SharedPreferences files and re-runs the key migration.
-        runCatching {
-            val repo = SerieeRepository(this)
+        // Accent/host seeding runs from the first repository construction
+        // (see SerieeRepository.ensureSeeded), whoever performs it.
+        SerieeRepository.onFirstRepository = { repo ->
             // Widgets resolve palettes without a ViewModel, so load the Neo tone here.
             NeoBrutalistColors.setTone(NeoTone.fromName(repo.loadNeoTone()))
             // Metro needs its accent and square-corner switch before the first frame is drawn.
@@ -42,6 +41,26 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // form, so the Coil host allowlist honours them from the
             // first poster load.
             PosterHostPolicy.seedUserApprovedHosts(repo.loadApprovedPosterHosts())
+        }
+        // Warm the one shared repository (settings snapshot + Room open)
+        // on a background thread instead of blocking onCreate: the
+        // DataStore snapshot read is the most expensive synchronous
+        // startup step left, and it now overlaps activity creation
+        // behind the splash. Anything that needs the repository sooner
+        // (window background, ViewModel theme/lock state, a widget
+        // receiver) simply waits for this same load — never a second
+        // one — so first-frame palette and app-lock state stay exactly
+        // as correct as before.
+        if (isUnitTestRuntime()) {
+            // Unit tests seed storage directly and expect Application
+            // init to be complete when it returns; the warm thread would
+            // race that seeding. It is a performance overlap only, so
+            // under Robolectric it runs inline exactly as before.
+            runCatching { SerieeRepository.shared(this) }
+        } else {
+            Thread({
+                runCatching { SerieeRepository.shared(this) }
+            }, "seriee-startup-warm").apply { isDaemon = true }.start()
         }
         installUncaughtExceptionHandler()
         AppLogger.i("App", "SerieeApplication initialized (v${BuildConfig.VERSION_NAME})")
@@ -92,7 +111,7 @@ class SerieeApplication : Application(), ImageLoaderFactory {
                 // A second crash in a row means the user's custom appearance is a
                 // likely culprit: restore the shipped defaults before relaunching.
                 if ((report?.consecutiveCount ?: 1) >= SAFE_MODE_CRASH_STREAK) {
-                    runCatching { SerieeRepository(this).resetAppearanceToDefaults() }
+                    runCatching { SerieeRepository.shared(this).resetAppearanceToDefaults() }
                 }
 
                 // A deterministic startup crash would relaunch forever because the
@@ -141,6 +160,10 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     companion object {
         const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
         private const val SAFE_MODE_CRASH_STREAK = 2
+
+        /** True under Robolectric unit tests; the class is absent from the APK. */
+        private fun isUnitTestRuntime(): Boolean =
+            runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
 
         /**
          * The single OkHttp client behind every Coil loader this

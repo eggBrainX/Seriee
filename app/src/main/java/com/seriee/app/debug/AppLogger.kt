@@ -80,20 +80,51 @@ object AppLogger {
     private val _pendingCrash = MutableStateFlow<CrashReport?>(null)
     val pendingCrash: StateFlow<CrashReport?> = _pendingCrash.asStateFlow()
 
+    /**
+     * Stored-log loading is deferred off the startup thread: parsing up
+     * to [MAX_ENTRIES] JSON entries in Application.onCreate delayed the
+     * first frame for a debug feature nobody is looking at yet. Entries
+     * appended before the load lands are buffered in [pendingEntries]
+     * and merged ahead of the stored ones; paths that must see the full
+     * history synchronously (crash recording, export, clear) call
+     * [ensureLogsLoadedLocked] first. The pending-crash report is one
+     * small object and stays synchronous — the crash dialog after a
+     * relaunch must not race it.
+     */
+    private var logsLoaded = false
+    private val pendingEntries = mutableListOf<LogEntry>()
+
     fun init(context: Context) {
         val ctx = context.applicationContext
         synchronized(lock) {
             appContext = ctx
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedLogs = prefs.safeGetString(KEY_LOGS, null)
-            if (!savedLogs.isNullOrBlank()) {
-                _logs.value = parseLogs(savedLogs)
-            }
             val savedCrash = prefs.safeGetString(KEY_PENDING_CRASH, null)
             if (!savedCrash.isNullOrBlank()) {
                 _pendingCrash.value = parseCrash(savedCrash)
             }
+            // Re-init (process restart in production; tests re-init in
+            // one process) re-reads the stored blob, deferred as above.
+            logsLoaded = false
+            persistExecutor.execute {
+                synchronized(lock) { ensureLogsLoadedLocked() }
+            }
         }
+    }
+
+    /** Loads the stored log blob once; caller must hold [lock]. */
+    private fun ensureLogsLoadedLocked() {
+        if (logsLoaded) return
+        logsLoaded = true
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedLogs = prefs?.safeGetString(KEY_LOGS, null)
+        val stored = if (savedLogs.isNullOrBlank()) emptyList() else parseLogs(savedLogs)
+        if (pendingEntries.isNotEmpty() || stored.isNotEmpty()) {
+            _logs.value = (pendingEntries + stored).take(MAX_ENTRIES)
+        }
+        val hadPending = pendingEntries.isNotEmpty()
+        pendingEntries.clear()
+        if (hadPending) schedulePersist()
     }
 
     fun coroutineExceptionHandler(tag: String): CoroutineExceptionHandler =
@@ -122,6 +153,9 @@ object AppLogger {
         val msg = throwable.message?.takeIf { it.isNotBlank() } ?: type
         Log.e("UncaughtException", "Crash on thread=$threadName: $msg", throwable)
         synchronized(lock) {
+            // The crash entry is persisted over the stored blob below, so
+            // the stored history must be in memory first or it is lost.
+            ensureLogsLoadedLocked()
             val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val count = (prefs?.safeGetInt(KEY_CRASH_STREAK, 0) ?: 0) + 1
             val report = CrashReport(
@@ -184,12 +218,16 @@ object AppLogger {
 
     fun clearLogs() {
         synchronized(lock) {
+            // Mark loaded first so the deferred load cannot resurrect
+            // the entries being cleared.
+            ensureLogsLoadedLocked()
             _logs.value = emptyList()
             persistNow(commit = true)
         }
     }
 
     fun formatAllLogs(): String {
+        synchronized(lock) { ensureLogsLoadedLocked() }
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
         // Oldest first so exported files read like a timeline.
         return _logs.value.asReversed().joinToString("\n\n") { entry ->
@@ -311,6 +349,16 @@ object AppLogger {
                 message = message,
                 stackTrace = stack,
             )
+            if (!logsLoaded) {
+                // Stored history has not been parsed yet; buffer instead
+                // of persisting over it. The deferred load merges these
+                // ahead of the stored entries and then persists.
+                pendingEntries.add(0, entry)
+                while (pendingEntries.size > MAX_ENTRIES) {
+                    pendingEntries.removeAt(pendingEntries.lastIndex)
+                }
+                return
+            }
             val next = (listOf(entry) + _logs.value).take(MAX_ENTRIES)
             _logs.value = next
             schedulePersist()

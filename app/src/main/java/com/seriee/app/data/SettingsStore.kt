@@ -205,6 +205,25 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
         @Volatile
         private var instancePath: String? = null
 
+        /**
+         * Stamp (lastModified, length) of the legacy prefs file as last
+         * inspected, per settings path. get() is called on every
+         * repository construction, and opening the legacy file to read
+         * `.all` forces a full XML parse each time; a stat is enough to
+         * prove nothing was written since the last check. Anything that
+         * does write the file (a crash-interrupted migration is already
+         * on disk at process start; tests seeding it) changes the stamp
+         * and is merged exactly as before.
+         */
+        private var legacyStampPath: String? = null
+        private var legacyStamp: Pair<Long, Long>? = null
+
+        private fun legacyFile(context: Context): File =
+            File(context.applicationInfo.dataDir, "shared_prefs/seriee.xml")
+
+        private fun stampOf(file: File): Pair<Long, Long> =
+            file.lastModified() to file.length()
+
         fun get(context: Context): SettingsStore {
             val appContext = context.applicationContext
             val path = settingsFile(appContext).absolutePath
@@ -216,11 +235,27 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         // between the DataStore write and the legacy clear,
                         // or a first migration that found nothing to copy),
                         // merge it in and clear it, exactly once per write.
-                        val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
-                        val pending = legacy.all.filterValues { it != null }
-                        if (pending.isNotEmpty()) {
-                            existing.mergeExternalEntries(pending)
-                            legacy.edit().clear().commit()
+                        val file = legacyFile(appContext)
+                        val stampBefore = stampOf(file)
+                        if (legacyStampPath != path || legacyStamp != stampBefore) {
+                            val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+                            val pending = legacy.all.filterValues { it != null }
+                            if (pending.isNotEmpty()) {
+                                existing.mergeExternalEntries(pending)
+                                // Remove only what was merged: an entry
+                                // written concurrently (the startup warm
+                                // thread races nothing in production, but
+                                // tests seed this file) must survive for
+                                // the next check instead of being cleared.
+                                val removal = legacy.edit()
+                                pending.keys.forEach { removal.remove(it) }
+                                removal.commit()
+                            }
+                            // Record the pre-check stamp: if the file
+                            // changed while we inspected it, the next
+                            // get() sees a different stamp and re-checks.
+                            legacyStampPath = path
+                            legacyStamp = stampBefore
                         }
                         return existing
                     }
@@ -234,6 +269,11 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 )
                 instance = created
                 instancePath = path
+                // Deliberately no legacy stamp yet: entries written to
+                // the legacy file while this first load was running
+                // (warm thread) are picked up by the next get() check.
+                legacyStampPath = null
+                legacyStamp = null
                 created
             }
         }
@@ -250,17 +290,26 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val current = runBlocking { dataStore.data.first() }
             val snapshot: MutableMap<String, Any?>
-            if (current[booleanPreferencesKey(MIGRATED_KEY)] == true) {
+            // Legacy entries present at creation merge over the snapshot
+            // in both branches (legacy wins, as in mergeExternalEntries):
+            // after a crash between the DataStore write and the legacy
+            // removal they hold the same values, and anything written
+            // since migration must not be silently dropped just because
+            // this construction happened to be the process's first.
+            val legacyPending = legacy?.all.orEmpty()
+                .filterValues { it != null }
+                .mapValues { it.value!! }
+            val alreadyMigrated = current[booleanPreferencesKey(MIGRATED_KEY)] == true
+            if (alreadyMigrated) {
                 snapshot = current.asMap().entries
                     .filter { it.key.name != MIGRATED_KEY }
                     .associate { it.key.name to it.value }
                     .toMutableMap()
             } else {
-                snapshot = legacy?.all.orEmpty()
-                    .filterValues { it != null }
-                    .mapValues { it.value!! }
-                    .toMutableMap()
-                // Durable copy first (with the flag), legacy cleared after.
+                snapshot = legacyPending.toMutableMap()
+                // Durable copy first (with the flag), legacy entries
+                // removed after — only the ones actually copied, so a
+                // concurrent write survives for the next merge check.
                 runBlocking {
                     dataStore.edit { edited ->
                         edited.clear()
@@ -268,7 +317,12 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                     }
                 }
-                legacy?.edit()?.clear()?.commit()
+            }
+            if (!alreadyMigrated && legacyPending.isNotEmpty()) {
+                // Already durable in DataStore via the edit above.
+                val removal = legacy?.edit()
+                legacyPending.keys.forEach { removal?.remove(it) }
+                removal?.commit()
             }
             val prefs = SnapshotSharedPreferences(
                 initial = snapshot,
@@ -296,7 +350,16 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                     }.getOrDefault(false)
                 },
             )
-            return SettingsStore(prefs)
+            val store = SettingsStore(prefs)
+            if (alreadyMigrated && legacyPending.isNotEmpty()) {
+                // Merge (persisted synchronously) first, then remove the
+                // legacy entries — never the other way round.
+                store.mergeExternalEntries(legacyPending)
+                val removal = legacy?.edit()
+                legacyPending.keys.forEach { removal?.remove(it) }
+                removal?.commit()
+            }
+            return store
         }
     }
 }

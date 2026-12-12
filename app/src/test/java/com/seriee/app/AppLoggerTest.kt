@@ -90,6 +90,30 @@ class AppLoggerTest {
     }
 
     @Test
+    fun storedLogs_loadDeferredAndMergeWithFreshEntries() {
+        // Seed a stored log blob as a previous process left it, then
+        // re-init: the parse is deferred off the init thread, entries
+        // appended in the meantime are buffered, and the first reader
+        // that needs the full history sees both, oldest first.
+        app.getSharedPreferences("seriee_debug_logs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "logs_json",
+                """[{"ts":1000,"lvl":"INFO","tag":"Old","msg":"stored entry","st":""}]"""
+            )
+            .commit()
+
+        AppLogger.init(app)
+        AppLogger.i("Fresh", "fresh entry")
+
+        val logText = AppLogger.formatAllLogs()
+        assertTrue(logText.contains("stored entry"))
+        assertTrue(logText.contains("fresh entry"))
+        assertTrue(logText.indexOf("stored entry") < logText.indexOf("fresh entry"))
+        assertEquals(2, AppLogger.logs.value.size)
+    }
+
+    @Test
     fun shareArtifacts_useCacheAndRemoveLegacyFilesDirLogs() {
         val legacy = File(app.filesDir, "logs").apply { mkdirs() }
         File(legacy, "seriee-debug-logs.txt").writeText("old")
