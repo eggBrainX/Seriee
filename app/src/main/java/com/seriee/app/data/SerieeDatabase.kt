@@ -118,6 +118,11 @@ interface SerieeDao {
     @Query("UPDATE media_items SET position = :position WHERE id = :id")
     fun updateItemPosition(id: String, position: Int)
 
+    /**
+     * One DELETE with one bound variable per id: callers must chunk large
+     * id lists (the repository uses 500) to stay under SQLite's
+     * bound-variable limit on older builds (issue #275).
+     */
     @Query("DELETE FROM media_items WHERE id IN (:ids)")
     fun deleteItems(ids: List<String>)
 
