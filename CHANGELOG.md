@@ -8,6 +8,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Liquid glass performance**: on the Liquid style the real AGSL lens
+  (backdrop record + blur + refraction shader) now applies only to
+  floating chrome, the add button, pills and small controls. Full-width
+  cards — Progress, Library list, streak and surface cards — render as
+  translucent glass with the specular sheen instead, so scrolling no
+  longer pays a backdrop blur per card. Remaining lenses also reuse
+  their render effect while scrolling instead of recreating it as they
+  move. Cards lose the backdrop refraction; everything else about the
+  Liquid look is unchanged.
+
 - **Smoother theme switching**: changing style or light/dark mode now
   cross-fades the whole screen over ~340 ms — colours morph on one shared
   clock while a snapshot of the outgoing theme fades above the new one,
