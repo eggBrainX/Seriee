@@ -154,6 +154,9 @@ fun BackupRestoreDialog(
     // incoming title count read from it (issue #291).
     var pendingReplaceUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReplaceCount by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Read via stringResource (configuration-aware) for use in click lambdas.
+    val streakResetDoneText = stringResource(R.string.streak_reset_done)
+    val chooseFolderFirstText = stringResource(R.string.auto_backup_choose_folder_first)
 
     var confirmResetStreak by rememberSaveable { mutableStateOf(false) }
 
@@ -717,7 +720,7 @@ fun BackupRestoreDialog(
                                 if (wanted && vm.autoBackupFolderUri.isBlank()) {
                                     // No folder yet: picking one is the
                                     // enable step (issue #294).
-                                    Toast.makeText(context, context.getString(R.string.auto_backup_choose_folder_first), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, chooseFolderFirstText, Toast.LENGTH_SHORT).show()
                                     autoBackupFolderLauncher.launch(null)
                                 } else {
                                     vm.updateAutoBackupEnabled(wanted)
