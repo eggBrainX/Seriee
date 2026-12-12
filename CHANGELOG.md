@@ -66,6 +66,19 @@ dialog is generated from the `changelog_*` strings in
   erasing them, so they recover when the Keystore does; only
   explicitly overwriting, deleting, or clearing that same key removes
   it.
+- **Library data integrity**: a stored title whose data can no longer be
+  read is no longer dropped silently — it is preserved in the existing
+  recovery quarantine, the recovery banner reports it, and normal saves
+  (including the first save before the library loads) can never delete
+  it; only confirming the discard, or restoring a backup and resolving
+  the banner, removes it. Deleting a very large number of titles at
+  once is now chunked so it cannot exceed SQLite's variable limit, and
+  a failed background save no longer crashes every later backgrounding
+  flush — the pending snapshot is kept and retried. The one-time import
+  of pre-Room library/history data now only marks itself done after it
+  succeeds (a failure is retried on the next access), and corrupt or
+  superseded legacy library/history payloads are quarantined and
+  reported instead of being deleted unseen.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
