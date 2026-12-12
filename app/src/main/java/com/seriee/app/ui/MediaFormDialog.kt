@@ -1087,6 +1087,7 @@ fun MediaFormDialog(
                             picker.launch(arrayOf("video/*"))
                         }
                     )
+                }
 
                 Column {
                     FieldLabel(stringResource(R.string.streaming_link_optional))
@@ -2039,8 +2040,8 @@ private fun MediaFormSeasonsSection(
                 }
             }
         }
-    }
 }
+
 @Composable
 private fun PresetChip(label: String, onClick: () -> Unit) {
     val p = LocalPalette.current
