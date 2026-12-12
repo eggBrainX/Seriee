@@ -51,13 +51,19 @@ internal fun airingSuffix(context: Context, item: MediaItem, now: Long): String?
 fun showScheduleCard(item: MediaItem): Boolean =
     item.status == WatchStatus.ComingSoon || item.releaseDate != null || AiringRules.isOngoing(item)
 
-/** Short label for the 68 dp Progress poster: `Ep 9`, or `Ongoing` when TBA. */
+/**
+ * Short label for the 68 dp Progress poster: `Ep 9`, `Ongoing` for an
+ * airing show with no known next episode, or `Coming Soon` for a
+ * premiere (the date-only suffix covers both, issue #354).
+ */
 fun progressBadgeLabel(context: Context, item: MediaItem, now: Long): String? {
     val suffix = airingSuffixFor(item, now) ?: return null
-    return if (suffix.episode != null) {
-        context.getString(R.string.airing_episode_only, suffix.episode)
-    } else {
-        context.getString(R.string.filter_ongoing)
+    return when {
+        suffix.episode != null ->
+            context.getString(R.string.airing_episode_only, suffix.episode)
+        AiringRules.isComingSoon(item) ->
+            context.getString(R.string.filter_coming_soon)
+        else -> context.getString(R.string.filter_ongoing)
     }
 }
 

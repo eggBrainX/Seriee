@@ -106,6 +106,15 @@ internal class DetailHolder(
         })
     }
 
+    /** Correction for an accidental "+ Rewatch" tap; never below zero (issue #353). */
+    fun removeRewatch(id: String) {
+        commitItems(itemsProvider().map {
+            if (it.id == id && it.rewatchCount > 0) {
+                it.copy(rewatchCount = it.rewatchCount - 1, updatedAt = System.currentTimeMillis())
+            } else it
+        })
+    }
+
     /** F6: add or remove a title from a user-defined custom list. */
     fun toggleCustomList(id: String, listName: String) {
         val name = listName.trim()

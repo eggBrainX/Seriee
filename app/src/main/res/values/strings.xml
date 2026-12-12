@@ -989,6 +989,7 @@
     <string name="detail_note_saved">Note ✓</string>
     <string name="detail_rewatch_count">Rewatched: %1$d×</string>
     <string name="detail_rewatch_add">+ Rewatch</string>
+    <string name="detail_rewatch_remove">− Rewatch</string>
     <string name="detail_my_lists">My Lists</string>
     <string name="add_to_list">Add to list</string>
     <string name="detail_new_list_short">+ New</string>

@@ -174,6 +174,22 @@ dialog is generated from the `changelog_*` strings in
   only switching tabs. Back now closes open search/filter UI first,
   then returns from another tab to Progress, and only exits from
   Progress with nothing open.
+- **Offline player prompt and rewatch correction**: tapping an offline
+  episode chip no longer advances progress before watching — it now
+  plays the file and offers the "Finished watching?" prompt on return,
+  like the VLC/MX buttons. The prompt only appears when there is an
+  unwatched target (not at the last episode or for an already-watched
+  movie), a failed player open no longer leaves a prompt that surfaces
+  on a later resume, and the prompt survives rotation/process death
+  while the external player is open. Completed titles also get a
+  "− Rewatch" correction next to "+ Rewatch" (clamped at zero), so an
+  accidental tap is no longer permanent on the Receipt share.
+- **Weekly goal stepper and Coming Soon badge**: the goal steppers are
+  announced once by TalkBack ("Decrease goal" / "Increase goal")
+  instead of twice, and the goal value now follows external changes to
+  the stored goal. A Coming Soon title's Progress badge reads
+  "Coming Soon" instead of "Ongoing", and its premiere countdown keeps
+  precedence over the generic label.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

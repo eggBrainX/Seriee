@@ -1024,6 +1024,7 @@ fun SerieeApp(
                     vm.setEpisodeNote(item.id, seasonNo, epNo, note)
                 },
                 onAddRewatch = { vm.addRewatch(item.id) },
+                onRemoveRewatch = { vm.removeRewatch(item.id) },
                 onToggleList = { name -> vm.toggleCustomList(item.id, name) },
                 allListNames = vm.customListNames(),
                 onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },

@@ -68,17 +68,22 @@ fun openVideo(context: Context, item: MediaItem, pkg: String?) {
     openVideoUri(context, uriStr, pkg)
 }
 
-fun openVideoUri(context: Context, uriString: String, pkg: String?) {
+/**
+ * Opens [uriString] in an external player. Returns true only when the
+ * player intent was actually started, so callers can drop any
+ * "on return" state they armed when the open failed (issue #353).
+ */
+fun openVideoUri(context: Context, uriString: String, pkg: String?): Boolean {
     if (uriString.isBlank()) {
         Toast.makeText(context, context.getString(R.string.pick_file_first), Toast.LENGTH_LONG).show()
-        return
+        return false
     }
     // Episode URIs can arrive via imported backups: only content:// URIs
     // outside Seriee's own FileProvider may reach the player intent.
     val safeUriString = sanitizeVideoUriString(uriString)
     if (safeUriString == null) {
         Toast.makeText(context, context.getString(R.string.failed_open_video), Toast.LENGTH_SHORT).show()
-        return
+        return false
     }
     val uri = Uri.parse(safeUriString)
     // Only forward a read grant for files the user picked in-app (we hold a
@@ -101,10 +106,13 @@ fun openVideoUri(context: Context, uriString: String, pkg: String?) {
         } else {
             context.startActivity(intent)
         }
+        return true
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(context, context.getString(R.string.player_not_installed), Toast.LENGTH_SHORT).show()
+        return false
     } catch (e: Exception) {
         Toast.makeText(context, context.getString(R.string.failed_open_video), Toast.LENGTH_SHORT).show()
+        return false
     }
 }
 

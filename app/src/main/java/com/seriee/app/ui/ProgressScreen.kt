@@ -811,9 +811,16 @@ private fun ProgressCard(
         ) {
             Box(modifier = Modifier.size(width = 68.dp, height = 86.dp)) {
                 Poster(item.poster, Modifier.fillMaxSize())
-                val badgeLabel = airingBadge ?: premiereBadge
+                // A premiere's countdown is more informative than the
+                // generic Coming Soon label, so it wins for Coming Soon
+                // titles; airing episodes keep their badge (issue #354).
+                val badgeLabel = if (item.status == WatchStatus.ComingSoon) {
+                    premiereBadge ?: airingBadge
+                } else {
+                    airingBadge ?: premiereBadge
+                }
                 if (badgeLabel != null) {
-                    val isAiring = airingBadge != null
+                    val isAiring = badgeLabel == airingBadge
                     val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 4.dp)
                     Box(
                         modifier = Modifier
@@ -1374,7 +1381,12 @@ private fun StreakCard(
 private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    var goal by remember { mutableIntStateOf(SerieeRepository(context).loadWeeklyGoal()) }
+    // Keyed on the stored value so external changes (widget, restore)
+    // are reflected instead of the first-loaded goal sticking for the
+    // life of the composition (issue #354). Own updates save first, so
+    // the re-read matches and the state reseeds to the same value.
+    val storedGoal = SerieeRepository(context).loadWeeklyGoal()
+    var goal by remember(storedGoal) { mutableIntStateOf(storedGoal) }
     fun update(next: Int) {
         val clamped = next.coerceIn(1, 99)
         if (clamped == goal) return
@@ -1435,8 +1447,11 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = description },
+            // Merged semantics: the "−"/"+" glyph stays out of the tree
+            // so TalkBack announces the button once, by its description
+            // (issue #354, same pattern as #185).
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         // Under Liquid the steppers join the floating glass chrome around

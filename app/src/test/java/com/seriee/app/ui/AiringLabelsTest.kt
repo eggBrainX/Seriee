@@ -83,6 +83,14 @@ class AiringLabelsTest {
         assertEquals("Ep 9", progressBadgeLabel(context, ongoing(9, AT), NOW))
 
     @Test
+    fun `progress badge says coming soon for a premiere, not ongoing`() =
+        assertEquals("Coming Soon", progressBadgeLabel(context, comingSoonItem(AT), NOW))
+
+    @Test
+    fun `progress badge says ongoing for an airing show with no known episode`() =
+        assertEquals("Ongoing", progressBadgeLabel(context, ongoing(null, AT), NOW))
+
+    @Test
     fun `no badge once the airtime has passed on either surface`() {
         val stale = ongoing(9, NOW - 1)
         assertNull(progressBadgeLabel(context, stale, NOW))
