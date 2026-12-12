@@ -207,7 +207,7 @@
     <string name="restore_description">Impor kembali file cadangan (.json, atau backup lengkap .zip beserta gambar) dari memori HP. Anda dapat menggabungkan dengan data yang ada atau menimpanya.</string>
     <string name="restore_method">Metode Pemulihan:</string>
     <string name="merge_data">Gabungkan Data (Direkomendasikan)</string>
-    <string name="merge_data_desc">Menambah item dari file tanpa menghapus yang sudah ada</string>
+    <string name="merge_data_desc">Menambah item baru dan menggabungkan item yang sudah ada per bidang, mempertahankan progres terjauhmu</string>
     <string name="replace_data">Timpa / Ganti Seluruh Data</string>
     <string name="replace_data_desc">Semua data sekarang akan diganti dengan isi file cadangan</string>
     <string name="pick_backup_file">Pilih File Cadangan (.json / .zip)</string>

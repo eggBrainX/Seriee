@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Merge-restore no longer regresses your data**: merging a backup now
+  merges same-title entries field by field — furthest progress, unioned
+  tags/lists/notes/ratings, newest edit wins for the rest — instead of
+  overwriting the local copy wholesale with the older backup. Restoring a
+  full backup also keeps the restored theme backdrop after a restart
+  (the restored theme extras are now persisted, not just shown).
+
 ### Changed
 
 - **Liquid glass performance**: on the Liquid style the real AGSL lens
