@@ -231,7 +231,7 @@ internal class SettingsStateHolder(
         // in-app AniList list import.
         if (!item.sourceTrusted) return
         val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return
-        val progress = item.watchedEpisodes
+        val progress = com.seriee.app.data.AniListSyncClient.progressFor(item)
         val status = item.status
         val score = item.rating
         scope.launch {

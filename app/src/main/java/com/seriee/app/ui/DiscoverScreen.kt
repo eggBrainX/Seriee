@@ -70,10 +70,12 @@ fun DiscoverScreen(
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
     // entire library per result to decide the Add/Added state.
+    // Type is part of the identity: TMDB movie and TV ids share the
+    // numeric space, so owning movie 123 must not mark TV 123 as added.
     val addedKeys = remember(list) {
         list.asSequence()
             .filter { it.sourceId.isNotBlank() }
-            .map { it.source to it.sourceId }
+            .map { Triple(it.source, it.sourceId, it.type) }
             .toHashSet()
     }
 
@@ -177,8 +179,8 @@ fun DiscoverScreen(
                     }
                 }
             }
-            items(results, key = { "disc-${it.source}-${it.sourceId}" }, contentType = { "result" }) { r ->
-                val alreadyAdded = r.sourceId.isNotBlank() && (r.source to r.sourceId) in addedKeys
+            items(results, key = { "disc-${it.source}-${it.type}-${it.sourceId}" }, contentType = { "result" }) { r ->
+                val alreadyAdded = r.sourceId.isNotBlank() && Triple(r.source, r.sourceId, r.type) in addedKeys
                 Row(
                     modifier = Modifier
                         .animateItem(

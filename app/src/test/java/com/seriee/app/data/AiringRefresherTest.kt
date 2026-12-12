@@ -212,4 +212,31 @@ class AiringRefresherTest {
         assertNull(out.lastAiredAt)
         assertNull(out.lastAiredEpisode)
     }
+
+    @Test
+    fun `duplicate and leading-zero anilist ids all receive the update`() {
+        val dupA = aniItem("a").copy(sourceId = "123")
+        val dupB = aniItem("b").copy(sourceId = "0123")
+        val other = aniItem("c").copy(source = "TVMaze", sourceId = "123", airingCheckedAt = NOW)
+        val refresher = AiringRefresher(
+            fetchAniList = { ids -> ids.associateWith { info() } },
+            fetchTvmaze = { null },
+            now = { NOW },
+        )
+        val result = runBlocking { refresher.refresh(listOf(dupA, dupB, other)) }
+        assertEquals(setOf("a", "b"), result.updates.keys)
+    }
+
+    @Test
+    fun `releasing without next episode counts as started`() {
+        val hiatus = airingFromAniList("RELEASING", null, null, null)
+        assertTrue(hiatus.airing)
+        assertTrue(hiatus.airingStarted)
+        val premiere = airingFromAniList("RELEASING", 1, NOW + 86_400_000, null)
+        assertFalse(premiere.airingStarted)
+        val futureStart = airingFromAniList(
+            "RELEASING", null, null, System.currentTimeMillis() + 86_400_000
+        )
+        assertFalse(futureStart.airingStarted)
+    }
 }

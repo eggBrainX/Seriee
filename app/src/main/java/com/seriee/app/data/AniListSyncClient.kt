@@ -29,6 +29,20 @@ private data class AniListSyncResponseDto(val errors: List<JsonElement>? = null)
 
 object AniListSyncClient {
 
+    /**
+     * Progress to push for [item]. AniList entries are per-season, so a
+     * multi-season item must send its active season's progress (capped
+     * at that season's total), not the all-seasons total — that could
+     * overflow the linked entry or mark it completed incorrectly.
+     */
+    fun progressFor(item: MediaItem): Int {
+        if (item.type == MediaType.Movie) return item.watchedEpisodes
+        val season = item.effectiveSeasons.firstOrNull { it.number == item.season }
+            ?: item.effectiveSeasons.firstOrNull()
+            ?: return item.watchedEpisodes
+        return season.currentEp.coerceIn(0, season.totalEp.coerceAtLeast(1))
+    }
+
     fun statusFor(status: WatchStatus): String = when (status) {
         WatchStatus.Watching -> "CURRENT"
         WatchStatus.Completed -> "COMPLETED"
