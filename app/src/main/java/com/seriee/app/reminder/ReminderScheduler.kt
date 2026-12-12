@@ -81,6 +81,28 @@ object ReminderScheduler {
         }
     }
 
+    /** True when notifications can actually be shown for this app. */
+    fun notificationsEnabled(context: Context): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /**
+     * Opens the system per-app notification settings. The runtime
+     * permission itself is asked only once in-app (standing rule), so a
+     * user who declined early and enables a reminder later gets this
+     * settings path instead of a re-prompt (issue #290).
+     */
+    fun openNotificationSettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure { err ->
+            AppLogger.w("Reminder", "Could not open notification settings", err)
+        }
+    }
+
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val name = context.getString(R.string.notification_channel_name)
@@ -238,7 +260,7 @@ object ReminderScheduler {
         createNotificationChannel(context)
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("open_media_id", itemId)
+            putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, itemId)
         }
         val tapPending = PendingIntent.getActivity(
             context,

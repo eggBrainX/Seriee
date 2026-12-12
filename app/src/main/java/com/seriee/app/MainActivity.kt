@@ -325,12 +325,20 @@ class MainActivity : AppCompatActivity() {
         SerieeRepository.shared(this)
             .isWidgetLaunchToken(intent?.getStringExtra(EXTRA_LAUNCH_TOKEN))
 
-    /** Reads a `seriee://item/<id>` deep link from a widget row tap. */
+    /**
+     * Reads the title a tap asked to open: a trusted `seriee://item/<id>`
+     * widget deep link, or the `open_media_id` extra a reminder
+     * notification carries (issue #286 — the extra was written by both
+     * notification paths but never read, so taps only opened the app).
+     */
     private fun widgetItemFrom(intent: Intent?): String? {
-        if (!isTrustedWidgetIntent(intent)) return null
-        val data = intent?.data ?: return null
-        if (data.scheme != "seriee" || data.host != "item") return null
-        return data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+        if (isTrustedWidgetIntent(intent)) {
+            val data = intent?.data
+            if (data != null && data.scheme == "seriee" && data.host == "item") {
+                data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return intent?.getStringExtra(EXTRA_OPEN_MEDIA_ID)?.takeIf { it.isNotBlank() }
     }
 
     /** Reads a Quick Actions destination, allowlisted, from a trusted widget intent. */
@@ -388,6 +396,9 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_LAUNCH_TOKEN = "seriee_launch_token"
 
         private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats")
+
+        /** Intent extra carrying the title a reminder notification tap opens. */
+        const val EXTRA_OPEN_MEDIA_ID = "open_media_id"
     }
 
 }

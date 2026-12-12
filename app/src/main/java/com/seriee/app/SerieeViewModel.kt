@@ -641,10 +641,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
         }
         if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
-        repo.saveLastAiringRefreshAt(now)
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching { refresher.refresh(items) }.getOrNull() ?: return@launch
+            val result = runCatching { refresher.refresh(items) }.getOrNull()
+            // Stamp after the fetch, and only a pass that actually got
+            // answers earns the full backoff; a failed/empty pass retries
+            // sooner instead of consuming it (issue #287).
+            repo.saveLastAiringRefreshAt(
+                if (result != null && result.updates.isNotEmpty()) now
+                else RefreshPolicy.airingFailureStamp(now)
+            )
+            if (result == null) return@launch
             withContext(Dispatchers.Main) {
                 val applied = AiringApply.apply(items, result)
                 if (!applied.changed) return@withContext

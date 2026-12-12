@@ -59,7 +59,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("open_media_id", item.id)
+            putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, item.id)
         }
         val tapPending = PendingIntent.getActivity(
             context,
@@ -99,17 +99,25 @@ class ReminderReceiver : BroadcastReceiver() {
      * Re-arms the alarm for the next episode (issue #152): refresh this
      * title's airing state from its source, persist any change, then let
      * the scheduler pick the new target. If the refresh yields nothing
-     * (offline, finished show, no source), no alarm is armed and the next
-     * app open re-arms through the usual airing refresh — the previous
-     * behaviour, so this can only improve on it.
+     * (offline, finished show, no source), fall back to the locally
+     * known dates (issue #287): a premiere alarm firing while the next
+     * episode's airtime is already stored must still arm that episode
+     * instead of breaking the chain until the next app open. When no
+     * future target is known either, the scheduler cancels as before.
      */
     private fun rearmNext(context: Context, repo: SerieeRepository, item: MediaItem) {
         val metadataRepo = MetadataRepository()
         val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
         val result = runCatching { runBlocking { refresher.refresh(listOf(item)) } }
             .onFailure { err -> AppLogger.w("Reminder", "Airing refresh failed for ${item.id}", err) }
-            .getOrNull() ?: return
-        if (!result.updates.containsKey(item.id)) return
+            .getOrNull()
+        if (result == null || !result.updates.containsKey(item.id)) {
+            // Re-read so a concurrent edit/delete wins over the snapshot
+            // this alarm was armed from.
+            val current = repo.loadItem(item.id) ?: return
+            ReminderScheduler.scheduleReminder(context, current)
+            return
+        }
 
         // Merge onto a freshly-read list so edits made while the fetch was
         // in flight win, mirroring the ViewModel's airing refresh.

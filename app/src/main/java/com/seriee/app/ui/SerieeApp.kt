@@ -208,8 +208,12 @@ fun SerieeApp(
     // A widget row tap deep-links straight to that title's detail sheet.
     // While locked the request stays pending (not consumed) so it lands
     // after unlock instead of opening state behind the gate (issue #172).
-    LaunchedEffect(openItemId, vm.appLockEnabled, vm.appUnlocked) {
+    // Keyed on isLoaded/items as well: on a cold start the request can
+    // arrive before the async library load lands, and consuming it
+    // against the still-empty list lost the deep link (issue #286).
+    LaunchedEffect(openItemId, vm.appLockEnabled, vm.appUnlocked, vm.isLoaded, vm.items) {
         if (vm.appLockEnabled && !vm.appUnlocked) return@LaunchedEffect
+        if (!vm.isLoaded) return@LaunchedEffect
         val id = openItemId ?: return@LaunchedEffect
         if (vm.items.any { it.id == id }) shell.detailId = id
         onOpenItemHandled()
