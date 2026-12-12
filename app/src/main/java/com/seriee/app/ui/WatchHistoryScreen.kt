@@ -301,7 +301,8 @@ fun WatchHistoryView(
                             Modifier
                                 .liquidGlass(
                                     shape = RoundedCornerShape(50),
-                                    tint = p.surface
+                                    tint = p.surface,
+                                    lens = true
                                 )
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {

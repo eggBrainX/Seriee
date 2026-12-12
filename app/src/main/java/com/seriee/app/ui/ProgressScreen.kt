@@ -356,7 +356,8 @@ fun ProgressScreen(
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .liquidGlass(
                         shape = RoundedCornerShape(24.dp),
-                        tint = p.surface
+                        tint = p.surface,
+                        lens = true
                     )
                     .animateContentSize(motionSpec(tween(220, easing = SerieeMotion.StandardEasing)))
                     .padding(horizontal = 8.dp, vertical = pillVPad)
@@ -594,7 +595,8 @@ fun ProgressScreen(
                     .padding(horizontal = 28.dp)
                     .liquidGlass(
                         shape = RoundedCornerShape(24.dp),
-                        tint = p.surface
+                        tint = p.surface,
+                        lens = true
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
@@ -656,7 +658,8 @@ fun ProgressScreen(
                 modifier = Modifier
                     .liquidGlass(
                         shape = RoundedCornerShape(50.dp),
-                        tint = p.surface
+                        tint = p.surface,
+                        lens = true
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1405,8 +1408,7 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
         contentAlignment = Alignment.Center
     ) {
         // Under Liquid the steppers join the floating glass chrome around
-        // them: the same liquidGlass() treatment as the Progress pill and
-        // the StreakCard itself, tinted with the accent so they still read
+        // them: the same liquidGlass() lens treatment as the Progress pill, tinted with the accent so they still read
         // as the primary action (a real AGSL lens on API 33+, sheened
         // translucent glass below that). Every other style keeps the solid
         // fill — and so does Liquid with Reduce transparency, which clears
@@ -1419,7 +1421,8 @@ private fun GoalStepButton(label: String, description: String, onClick: () -> Un
                 blurRadius = 10.dp,
                 refractionHeight = 8.dp,
                 refractionAmount = 12.dp,
-                chromaticAberration = false
+                chromaticAberration = false,
+                lens = true
             )
         } else {
             Modifier.clip(shape).background(p.primary)

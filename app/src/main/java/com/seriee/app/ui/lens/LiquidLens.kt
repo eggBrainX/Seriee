@@ -120,11 +120,15 @@ fun Modifier.liquidLens(
         val density = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current
         val lensLayer = rememberGraphicsLayer()
-        var glassCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        // Plain holder, not snapshot state: the coordinates are only read
+        // in the draw phase, and during a scroll the node redraws anyway.
+        // A state write per layout pass would invalidate draw scopes on
+        // every scroll frame for no benefit.
+        val glassCoords = remember { LensCoordsHolder() }
         val runtime = remember { LensRuntime() }
 
         this
-            .onGloballyPositioned { glassCoords = it }
+            .onGloballyPositioned { glassCoords.coords = it }
             .drawWithContent {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val radii = outline.cornerRadii(size)
@@ -139,7 +143,7 @@ fun Modifier.liquidLens(
                 // graphics-layer transforms (press scale, entrance rise)
                 // are reflected whenever this node redraws, instead of the
                 // stale layout position captured at placement time.
-                val glassPos = glassCoords?.localToRoot(Offset.Zero) ?: Offset.Zero
+                val glassPos = glassCoords.coords?.localToRoot(Offset.Zero) ?: Offset.Zero
 
                 val w = size.width
                 val h = size.height
@@ -159,20 +163,23 @@ fun Modifier.liquidLens(
                 val recW = (w + 2 * margin).toInt()
                 val recH = (h + 2 * margin).toInt()
 
-                // glass position relative to the recorded backdrop
+                // Glass position relative to the recorded backdrop. The
+                // sample bounds move with the surface while scrolling, so
+                // they are passed as per-draw shader uniforms only — they
+                // must NOT be part of the effect key, or every scroll frame
+                // recreates the RenderEffect chain.
                 val off = glassPos - backdrop.origin
-                val pl = margin - off.x
-                val pt = margin - off.y
-                val loX = max(1f, floor(max(1f, pl + 1f) / 4f) * 4f)
-                val loY = max(1f, floor(max(1f, pt + 1f) / 4f) * 4f)
-                val hiX = max(loX, min(recW - 1f, ceil(min(recW - 1f, pl + bSize.width - 1f) / 4f) * 4f))
-                val hiY = max(loY, min(recH - 1f, ceil(min(recH - 1f, pt + bSize.height - 1f) / 4f) * 4f))
+                val bounds = lensSampleBounds(
+                    margin = margin, offX = off.x, offY = off.y,
+                    recW = recW, recH = recH,
+                    backdropW = bSize.width, backdropH = bSize.height
+                )
 
                 val key = LensKey(
-                    w, h, margin, radii.toList(), bevel, refract, blurPx, rimBand,
-                    loX, loY, hiX, hiY, style, clear
+                    w, h, margin, radii[0], radii[1], radii[2], radii[3],
+                    bevel, refract, blurPx, rimBand, style, clear
                 )
-                lensLayer.renderEffect = runtime.effectFor(key)
+                lensLayer.renderEffect = runtime.effectFor(key, bounds)
 
                 lensLayer.record(size = IntSize(recW, recH)) {
                     translate(margin - off.x, margin - off.y) { drawLayer(backdrop.layer) }
@@ -211,18 +218,50 @@ private fun Outline.cornerRadii(size: androidx.compose.ui.geometry.Size): FloatA
     is Outline.Rectangle -> floatArrayOf(0f, 0f, 0f, 0f)
     is Outline.Rounded -> {
         val r = roundRect
+        val cap = min(size.width, size.height) / 2f
         floatArrayOf(
-            r.topLeftCornerRadius.x, r.topRightCornerRadius.x,
-            r.bottomRightCornerRadius.x, r.bottomLeftCornerRadius.x
-        ).map { it.coerceIn(0f, min(size.width, size.height) / 2f) }.toFloatArray()
+            r.topLeftCornerRadius.x.coerceIn(0f, cap),
+            r.topRightCornerRadius.x.coerceIn(0f, cap),
+            r.bottomRightCornerRadius.x.coerceIn(0f, cap),
+            r.bottomLeftCornerRadius.x.coerceIn(0f, cap)
+        )
     }
     is Outline.Generic -> null
 }
 
-private data class LensKey(
-    val w: Float, val h: Float, val margin: Int, val radii: List<Float>,
+private class LensCoordsHolder {
+    var coords: LayoutCoordinates? = null
+}
+
+/** Backdrop sample window in recorded-layer coordinates. Moves with the
+ * surface during scroll; fed to the shader as uniforms per draw. */
+internal data class LensSampleBounds(
+    val loX: Float, val loY: Float, val hiX: Float, val hiY: Float
+)
+
+internal fun lensSampleBounds(
+    margin: Int, offX: Float, offY: Float,
+    recW: Int, recH: Int, backdropW: Int, backdropH: Int
+): LensSampleBounds {
+    val pl = margin - offX
+    val pt = margin - offY
+    val loX = max(1f, floor(max(1f, pl + 1f) / 4f) * 4f)
+    val loY = max(1f, floor(max(1f, pt + 1f) / 4f) * 4f)
+    val hiX = max(loX, min(recW - 1f, ceil(min(recW - 1f, pl + backdropW - 1f) / 4f) * 4f))
+    val hiY = max(loY, min(recH - 1f, ceil(min(recH - 1f, pt + backdropH - 1f) / 4f) * 4f))
+    return LensSampleBounds(loX, loY, hiX, hiY)
+}
+
+/**
+ * Identity of a lens RenderEffect: geometry + style only. Position is
+ * deliberately absent — scrolling must reuse the cached effect and only
+ * update the sample-bounds uniforms.
+ */
+internal data class LensKey(
+    val w: Float, val h: Float, val margin: Int,
+    val radiusTl: Float, val radiusTr: Float,
+    val radiusBr: Float, val radiusBl: Float,
     val bevel: Float, val refract: Float, val blurPx: Float, val rimBand: Float,
-    val loX: Float, val loY: Float, val hiX: Float, val hiY: Float,
     val style: LensStyle, val clear: Boolean
 )
 
@@ -232,17 +271,22 @@ private class LensRuntime {
     private var lastKey: LensKey? = null
     private var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
-    fun effectFor(k: LensKey): androidx.compose.ui.graphics.RenderEffect {
+    fun effectFor(
+        k: LensKey,
+        bounds: LensSampleBounds
+    ): androidx.compose.ui.graphics.RenderEffect {
+        // Sample bounds track the surface while scrolling: cheap uniform
+        // writes on the live shader, no effect recreation.
+        shader.setFloatUniform("sampleLo", bounds.loX, bounds.loY)
+        shader.setFloatUniform("sampleHi", bounds.hiX, bounds.hiY)
         if (k == lastKey) effect?.let { return it }
         val s = k.style
         shader.setFloatUniform("margin", k.margin.toFloat())
         shader.setFloatUniform("viewSize", k.w, k.h)
-        shader.setFloatUniform("radii", k.radii[0], k.radii[1], k.radii[2], k.radii[3])
+        shader.setFloatUniform("radii", k.radiusTl, k.radiusTr, k.radiusBr, k.radiusBl)
         shader.setFloatUniform("bevel", k.bevel)
         shader.setFloatUniform("refractPx", k.refract)
         shader.setFloatUniform("falloff", s.falloff)
-        shader.setFloatUniform("sampleLo", k.loX, k.loY)
-        shader.setFloatUniform("sampleHi", k.hiX, k.hiY)
         shader.setFloatUniform("dispersion", s.dispersion)
         val len = kotlin.math.hypot(s.light.x, s.light.y).coerceAtLeast(1e-4f)
         shader.setFloatUniform("lightDir", s.light.x / len, s.light.y / len)
