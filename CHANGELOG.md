@@ -6,6 +6,8 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-12
+
 ### Changed
 
 - **Streaming-provider region follows the device**: TMDB watch-provider

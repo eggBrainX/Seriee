@@ -620,6 +620,17 @@
     <string name="changelog_56">Weekly-goal steppers turn to glass under the Liquid style</string>
     <string name="changelog_57">Rate individual episodes and whole seasons, and read or write episode notes, right from the detail view</string>
     <string name="changelog_58">Browse your full watch history from Insights, grouped by day</string>
+    <string name="changelog_59">Merging a backup now merges each title field by field - your furthest progress is kept, and tags, lists, notes and ratings are combined instead of overwritten by an older backup</string>
+    <string name="changelog_60">Interrupted restores recover cleanly: a half-finished restore rolls back from a journal, and Replace asks before it swaps your library</string>
+    <string name="changelog_61">Your API keys and settings survive a Keystore hiccup, and the app lock is device-local and cannot be turned off without authentication</string>
+    <string name="changelog_62">Streaming-provider links now follow your device region instead of a fixed country</string>
+    <string name="changelog_63">Reduce Motion is honoured everywhere, and Reduce Transparency now truly flattens borders, gradients and the photo backdrop</string>
+    <string name="changelog_64">Every small control now has a 48dp touch target, with clearer TalkBack labels and selected states</string>
+    <string name="changelog_65">Faster browsing: metadata search queries its sources in parallel, library filtering and long lists no longer block the UI, and theme changes stop re-recording hidden screens</string>
+    <string name="changelog_66">Widgets mirror your theme palette, refresh at midnight, and keep their Random Pick while the app is locked</string>
+    <string name="changelog_67">Imports are sturdier: real MyAnimeList exports parse, season merges never move you off your active season, and a re-import recognises renamed titles</string>
+    <string name="changelog_68">The add/edit form confirms destructive actions, validates episode counts and dates, and keeps drafts across rotation</string>
+    <string name="changelog_69">CSV, PDF and stats-card exports run off the main thread and format independently of your locale</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -627,22 +638,17 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_42</item>
-        <item>@string/changelog_44</item>
-        <item>@string/changelog_45</item>
-        <item>@string/changelog_46</item>
-        <item>@string/changelog_47</item>
-        <item>@string/changelog_48</item>
-        <item>@string/changelog_49</item>
-        <item>@string/changelog_50</item>
-        <item>@string/changelog_51</item>
-        <item>@string/changelog_52</item>
-        <item>@string/changelog_53</item>
-        <item>@string/changelog_54</item>
-        <item>@string/changelog_55</item>
-        <item>@string/changelog_56</item>
-        <item>@string/changelog_57</item>
-        <item>@string/changelog_58</item>
+        <item>@string/changelog_59</item>
+        <item>@string/changelog_60</item>
+        <item>@string/changelog_61</item>
+        <item>@string/changelog_62</item>
+        <item>@string/changelog_63</item>
+        <item>@string/changelog_64</item>
+        <item>@string/changelog_65</item>
+        <item>@string/changelog_66</item>
+        <item>@string/changelog_67</item>
+        <item>@string/changelog_68</item>
+        <item>@string/changelog_69</item>
     </string-array>
 
     <!-- ViewModel messages -->

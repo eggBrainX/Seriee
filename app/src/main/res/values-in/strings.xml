@@ -613,6 +613,17 @@
     <string name="changelog_56">Tombol pengatur target mingguan kini bergaya kaca pada tema Liquid</string>
     <string name="changelog_57">Beri rating untuk tiap episode dan satu season penuh, serta baca atau tulis catatan episode, langsung dari tampilan detail</string>
     <string name="changelog_58">Jelajahi riwayat tontonan lengkapmu dari Insights, dikelompokkan per hari</string>
+    <string name="changelog_59">Menggabungkan cadangan kini menggabungkan tiap judul per bidang - progres terjauhmu dipertahankan, dan tag, daftar, catatan serta rating digabung alih-alih ditimpa cadangan lama</string>
+    <string name="changelog_60">Pemulihan yang terputus pulih dengan bersih: pemulihan setengah jadi dibatalkan lewat jurnal, dan Timpa meminta konfirmasi sebelum menukar pustakamu</string>
+    <string name="changelog_61">Kunci API dan pengaturanmu selamat dari gangguan Keystore, dan kunci aplikasi hanya di perangkat ini serta tidak bisa dimatikan tanpa autentikasi</string>
+    <string name="changelog_62">Tautan penyedia streaming kini mengikuti wilayah perangkatmu, bukan negara tetap</string>
+    <string name="changelog_63">Kurangi Gerakan dihormati di seluruh aplikasi, dan Kurangi Transparansi kini benar-benar meratakan batas, gradien, dan latar foto</string>
+    <string name="changelog_64">Setiap kontrol kecil kini punya area sentuh 48dp, dengan label TalkBack dan status terpilih yang lebih jelas</string>
+    <string name="changelog_65">Penjelajahan lebih cepat: pencarian metadata meminta semua sumbernya paralel, filter pustaka dan daftar panjang tidak lagi memblokir UI, dan pergantian tema berhenti merekam layar tersembunyi</string>
+    <string name="changelog_66">Widget mengikuti palet temamu, menyegarkan tengah malam, dan tetap menyimpan Pilihan Acak saat aplikasi terkunci</string>
+    <string name="changelog_67">Impor lebih kokoh: ekspor MyAnimeList asli terbaca, penggabungan musim tidak memindahkanmu dari musim aktif, dan impor ulang mengenali judul yang berganti nama</string>
+    <string name="changelog_68">Formulir tambah/edit meminta konfirmasi tindakan berbahaya, memvalidasi jumlah episode dan tanggal, serta menyimpan draf saat rotasi</string>
+    <string name="changelog_69">Ekspor CSV, PDF, dan kartu statistik berjalan di luar thread utama dan memformat tanpa bergantung lokal</string>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
