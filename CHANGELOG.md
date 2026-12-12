@@ -248,6 +248,20 @@ dialog is generated from the `changelog_*` strings in
   On This Day observes Feb 29 watches on Feb 28 in non-leap years,
   and an update whose APK asset has no download URL falls back to
   the release page instead of a dead Download button.
+- **Splash and permission prompt**: the splash now consumes touches
+  so the covered UI cannot be activated blind during its 1.8s minimum
+  and reads as one "Seriee" node to TalkBack; the notification
+  permission request also waits until the app is unlocked instead of
+  appearing over the lock gate.
+
+- **Accessibility touch targets**: dropdown fields, the Library view
+  toggle and collapsed filter pill, backup interval chips, poster-source
+  and missing-only chips, list-membership rows and episode file buttons
+  now have 48dp hit areas; pin buttons announce Pin/Unpin correctly,
+  the backup Merge/Replace choice is a real radio group, the
+  auto-backup switch is labelled, and resetting the streak asks for
+  confirmation first.
+
 - **Accessibility semantics**: star rating now announces its selected
   value (and that tapping it again clears it), read-only ratings are a
   single TalkBack stop, Neo radio cards and genre/poster-source chips

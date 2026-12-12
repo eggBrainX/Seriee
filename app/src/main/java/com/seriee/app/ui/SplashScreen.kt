@@ -3,6 +3,7 @@ package com.seriee.app.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -36,9 +40,9 @@ import kotlinx.coroutines.launch
  * own Lottie file (assets/splash_logo.json, 1.5 s, plays once); Aya's part is
  * the layout and the "Seriee" wordmark, whose letters spring in one by one
  * under the logo. The lockup is one centred column so logo and text always
- * line up. Deliberately NOT clickable: touches pass through to the UI
- * underneath (a covering clickable layer breaks the MainActivity UI tests,
- * which tap through the splash).
+ * line up. Not clickable (no button semantics), but it does consume
+ * touches so the covered UI cannot be activated blind during the splash
+ * minimum (#345); the whole lockup is one "Seriee" semantics node.
  */
 @Composable
 fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
@@ -93,7 +97,9 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(p.bg),
+            .background(p.bg)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .clearAndSetSemantics { contentDescription = "Seriee" },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

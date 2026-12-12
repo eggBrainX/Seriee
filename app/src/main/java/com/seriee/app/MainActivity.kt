@@ -247,10 +247,15 @@ class MainActivity : AppCompatActivity() {
                         vm.isLoaded,
                         vm.showWelcome,
                         vm.showChangelog,
+                        vm.appLockEnabled,
+                        vm.appUnlocked,
                         notificationAsked
                     ) {
+                        // Never over the lock gate either (#345): the
+                        // effect re-runs when the user unlocks.
                         if (notificationAsked || !splashDone || !vm.isLoaded ||
-                            vm.showWelcome || vm.showChangelog
+                            vm.showWelcome || vm.showChangelog ||
+                            (vm.appLockEnabled && !vm.appUnlocked)
                         ) {
                             return@LaunchedEffect
                         }
@@ -261,6 +266,13 @@ class MainActivity : AppCompatActivity() {
                             ) != PackageManager.PERMISSION_GRANTED
                         ) {
                             delay(400)
+                            // Recheck after the delay: a modal or the
+                            // lock gate may have appeared meanwhile.
+                            if (vm.showWelcome || vm.showChangelog ||
+                                (vm.appLockEnabled && !vm.appUnlocked)
+                            ) {
+                                return@LaunchedEffect
+                            }
                             notificationAsked = true
                             vm.markNotificationPermissionAsked()
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
