@@ -88,6 +88,19 @@ dialog is generated from the `changelog_*` strings in
   duplicate rows served during pagination are deduped, and if a list is
   still longer than the cap the import preview now warns that only the
   first entries will be imported instead of silently cutting the list.
+- **Import merge correctness**: importing a season-1 entry no longer
+  moves your active season while you are rewatching a later one, the
+  flat episode counter can no longer exceed the season total after a
+  merge, and the import preview now counts updated/unchanged exactly
+  as the merge will. A locally renamed title is recognised on
+  re-import through its alternate titles instead of duplicating, and a
+  same-source remake with a different id no longer merges into the old
+  entry by title alone.
+- **Episode ratings/notes cleanup**: deleting or renumbering seasons
+  (or shrinking a season) in the edit form now prunes the ratings and
+  notes that belonged to the removed episodes instead of leaving them
+  orphaned or attached to the wrong episode; backup files with junk
+  rating keys or oversized notes are cleaned up on restore.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
