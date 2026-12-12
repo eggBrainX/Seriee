@@ -7,7 +7,7 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="seriee_secrets.xml" />
-    <!-- Device-local prefs (approved poster hosts, app-lock flag):
+    <!-- Device-local prefs (approved poster hosts, app-lock flag, widget launch token):
          trust decisions made on this device must not transfer. -->
     <exclude domain="sharedpref" path="seriee_device_local.xml" />
     <!-- Secrets now live in a DataStore file (AES-GCM ciphertext, or plaintext

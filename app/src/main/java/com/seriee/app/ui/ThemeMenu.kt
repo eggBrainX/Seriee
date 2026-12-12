@@ -599,12 +599,35 @@ fun SerieeOverflowMenu(
                         subtitle = stringResource(R.string.app_lock_desc),
                         checked = vm.appLockEnabled,
                         onCheckedChange = { enable ->
+                            val availability = AppLock.availability(context)
                             when {
-                                enable && !AppLock.isAvailable(context) -> {
-                                    Toast.makeText(context, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+                                enable && availability != AppLock.Availability.Available -> {
+                                    Toast.makeText(
+                                        context,
+                                        if (availability == AppLock.Availability.TemporarilyUnavailable) {
+                                            R.string.app_lock_temporarily_unavailable
+                                        } else {
+                                            R.string.app_lock_unavailable
+                                        },
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
 
-                                !enable && AppLock.isAvailable(context) -> {
+                                // #337: temporarily unavailable must not
+                                // fall into the unauthenticated disable
+                                // path; only permanently unavailable
+                                // (nothing enrolled) may disable without
+                                // auth, as the anti-lockout escape.
+                                !enable &&
+                                    availability == AppLock.Availability.TemporarilyUnavailable -> {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.app_lock_temporarily_unavailable,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+
+                                !enable && availability == AppLock.Availability.Available -> {
                                     // Turning the lock off must be authorized by the same
                                     // KeyStore-backed authentication used to unlock the app.
                                     val activity = context.findActivity() as? FragmentActivity

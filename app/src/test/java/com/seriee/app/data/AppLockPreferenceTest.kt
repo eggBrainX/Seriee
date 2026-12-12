@@ -30,4 +30,34 @@ class AppLockPreferenceTest {
         repo.saveAppLock(false)
         assertFalse(repo.loadAppLock())
     }
+
+    @Test
+    fun legacySettingsFlagIsAdoptedOnceIntoDeviceLocalPrefs() {
+        // #337: a flag restored into the backup-eligible settings
+        // store is adopted once and removed, so it stops transferring.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val legacy = context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+        legacy.edit().putBoolean("seriee_app_lock", true).commit()
+
+        val repo = SerieeRepository(context)
+        assertTrue(repo.loadAppLock())
+        assertFalse(legacy.contains("seriee_app_lock"))
+
+        repo.saveAppLock(false)
+        assertFalse(SerieeRepository(context).loadAppLock())
+    }
+
+    @Test
+    fun widgetLaunchTokenIsStableAndVerifiable() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = SerieeRepository(context)
+        val token = repo.widgetLaunchToken()
+        assertTrue(token.isNotBlank())
+        assertTrue(repo.isWidgetLaunchToken(token))
+        assertFalse(repo.isWidgetLaunchToken("spoofed"))
+        assertFalse(repo.isWidgetLaunchToken(null))
+        // Stable across repository instances (widget PendingIntents
+        // created earlier must keep working).
+        assertTrue(SerieeRepository(context).isWidgetLaunchToken(token))
+    }
 }

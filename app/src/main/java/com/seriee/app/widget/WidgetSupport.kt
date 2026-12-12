@@ -70,8 +70,14 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
 abstract class SerieeWidgetBase : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        // #336: providers are exported for APPWIDGET_UPDATE, so any app
+        // can spoof this broadcast. Only render ids actually placed for
+        // this provider, and coalesce bursts (see WidgetUpdateGuard).
+        val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
+        if (placed.isEmpty()) return
+        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
         SerieeWidgetProvider.scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, appWidgetIds)
+        enqueueUpdate(context, appWidgetManager, placed)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -251,6 +257,10 @@ internal fun openAppPendingIntent(context: Context, dest: String? = null): Pendi
         )
         if (dest != null) {
             putExtra(MainActivity.EXTRA_WIDGET_DEST, dest)
+            putExtra(
+                MainActivity.EXTRA_LAUNCH_TOKEN,
+                SerieeRepository(context).widgetLaunchToken()
+            )
             data = Uri.parse("seriee://dest/$dest")
         }
     }
@@ -266,6 +276,10 @@ internal fun detailPendingIntent(context: Context, itemId: String): PendingInten
     val intent = Intent(context, MainActivity::class.java).apply {
         action = Intent.ACTION_VIEW
         data = itemUri(itemId)
+        putExtra(
+            MainActivity.EXTRA_LAUNCH_TOKEN,
+            SerieeRepository(context).widgetLaunchToken()
+        )
         addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -456,5 +470,35 @@ internal object WidgetFanout {
                 AppLogger.w("Widget", "Fan-out failed to load snapshot", err)
             }
         }
+    }
+}
+
+/**
+ * #336 spoof guards for the exported widget providers. A broadcast
+ * claiming APPWIDGET_UPDATE/DELETED/DISABLED can be sent by any app
+ * with an explicit intent, so handlers verify against the ids the
+ * system actually has placed, and update bursts are coalesced.
+ */
+internal fun placedWidgetIds(
+    context: Context,
+    manager: AppWidgetManager,
+    providerClass: Class<*>,
+    claimedIds: IntArray,
+): IntArray {
+    val placed = manager.getAppWidgetIds(ComponentName(context, providerClass)).toSet()
+    return claimedIds.filter { it in placed }.toIntArray()
+}
+
+internal object WidgetUpdateGuard {
+    private const val MIN_INTERVAL_MS = 5_000L
+    private val lastRunMs = mutableMapOf<String, Long>()
+
+    /** True at most once per [MIN_INTERVAL_MS] per provider class. */
+    @Synchronized
+    fun tryAcquire(providerName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = lastRunMs[providerName] ?: 0L
+        if (nowMs - last < MIN_INTERVAL_MS) return false
+        lastRunMs[providerName] = nowMs
+        return true
     }
 }

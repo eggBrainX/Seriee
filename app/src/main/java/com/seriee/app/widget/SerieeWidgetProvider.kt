@@ -40,8 +40,13 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // #336: exported for APPWIDGET_UPDATE — verify placed ids and
+        // coalesce spoofed bursts, as in SerieeWidgetBase.
+        val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
+        if (placed.isEmpty()) return
+        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
         scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, appWidgetIds)
+        enqueueUpdate(context, appWidgetManager, placed)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -457,6 +462,10 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = itemUri(itemId)
+                putExtra(
+                    MainActivity.EXTRA_LAUNCH_TOKEN,
+                    SerieeRepository(context).widgetLaunchToken()
+                )
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or

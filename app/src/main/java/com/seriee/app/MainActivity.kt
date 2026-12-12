@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
         pendingWidgetItem.value = widgetItemFrom(intent)
-        pendingWidgetDest.value = intent?.getStringExtra(EXTRA_WIDGET_DEST)
+        pendingWidgetDest.value = widgetDestFrom(intent)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
         runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
@@ -311,14 +311,33 @@ class MainActivity : AppCompatActivity() {
         // widget destination/item before SerieeApp has consumed it; only set
         // values that are actually present (consumption clears them).
         widgetItemFrom(intent)?.let { pendingWidgetItem.value = it }
-        intent.getStringExtra(EXTRA_WIDGET_DEST)?.let { pendingWidgetDest.value = it }
+        widgetDestFrom(intent)?.let { pendingWidgetDest.value = it }
     }
+
+    /**
+     * True only for intents our own widget PendingIntents created
+     * (#336): MainActivity is exported, so any app could otherwise
+     * spoof `seriee://item/<id>` / `widget_dest` navigation. Widget
+     * intents carry the per-install launch token; everything else is
+     * treated as a plain app open.
+     */
+    private fun isTrustedWidgetIntent(intent: Intent?): Boolean =
+        SerieeRepository.shared(this)
+            .isWidgetLaunchToken(intent?.getStringExtra(EXTRA_LAUNCH_TOKEN))
 
     /** Reads a `seriee://item/<id>` deep link from a widget row tap. */
     private fun widgetItemFrom(intent: Intent?): String? {
+        if (!isTrustedWidgetIntent(intent)) return null
         val data = intent?.data ?: return null
         if (data.scheme != "seriee" || data.host != "item") return null
         return data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /** Reads a Quick Actions destination, allowlisted, from a trusted widget intent. */
+    private fun widgetDestFrom(intent: Intent?): String? {
+        if (!isTrustedWidgetIntent(intent)) return null
+        return intent?.getStringExtra(EXTRA_WIDGET_DEST)
+            ?.takeIf { it in WIDGET_DESTINATIONS }
     }
 
     override fun onResume() {
@@ -364,6 +383,11 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Intent extra carrying a Quick Actions widget destination (search/add/calendar/stats). */
         const val EXTRA_WIDGET_DEST = "widget_dest"
+
+        /** Per-install token proving a widget intent is ours (#336). */
+        const val EXTRA_LAUNCH_TOKEN = "seriee_launch_token"
+
+        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats")
     }
 
 }

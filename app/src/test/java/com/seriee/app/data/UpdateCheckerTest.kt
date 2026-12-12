@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +31,27 @@ class UpdateCheckerTest {
         assertTrue(UpdateChecker.compareVersions("0.6.1-alpha", "0.6.1-beta") < 0)
         assertTrue(UpdateChecker.compareVersions("0.6.1-1", "0.6.1-alpha") < 0)
         assertEquals(0, UpdateChecker.compareVersions("0.6.1-rc.1", "0.6.1-rc.1"))
+    }
+
+    @Test
+    fun `update urls are pinned to github https hosts`() {
+        // #338: only HTTPS on github.com / the release-asset CDN may
+        // be handed to ACTION_VIEW.
+        assertTrue(
+            UpdateChecker.isTrustedUpdateUrl(
+                "https://github.com/eggBrainX/Seriee/releases/download/v0.6.2/Seriee.apk"
+            )
+        )
+        assertTrue(
+            UpdateChecker.isTrustedUpdateUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/x.apk"
+            )
+        )
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("http://github.com/x.apk"))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("https://github.com.evil.com/x.apk"))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("https://evilgithub.com/x.apk"))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("intent://github.com/x#Intent;end"))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl(""))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("not a url"))
     }
 }
