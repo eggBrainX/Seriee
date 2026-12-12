@@ -52,8 +52,10 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
     // them an empty library (see WidgetData.visibleItems).
     val locked = repo.loadAppLock()
     return WidgetSnapshot(
-        items = WidgetData.visibleItems(repo.loadItems(), locked),
-        history = WidgetData.visibleHistory(repo.loadHistory(), locked),
+        // Locked widgets render the neutral empty state, so skip loading
+        // (and parsing) the whole library/history only to discard it.
+        items = if (locked) emptyList() else repo.loadItems(),
+        history = if (locked) emptyList() else repo.loadHistory(),
         palette = loadWidgetPalette(context),
         weeklyGoal = repo.loadWeeklyGoal(),
         streakDays = if (locked) 0 else repo.loadStreakDays(),

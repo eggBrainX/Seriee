@@ -229,6 +229,52 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * One title by id, or null. A queued snapshot / the in-process cache win
+     * (read-your-writes, exactly like [loadItems]); on a cold process this
+     * reads and parses a single row instead of the whole library — the
+     * reminder receiver firing for one episode should not pay for every
+     * payload in the collection.
+     */
+    fun loadItem(id: String): MediaItem? {
+        ensureLegacyImported()
+        synchronized(writeLock) {
+            (pendingItems ?: ws.itemsCache)?.let { items ->
+                return items.firstOrNull { it.id == id }
+            }
+            val row = dao.item(id) ?: return null
+            return runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
+        }
+    }
+
+    /**
+     * Payload-free listing (id/title/type/status/pinned/updatedAt/position)
+     * in library order. Reflects a queued snapshot or the cache when either
+     * exists; otherwise it is a projection query — no payload is loaded or
+     * parsed, and the full-item cache is left untouched.
+     */
+    fun loadItemSummaries(): List<MediaItemSummary> {
+        ensureLegacyImported()
+        return synchronized(writeLock) {
+            val known = pendingItems ?: ws.itemsCache
+            if (known != null) {
+                known.distinctBy { it.id }.mapIndexed { i, item ->
+                    MediaItemSummary(
+                        id = item.id,
+                        title = item.title,
+                        type = item.type.name,
+                        status = item.status.name,
+                        pinned = item.pinned,
+                        updatedAt = item.updatedAt,
+                        position = i,
+                    )
+                }
+            } else {
+                dao.itemSummaries()
+            }
+        }
+    }
+
+    /**
      * One-time migration from the pre-Room store (issue #92): the library and
      * history used to live as JSON array strings under [KEY_DATA] and
      * [KEY_HISTORY]. Import them into Room on the first repository instance of
@@ -255,14 +301,14 @@ class SerieeRepository(context: Context) {
             // Room (for example a backup file written by an old version). Each
             // store is checked on its own so an interrupted import of one does
             // not block the other.
-            if ((!hasItems || dao.items().isNotEmpty()) &&
-                (!hasHistory || dao.history().isNotEmpty())
+            if ((!hasItems || dao.itemCount() > 0) &&
+                (!hasHistory || dao.historyCount() > 0)
             ) {
                 prefs.edit().remove(KEY_DATA).remove(KEY_HISTORY).apply()
                 return
             }
             db.runInTransaction {
-                if (hasItems && dao.items().isEmpty()) {
+                if (hasItems && dao.itemCount() == 0) {
                     when (val raw = readDataRaw()) {
                         RawData.Missing -> Unit
                         RawData.WrongType -> {
@@ -282,7 +328,7 @@ class SerieeRepository(context: Context) {
                         }
                     }
                 }
-                if (hasHistory && dao.history().isEmpty()) {
+                if (hasHistory && dao.historyCount() == 0) {
                     val events = readLegacyHistory()
                     dao.replaceAllHistory(events.map(::toRow))
                     ws.historyCache = events
@@ -582,11 +628,25 @@ class SerieeRepository(context: Context) {
             } else {
                 val previousById = previous.distinctBy { it.id }.associateBy { it.id }
                 val previousOrder = previous.distinctBy { it.id }.mapIndexed { i, item -> item.id to i }.toMap()
-                val changed = unique.withIndex().filter { (i, item) ->
-                    previousById[item.id] != item || previousOrder[item.id] != i
+                // Split the diff: a title whose data changed gets a full row
+                // upsert (payload re-serialized), but a title that only moved
+                // gets a position-column update. Inserting or dragging one
+                // title near the top shifts every position below it; those
+                // rows must not pay a payload rewrite for a reorder.
+                val contentChanged = ArrayList<IndexedValue<MediaItem>>()
+                val positionOnly = ArrayList<IndexedValue<MediaItem>>()
+                for (indexed in unique.withIndex()) {
+                    val (i, item) = indexed
+                    when {
+                        previousById[item.id] != item -> contentChanged += indexed
+                        previousOrder[item.id] != i -> positionOnly += indexed
+                    }
                 }
-                if (changed.isNotEmpty()) {
-                    dao.upsertItems(changed.map { (i, item) -> toRow(item, i) })
+                if (contentChanged.isNotEmpty()) {
+                    dao.upsertItems(contentChanged.map { (i, item) -> toRow(item, i) })
+                }
+                for ((i, item) in positionOnly) {
+                    dao.updateItemPosition(item.id, i)
                 }
                 val removed = previousById.keys - unique.map { it.id }.toSet()
                 if (removed.isNotEmpty()) dao.deleteItems(removed.toList())
