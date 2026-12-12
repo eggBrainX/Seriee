@@ -482,6 +482,7 @@
     <string name="debug_overlay">Debug Logs Overlay</string>
     <string name="debug_overlay_title">Debug Log Overlay</string>
     <string name="debug_clear_logs">Clear</string>
+    <string name="debug_clear_logs_message">Delete all captured debug logs? This cannot be undone.</string>
     <string name="debug_copy_logs">Copy Logs</string>
     <string name="debug_logs_copied">Logs copied to clipboard</string>
     <string name="debug_no_logs">No log entries captured yet.</string>

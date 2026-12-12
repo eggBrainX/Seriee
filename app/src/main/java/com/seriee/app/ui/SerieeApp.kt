@@ -1841,7 +1841,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bg)
@@ -1851,12 +1851,28 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
             ) { },
         contentAlignment = Alignment.Center
     ) {
+        // Landscape, or 125% font/display size, leaves far less height
+        // than the full-size gate needs (~350 dp before error text), so
+        // the mascot compacts on short viewports and the whole column
+        // scrolls: the Unlock button — the only retry path after a
+        // dismissed prompt — must always be reachable (#340).
+        val viewportHeight = maxHeight
+        val compact = viewportHeight < 480.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = viewportHeight)
+                .padding(horizontal = 32.dp, vertical = 24.dp)
         ) {
-            LockedCat(Modifier.size(190.dp))
-            Spacer(Modifier.height(16.dp))
+            LockedCat(Modifier.size(appLockCatSizeDp(viewportHeight.value.toInt()).dp))
+            Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
             Text(
                 "Seriee",
                 style = MaterialTheme.typography.headlineMedium,
@@ -1869,7 +1885,7 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
                 color = p.muted,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (compact) 16.dp else 28.dp))
             Button(onClick = { authenticate() }) {
                 Text(stringResource(R.string.unlock))
             }
@@ -1883,5 +1899,18 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
                 )
             }
         }
+        }
     }
+}
+
+/**
+ * Locked-cat size for the app-lock gate at a given viewport height (#340).
+ * The full 190 dp mascot only fits tall (portrait) viewports; landscape and
+ * large font/display sizes get a smaller cat so title, message and the
+ * Unlock button stay on screen (the gate column also scrolls as a backstop).
+ */
+internal fun appLockCatSizeDp(viewportHeightDp: Int): Int = when {
+    viewportHeightDp < 360 -> 80
+    viewportHeightDp < 480 -> 120
+    else -> 190
 }

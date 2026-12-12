@@ -481,6 +481,7 @@
     <string name="debug_overlay">Overlay Log Debug</string>
     <string name="debug_overlay_title">Overlay Log Debug</string>
     <string name="debug_clear_logs">Hapus</string>
+    <string name="debug_clear_logs_message">Hapus semua log debug yang terekam? Tindakan ini tidak dapat dibatalkan.</string>
     <string name="debug_copy_logs">Salin Log</string>
     <string name="debug_logs_copied">Log disalin ke papan klip</string>
     <string name="debug_no_logs">Belum ada catatan log.</string>
