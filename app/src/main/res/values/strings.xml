@@ -213,7 +213,7 @@
     <string name="restore_description">Import a backup file (.json, or a full .zip backup with images) from your device storage. You can merge it with existing data or replace it.</string>
     <string name="restore_method">Restore method:</string>
     <string name="merge_data">Merge data (Recommended)</string>
-    <string name="merge_data_desc">Adds items from the file without deleting existing ones</string>
+    <string name="merge_data_desc">Adds new items and merges existing ones field by field, keeping your furthest progress</string>
     <string name="replace_data">Replace all data</string>
     <string name="replace_data_desc">All current data will be replaced with the backup file contents</string>
     <string name="pick_backup_file">Pick backup file (.json / .zip)</string>

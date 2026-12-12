@@ -566,9 +566,16 @@ internal class SettingsStateHolder(
         return true
     }
 
-    /** Restore-only extras swap (backup restore): assignment only, matching the former direct `_customExtras.value` write in the ViewModel. */
+    /**
+     * Restore-only extras swap (backup restore). Persists as well as
+     * assigning (issue #293): restore applies the bundled theme code first,
+     * which persists preset extras merged with the pre-restore image path,
+     * so an assignment-only swap here left storage holding the wrong
+     * extras and the restored backdrop vanished on restart.
+     */
     internal fun applyRestoredCustomExtras(extras: CustomThemeExtras) {
         _customExtras.value = extras
+        repo.saveCustomExtras(extras)
     }
 
     fun setGridView(value: Boolean) {

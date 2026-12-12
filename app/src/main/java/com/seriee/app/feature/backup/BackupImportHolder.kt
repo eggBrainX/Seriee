@@ -31,6 +31,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
+import com.seriee.app.data.mergeBackupItems
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.stageBackupArchive
@@ -532,20 +533,12 @@ internal class BackupImportHolder(
                         val finalItems = (if (replace) {
                             imported
                         } else {
-                            val importedIds = imported.map { it.id }.toSet()
-                            // Merging a backup over an item whose identical
-                            // AniList linkage was already confirmed in-app
-                            // keeps that trust; anything else stays
-                            // untrusted until re-confirmed.
-                            val localById = itemsProvider().associateBy { it.id }
-                            val mergedImported = imported.map { item ->
-                                val local = localById[item.id]
-                                if (!item.sourceTrusted && local != null && local.sourceTrusted &&
-                                    local.source.equals(item.source, ignoreCase = true) &&
-                                    local.sourceId == item.sourceId
-                                ) item.copy(sourceTrusted = true) else item
-                            }
-                            mergedImported + itemsProvider().filterNot { it.id in importedIds }
+                            // Field-wise merge (issue #292): a same-ID
+                            // local title is merged with the backup copy
+                            // instead of being overwritten wholesale, so
+                            // newer local progress/notes never regress.
+                            // Linkage-trust rules live in mergeBackupItems.
+                            mergeBackupItems(itemsProvider(), imported)
                         }).distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
