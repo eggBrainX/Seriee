@@ -25,6 +25,12 @@ dialog is generated from the `changelog_*` strings in
   daily refresh alarm for widgets that do not exist, repeat metadata
   fetches revalidate with ETag/Last-Modified instead of re-downloading,
   and debug-log persistence coalesces bursts into one write.
+- **Leaner release build**: verbose/debug/info logcat calls are stripped
+  from release builds (the in-app log and warning/error logging are
+  unchanged), the poster image caches are a little smaller (25% of heap,
+  100 MB disk) to ease GC pressure on low-RAM devices, and tagged releases
+  now also publish a signed `.aab` Android App Bundle alongside the
+  direct-install `.apk`.
 
 - **Smoother theme switching**: changing style or light/dark mode now
   cross-fades the whole screen over ~340 ms — colours morph on one shared
