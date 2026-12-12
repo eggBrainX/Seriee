@@ -116,8 +116,9 @@ class SerieeRepository(context: Context) {
 
     /**
      * Device-local preferences that must never leave the device:
-     * user-approved poster hosts (#335) and the app-lock flag (#337).
-     * The file is excluded from Auto Backup / device transfer in
+     * user-approved poster hosts (#335), the app-lock flag (#337) and
+     * the widget launch token (#336). The file is excluded from Auto
+     * Backup / device transfer in
      * res/xml/backup_rules.xml and data_extraction_rules.xml, unlike
      * the settings DataStore behind [prefs].
      */
@@ -1511,8 +1512,45 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_BATTERY_AMOLED, value).apply()
     }
 
-    /** Biometric app lock: require fingerprint / face / device PIN when Seriee opens. */
-    fun loadAppLock(): Boolean = prefs.safeGetBoolean(KEY_APP_LOCK, false)
+    /**
+     * Biometric app lock: require fingerprint / face / device PIN when
+     * Seriee opens. The flag is device-local (#337): it used to live in
+     * the backup-eligible settings store, so a fresh device could
+     * inherit "lock on" with nothing enrolled and fail open. A value
+     * still in settings (older version, or Auto Backup restore) is
+     * adopted once and removed; a wrong-typed value degrades to off.
+     */
+    fun loadAppLock(): Boolean {
+        if (prefs.contains(KEY_APP_LOCK)) {
+            val legacy = prefs.safeGetBoolean(KEY_APP_LOCK, false)
+            deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, legacy).commit()
+            prefs.edit().remove(KEY_APP_LOCK).commit()
+            return legacy
+        }
+        return deviceLocalPrefs.safeGetBoolean(KEY_APP_LOCK, false)
+    }
+
+    /**
+     * Unguessable per-install token embedded in widget PendingIntents
+     * (#336). MainActivity only honours `seriee://item/...` deep links
+     * and `widget_dest` extras carrying it, so another app cannot
+     * spoof widget navigation into the exported activity. Generated
+     * lazily on first widget render; stored device-locally.
+     */
+    fun widgetLaunchToken(): String {
+        deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        val token = java.util.UUID.randomUUID().toString()
+        deviceLocalPrefs.edit().putString(KEY_WIDGET_LAUNCH_TOKEN, token).commit()
+        return token
+    }
+
+    /** True when [token] matches the stored widget launch token (never generates one). */
+    fun isWidgetLaunchToken(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val stored = deviceLocalPrefs.safeGetString(KEY_WIDGET_LAUNCH_TOKEN, null)
+        return !stored.isNullOrBlank() && stored == token
+    }
 
     fun loadAppLockTimeout(): AppLockTimeout =
         AppLockTimeout.fromName(prefs.safeGetString(KEY_APP_LOCK_TIMEOUT, ""))
@@ -1522,7 +1560,11 @@ class SerieeRepository(context: Context) {
     }
 
     fun saveAppLock(value: Boolean) {
-        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+        // Commit, not apply: the lock flag must survive an immediate
+        // swipe-kill, and any stale settings copy is dropped so the
+        // device-local value stays authoritative.
+        deviceLocalPrefs.edit().putBoolean(KEY_APP_LOCK, value).commit()
+        if (prefs.contains(KEY_APP_LOCK)) prefs.edit().remove(KEY_APP_LOCK).commit()
     }
 
     /** Progress screen lock: while on, the +/− episode steppers are disabled. */
@@ -2506,5 +2548,6 @@ class SerieeRepository(context: Context) {
         const val KEY_HISTORY = "watch_history_v1"
         const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
         const val DEVICE_LOCAL_PREFS = "seriee_device_local"
+        const val KEY_WIDGET_LAUNCH_TOKEN = "seriee_widget_launch_token"
     }
 }

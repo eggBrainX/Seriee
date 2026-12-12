@@ -116,6 +116,16 @@ dialog is generated from the `changelog_*` strings in
   ever deletes files with the exact generated name shape; and crash
   logs redact file paths, URL query strings and credential-looking
   values before they can be shared in a bug report.
+- **Widget and app-lock hardening**: widget deep links and Quick
+  Actions destinations now carry a per-install token, so other apps
+  cannot spoof widget navigation into Seriee; spoofed widget
+  update/delete/disable broadcasts are verified against actually
+  placed widgets and update bursts are coalesced; the app-lock flag
+  is device-local (no longer transferred by Auto Backup) and cannot
+  be turned off without authentication while biometrics are only
+  temporarily unavailable; backdrop replacement only deletes files
+  inside the theme folder; and update-check download/page URLs are
+  pinned to GitHub HTTPS hosts.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the
