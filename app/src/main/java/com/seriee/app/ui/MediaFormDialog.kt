@@ -69,6 +69,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1983,13 +1986,15 @@ private fun MediaFormSeasonsSection(
                         val chipSelected = showMissingOnly
                         if (p.isNeoBrutalist) {
                             NeoBrutalistBox(
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 onClick = {
                                     showMissingOnlyBySeason[draft.number] =
                                         !chipSelected
                                     episodePageBySeason[draft.number] = 0
                                     episodeListOpenBySeason[draft.number] = true
                                 },
-                                role = Role.Button,
+                                role = Role.Checkbox,
+                                selected = chipSelected,
                                 backgroundColor = if (chipSelected) NeoBrutalistColors.Yellow else p.chip,
                                 borderColor = p.border,
                                 shadowColor = NeoBrutalistColors.Black,
@@ -2016,7 +2021,8 @@ private fun MediaFormSeasonsSection(
                                         if (chipSelected) p.primary else p.border,
                                         RoundedCornerShape(100.dp)
                                     )
-                                    .clickable {
+                                    .heightIn(min = 48.dp)
+                                    .toggleable(value = chipSelected, role = Role.Checkbox) {
                                         showMissingOnlyBySeason[draft.number] =
                                             !chipSelected
                                         episodePageBySeason[draft.number] = 0
@@ -2384,8 +2390,14 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                 modifier = Modifier.padding(end = 6.dp)
             )
         }
+        val assignLabel = stringResource(
+            if (file != null) R.string.episode_replace_file else R.string.episode_assign_file, ep
+        )
         if (p.isNeoBrutalist) {
             NeoBrutalistBox(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = assignLabel },
                 onClick = onPick,
                 role = Role.Button,
                 backgroundColor = if (file != null) NeoBrutalistColors.Mint else NeoBrutalistColors.Yellow,
@@ -2413,7 +2425,11 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit) {
                             alpha = 0.15f
                         )
                     )
-                    .clickable(onClick = onPick)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = assignLabel
+                    }
+                    .clickable(role = Role.Button, onClick = onPick)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) { Text(if (file != null) "✓" else "+", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (file != null) p.successForeground else p.primaryForeground) }
         }
@@ -2425,8 +2441,10 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
+            modifier = Modifier.heightIn(min = 48.dp),
             onClick = onClick,
-            role = Role.Tab,
+            role = Role.RadioButton,
+            selected = selected,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.chip,
             borderColor = p.border,
             shadowColor = NeoBrutalistColors.Black,
@@ -2453,7 +2471,8 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
                     if (selected) p.primary else p.border,
                     RoundedCornerShape(100.dp)
                 )
-                .clickable(onClick = onClick)
+                .heightIn(min = 48.dp)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onPrimary else p.muted) }
     }
