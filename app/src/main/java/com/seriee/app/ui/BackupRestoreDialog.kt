@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -132,6 +133,8 @@ fun BackupRestoreDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    // Configuration-aware resources for toasts shown from coroutines.
+    val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     // Saveable: rotation before picking a file must not silently flip
     // Replace back to Merge (issue #187).
@@ -592,7 +595,7 @@ fun BackupRestoreDialog(
                             coroutineScope.launch {
                                 try {
                                     shareCollectionPdf(context, vm.items).onFailure { err ->
-                                        Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, resources.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                                     }
                                 } finally { exportBusy = false }
                             }
@@ -627,7 +630,7 @@ fun BackupRestoreDialog(
                             coroutineScope.launch {
                                 try {
                                     shareCollectionCsv(context, items).onFailure { err ->
-                                        Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, resources.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                                     }
                                 } finally { exportBusy = false }
                             }
