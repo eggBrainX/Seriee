@@ -93,7 +93,7 @@ object MalXmlParser {
                         watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
                         // Newer exports can write a decimal score ("8.50").
                         score = tag(block, "my_score").toDoubleOrNull()
-                            ?.let { kotlin.math.round(it).toInt() } ?: 0,
+                            ?.let { kotlin.math.roundToInt(it) } ?: 0,
                         status = tag(block, "my_status"),
                         image = tag(block, "series_image"),
                         tags = tag(block, "my_tags")
