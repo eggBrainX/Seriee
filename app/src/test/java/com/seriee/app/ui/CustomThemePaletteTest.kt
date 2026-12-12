@@ -152,8 +152,9 @@ class CustomThemePaletteTest {
         // Worst case from #184: Custom glass + image at minimum surface
         // opacity drops elevated to ~0.31 alpha; popups float over
         // arbitrary content with no blur/dim, so their container must not.
-        // hasImage verifies the file exists, so the fixture must be real.
+        // hasImage verifies the file decodes, so the fixture must be real.
         val image = java.io.File.createTempFile("seriee-bg", ".jpg")
+        image.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
         try {
             val p = palette(
                 CustomThemeColors(

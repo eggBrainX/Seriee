@@ -17,6 +17,10 @@ import org.junit.rules.TemporaryFolder
  */
 class RestoredThemeImagePathTest {
 
+    // hasImage validates decodability (magic bytes + bounds), so fixtures
+    // that must count as a backdrop carry a JPEG signature.
+    private val JPEG_HEADER = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+
     @get:Rule
     val tmp = TemporaryFolder()
 
@@ -38,7 +42,7 @@ class RestoredThemeImagePathTest {
     @Test
     fun `bundled file survives and is re-rooted under this device's theme dir`() {
         val themeDir = tmp.newFolder("theme")
-        File(themeDir, "background-1.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        File(themeDir, "background-1.jpg").writeBytes(JPEG_HEADER)
         val extras = CustomThemeExtras(
             imagePath = "/data/user/10/com.seriee.app/files/theme/background-1.jpg",
             imageEnabled = true
@@ -83,7 +87,7 @@ class RestoredThemeImagePathTest {
 
         assertFalse(extras.hasImage)
 
-        missing.writeBytes(byteArrayOf(1))
+        missing.writeBytes(JPEG_HEADER)
         assertTrue(extras.hasImage)
     }
 

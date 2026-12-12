@@ -375,11 +375,24 @@ private object BackdropFileValidity {
         if (!file.isFile) return false
         val candidate = "$path|${file.length()}|${file.lastModified()}"
         if (candidate == key) return valid
-        val bounds = android.graphics.BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
+        // Magic bytes first: a corrupt/truncated file is rejected even
+        // where a decoder is lenient, and the check stays pure Kotlin.
+        val magicOk = hasImageMagic(file)
+        valid = if (!magicOk) {
+            false
+        } else {
+            // Bounds decode confirms the header is not lying. It returns
+            // non-positive dimensions for undecodable files on device;
+            // only a thrown stub (plain JVM unit tests) falls back to
+            // trusting the magic bytes.
+            runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                android.graphics.BitmapFactory.decodeFile(path, bounds)
+                bounds.outWidth > 0 && bounds.outHeight > 0
+            }.getOrDefault(true)
         }
-        runCatching { android.graphics.BitmapFactory.decodeFile(path, bounds) }
-        valid = bounds.outWidth > 0 && bounds.outHeight > 0
         key = candidate
         return valid
     }
@@ -387,3 +400,29 @@ private object BackdropFileValidity {
 
 internal fun isDecodableBackdropFile(path: String): Boolean =
     BackdropFileValidity.isDecodable(path)
+
+/** True when [file] starts with a known image signature (JPEG/PNG/WebP/GIF/BMP/HEIF-AVIF). */
+internal fun hasImageMagic(file: java.io.File): Boolean {
+    val header = ByteArray(12)
+    val read = runCatching {
+        file.inputStream().use { it.read(header) }
+    }.getOrDefault(-1)
+    if (read < 3) return false
+    fun byteAt(index: Int): Int = header[index].toInt() and 0xFF
+    fun ascii(start: Int, text: String): Boolean =
+        read >= start + text.length &&
+            text.indices.all { header[start + it] == text[it].code.toByte() }
+    return when {
+        // JPEG
+        byteAt(0) == 0xFF && byteAt(1) == 0xD8 && byteAt(2) == 0xFF -> true
+        // PNG
+        read >= 8 && byteAt(0) == 0x89 && ascii(1, "PNG") -> true
+        // WebP: RIFF....WEBP
+        ascii(0, "RIFF") && ascii(8, "WEBP") -> true
+        // GIF / BMP
+        ascii(0, "GIF8") || ascii(0, "BM") -> true
+        // HEIF / AVIF family: ....ftyp
+        ascii(4, "ftyp") -> true
+        else -> false
+    }
+}
