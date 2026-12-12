@@ -256,7 +256,8 @@ object ReminderScheduler {
     private fun reminderUri(itemId: String): Uri =
         Uri.parse("seriee://reminder/item/${Uri.encode(itemId)}")
 
-    fun sendImmediateNotification(context: Context, title: String, message: String, itemId: String) {
+    /** Returns true only when the notification was actually posted (issue #363). */
+    fun sendImmediateNotification(context: Context, title: String, message: String, itemId: String): Boolean {
         createNotificationChannel(context)
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -287,10 +288,18 @@ object ReminderScheduler {
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build()
 
-        try {
-            NotificationManagerCompat.from(context).notify(itemId.hashCode(), notification)
+        val manager = NotificationManagerCompat.from(context)
+        // Permission denied / notifications off / channel blocked: the
+        // post would silently drop, so report failure instead of success.
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = manager.getNotificationChannel(CHANNEL_ID)
+        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        return try {
+            manager.notify(itemId.hashCode(), notification)
+            true
         } catch (e: SecurityException) {
-            // Ignored if permission revoked
+            // Permission revoked between the check and the post.
+            false
         }
     }
 

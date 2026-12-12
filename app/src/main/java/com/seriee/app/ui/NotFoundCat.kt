@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.stringResource
+import com.seriee.app.R
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -84,7 +86,7 @@ private class NotFoundShapes {
     val eyeClipR = Path().apply { addOval(Rect(Offset(255f, 190f), 28f)) }
 }
 
-private class NotFoundTextAssets {
+private class NotFoundTextAssets(val label: String) {
     val paint = NativePaint().apply {
         isAntiAlias = true
         color = Dark.toArgb()
@@ -96,7 +98,7 @@ private class NotFoundTextAssets {
         textAlign = NativePaint.Align.CENTER
         // rapatkan huruf agar lebar teks = 160 satuan (mirip desain)
         textScaleX = 1f
-        textScaleX = 160f / measureText("NOT FOUND")
+        textScaleX = 160f / measureText(label)
     }
     // busur teks: radius 138 di sekitar (200,200), mulai 215 derajat, sapuan 110 derajat
     val arc = AndroidPath().apply { addArc(RectF(62f, 62f, 338f, 338f), 215f, 110f) }
@@ -109,7 +111,8 @@ private class NotFoundTextAssets {
 @Composable
 fun NotFoundCat(modifier: Modifier = Modifier) {
     val shapes = remember { NotFoundShapes() }
-    val text = remember { NotFoundTextAssets() }
+    val label = stringResource(R.string.cat_not_found)
+    val text = remember(label) { NotFoundTextAssets(label) }
     if (LocalReduceMotion.current || !LocalAnimationsActive.current) {
         Canvas(modifier = modifier.aspectRatio(1f)) {
             val s = size.minDimension / 400f
@@ -265,7 +268,7 @@ private fun DrawScope.drawNotFoundCat(
     scale(1f + 0.06f * pulse, pivot = Offset(200f, 70f)) {
         drawIntoCanvas { canvas ->
             // 138 * 110 derajat dalam radian / 2 = pusat busur
-            canvas.nativeCanvas.drawTextOnPath("NOT FOUND", text.arc, 132.5f, 0f, text.paint)
+            canvas.nativeCanvas.drawTextOnPath(text.label, text.arc, 132.5f, 0f, text.paint)
         }
     }
 

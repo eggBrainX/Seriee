@@ -269,6 +269,16 @@ dialog is generated from the `changelog_*` strings in
   single toggle control, and a stale background-image import can no longer
   overwrite a newer pick or undo a removal.
 
+- **Labels and locale**: Progress "x minutes ago" labels now tick while
+  the screen is open; relative times use proper singular/plural forms
+  ("1 minute ago", "1 year ago") and roll months up into years; the star
+  rating badge uses the locale decimal separator ("4,0" in Indonesian);
+  the poster field label matches the URL/device source, its button says
+  "Pick Image", and toggling sources no longer loses the other value;
+  poster-copy failures and test-reminder results now report honestly;
+  the alarm pill label stops rotating when Reduce Motion is on; and the
+  mascot scenes' arc text (NOT FOUND / CONNECTION TIMEOUT / LOCKED) is
+  localized.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

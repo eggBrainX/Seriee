@@ -151,7 +151,7 @@ internal class DetailHolder(
         })
     }
 
-    fun testReminder(item: MediaItem) {
+    fun testReminder(item: MediaItem): Boolean =
         com.seriee.app.reminder.ReminderScheduler.sendImmediateNotification(
             app,
             item.title,
@@ -162,5 +162,4 @@ internal class DetailHolder(
             ),
             item.id
         )
-    }
 }

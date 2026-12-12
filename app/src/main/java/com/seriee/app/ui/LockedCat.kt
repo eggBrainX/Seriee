@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.stringResource
+import com.seriee.app.R
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -83,7 +85,7 @@ private class LockedShapes {
     val disc = Path().apply { addOval(Rect(Offset(200f, 200f), 181.4f)) }
 }
 
-private class TextAssets {
+private class LockedTextAssets(val label: String) {
     val paint = NativePaint().apply {
         isAntiAlias = true
         color = Dark.toArgb()
@@ -94,6 +96,9 @@ private class TextAssets {
         textSize = 34f
         letterSpacing = 0.05f
         textAlign = NativePaint.Align.CENTER
+        // Localized labels wider than the original "LOCKED" are squeezed
+        // to the same arc width; the English label is unchanged (scale 1).
+        textScaleX = (measureText("LOCKED") / measureText(label)).coerceAtMost(1f)
     }
     // busur teks: radius 132 di sekitar (200,200), dari 215 derajat sapuan 110 derajat
     val arc = AndroidPath().apply { addArc(RectF(68f, 68f, 332f, 332f), 215f, 110f) }
@@ -107,7 +112,8 @@ private class TextAssets {
 @Composable
 fun LockedCat(modifier: Modifier = Modifier) {
     val shapes = remember { LockedShapes() }
-    val text = remember { TextAssets() }
+    val label = stringResource(R.string.cat_locked)
+    val text = remember(label) { LockedTextAssets(label) }
     if (LocalReduceMotion.current) {
         Canvas(modifier = modifier.aspectRatio(1f)) {
             val s = size.minDimension / 400f
@@ -223,7 +229,7 @@ private fun DrawScope.line(p: Path, w: Float, color: Color = Dark) {
 }
 
 private fun DrawScope.drawLockedCat(
-    sh: LockedShapes, text: TextAssets,
+    sh: LockedShapes, text: LockedTextAssets,
     bob: Float, tilt: Float, blink: Float, lookX: Float, lookY: Float, ear: Float,
     shake: Float, pull: Float, tearT: Float, tearAlpha: Float
 ) {
@@ -239,7 +245,7 @@ private fun DrawScope.drawLockedCat(
     scale(1f + 0.06f * pull, pivot = Offset(200f, 70f)) {
         drawIntoCanvas { canvas ->
             // 132 * 110 derajat dalam radian / 2 = pusat busur
-            canvas.nativeCanvas.drawTextOnPath("LOCKED", text.arc, 126.7f, 0f, text.paint)
+            canvas.nativeCanvas.drawTextOnPath(text.label, text.arc, 126.7f, 0f, text.paint)
         }
     }
 

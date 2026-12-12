@@ -113,6 +113,9 @@
     <string name="change_date">Ganti Tanggal</string>
     <string name="tap_to_change_release">Ketuk untuk ubah tanggal/jam rilis</string>
     <string name="poster_url_optional">URL Poster Cover (Opsional)</string>
+    <string name="poster_storage_optional">Gambar Poster Cover (Opsional)</string>
+    <string name="pick_image">Pilih Gambar</string>
+    <string name="poster_copy_failed">Gagal menyalin gambar poster</string>
     <string name="season">Musim</string>
     <string name="seasons">Semua Musim</string>
     <string name="add_first_title">Tambah judul pertamamu</string>
@@ -152,6 +155,10 @@
     <string name="turn_on_alarm">Nyalakan Alarm</string>
     <string name="test_alarm_now">Uji Alarm Sekarang</string>
     <string name="notification_sent">Notifikasi pengingat dikirim!</string>
+    <string name="notification_send_failed">Gagal mengirim pengingat — periksa izin notifikasi</string>
+    <string name="cat_not_found">TIDAK DITEMUKAN</string>
+    <string name="cat_connection_timeout">KONEKSI TIMEOUT</string>
+    <string name="cat_locked">TERKUNCI</string>
     <string name="streaming_online">Streaming Online</string>
     <string name="offline_player">Player Offline (Pihak Ketiga)</string>
     <string name="file_label">File: %1$s</string>
@@ -179,12 +186,25 @@
     <string name="player_not_installed">Player tidak terpasang</string>
     <string name="failed_open_video">Gagal membuka video</string>
     <string name="time_just_now">Baru saja</string>
-    <string name="time_minutes_ago">%1$d menit lalu</string>
-    <string name="time_hours_ago">%1$d jam lalu</string>
+    <plurals name="time_minutes_ago">
+        <item quantity="other">%1$d menit lalu</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="other">%1$d jam lalu</item>
+    </plurals>
     <string name="time_yesterday">Kemarin</string>
-    <string name="time_days_ago">%1$d hari lalu</string>
-    <string name="time_weeks_ago">%1$d minggu lalu</string>
-    <string name="time_months_ago">%1$d bulan lalu</string>
+    <plurals name="time_days_ago">
+        <item quantity="other">%1$d hari lalu</item>
+    </plurals>
+    <plurals name="time_weeks_ago">
+        <item quantity="other">%1$d minggu lalu</item>
+    </plurals>
+    <plurals name="time_months_ago">
+        <item quantity="other">%1$d bulan lalu</item>
+    </plurals>
+    <plurals name="time_years_ago">
+        <item quantity="other">%1$d tahun lalu</item>
+    </plurals>
 
     <!-- Reminders / scheduler -->
     <string name="notification_channel_name">Pengingat Serial &amp; Film</string>

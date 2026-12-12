@@ -282,8 +282,17 @@ fun MediaFormDialog(
     var altTitles by rememberSaveable { mutableStateOf(initial?.altTitles ?: emptyList()) }
     var type by rememberSaveable { mutableStateOf(initial?.type ?: MediaType.Series) }
     var status by rememberSaveable { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
-    var poster by rememberSaveable { mutableStateOf(initial?.poster ?: "") }
+    // URL and local-path posters keep separate state (issue #363) so
+    // toggling the source never shows a local path as a URL, and clearing
+    // one side cannot lose the other.
+    var posterUrl by rememberSaveable {
+        mutableStateOf((initial?.poster ?: "").takeUnless { PosterStore.isLocalPath(it) } ?: "")
+    }
+    var posterLocalPath by rememberSaveable {
+        mutableStateOf((initial?.poster ?: "").takeIf { PosterStore.isLocalPath(it) } ?: "")
+    }
     var posterIsStorage by rememberSaveable { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
+    fun currentPoster(): String = if (posterIsStorage) posterLocalPath else posterUrl
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
     var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
     var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
@@ -482,10 +491,10 @@ fun MediaFormDialog(
                 val rel = PosterStore.copyPosterToInternal(context, uri, id)
                 withContext(Dispatchers.Main) {
                     if (rel != null) {
-                        poster = rel
+                        posterLocalPath = rel
                         posterIsStorage = true
                     } else {
-                        Toast.makeText(context, fetchFailedMsg, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.poster_copy_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -515,7 +524,7 @@ fun MediaFormDialog(
         title = r.title
         type = r.type
         if (r.posterUrl.isNotBlank()) {
-            poster = r.posterUrl
+            posterUrl = r.posterUrl
             posterIsStorage = false
         }
         description = r.description
@@ -615,7 +624,7 @@ fun MediaFormDialog(
     // opened, so a stray tap can no longer throw away a filled-in form.
     fun formSignature(): String = mediaFormSignature(
         listOf(
-            title, description, type, status, poster, posterIsStorage, altTitles, source, sourceId,
+            title, description, type, status, posterUrl, posterLocalPath, posterIsStorage, altTitles, source, sourceId,
             streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags, pendingTag,
             rating, episodeDurationMin,
             airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
@@ -705,7 +714,7 @@ fun MediaFormDialog(
                         title = title.trim(),
                         type = type,
                         status = status,
-                        poster = poster.trim(),
+                        poster = currentPoster().trim(),
                         description = description.trim(),
                         source = source,
                         sourceId = sourceId,
@@ -1226,17 +1235,17 @@ fun MediaFormDialog(
 
                 // Poster: toggle storage/url
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FieldLabel(stringResource(R.string.poster_url_optional))
+                    FieldLabel(stringResource(if (posterIsStorage) R.string.poster_storage_optional else R.string.poster_url_optional))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PosterSourceChip(stringResource(R.string.poster_source_url), selected = !posterIsStorage) { posterIsStorage = false }
                         PosterSourceChip(stringResource(R.string.poster_source_storage), selected = posterIsStorage) { posterIsStorage = true }
                     }
                     if (!posterIsStorage) {
-                        SField(poster, { poster = it }, placeholder = "https://...", label = stringResource(R.string.poster_url_optional), keyboardType = KeyboardType.Uri)
+                        SField(posterUrl, { posterUrl = it }, placeholder = "https://...", label = stringResource(R.string.poster_url_optional), keyboardType = KeyboardType.Uri)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (poster.isNotBlank()) {
-                                Poster(poster, Modifier.size(width = 56.dp, height = 72.dp))
+                            if (posterLocalPath.isNotBlank()) {
+                                Poster(posterLocalPath, Modifier.size(width = 56.dp, height = 72.dp))
                                 Spacer(Modifier.width(10.dp))
                             }
                             if (p.isNeoBrutalist) {
@@ -1252,7 +1261,7 @@ fun MediaFormDialog(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                                 ) {
                                     Text(
-                                        stringResource(R.string.pick_files),
+                                        stringResource(R.string.pick_image),
                                         fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.ExtraBold,
@@ -1268,7 +1277,7 @@ fun MediaFormDialog(
                                         .clickable { posterPicker.launch(arrayOf("image/*")) }
                                         .padding(horizontal = 12.dp, vertical = 12.dp)
                                 ) {
-                                    Text(stringResource(R.string.pick_files), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                                    Text(stringResource(R.string.pick_image), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                                 }
                             }
                         }

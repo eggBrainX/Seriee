@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -737,6 +738,16 @@ fun StarRatingBar(
     }
 }
 
+/**
+ * Rating badge number with the locale's decimal separator (issue #363):
+ * "4.0" in English, "4,0" in Indonesian, instead of a hardcoded dot.
+ */
+internal fun formatRatingBadge(rating: Int, locale: java.util.Locale): String =
+    java.text.NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+    }.format(rating)
+
 @Composable
 fun StarRatingBadge(
     rating: Int,
@@ -745,6 +756,7 @@ fun StarRatingBadge(
     if (rating <= 0) return
     val p = LocalPalette.current
     val ratingLabel = stringResource(R.string.rating_content_desc, rating, 5)
+    val ratingText = formatRatingBadge(rating, LocalConfiguration.current.primaryLocale())
     if (p.isNeoBrutalist) {
         val shape = RoundedCornerShape(6.dp)
       Box(
@@ -769,7 +781,7 @@ fun StarRatingBadge(
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
-                    text = "$rating.0",
+                    text = ratingText,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -805,7 +817,7 @@ fun StarRatingBadge(
             )
             Spacer(Modifier.width(2.dp))
             Text(
-                text = "$rating.0",
+                text = ratingText,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
