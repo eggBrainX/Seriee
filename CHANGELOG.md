@@ -318,6 +318,11 @@ dialog is generated from the `changelog_*` strings in
   auto-backup switch is labelled, and resetting the streak asks for
   confirmation first.
 
+- **Poster cleanup safety**: pruning unused poster files now compares
+  referenced paths in normalized form, so a poster referenced by a
+  restored library under a non-canonical spelling (for example
+  `posters//x.jpg`, `./posters/x.jpg`, or a case variant) is no longer
+  mistaken for an orphan and deleted while still in use.
 - **Faster metadata search**: AniList, TVMaze, TMDB and OMDb are now
   queried in parallel instead of one after another (results keep the
   same priority order, and one source failing still doesn't fail the

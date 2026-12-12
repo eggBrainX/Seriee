@@ -93,6 +93,89 @@ class PosterStoreTest {
         )
     }
 
+    // Path normalization (#279): a restored reference spelled
+    // non-canonically still names the same file and must protect it.
+    @Test
+    fun `prune keeps a poster referenced by a non-canonical path variant`() {
+        val variants = listOf(
+            "posters//x.jpg",
+            "./posters/x.jpg",
+            "posters/./x.jpg",
+            "posters/sub/../x.jpg",
+            "/posters/x.jpg",
+            "posters\\x.jpg",
+            "Posters/X.JPG",
+            "POSTERS/x.jpg",
+            " posters/x.jpg ",
+        )
+        for (variant in variants) {
+            assertFalse(
+                "variant $variant must protect posters/x.jpg",
+                PosterStore.shouldPrune("posters/x.jpg", setOf(variant), emptySet(), old, now)
+            )
+        }
+        // The on-disk name's own case does not matter either.
+        assertFalse(
+            PosterStore.shouldPrune(
+                "posters/X.JPG", setOf("posters/x.jpg"), emptySet(), old, now
+            )
+        )
+    }
+
+    @Test
+    fun `prune keeps a pending poster registered under a path variant`() {
+        assertFalse(
+            PosterStore.shouldPrune(
+                "posters/pending.jpg", emptySet(), setOf("./posters//Pending.JPG"), old, now
+            )
+        )
+    }
+
+    @Test
+    fun `traversal and remote references do not protect a poster`() {
+        val unprotecting = listOf(
+            "posters/../x.jpg",
+            "../posters/x.jpg",
+            "posters/../../posters/x.jpg",
+            "posters/sub/x.jpg",
+            "https://example.com/posters/x.jpg",
+            "http://example.com/x.jpg",
+            "x.jpg",
+            "",
+        )
+        for (reference in unprotecting) {
+            assertTrue(
+                "reference $reference must not protect posters/x.jpg",
+                PosterStore.shouldPrune("posters/x.jpg", setOf(reference), emptySet(), old, now)
+            )
+        }
+    }
+
+    @Test
+    fun `prune still deletes a true orphan beside variant references`() {
+        assertTrue(
+            PosterStore.shouldPrune(
+                "posters/orphan.jpg",
+                setOf("posters//kept.jpg", "./posters/also-kept.jpg", "https://example.com/a.jpg"),
+                emptySet(), old, now
+            )
+        )
+    }
+
+    @Test
+    fun `normalizePosterPath canonicalizes variants and rejects escapes`() {
+        assertEquals("posters/x.jpg", PosterStore.normalizePosterPath("posters/x.jpg"))
+        assertEquals("posters/x.jpg", PosterStore.normalizePosterPath("./posters//./x.jpg"))
+        assertEquals("posters/x.jpg", PosterStore.normalizePosterPath("posters/sub/../x.jpg"))
+        assertEquals("posters/x.jpg", PosterStore.normalizePosterPath("Posters\\X.JPG"))
+        assertNull(PosterStore.normalizePosterPath("posters/../x.jpg"))
+        assertNull(PosterStore.normalizePosterPath("../posters/x.jpg"))
+        assertNull(PosterStore.normalizePosterPath("posters/sub/x.jpg"))
+        assertNull(PosterStore.normalizePosterPath("posters/"))
+        assertNull(PosterStore.normalizePosterPath("https://example.com/posters/x.jpg"))
+        assertNull(PosterStore.normalizePosterPath(""))
+    }
+
     // --- metadata stripping (#175) ---
 
     private fun segment(marker: Int, payload: ByteArray): ByteArray {
