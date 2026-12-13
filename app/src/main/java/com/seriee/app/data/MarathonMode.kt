@@ -112,7 +112,10 @@ object MarathonMode {
             remaining = remaining,
             daysLeft = daysLeft,
             finishDate = finishDate,
-            targetToday = pace.coerceAtMost(remaining),
+            // To be back on the pace line by tonight: today's pace plus
+            // any deficit (a negative paceDelta raises the target; being
+            // ahead lowers it, to zero once covered).
+            targetToday = (pace - paceDelta).coerceIn(0, remaining),
             watchedSinceStart = watchedSinceStart,
             paceDelta = paceDelta,
             state = state,

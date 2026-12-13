@@ -37,7 +37,8 @@ class MarathonModeTest {
         assertEquals(7, status.remaining)
         assertEquals(3, status.daysLeft)
         assertEquals(LocalDate.parse("2026-12-15"), status.finishDate)
-        assertEquals(3, status.targetToday)
+        // Already watched 5 today at pace 3: today's target is covered.
+        assertEquals(0, status.targetToday)
     }
 
     @Test
@@ -46,8 +47,36 @@ class MarathonModeTest {
         val status = MarathonMode.status(plan(pace = 5), series(watched = 10, total = 12), today)
         assertEquals(1, status.daysLeft)
         assertEquals(today, status.finishDate)
-        // Today's target never exceeds what is left.
-        assertEquals(2, status.targetToday)
+        // Watched 10 today at pace 5: ahead enough that today's target
+        // is already covered (and never exceeds what is left).
+        assertEquals(0, status.targetToday)
+    }
+
+    @Test
+    fun `behind schedule raises today's target by the deficit`() {
+        // Pace 3/day, started 10 days ago, watched nothing: the pace
+        // line expected 30 by now, so staying on pace means watching
+        // the deficit (30) plus today's pace (3) today.
+        val status = MarathonMode.status(
+            plan(pace = 3, startedOn = "2026-12-03", startWatched = 0),
+            series(watched = 0, total = 40),
+            LocalDate.parse("2026-12-13"),
+        )
+        assertEquals(-30, status.paceDelta)
+        assertEquals(33, status.targetToday)
+    }
+
+    @Test
+    fun `ahead of schedule lowers today's target`() {
+        // Day 2 (1 day elapsed) at pace 3, already watched 5 of the
+        // span: expected 3, delta +2, today only needs 1 more.
+        val status = MarathonMode.status(
+            plan(pace = 3, startedOn = "2026-12-12", startWatched = 0),
+            series(watched = 5, total = 40),
+            LocalDate.parse("2026-12-13"),
+        )
+        assertEquals(2, status.paceDelta)
+        assertEquals(1, status.targetToday)
     }
 
     @Test
