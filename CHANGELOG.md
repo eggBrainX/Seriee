@@ -6,6 +6,18 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Continue-watching reminder**: a Watching title left untouched for
+  14 days (configurable to 7/14/21/30, with a global on/off switch in
+  the overflow menu) now gets one gentle notification inviting you to
+  pick it back up — once per stale period, never repeatedly. Titles
+  muted per-title are skipped, tapping the notification opens the
+  title, and while the app lock is on the notification stays generic
+  with no title on the lockscreen. The feature never re-asks for the
+  notification permission; if notifications are off, the setting links
+  to the system notification settings instead.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup

@@ -25,11 +25,13 @@ internal fun reminderNotificationContent(
     appLockEnabled: Boolean,
     title: String,
     text: String,
+    lockedTitle: String = context.getString(R.string.reminder_locked_title),
+    lockedText: String = context.getString(R.string.reminder_locked_body),
 ): ReminderNotificationContent =
     if (appLockEnabled) {
         ReminderNotificationContent(
-            title = context.getString(R.string.reminder_locked_title),
-            text = context.getString(R.string.reminder_locked_body),
+            title = lockedTitle,
+            text = lockedText,
             visibility = NotificationCompat.VISIBILITY_SECRET,
         )
     } else {

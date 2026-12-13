@@ -212,6 +212,17 @@
     <string name="reminder_title_prefix">🔔 Pengingat: %1$s</string>
     <string name="reminder_locked_title">🔔 Pengingat Seriee</string>
     <string name="reminder_locked_body">Buka Seriee untuk melihat yang tayang.</string>
+    <string name="stale_reminder_channel_name">Pengingat Lanjut Menonton</string>
+    <string name="stale_reminder_channel_desc">Satu pengingat lembut saat judul Watching lama terjeda</string>
+    <string name="stale_reminder_title">Masih menonton %1$s?</string>
+    <string name="stale_reminder_body">Terjeda %1$d hari • %2$d/%3$d episode. Lanjutkan lagi kapan kamu siap.</string>
+    <string name="stale_reminder_locked_title">Lanjut menonton?</string>
+    <string name="stale_reminder_locked_body">Buka Seriee untuk melanjutkan dari terakhir kamu berhenti.</string>
+    <string name="settings_stale_reminder">Pengingat lanjut menonton</string>
+    <string name="settings_stale_reminder_desc">Satu pengingat lembut setelah %1$d hari tidak menonton. Judul yang dibisukan dilewati.</string>
+    <string name="settings_stale_reminder_days">Ingatkan setelah</string>
+    <string name="settings_stale_reminder_day_option">%1$d hari</string>
+    <string name="settings_stale_reminder_notifications_off">Notifikasi untuk Seriee dimatikan, jadi pengingat ini tidak akan tampil.</string>
     <string name="airing_today_title">🔔 %1$s Tayang Hari Ini!</string>
     <string name="airing_today_body">%1$s "%2$s" sudah mulai tayang. Buka Seriee untuk mulai menonton!</string>
     <string name="default_series_title">Serial Tayang</string>

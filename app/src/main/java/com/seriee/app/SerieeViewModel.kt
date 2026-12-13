@@ -204,6 +204,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val lensProbeVerdict: Int get() = settings.lensProbeVerdict
     val lensProbeKey: String get() = settings.lensProbeKey
     val notificationPermissionAsked: Boolean get() = settings.notificationPermissionAsked
+    val staleWatchingReminderEnabled: Boolean
+        get() = settings.staleWatchingReminderEnabled
+    val staleWatchingReminderDays: Int get() = settings.staleWatchingReminderDays
     val appLockEnabled: Boolean get() = settings.appLockEnabled
     val appLockTimeout: AppLockTimeout get() = settings.appLockTimeout
     val progressLocked: Boolean get() = progressHolder.progressLocked
@@ -310,7 +313,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var pendingWidgetRefresh = false
     private var maintenanceJob: Job? = null
+    private var staleReminderJob: Job? = null
     private var widgetThemeJob: Job? = null
+
+    /**
+     * Reconciles stale continue-watching alarms (#432) off the main
+     * thread, debounced so an edit burst (import, mark-all) sweeps once
+     * with the newest items/history instead of once per commit. The
+     * scheduler itself skips unchanged alarms.
+     */
+    private fun scheduleStaleWatchingReminders() {
+        staleReminderJob?.cancel()
+        val app = getApplication<Application>()
+        staleReminderJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(300)
+            com.seriee.app.reminder.StaleWatchingReminderScheduler
+                .scheduleAll(app, items, history)
+        }
+    }
 
     private fun commit(newItems: List<MediaItem>) {
         val base = items
@@ -345,6 +365,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 prunePosters = posters != lastPrunedPosters,
                 refreshWidgets = true,
             )
+            scheduleStaleWatchingReminders()
         }
     }
 
@@ -381,6 +402,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = repo.loadStreakDays()
         _bestStreak.value = repo.loadBestStreak()
         _watchDays.value = repo.loadWatchDays()
+        scheduleStaleWatchingReminders()
     }
 
     private fun scheduleMaintenance(prunePosters: Boolean, refreshWidgets: Boolean) {
@@ -534,6 +556,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (snapshot.streakDays != _streakDays.value) _streakDays.value = snapshot.streakDays
             if (snapshot.bestStreak != _bestStreak.value) _bestStreak.value = snapshot.bestStreak
             if (snapshot.watchDays != _watchDays.value) _watchDays.value = snapshot.watchDays
+            // A widget increment may have moved a title's activity
+            // baseline; re-arm its stale reminder from the new one.
+            scheduleStaleWatchingReminders()
         }
     }
 
@@ -604,6 +629,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
                 }
             }
+            com.seriee.app.reminder.StaleWatchingReminderScheduler
+                .scheduleAll(app, loaded, history)
         }
         startAiringRefresh()
         downscaleOldPostersOnce(app)
@@ -700,6 +727,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             knownHistoryVersion = version
             history = merged
         }
+        scheduleStaleWatchingReminders()
     }
 
 
@@ -744,6 +772,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun clearHistory() {
         history = emptyList()
         knownHistoryVersion = repo.clearHistory()
+        scheduleStaleWatchingReminders()
     }
 
     fun toggleReminder(id: String) = detailHolder.toggleReminder(id)
@@ -844,6 +873,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setHideStatusBar(value: Boolean) = settings.setHideStatusBar(value)
     fun setLensProbe(pass: Boolean, key: String) = settings.setLensProbe(pass, key)
     fun markNotificationPermissionAsked() = settings.markNotificationPermissionAsked()
+    fun setStaleWatchingReminderEnabled(value: Boolean) {
+        settings.setStaleWatchingReminderEnabled(value)
+        scheduleStaleWatchingReminders()
+    }
+
+    fun setStaleWatchingReminderDays(days: Int) {
+        settings.setStaleWatchingReminderDays(days)
+        scheduleStaleWatchingReminders()
+    }
     fun setHideNavigationBar(value: Boolean) = settings.setHideNavigationBar(value)
     fun setKeepScreenOn(value: Boolean) = settings.setKeepScreenOn(value)
     fun setAppLockEnabled(value: Boolean) = settings.setAppLockEnabled(value)
