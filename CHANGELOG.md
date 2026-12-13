@@ -70,6 +70,15 @@ dialog is generated from the `changelog_*` strings in
   Simkl has no public-username list. Credentials live in
   Settings → API Keys, encrypted at rest and excluded from backups —
   Seriee ships no shared key.
+- **Import from Letterboxd, IMDb and MyDramaList** (#406): the import
+  sheet gains three file-based sources next to AniList/MyAnimeList.
+  Letterboxd takes the official export `.zip` (watched, ratings,
+  watchlist and diary merged, rewatch count included) or a single CSV;
+  IMDb takes the ratings or watchlist CSV export; MyDramaList — which
+  has no official export — takes a CSV with title/status/progress/rating
+  columns or a saved dramalist HTML page (best-effort, stated in the
+  help text). Everything is parsed on-device with the same size and
+  entry caps as the other imports; no account or login is involved.
 - **Quick add from share intent**: Seriee now appears in the Android
   share sheet. Sharing an AniList, TMDB, TVMaze, MyAnimeList,
   MyDramaList, IMDb or YouTube trailer link opens the add form

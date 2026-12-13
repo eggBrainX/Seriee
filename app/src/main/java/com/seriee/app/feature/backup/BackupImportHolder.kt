@@ -16,6 +16,7 @@ import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
 import com.seriee.app.data.BackupExportRefusal
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.FileImportParsers
 import com.seriee.app.data.ImportError
 import com.seriee.app.data.ImportException
 import com.seriee.app.data.ImportMapper
@@ -260,6 +261,56 @@ internal class BackupImportHolder(
                         it.readPlainBackup(MalXmlParser.MAX_BYTES)
                     } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                }
+                if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(result, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
+            }
+        }
+    }
+
+    /**
+     * File-based sources (#406): Letterboxd export zip/CSV, IMDb CSV and
+     * MyDramaList CSV/saved HTML, plus the existing MAL XML route. All
+     * parsing is on-device with the same size bound; the preview/merge/
+     * replace flow afterwards is shared.
+     */
+    fun loadImportFile(context: Context, uri: Uri, displayName: String) {
+        val source = _importState.value.source
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            fileName = displayName,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
+                    when (source) {
+                        ImportSource.MyAnimeList ->
+                            ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                        ImportSource.Letterboxd ->
+                            FileImportParsers.parseLetterboxd(bytes, displayName)
+                        ImportSource.IMDb ->
+                            FileImportParsers.parseImdb(bytes)
+                        ImportSource.MyDramaList ->
+                            FileImportParsers.parseMyDramaList(bytes, displayName)
+                        ImportSource.AniList, ImportSource.Trakt, ImportSource.Simkl ->
+                            throw ImportException(ImportError.FileInvalid)
+                    }
                 }
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
