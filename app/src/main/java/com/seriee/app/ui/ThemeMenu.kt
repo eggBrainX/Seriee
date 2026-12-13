@@ -396,6 +396,7 @@ fun SerieeOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onBackupRestore: () -> Unit,
+    onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
     onChangelog: () -> Unit,
@@ -520,6 +521,13 @@ fun SerieeOverflowMenu(
                     ) {
                         onDismiss()
                         onBackupRestore()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.HealthAndSafety,
+                        title = stringResource(R.string.health_title)
+                    ) {
+                        onDismiss()
+                        onLibraryHealth()
                     }
                     SettingRow(
                         icon = Icons.Filled.Key,

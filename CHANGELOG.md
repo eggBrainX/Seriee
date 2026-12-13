@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Library health check**: a new overflow-menu screen scans every
+  title for duplicates, missing or broken posters, progress beyond
+  the season total, untrusted source links, dead episode files,
+  empty/duplicate seasons, stale airing data, unrated completions,
+  status mismatches and orphan ratings/notes — each with a confirmed
+  one-tap fix (merge duplicates, refetch poster, clamp, unlink,
+  remove dead references, repair seasons, clear stale airing).
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

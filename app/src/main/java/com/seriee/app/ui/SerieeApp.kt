@@ -305,6 +305,7 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showLibraryHealth = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -561,7 +562,7 @@ fun SerieeApp(
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showNotifications ||
-        shell.showLibraryRecovery
+        shell.showLibraryRecovery || shell.showLibraryHealth
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
     // after this one, so they close transient UI first; this handler then
@@ -772,6 +773,7 @@ fun SerieeApp(
                 vm = vm,
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
+                onOpenLibraryHealth = { shell.showLibraryHealth = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
                     vm.beginImport()
@@ -1069,6 +1071,17 @@ fun SerieeApp(
         )
     }
 
+    if (shell.showLibraryHealth && !appLocked) {
+        LibraryHealthDialog(
+            vm = vm,
+            onDismiss = { shell.showLibraryHealth = false },
+            onOpenTitle = { id ->
+                shell.showLibraryHealth = false
+                shell.detailId = id
+            }
+        )
+    }
+
     if (shell.showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
@@ -1363,6 +1376,7 @@ private fun SerieeTopBar(
     vm: SerieeViewModel,
     onOpenNotifications: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenChangelog: () -> Unit,
@@ -1531,6 +1545,7 @@ private fun SerieeTopBar(
                     expanded = optionsMenu,
                     onDismiss = { optionsMenu = false },
                     onBackupRestore = onOpenBackupRestore,
+                    onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
                     onChangelog = onOpenChangelog,
