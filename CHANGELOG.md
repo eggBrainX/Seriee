@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Spin to watch**: a Spin Wheel random pick in the overflow menu. Filter
+  by status (Plan to Watch / Watching / On Hold), genre/tag, type and max
+  episode duration, optionally exclude recently spun titles, then tap Spin
+  and the wheel decelerates onto one title from your library, with its
+  poster and a shortcut to its detail. Reduce Motion shows the result
+  instantly.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

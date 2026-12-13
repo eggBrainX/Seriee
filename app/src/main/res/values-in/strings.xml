@@ -1141,4 +1141,20 @@
     <string name="experimental_features">Fitur eksperimental</string>
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
+
+    <!-- Spin Wheel random pick -->
+    <string name="spin_title">Putar buat nonton</string>
+    <string name="spin_menu">Putar buat nonton</string>
+    <string name="spin_subtitle">Bingung mau nonton apa? Biar rodanya yang milih dari library kamu.</string>
+    <string name="spin_button">Putar</string>
+    <string name="spin_spinning">Berputar…</string>
+    <string name="spin_again">Putar lagi</string>
+    <string name="spin_open_detail">Buka detail</string>
+    <string name="spin_result_label">MALAM INI KAMU NONTON</string>
+    <string name="spin_pool_count">%1$d judul di roda</string>
+    <string name="spin_empty">Tidak ada judul yang cocok dengan filter ini. Longgarkan filter atau tambah judul ke Plan to Watch.</string>
+    <string name="spin_exclude_recent">Kecualikan terakhir</string>
+    <string name="spin_duration_any">Durasi bebas</string>
+    <string name="spin_duration_max">≤ %1$d mnt</string>
+    <string name="spin_tag_any">Genre bebas</string>
 </resources>
