@@ -1789,6 +1789,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
+    /** Franchise/collection grouping in Library (issue #430); off by default. */
+    fun loadCollectionView(): Boolean = prefs.safeGetBoolean(KEY_COLLECTION_VIEW, false)
+
+    fun saveCollectionView(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COLLECTION_VIEW, enabled).apply()
+    }
+
     fun loadLanguage(): AppLanguage =
         AppLanguage.fromTag(prefs.safeGetString(KEY_LANG, ""))
 
@@ -2177,6 +2184,7 @@ class SerieeRepository(context: Context) {
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
         put("linkedSeason", m.linkedSeason ?: -1)
+        put("collection", m.collection)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -2412,6 +2420,7 @@ class SerieeRepository(context: Context) {
             sourceTrusted = o.optBoolean("sourceTrusted", true),
             linkedSeason = o.optInt("linkedSeason", -1)
                 .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            collection = o.optString("collection").trim().take(80),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -2806,6 +2815,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
         const val KEY_GRID = "seriee_grid"
+        const val KEY_COLLECTION_VIEW = "seriee_collection_view"
         const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"

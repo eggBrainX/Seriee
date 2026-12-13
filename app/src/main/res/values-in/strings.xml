@@ -1315,6 +1315,16 @@
     <string name="calendar_export_no_app">Tidak ada aplikasi kalender untuk menambahkan event ini</string>
 
     <string name="all_lists">Semua Daftar</string>
+    <string name="collection_view">Koleksi</string>
+    <string name="collection_view_hint">Kelompokkan judul satu franchise jadi satu kartu</string>
+    <string name="collection_titles_count">%1$d judul</string>
+    <string name="collection_progress">%1$d/%2$d episode · %3$d%%</string>
+    <string name="collection_expand">Buka koleksi %1$s</string>
+    <string name="collection_collapse">Tutup koleksi %1$s</string>
+    <string name="detail_collection">Koleksi</string>
+    <string name="detail_collection_none">Tanpa koleksi (pengelompokan otomatis)</string>
+    <string name="detail_collection_hint">Nama franchise, mis. Frieren</string>
+    <string name="detail_collection_clear">Hapus koleksi</string>
 
     <string name="popular_genre_action">Aksi</string>
     <string name="popular_genre_scifi">Fiksi Ilmiah</string>

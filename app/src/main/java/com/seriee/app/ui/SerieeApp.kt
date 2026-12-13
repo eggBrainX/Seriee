@@ -761,6 +761,8 @@ fun SerieeApp(
                                     vm.updateStatus(item.id, status)
                                 },
                                 isCurrentTab = shell.tab == 1,
+                                collectionView = vm.collectionView,
+                                onSetCollectionView = vm::setCollectionView,
                                 searchTick = shell.librarySearchTick,
                                 onSearchHandled = { shell.librarySearchTick = 0 },
                                 onAdd = {
@@ -1143,6 +1145,8 @@ fun SerieeApp(
                 onAddRewatch = { vm.addRewatch(item.id) },
                 onRemoveRewatch = { vm.removeRewatch(item.id) },
                 onToggleList = { name -> vm.toggleCustomList(item.id, name) },
+                onSetCollection = { name -> vm.setCollection(item.id, name) },
+                allCollectionNames = vm.collectionNames(),
                 allListNames = vm.customListNames(),
                 onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },
                 onSeasonRating = { seasonNo, rating ->

@@ -173,6 +173,12 @@ dialog is generated from the `changelog_*` strings in
   pace or end the marathon any time; finishing the title flips the
   card to a completion state. The plan is stored on the device only
   and is not part of backups.
+- **Collection view in Library**: an optional toggle in the Library
+  filter block groups same-franchise titles (Season 1 / Season 2 / movie
+  entries) into one expandable card with stacked posters and aggregate
+  progress. Grouping is automatic from titles, and any title can be
+  pinned to a named collection from its detail sheet. Off by default;
+  with it off the Library is unchanged.
 
 ### Fixed
 

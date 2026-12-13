@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -147,6 +148,8 @@ fun DetailDialog(
     onAddRewatch: (() -> Unit)? = null,
     onRemoveRewatch: (() -> Unit)? = null,
     onToggleList: ((String) -> Unit)? = null,
+    onSetCollection: ((String) -> Unit)? = null,
+    allCollectionNames: List<String> = emptyList(),
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
@@ -206,6 +209,8 @@ fun DetailDialog(
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
@@ -1185,6 +1190,24 @@ fun DetailDialog(
                         text = stringResource(R.string.add_to_list),
                         icon = Icons.Filled.PlaylistAdd,
                         onClick = { listPopupOpen = true }
+                    )
+                }
+
+                // Manual franchise/collection assignment (issue #430).
+                // Blank keeps automatic grouping; a name pins this title
+                // into that collection in the Library collection view.
+                if (onSetCollection != null) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailHeaderChip(
+                        text = stringResource(R.string.detail_collection) + ": " +
+                            item.collection.ifBlank {
+                                stringResource(R.string.detail_collection_none)
+                            },
+                        icon = Icons.Filled.Collections,
+                        onClick = {
+                            collectionDraft = item.collection
+                            collectionPopupOpen = true
+                        }
                     )
                 }
 
@@ -2368,6 +2391,97 @@ fun DetailDialog(
             dismissButton = {
                 TextButton(onClick = { listPopupOpen = false }) {
                     Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
+    // Manual collection assignment (issue #430): pick an existing
+    // collection, type a new franchise name, or clear back to automatic.
+    if (collectionPopupOpen && onSetCollection != null) {
+        AlertDialog(
+            onDismissRequest = { collectionPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.detail_collection)) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = collectionDraft,
+                        onValueChange = { collectionDraft = it },
+                        label = { Text(stringResource(R.string.detail_collection_hint)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
+                    )
+                    (allCollectionNames + item.collection)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() }
+                        .forEach { name ->
+                            val isCurrent = item.collection.equals(name, ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        onSetCollection.invoke(name)
+                                        collectionPopupOpen = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    name,
+                                    fontSize = 13.sp,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isCurrent) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = p.primaryForeground,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    if (item.collection.isNotBlank()) {
+                        TextButton(onClick = {
+                            onSetCollection.invoke("")
+                            collectionPopupOpen = false
+                        }) {
+                            Text(
+                                stringResource(R.string.detail_collection_clear),
+                                color = p.primaryForeground
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = collectionDraft.isNotBlank(),
+                    onClick = {
+                        onSetCollection.invoke(collectionDraft)
+                        collectionPopupOpen = false
+                    }
+                ) { Text(stringResource(R.string.save), color = p.primaryForeground) }
+            },
+            dismissButton = {
+                TextButton(onClick = { collectionPopupOpen = false }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
         )

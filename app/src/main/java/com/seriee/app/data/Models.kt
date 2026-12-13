@@ -306,7 +306,13 @@ data class MediaItem(
      * the progress push falls back to the active season (pre-#388
      * libraries). Only meaningful when [source] is AniList.
      */
-    val linkedSeason: Int? = null
+    val linkedSeason: Int? = null,
+    /**
+     * Manual franchise/collection assignment for the Library collection
+     * view (issue #430). Blank = no manual collection; the grouping
+     * heuristic may still place the title with its franchise siblings.
+     */
+    val collection: String = ""
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

@@ -134,6 +134,8 @@ internal class SettingsStateHolder(
 
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
+    private val _collectionView = mutableStateOf(repo.loadCollectionView())
+    val collectionView: Boolean get() = _collectionView.value
 
     private val _startTab = mutableStateOf(repo.loadStartTab())
     val startTab: StartTab get() = _startTab.value
@@ -675,6 +677,11 @@ internal class SettingsStateHolder(
     fun setGridView(value: Boolean) {
         _gridView.value = value
         repo.saveGridView(value)
+    }
+
+    fun setCollectionView(value: Boolean) {
+        _collectionView.value = value
+        repo.saveCollectionView(value)
     }
 
     fun setUiScalePercent(value: Int) {
