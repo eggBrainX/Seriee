@@ -663,6 +663,7 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
+                                onReorder = vm::reorderVisible,
                                 isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
@@ -678,6 +679,7 @@ fun SerieeApp(
                                 onQuickStatus = { item, status ->
                                     vm.updateStatus(item.id, status)
                                 },
+                                onReorder = vm::reorderVisible,
                                 isCurrentTab = shell.tab == 1,
                                 searchTick = shell.librarySearchTick,
                                 onSearchHandled = { shell.librarySearchTick = 0 },

@@ -559,6 +559,10 @@
     <string name="sort_title">Title A–Z</string>
     <string name="sort_rating">Top Rated</string>
     <string name="sort_progress">Progress</string>
+    <string name="sort_manual">Manual</string>
+    <string name="manual_sort_hint">Long-press and drag cards to reorder. In grid view, use the Move up / Move down actions.</string>
+    <string name="reorder_move_up">Move up</string>
+    <string name="reorder_move_down">Move down</string>
     <string name="all_tags">All Tags</string>
 
     <!-- Season actions and reminders -->

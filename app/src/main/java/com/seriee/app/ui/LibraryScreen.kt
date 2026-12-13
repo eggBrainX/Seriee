@@ -190,6 +190,8 @@ fun LibraryScreen(
     onUpdateRating: (MediaItem, Int) -> Unit,
     onAdd: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    // Manual drag reorder (#440): receives the new visible id order.
+    onReorder: (List<String>) -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false,
@@ -315,6 +317,16 @@ fun LibraryScreen(
             )
         }
     }
+
+    // Manual sort (#440): long-press drag in list view, accessibility
+    // move actions in both views. While dragging, the live order
+    // renders; dropping commits it.
+    val manualSort = sortBy == LibrarySort.MANUAL
+    val dragState = rememberDragReorderState()
+    val displayed = filtered.inDragOrder(dragState.order)
+    val moveUpLabel = stringResource(R.string.reorder_move_up)
+    val moveDownLabel = stringResource(R.string.reorder_move_down)
+    val reorderSpacingPx = with(LocalDensity.current) { 12.dp.toPx() }
 
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
@@ -549,6 +561,14 @@ fun LibraryScreen(
                 }
             }
 
+            if (manualSort) {
+                Text(
+                    stringResource(R.string.manual_sort_hint),
+                    fontSize = 12.sp,
+                    color = p.muted
+                )
+            }
+
             // Tag filter, only when at least one tag exists
             if (availableTags.isNotEmpty()) {
                 // LazyRow, not a scrolling Row: with many tags the old row
@@ -767,14 +787,15 @@ fun LibraryScreen(
                     // One content type for every card: the card structure is
                     // the same whatever the status, so a single reuse pool
                     // recycles compositions instead of partitioning by status.
-                    items(filtered, key = { it.id }, contentType = { "grid" }) { item ->
+                    items(displayed, key = { it.id }, contentType = { "grid" }) { item ->
                         GridItem(
                             item = item,
                             now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditId = item.id },
-                            onQuickStatus = onQuickStatus,
+                            // Manual mode: long-press belongs to reorder.
+                            onQuickStatus = if (manualSort) null else onQuickStatus,
                             // Placement only: a fade-in spec runs for every
                             // card a fling composes, putting an alpha layer
                             // animation on each entering row. Placement still
@@ -783,6 +804,18 @@ fun LibraryScreen(
                                 fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                 fadeOutSpec = null
+                            ).dragReorderItem(
+                                state = dragState,
+                                id = item.id,
+                                // Grid is 2-D: no drag, move actions only.
+                                dragEnabled = false,
+                                actionsEnabled = manualSort,
+                                listState = listState,
+                                spacingPx = reorderSpacingPx,
+                                moveUpLabel = moveUpLabel,
+                                moveDownLabel = moveDownLabel,
+                                currentOrder = { displayed.map { it.id } },
+                                onCommit = onReorder
                             )
                         )
                     }
@@ -793,18 +826,31 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(filtered, key = { it.id }, contentType = { "list" }) { item ->
+                    items(displayed, key = { it.id }, contentType = { "list" }) { item ->
                         ListItem(
                             item = item,
                             now = now,
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditId = item.id },
-                            onQuickStatus = onQuickStatus,
+                            // Manual mode: long-press drag wins over the
+                            // quick-status menu.
+                            onQuickStatus = if (manualSort) null else onQuickStatus,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                 fadeOutSpec = null
+                            ).dragReorderItem(
+                                state = dragState,
+                                id = item.id,
+                                dragEnabled = manualSort,
+                                actionsEnabled = manualSort,
+                                listState = listState,
+                                spacingPx = reorderSpacingPx,
+                                moveUpLabel = moveUpLabel,
+                                moveDownLabel = moveDownLabel,
+                                currentOrder = { displayed.map { it.id } },
+                                onCommit = onReorder
                             )
                         )
                     }

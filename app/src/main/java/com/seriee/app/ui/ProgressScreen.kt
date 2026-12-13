@@ -128,6 +128,8 @@ fun ProgressScreen(
     watchDays: Set<String> = emptySet(),
     history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
+    // Manual drag reorder (#440): receives the new visible id order.
+    onReorder: (List<String>) -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false
@@ -222,6 +224,15 @@ fun ProgressScreen(
                 .filter { filter.matches(it) }
         }
     }
+    // Long-press drag reorder (#440): Progress order is the stored
+    // manual order, so dragging is always available here. While a
+    // drag runs, the live order renders; dropping commits it (hidden
+    // titles keep their slots via applyVisibleOrder in the holder).
+    val dragState = rememberDragReorderState()
+    val displayed = filtered.inDragOrder(dragState.order)
+    val moveUpLabel = stringResource(R.string.reorder_move_up)
+    val moveDownLabel = stringResource(R.string.reorder_move_down)
+    val reorderSpacingPx = with(LocalDensity.current) { 12.dp.toPx() }
 
     val topInset = padding.calculateTopPadding()
     val bottomInset = padding.calculateBottomPadding()
@@ -577,7 +588,7 @@ fun ProgressScreen(
             // same whatever the media type, so a single reuse pool
             // recycles compositions instead of partitioning by type
             // (same as Library, PR #247).
-            items(filtered, key = { it.id }, contentType = { "progress" }) { item ->
+            items(displayed, key = { it.id }, contentType = { "progress" }) { item ->
                 ProgressCard(
                     item = item,
                     now = now,
@@ -594,6 +605,17 @@ fun ProgressScreen(
                         fadeInSpec = null,
                         placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                         fadeOutSpec = null
+                    ).dragReorderItem(
+                        state = dragState,
+                        id = item.id,
+                        dragEnabled = true,
+                        actionsEnabled = true,
+                        listState = listState,
+                        spacingPx = reorderSpacingPx,
+                        moveUpLabel = moveUpLabel,
+                        moveDownLabel = moveDownLabel,
+                        currentOrder = { displayed.map { it.id } },
+                        onCommit = onReorder
                     )
                 )
             }

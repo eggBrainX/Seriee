@@ -552,6 +552,10 @@
     <string name="sort_title">Judul A–Z</string>
     <string name="sort_rating">Rating Tertinggi</string>
     <string name="sort_progress">Progres</string>
+    <string name="sort_manual">Manual</string>
+    <string name="manual_sort_hint">Tekan lama lalu seret kartu untuk mengurutkan. Di tampilan grid, gunakan aksi Pindah ke atas / Pindah ke bawah.</string>
+    <string name="reorder_move_up">Pindah ke atas</string>
+    <string name="reorder_move_down">Pindah ke bawah</string>
     <string name="all_tags">Semua Tag</string>
 
     <!-- Aksi musim dan pengingat -->
