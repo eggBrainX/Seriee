@@ -1010,6 +1010,20 @@ fun SerieeApp(
         )
     }
 
+    // Poster-following accent (#458): report the open detail's poster to
+    // the ViewModel (null when closed or locked, so the accent never
+    // follows a title hidden behind the lock gate). Keyed on the poster
+    // string itself, so progress edits inside the detail do not
+    // re-extract; the ViewModel also caches per poster.
+    val posterAccentPoster = if (appLocked) {
+        null
+    } else {
+        shell.detailId?.let { id -> vm.items.find { it.id == id }?.poster }
+    }
+    LaunchedEffect(posterAccentPoster, vm.posterAccentEnabled) {
+        vm.updatePosterAccent(posterAccentPoster)
+    }
+
     shell.detailId?.let { id ->
         val item = vm.items.find { it.id == id }
         if (item != null && !appLocked) {

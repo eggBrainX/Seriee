@@ -147,6 +147,9 @@ internal class SettingsStateHolder(
     private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
     val reduceMotion: Boolean get() = _reduceMotion.value
 
+    private val _posterAccent = mutableStateOf(repo.loadPosterAccent())
+    val posterAccent: Boolean get() = _posterAccent.value
+
     /** Pager index the app should open on, resolving the LastUsed choice. */
     fun initialTabIndex(): Int = when (val start = _startTab.value) {
         StartTab.LastUsed -> repo.loadLastTab()
@@ -197,6 +200,12 @@ internal class SettingsStateHolder(
         if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
+    }
+
+    fun setPosterAccent(value: Boolean) {
+        if (_posterAccent.value == value) return
+        _posterAccent.value = value
+        repo.savePosterAccent(value)
     }
 
     private val _language = mutableStateOf(repo.loadLanguage())
@@ -281,6 +290,7 @@ internal class SettingsStateHolder(
         _customExtras.value = repo.loadCustomExtras()
         _reduceTransparency.value = repo.loadReduceTransparency()
         _reduceMotion.value = repo.loadReduceMotion()
+        _posterAccent.value = repo.loadPosterAccent()
         _batterySaverAmoled.value = repo.loadBatterySaverAmoled()
         onThemeChanged()
         com.seriee.app.debug.AppLogger.dismissPendingCrash()
