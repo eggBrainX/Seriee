@@ -19,6 +19,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Catch-up prediction**: Watching series that are behind the latest
+  aired episode now show an estimated catch-up date on the Progress
+  card, derived from your recent watch pace for that title and the
+  airing schedule — or an honest note when the current pace cannot
+  outrun weekly releases. Titles with too little watch history show
+  no estimate.
+
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

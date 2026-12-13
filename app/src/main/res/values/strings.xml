@@ -66,6 +66,8 @@
     <string name="episode_progress">Episode %1$d / %2$d</string>
     <string name="movie_watched">Watched</string>
     <string name="movie_not_watched">Not watched</string>
+    <string name="catchup_estimate">Est. catch-up %1$s · %2$d behind · ~%3$s/day</string>
+    <string name="catchup_never">At ~%1$s/day you won\'t catch up while it airs · %2$d behind</string>
     <string name="add_one_episode">Add 1 episode</string>
     <string name="remove_one_episode">Remove one episode</string>
     <string name="lock_progress">Lock progress buttons</string>
