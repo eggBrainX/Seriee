@@ -19,6 +19,20 @@
     <string name="discover_retry">Coba Lagi</string>
     <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
     <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
+    <string name="discover_seasonal_chart">Chart Musiman</string>
+    <string name="season_winter">Winter</string>
+    <string name="season_spring">Spring</string>
+    <string name="season_summer">Summer</string>
+    <string name="season_fall">Fall</string>
+    <string name="chart_sort_popularity">Populer</string>
+    <string name="chart_sort_score">Skor</string>
+    <string name="chart_sort_airing">Segera tayang</string>
+    <string name="chart_previous_year">Tahun sebelumnya</string>
+    <string name="chart_next_year">Tahun berikutnya</string>
+    <string name="chart_score">Skor %1$d</string>
+    <string name="chart_next_episode">Ep %1$d segera</string>
+    <string name="chart_in_library">Di library</string>
+    <string name="chart_add_title">Tambah %1$s</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>

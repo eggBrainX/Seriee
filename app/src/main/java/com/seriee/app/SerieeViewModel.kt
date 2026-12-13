@@ -274,6 +274,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun selectDiscoverMode(mode: Int) = discoverHolder.selectDiscoverMode(mode)
 
     fun loadDiscover(force: Boolean = false) = discoverHolder.loadDiscover(force)
+
+    // Seasonal chart (issue #425)
+    val chartSelection get() = discoverHolder.chartSelection
+    val chartSort get() = discoverHolder.chartSort
+    val chartLoading: Boolean get() = discoverHolder.chartLoading
+    val chartFailed: Boolean get() = discoverHolder.chartFailed
+    fun chartDisplayResults() = discoverHolder.chartDisplayResults()
+    fun selectChartSeason(season: com.seriee.app.data.AnimeSeason) = discoverHolder.selectChartSeason(season)
+    fun shiftChartYear(delta: Int) = discoverHolder.shiftChartYear(delta)
+    fun selectChartSort(sort: com.seriee.app.data.SeasonalSort) = discoverHolder.selectChartSort(sort)
     private val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
 
     @Volatile
