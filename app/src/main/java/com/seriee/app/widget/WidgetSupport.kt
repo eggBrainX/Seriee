@@ -436,6 +436,7 @@ internal object WidgetFanout {
         WeeklyGoalWidgetProvider::class.java,
         OnThisDayWidgetProvider::class.java,
         PosterWallWidgetProvider::class.java,
+        TonightWidgetProvider::class.java,
     )
 
     /** Placed-widget count per feature provider, for the shared-alarm check. */

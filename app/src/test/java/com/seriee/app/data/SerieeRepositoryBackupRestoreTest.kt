@@ -199,6 +199,21 @@ class SerieeRepositoryBackupRestoreTest {
     )
 
     @Test
+    fun `linkedSeason restores from backup json`() {
+        fun parse(extra: String) = repo.parseBackupJson(
+            """{"version":4,"items":[{"id":"a","title":"A","type":"Series",""" +
+                """"status":"Watching","poster":""$extra}]}"""
+        ).payload.items.single()
+
+        assertEquals(2, parse(""","linkedSeason":2""").linkedSeason)
+        // Old backups without the key, and out-of-range values, read as unset.
+        assertNull(parse("").linkedSeason)
+        assertNull(parse(""","linkedSeason":-1""").linkedSeason)
+        assertNull(parse(""","linkedSeason":0""").linkedSeason)
+        assertNull(parse(""","linkedSeason":99999""").linkedSeason)
+    }
+
+    @Test
     fun `saveRestoredData lands items history streak and extras together`() {
         val items = listOf(mediaItem("1", 3), mediaItem("2", 5))
         val history = listOf(WatchEvent("1", "T1", MediaType.Series, 1, 3, 1, 1_000L))

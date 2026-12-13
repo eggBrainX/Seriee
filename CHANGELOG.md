@@ -6,8 +6,111 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
+
 ### Added
 
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+- **Quarantine recovery screen**: damaged library/history data kept
+  aside after a load problem is now listed entry by entry — title,
+  date, size and whether it is recoverable, repairable or raw-only.
+  Each entry can be restored on its own (repairable titles are fixed
+  up with safe defaults), exported or shared as raw JSON, or discarded
+  after confirmation, without touching the other quarantined entries.
+  The whole-payload restore/export/discard actions remain available.
+- **Smart Continue Watching order** (opt-in): the sparkle toggle on
+  Progress ranks titles by newly aired unwatched episodes, last watched
+  recency, streak relevance, pinned state and almost-finished titles,
+  each card labelled with the reason it ranked there. Off by default;
+  the manual order is unchanged while it is off.
+- **Export the airing calendar as .ics**: the Calendar tab can now save or
+  share an iCalendar file with the next episode of each selected title
+  (per-title include/exclude, optional 15-minute reminder), ready to import
+  into Google Calendar or another calendar app. Times are stored in UTC so
+  they land correctly in any timezone, and stable event IDs mean
+  re-exporting updates the same events instead of duplicating them. Each
+  title can also be added on its own via the calendar app. No calendar
+  permission is requested.
+- **Yearly Wrapped in Insights**: pick a year and see your recap —
+  episodes and movies watched, estimated watch time, longest streak,
+  busiest month and day, titles completed, average rating, and your top
+  titles and genres — then share it as a theme-coloured image card or
+  plain text. The recap is built from retained watch history (up to 500
+  events / 365 days), so older years may be partial; the card says so.
+- **Tonight widget**: a new home-screen widget listing today's unwatched
+  episodes — already-aired ones first, then upcoming by air time — with
+  poster, season/episode and air time per row. Aired rows get a one-tap
+  **+1 EP** button; tapping a row opens the title. It mirrors the app
+  theme (including Custom extras), respects the app lock, and refreshes
+  with the other widgets.
+- **Import from Trakt and Simkl**: the import sheet gains Trakt and
+  Simkl sources next to AniList and MyAnimeList, reusing the same
+  preview / merge / replace flow. Trakt reads a public profile
+  (watched, watchlist, ratings) with your own free Client ID; Simkl
+  reads your library with your own Client ID and access token, since
+  Simkl has no public-username list. Credentials live in
+  Settings → API Keys, encrypted at rest and excluded from backups —
+  Seriee ships no shared key.
+- **Import from Letterboxd, IMDb and MyDramaList** (#406): the import
+  sheet gains three file-based sources next to AniList/MyAnimeList.
+  Letterboxd takes the official export `.zip` (watched, ratings,
+  watchlist and diary merged, rewatch count included) or a single CSV;
+  IMDb takes the ratings or watchlist CSV export; MyDramaList — which
+  has no official export — takes a CSV with title/status/progress/rating
+  columns or a saved dramalist HTML page (best-effort, stated in the
+  help text). Everything is parsed on-device with the same size and
+  entry caps as the other imports; no account or login is involved.
+- **Quick add from share intent**: Seriee now appears in the Android
+  share sheet. Sharing an AniList, TMDB, TVMaze, MyAnimeList,
+  MyDramaList, IMDb or YouTube trailer link opens the add form
+  prefilled and runs the metadata fetch automatically, applying the
+  exact match when found. A title already in the library opens its
+  detail instead of creating a duplicate, and shared links wait
+  behind the app lock until unlock.
+- **Scan episode folder**: pick a download folder once (no storage
+  permission) and Seriee recursively matches `S01E05` / `1x02` / `EP07`
+  video files to your library titles, shows a confirmation list with
+  conflicts unchecked and an unmatched list with reasons, then assigns
+  the confirmed files as available offline. The folder is remembered
+  for rescans.
+- **Library health check**: a new overflow-menu screen scans every
+  title for duplicates, missing or broken posters, progress beyond
+  the season total, untrusted source links, dead episode files,
+  empty/duplicate seasons, stale airing data, unrated completions,
+  status mismatches and orphan ratings/notes — each with a confirmed
+  one-tap fix (merge duplicates, refetch poster, clamp, unlink,
+  remove dead references, repair seasons, clear stale airing).
+- **Optional password-encrypted backups**: JSON, full ZIP and automatic
+  backups can be protected with a password you choose (AES-256-GCM,
+  PBKDF2-HmacSHA256 with 600,000 iterations), producing `.enc` files
+  that are safe to keep in any cloud folder. Leaving the password off
+  keeps today's plain backup files unchanged. Restoring an encrypted
+  backup asks for its password; a wrong password restores nothing. A
+  manual export password is never stored; the automatic-backup
+  password is kept only on-device in the encrypted secret store.
+- **Watch journal**: a diary timeline in Insights merging episode
+  notes, episode/season ratings and watch events, grouped by day with
+  search, kind filters (notes/ratings/watched), tap-to-open titles and
+  Markdown/text export of the filtered journal.
 - **Monthly challenges and badges**: Insights now shows seven
   challenges that reset every calendar month (finish a season, watch
   a new genre, 7-day streak, rate 5 titles watched this month, movie
@@ -16,6 +119,17 @@ dialog is generated from the `changelog_*` strings in
   a shareable badge card. Badges older than the retained history
   (latest 500 events, up to a year) can disappear when history
   trims; the card says so.
+
+### Fixed
+
+- **Clipping and touch-target polish**: nav and segmented labels no longer
+  hard-clip at large font sizes, theme style names wrap to two lines, the
+  episode-editor and share dialogs scroll on short screens, Detail/Form
+  sheets clear the landscape punch-hole, the nav bar no longer keeps a dead
+  gap when the add button is scroll-hidden, filled Insights gains an Add
+  action, and the recovery banner, menu back, and lock-timeout chips reach
+  48dp targets. Shared controls gained `enabled`/`isError` states and a
+  visible keyboard/D-pad focus ring.
 
 ## [0.7.0] — 2026-12-12
 
