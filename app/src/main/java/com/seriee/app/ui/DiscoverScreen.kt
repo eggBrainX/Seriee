@@ -355,9 +355,9 @@ private fun SeasonalChartSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(stringResource(R.string.discover_trending), false) { onModeChange(0) }
-            FilterChip(stringResource(R.string.discover_this_season), false) { onModeChange(1) }
-            FilterChip(stringResource(R.string.discover_seasonal_chart), true) { onModeChange(2) }
+            FilterChip(stringResource(R.string.discover_trending), false, onClick = { onModeChange(0) })
+            FilterChip(stringResource(R.string.discover_this_season), false, onClick = { onModeChange(1) })
+            FilterChip(stringResource(R.string.discover_seasonal_chart), true, onClick = { onModeChange(2) })
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -422,17 +422,20 @@ private fun SeasonalChartSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
-                stringResource(R.string.chart_sort_popularity),
-                sort == SeasonalSort.POPULARITY
-            ) { onSort(SeasonalSort.POPULARITY) }
+                label = stringResource(R.string.chart_sort_popularity),
+                selected = sort == SeasonalSort.POPULARITY,
+                onClick = { onSort(SeasonalSort.POPULARITY) }
+            )
             FilterChip(
-                stringResource(R.string.chart_sort_score),
-                sort == SeasonalSort.SCORE
-            ) { onSort(SeasonalSort.SCORE) }
+                label = stringResource(R.string.chart_sort_score),
+                selected = sort == SeasonalSort.SCORE,
+                onClick = { onSort(SeasonalSort.SCORE) }
+            )
             FilterChip(
-                stringResource(R.string.chart_sort_airing),
-                sort == SeasonalSort.AIRING
-            ) { onSort(SeasonalSort.AIRING) }
+                label = stringResource(R.string.chart_sort_airing),
+                selected = sort == SeasonalSort.AIRING,
+                onClick = { onSort(SeasonalSort.AIRING) }
+            )
         }
         if (failed && results.isNotEmpty()) {
             Row(
