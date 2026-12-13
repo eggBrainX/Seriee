@@ -65,6 +65,15 @@
     <string name="remove_one_episode">Kurangi satu episode</string>
     <string name="lock_progress">Kunci tombol progres</string>
     <string name="unlock_progress">Buka kunci tombol progres</string>
+    <string name="smart_order_on">Aktifkan urutan pintar</string>
+    <string name="smart_order_off">Matikan urutan pintar</string>
+    <string name="smart_reason_new_episode">Episode baru</string>
+    <string name="smart_reason_watched_today">Ditonton hari ini</string>
+    <string name="smart_reason_watched_yesterday">Ditonton kemarin</string>
+    <string name="smart_reason_keep_streak">Jaga streak kamu</string>
+    <string name="smart_reason_pinned">Disematkan</string>
+    <string name="smart_reason_almost_done">Hampir selesai</string>
+    <string name="smart_reason_recently_watched">Baru ditonton</string>
     <string name="progress_updated">Progres diperbarui</string>
     <string name="undo">Urungkan</string>
     <string name="completed">Selesai</string>
@@ -256,6 +265,7 @@
     <string name="backup_success">✅ Berhasil mencadangkan %1$d item ke file JSON!</string>
     <string name="backup_failed">Gagal mencadangkan: %1$s</string>
     <string name="restore_success">✅ Berhasil memulihkan %1$d item dari file cadangan!</string>
+    <string name="restore_merge_conflict_summary">Konflik merge: %1$d nilai yang dihapus tetap terhapus, %2$d nilai dari cadangan lama dipertahankan.</string>
     <string name="restore_success_with_skipped">✅ Berhasil memulihkan %1$d item dari file cadangan! %2$d entri rusak atau duplikat dilewati.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
@@ -506,6 +516,9 @@
     <string name="widget_wall_empty">Belum ada yang ditonton</string>
     <string name="widget_wall_title">Terakhir ditonton</string>
     <string name="widget_wall_hint">Ketuk untuk membuka Seriee</string>
+    <string name="widget_tonight_description">Episode hari ini yang belum ditonton, +1 sekali ketuk setelah tayang</string>
+    <string name="widget_tonight_title">Malam ini</string>
+    <string name="widget_tonight_empty">Tidak ada tayangan malam ini</string>
 
     <!-- Pengingat cadangan -->
     <string name="backup_reminder_title">Cadangkan pustaka terbaru Anda</string>
@@ -529,6 +542,22 @@
     <string name="library_recovery_discard">Buang salinan</string>
     <string name="library_recovery_discard_confirm_title">Buang salinan tersimpan?</string>
     <string name="library_recovery_discard_confirm_desc">Ini akan menghapus secara permanen salinan data pustaka rusak yang disimpan terpisah. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="library_recovery_entries">Entri terkarantina (%1$d)</string>
+    <string name="library_recovery_untitled">Entri tanpa judul</string>
+    <string name="library_recovery_slot_library">Pustaka</string>
+    <string name="library_recovery_slot_history">Riwayat tontonan</string>
+    <string name="library_recovery_state_recoverable">Dapat dipulihkan</string>
+    <string name="library_recovery_state_repairable">Dapat diperbaiki</string>
+    <string name="library_recovery_state_raw">Mentah saja</string>
+    <string name="library_recovery_size">%1$d B</string>
+    <string name="library_recovery_entry_restore">Pulihkan</string>
+    <string name="library_recovery_entry_export">Ekspor</string>
+    <string name="library_recovery_entry_share">Bagikan</string>
+    <string name="library_recovery_entry_share_subject">Entri karantina Seriee</string>
+    <string name="library_recovery_entry_share_failed">Tidak dapat membagikan entri ini.</string>
+    <string name="library_recovery_entry_restored">Entri dipulihkan</string>
+    <string name="library_recovery_discard_entry_title">Buang entri ini?</string>
+    <string name="library_recovery_discard_entry_desc">Ini akan menghapus secara permanen salinan terkarantina \"%1$s\". Entri terkarantina lain tetap disimpan. Tindakan ini tidak dapat dibatalkan.</string>
 
     <!-- Penanganan crash / overlay debug -->
     <string name="crash_dialog_title">Terjadi Kesalahan</string>
@@ -653,6 +682,9 @@
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
     <string name="change_status">Ubah status</string>
+    <string name="anilist_linked_season">AniList: Musim %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: musim belum diatur</string>
+    <string name="anilist_linked_season_change">Ubah musim AniList yang terhubung</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 
@@ -1010,6 +1042,41 @@
     <string name="insights_all_time">Setahun terakhir</string>
     <string name="insights_episodes_unit">episode</string>
     <string name="insights_monthly_title">Episode per bulan</string>
+    <string name="wrapped_title">Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Setahun menontonmu</string>
+    <string name="wrapped_year_chip">Wrapped tahun %1$d</string>
+    <string name="wrapped_empty">Belum ada yang ditonton di %1$d. Rekapmu terisi seiring kamu menonton.</string>
+    <string name="wrapped_stat_episodes">Episode</string>
+    <string name="wrapped_stat_movies">Film</string>
+    <string name="wrapped_stat_hours">Waktu nonton</string>
+    <string name="wrapped_stat_streak">Streak terpanjang</string>
+    <string name="wrapped_stat_active_days">Hari aktif</string>
+    <string name="wrapped_stat_completed">Selesai</string>
+    <string name="wrapped_stat_rating">Rating rata-rata</string>
+    <string name="wrapped_days_value">%1$d hari</string>
+    <string name="wrapped_watches_value">%1$d tontonan</string>
+    <string name="wrapped_busiest">Bulan tersibuk: %1$s (%2$d tontonan) · hari tersibuk: %3$s (%4$d)</string>
+    <string name="wrapped_busiest_month_only">Bulan tersibuk: %1$s (%2$d tontonan)</string>
+    <string name="wrapped_average_rating">Rating rata-rata %1$s / 5 dari %2$d judul berating</string>
+    <string name="wrapped_top_titles">Judul teratas</string>
+    <string name="wrapped_top_genres">Genre teratas</string>
+    <string name="wrapped_top_title">Judul teratas</string>
+    <string name="wrapped_top_genre">Genre teratas</string>
+    <string name="wrapped_share_image">Bagikan gambar</string>
+    <string name="wrapped_share_text">Bagikan teks</string>
+    <string name="wrapped_card_title">Wrapped %1$d-ku</string>
+    <string name="wrapped_share_intent_text">Wrapped %1$d-ku dari Seriee</string>
+    <string name="wrapped_share_text_title">Wrapped %1$d-ku (Seriee)</string>
+    <string name="wrapped_share_text_episodes">Episode ditonton: %1$d</string>
+    <string name="wrapped_share_text_movies">Film ditonton: %1$d</string>
+    <string name="wrapped_share_text_hours">Estimasi waktu nonton: %1$.1f jam</string>
+    <string name="wrapped_share_text_streak">Streak terpanjang: %1$d hari</string>
+    <string name="wrapped_share_text_completed">Judul selesai: %1$d</string>
+    <string name="wrapped_share_text_top_title">Judul teratas: %1$s</string>
+    <string name="wrapped_share_text_top_genre">Genre teratas: %1$s</string>
+    <string name="wrapped_share_text_rating">Rating rata-rata: %1$.1f / 5</string>
+    <string name="wrapped_share_text_footer">Dilacak dengan Seriee</string>
+    <string name="wrapped_retention_note">Berdasarkan riwayat tontonan yang tersimpan (maksimal 500 event / 365 hari), jadi tahun lama mungkin tidak lengkap. Waktu nonton adalah estimasi bila durasi tidak diketahui.</string>
     <string name="rating_edit_title">Ubah rating</string>
     <string name="export_pdf_desc">Simpan seluruh koleksi sebagai daftar PDF yang bisa dicetak (judul, status, progres, rating).</string>
     <string name="export_pdf_button">Ekspor PDF</string>
@@ -1085,7 +1152,7 @@
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
     <string name="auto_backup_title">Backup Otomatis</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Hanya JSON: gambar poster lokal dan latar tema tidak ikut — gunakan backup lengkap .zip di atas untuk menyimpan gambar.</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup lengkap .zip — termasuk gambar poster lokal dan latar tema — ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Tujuh yang terbaru disimpan.</string>
     <string name="auto_backup_interval_title">Interval backup</string>
     <string name="auto_backup_daily">Harian</string>
     <string name="auto_backup_weekly">Mingguan</string>
@@ -1109,6 +1176,22 @@
     <string name="calendar_episode_label">Episode %1$d</string>
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Rilis</string>
+    <string name="calendar_export_button">Ekspor</string>
+    <string name="calendar_export_title">Ekspor kalender tayang</string>
+    <string name="calendar_export_desc">Simpan atau bagikan file .ics berisi episode berikutnya dari tiap judul terpilih, lalu impor ke Google Calendar atau aplikasi kalender lain. Ekspor ulang nanti memperbarui event yang sama, bukan menggandakannya.</string>
+    <string name="calendar_export_name">Kalender tayang Seriee</string>
+    <string name="calendar_export_release">Rilis</string>
+    <string name="calendar_export_description">Dilacak di Seriee • %1$s</string>
+    <string name="calendar_export_select_all">Pilih semua</string>
+    <string name="calendar_export_select_none">Kosongkan</string>
+    <string name="calendar_export_reminder">Ingatkan 15 menit sebelumnya</string>
+    <string name="calendar_export_save">Simpan .ics</string>
+    <string name="calendar_export_share">Bagikan .ics</string>
+    <string name="calendar_export_share_text">Kalender tayang Seriee saya (.ics)</string>
+    <string name="calendar_export_add_one">Tambahkan %1$s ke kalender</string>
+    <string name="calendar_export_success">Kalender tersimpan: %1$d event</string>
+    <string name="calendar_export_failed">Ekspor kalender gagal: %1$s</string>
+    <string name="calendar_export_no_app">Tidak ada aplikasi kalender untuk menambahkan event ini</string>
 
     <string name="all_lists">Semua Daftar</string>
 

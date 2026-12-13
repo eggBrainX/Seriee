@@ -44,7 +44,11 @@ object ImportMapper {
                 updatedAt = System.currentTimeMillis(),
                 description = description,
                 source = SOURCE_ANILIST,
-                sourceId = row.id.toString()
+                sourceId = row.id.toString(),
+                // AniList entries are per-season: remember which season
+                // this entry is so pushes stay accurate (issue #388).
+                linkedSeason = if (movie) null
+                    else (parseSeasonNumberFromText(title) ?: 1)
             )
         }
 
@@ -298,6 +302,15 @@ object ImportMapper {
                 local.source.isBlank() || local.sourceId.isBlank() ||
                 (imported.source.equals(local.source, ignoreCase = true) &&
                     imported.sourceId == local.sourceId),
+            // An AniList row that supplies/confirms the linkage also
+            // (re)states which season the entry represents (#388); a
+            // MAL row never touches the AniList linked season.
+            linkedSeason = if (
+                imported.source.equals(SOURCE_ANILIST, ignoreCase = true) &&
+                (local.source.isBlank() || local.sourceId.isBlank() ||
+                    (imported.source.equals(local.source, ignoreCase = true) &&
+                        imported.sourceId == local.sourceId))
+            ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             updatedAt = now
         )

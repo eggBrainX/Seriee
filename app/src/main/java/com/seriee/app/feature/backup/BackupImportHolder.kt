@@ -33,7 +33,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
-import com.seriee.app.data.mergeBackupItems
+import com.seriee.app.data.mergeBackupItemsWithSummary
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readPlainBackup
@@ -378,6 +378,8 @@ internal class BackupImportHolder(
         // library even if the user edits while the write is in flight.
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
+        val snapshotExtras = settings.customExtras
+        val snapshotThemeCode = settings.themeCode()
         val folderUri = autoBackupFolderUri
         scope.launch {
             try {
@@ -389,13 +391,44 @@ internal class BackupImportHolder(
                         .format(java.util.Date(nowMs))
                     val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
                         .toByteArray(Charsets.UTF_8)
-                    // Never leave behind an auto-backup restore would reject.
-                    validatePlainBackupExportSize(jsonBytes.size.toLong())
-                    val file = parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
-                        ?: error("file")
+                    val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                    // Full archive (posters + theme) like the manual .zip
+                    // backup (issue #384), planned against the restore
+                    // limits before the destination file exists so an
+                    // unrestorable archive is never left behind. When the
+                    // archive cannot fit those limits (e.g. a huge poster
+                    // library), fall back to the JSON-only backup for this
+                    // run instead of losing periodic protection entirely;
+                    // a too-large backup.json still fails via the plain
+                    // size validation below.
+                    val planned = try {
+                        planFullBackupExport(
+                            app.filesDir,
+                            jsonBytes.size.toLong(),
+                            extrasJson.size.toLong()
+                        )
+                    } catch (error: BackupExportException) {
+                        null
+                    }
+                    val file = if (planned != null) {
+                        parentDoc.createFile("application/zip", "seriee_autobackup_$stamp.zip")
+                    } else {
+                        validatePlainBackupExportSize(jsonBytes.size.toLong())
+                        parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
+                    } ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                            out.write(jsonBytes)
+                            if (planned != null) {
+                                writeFullBackupArchive(
+                                    out,
+                                    jsonBytes,
+                                    extrasJson,
+                                    snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                    planned
+                                )
+                            } else {
+                                out.write(jsonBytes)
+                            }
                         } ?: error("stream")
                     } catch (e: Exception) {
                         // Don't leave a corrupt partial file behind to
@@ -409,6 +442,9 @@ internal class BackupImportHolder(
                 }
                 autoBackupFailureCount = 0
                 repo.saveAutoBackupFailureCount(0)
+            } catch (e: CancellationException) {
+                // A cancelled run is not a folder failure; do not count it.
+                throw e
             } catch (e: Exception) {
                 // Counted, not swallowed: a revoked folder permission used
                 // to disable auto-backup silently forever. The backup
@@ -676,16 +712,17 @@ internal class BackupImportHolder(
                         if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
                         val previousItems = itemsProvider()
-                        val finalItems = (if (replace) {
-                            imported
-                        } else {
-                            // Field-wise merge (issue #292): a same-ID
-                            // local title is merged with the backup copy
-                            // instead of being overwritten wholesale, so
-                            // newer local progress/notes never regress.
-                            // Linkage-trust rules live in mergeBackupItems.
-                            mergeBackupItems(itemsProvider(), imported)
-                        }).distinctBy { it.id }
+                        // Field-wise merge (issue #292): a same-ID local
+                        // title is merged with the backup copy instead of
+                        // being overwritten wholesale, so newer local
+                        // progress/notes never regress. Deletion
+                        // tombstones (#387) keep deliberate deletions
+                        // deleted; the conflict counts ride along to the
+                        // result summary. Replace stays exact.
+                        val mergeOutcome = if (replace) null else
+                            mergeBackupItemsWithSummary(itemsProvider(), imported)
+                        val finalItems = (mergeOutcome?.items ?: imported)
+                            .distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
                         // streak; only an explicit history replaces or merges.
@@ -784,7 +821,9 @@ internal class BackupImportHolder(
                                 // in the restore, so report them too.
                                 skippedMalformed = prepared.parsed.skippedMalformedItems +
                                     prepared.parsed.skippedMalformedSeasonEntries,
-                                skippedDuplicates = prepared.parsed.skippedDuplicateItems
+                                skippedDuplicates = prepared.parsed.skippedDuplicateItems,
+                                deletionsKept = mergeOutcome?.deletionsKept ?: 0,
+                                ambiguousKept = mergeOutcome?.ambiguousKept ?: 0
                             )
                         )
                     } finally {
