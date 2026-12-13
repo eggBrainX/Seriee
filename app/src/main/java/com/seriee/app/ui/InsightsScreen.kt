@@ -219,7 +219,6 @@ fun InsightsScreen(
                 }
             }
         }
-        }
 
         // Yearly Wrapped recap (issue #398). Shown whenever there is a
         // library or any retained history to recap.
