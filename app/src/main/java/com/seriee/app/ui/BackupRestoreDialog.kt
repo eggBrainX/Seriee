@@ -281,6 +281,13 @@ fun BackupRestoreDialog(
         }
     }
 
+    // Captured in composition so the async result callback does not query
+    // resources through LocalContext (lint LocalContextGetResourceValueCall);
+    // sentinel counts are swapped for the real ones in the callback.
+    val mergeConflictSummaryTemplate = stringResource(
+        R.string.restore_merge_conflict_summary, 111111, 222222
+    )
+
     fun runImport(uri: android.net.Uri, replace: Boolean) {
         vm.importBackup(context, uri, replace = replace) { result ->
             result.onSuccess { outcome ->
@@ -293,11 +300,9 @@ fun BackupRestoreDialog(
                 // honoured, and when values from a pre-tombstone backup
                 // were kept because a deletion could not be proven.
                 val message = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
-                    base + " " + context.getString(
-                        R.string.restore_merge_conflict_summary,
-                        outcome.deletionsKept,
-                        outcome.ambiguousKept
-                    )
+                    base + " " + mergeConflictSummaryTemplate
+                        .replace("111111", outcome.deletionsKept.toString())
+                        .replace("222222", outcome.ambiguousKept.toString())
                 } else base
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 onDismiss()
