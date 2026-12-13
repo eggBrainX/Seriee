@@ -131,6 +131,12 @@ dialog is generated from the `changelog_*` strings in
   watched title as watched in one tap. Both respect the app lock:
   shortcuts land after unlock, and the tile shows no title and opens
   Seriee instead of changing progress while locked.
+- **Theme gallery and QR sharing**: Theme Studio now has a curated
+  gallery of ready-made custom themes with live previews, can share
+  your theme as a QR code image (with the code text attached), and can
+  import a theme by scanning a QR code, picking a QR image, or pasting
+  a code — always with a preview and confirmation before anything is
+  applied. The camera permission is requested only when you tap Scan.
 
 ### Fixed
 

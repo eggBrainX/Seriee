@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Re-arm reminder alarms + widget refresh after reboot (issue #152). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Theme QR scanner only (issue #421): requested at runtime when the
+         user taps Scan in Theme Studio, never at startup. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name=".SerieeApplication"
