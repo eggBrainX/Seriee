@@ -324,6 +324,7 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showSpinWheel = false
             shell.showLibraryHealth = false
             showFolderScan = false
         }
@@ -603,7 +604,7 @@ fun SerieeApp(
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showNotifications ||
-        shell.showLibraryRecovery || shell.showLibraryHealth
+        shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
     // after this one, so they close transient UI first; this handler then
@@ -830,7 +831,8 @@ fun SerieeApp(
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
-                onSchedule = { goToTab(3) }
+                onSchedule = { goToTab(3) },
+                onOpenSpinWheel = { shell.showSpinWheel = true }
             )
         }
 
@@ -1181,6 +1183,17 @@ fun SerieeApp(
             vm = vm,
             artworkPoster = vm.items.firstOrNull { !it.poster.isNullOrBlank() }?.poster,
             onDismiss = { shell.showThemeStudio = false }
+        )
+    }
+
+    if (shell.showSpinWheel && !appLocked) {
+        SpinWheelDialog(
+            items = vm.items,
+            onDismiss = { shell.showSpinWheel = false },
+            onOpen = { id ->
+                shell.showSpinWheel = false
+                shell.detailId = id
+            }
         )
     }
 
@@ -1676,7 +1689,8 @@ private fun SerieeTopBar(
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     onOpenFolderScan: () -> Unit,
-    onSchedule: () -> Unit
+    onSchedule: () -> Unit,
+    onOpenSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     var optionsMenu by remember { mutableStateOf(false) }
@@ -1844,7 +1858,8 @@ private fun SerieeTopBar(
                     onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
-                    onCheckUpdates = onCheckUpdates
+                    onCheckUpdates = onCheckUpdates,
+                    onSpinWheel = onOpenSpinWheel
                 )
             }
         }

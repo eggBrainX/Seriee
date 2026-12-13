@@ -119,6 +119,12 @@ dialog is generated from the `changelog_*` strings in
   a shareable badge card. Badges older than the retained history
   (latest 500 events, up to a year) can disappear when history
   trims; the card says so.
+- **Spin to watch**: a Spin Wheel random pick in the overflow menu. Filter
+  by status (Plan to Watch / Watching / On Hold), genre/tag, type and max
+  episode duration, optionally exclude recently spun titles, then tap Spin
+  and the wheel decelerates onto one title from your library, with its
+  poster and a shortcut to its detail. Reduce Motion shows the result
+  instantly.
 
 ### Fixed
 

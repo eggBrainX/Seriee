@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Tab
@@ -405,7 +406,8 @@ fun SerieeOverflowMenu(
     onFolderScan: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -512,6 +514,13 @@ fun SerieeOverflowMenu(
                         value = stringResource(vm.startTab.labelRes)
                     ) { page = MenuPage.StartTab }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
+                    SettingRow(
+                        icon = Icons.Filled.Casino,
+                        title = stringResource(R.string.spin_menu)
+                    ) {
+                        onDismiss()
+                        onSpinWheel()
+                    }
                     SettingRow(
                         icon = Icons.Filled.CloudDownload,
                         title = stringResource(R.string.import_collection)

@@ -43,6 +43,7 @@ internal class SerieeShellCoordinator(
     // Health check is a transient scan; not part of the saveable group.
     var showLibraryHealth by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
+    var showSpinWheel by mutableStateOf(false)
 
     var fabVisible by mutableStateOf(true)
     var topBarVisible by mutableStateOf(true)
@@ -113,6 +114,7 @@ internal class SerieeShellCoordinator(
                     shell.showNotifications,
                     shell.showLibraryRecovery,
                     shell.showDebugOverlay,
+                    shell.showSpinWheel,
                 )
             },
             restore = { saved ->
@@ -128,6 +130,7 @@ internal class SerieeShellCoordinator(
                     showNotifications = saved[9] as Boolean
                     showLibraryRecovery = saved[10] as Boolean
                     showDebugOverlay = saved[11] as Boolean
+                    showSpinWheel = saved.getOrNull(12) as? Boolean ?: false
                 }
             },
         )

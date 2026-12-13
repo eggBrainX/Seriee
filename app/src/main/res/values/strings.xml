@@ -1330,6 +1330,22 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+
+    <!-- Spin Wheel random pick -->
+    <string name="spin_title">Spin to watch</string>
+    <string name="spin_menu">Spin to watch</string>
+    <string name="spin_subtitle">Can\'t decide? Let the wheel pick from your library.</string>
+    <string name="spin_button">Spin</string>
+    <string name="spin_spinning">Spinning…</string>
+    <string name="spin_again">Spin again</string>
+    <string name="spin_open_detail">Open detail</string>
+    <string name="spin_result_label">TONIGHT YOU WATCH</string>
+    <string name="spin_pool_count">%1$d titles on the wheel</string>
+    <string name="spin_empty">No titles match these filters. Loosen a filter or add something to Plan to Watch.</string>
+    <string name="spin_exclude_recent">Exclude recent</string>
+    <string name="spin_duration_any">Any length</string>
+    <string name="spin_duration_max">≤ %1$d min</string>
+    <string name="spin_tag_any">Any genre</string>
     <!-- Monthly challenges and badges (issue #416) -->
     <string name="challenges_title">Monthly challenges</string>
     <string name="challenges_subtitle">Fresh goals every month. Finish one to earn its badge.</string>
