@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,27 +81,27 @@ import kotlin.random.Random
 import kotlinx.coroutines.launch
 
 /** Saveable [SpinFilters] (status names, tag, type, duration cap, recent flag). */
-private val SpinFiltersSaver = listSaver<SpinFilters, Any>(
-    save = {
-        listOf(
-            it.statuses.joinToString(",") { status -> status.name },
-            it.tag,
-            it.type?.name,
-            it.maxDurationMin,
-            it.excludeRecent,
+private val SpinFiltersSaver = mapSaver<SpinFilters, Any>(
+    save = { filter ->
+        mapOf<String, Any?>(
+            "statuses" to filter.statuses.joinToString(",") { status -> status.name },
+            "tag" to filter.tag,
+            "type" to filter.type?.name,
+            "maxDurationMin" to filter.maxDurationMin,
+            "excludeRecent" to filter.excludeRecent,
         )
     },
     restore = { saved ->
         SpinFilters(
-            statuses = (saved[0] as String).split(',')
+            statuses = (saved["statuses"] as? String).orEmpty().split(',')
                 .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }
                 .toSet(),
-            tag = saved[1] as String?,
-            type = (saved[2] as String?)?.let {
+            tag = saved["tag"] as String?,
+            type = (saved["type"] as? String)?.let {
                 runCatching { MediaType.valueOf(it) }.getOrNull()
             },
-            maxDurationMin = saved[3] as Int?,
-            excludeRecent = saved[4] as Boolean,
+            maxDurationMin = saved["maxDurationMin"] as Int?,
+            excludeRecent = saved["excludeRecent"] as? Boolean ?: true,
         )
     },
 )
@@ -139,8 +140,8 @@ fun SpinWheelDialog(
     var filters by rememberSaveable(stateSaver = SpinFiltersSaver) {
         mutableStateOf(SpinFilters())
     }
-    val recentIds = rememberSaveable(stateSaver = RecentIdsSaver) {
-        mutableStateListOf<String>()
+    var recentIds by rememberSaveable(stateSaver = RecentIdsSaver) {
+        mutableStateOf(mutableStateListOf<String>())
     }
     val candidates = remember(items, filters, recentIds.toList()) {
         spinCandidates(items, filters, recentIds)
