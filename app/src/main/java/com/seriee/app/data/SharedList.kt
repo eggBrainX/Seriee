@@ -1,0 +1,336 @@
+package com.seriee.app.data
+
+import com.seriee.app.PosterHostPolicy
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.UUID
+import java.util.zip.Deflater
+import java.util.zip.Inflater
+
+/**
+ * Shared watchlist payload (issue #441): one custom list exported as a
+ * compact code that fits QR codes, a shareable file, or the clipboard —
+ * no server involved.
+ *
+ * Wire format: `seriee-list:1:<index>/<total>:<base64url slice>`. The
+ * slices join into a deflate-compressed, tab-separated document (list
+ * name on the first line, then one title per line: title, type,
+ * source, source id, total episodes, release year, remote poster).
+ * A list that does not fit one QR code is split into numbered chunks;
+ * the importer accepts the chunks in any order, pasted together or
+ * scanned one by one. Only metadata identity travels — never progress,
+ * ratings, notes, local poster files, or credentials.
+ */
+object SharedList {
+
+    const val MAX_ENTRIES = 500
+    const val MAX_QR_CHUNKS = 16
+    const val CHUNK_CHARS = 800
+    private const val MAX_PAYLOAD_CHARS = 200_000
+    private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
+    private const val PREFIX = "seriee-list:1:"
+
+    data class Entry(
+        val title: String,
+        val type: MediaType,
+        val source: String = "",
+        val sourceId: String = "",
+        val totalEp: Int = 1,
+        val year: Int = 0,
+        val poster: String = "",
+    )
+
+    data class Payload(val name: String, val entries: List<Entry>)
+
+    /** Builds the payload for [listName] from the titles that belong to it. */
+    fun payloadFor(listName: String, items: List<MediaItem>): Payload {
+        val entries = items
+            .filter { item -> item.lists.any { it.equals(listName, ignoreCase = true) } }
+            .take(MAX_ENTRIES)
+            .map { item ->
+                Entry(
+                    title = item.title.take(200),
+                    type = item.type,
+                    source = item.source.take(40),
+                    sourceId = item.sourceId.take(80),
+                    totalEp = item.totalEpisodes.coerceIn(1, 100_000),
+                    year = item.releaseDate?.let { millis ->
+                        java.util.Calendar.getInstance().apply { timeInMillis = millis }
+                            .get(java.util.Calendar.YEAR)
+                    } ?: 0,
+                    // Only remote posters can travel; local files stay home.
+                    poster = item.poster.takeIf {
+                        it.startsWith("https://") || it.startsWith("http://")
+                    }?.take(500).orEmpty(),
+                )
+            }
+        return Payload(listName.take(80), entries)
+    }
+
+    /** The full code as one string (for file/clipboard), chunked lines. */
+    fun encode(payload: Payload): List<String> {
+        val document = buildString {
+            append(escape(payload.name))
+            payload.entries.take(MAX_ENTRIES).forEach { e ->
+                append('\n')
+                append(escape(e.title)); append('\t')
+                append(if (e.type == MediaType.Movie) 'M' else 'S'); append('\t')
+                append(escape(e.source)); append('\t')
+                append(escape(e.sourceId)); append('\t')
+                append(e.totalEp.coerceIn(1, 100_000)); append('\t')
+                append(e.year.coerceIn(0, 9999)); append('\t')
+                append(escape(e.poster))
+            }
+        }
+        val compressed = deflate(document.toByteArray(Charsets.UTF_8))
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
+        val slices = encoded.chunked(CHUNK_CHARS).ifEmpty { listOf("") }
+        return slices.mapIndexed { index, slice -> "$PREFIX${index + 1}/${slices.size}:$slice" }
+    }
+
+    /** True when the list fits the QR chunk budget (else: use the file). */
+    fun fitsQr(chunks: List<String>): Boolean = chunks.size in 1..MAX_QR_CHUNKS
+
+    sealed interface DecodeResult {
+        data class Ok(val payload: Payload) : DecodeResult
+        /** Some chunks of a multi-QR list are still missing. */
+        data class Incomplete(val have: Int, val total: Int) : DecodeResult
+        data object Invalid : DecodeResult
+    }
+
+    /**
+     * Parses any text that contains shared-list chunks (a pasted code, a
+     * file's contents, one scanned QR, or several chunks pasted at once).
+     * [alreadyHave] lets the scanner accumulate chunks across scans.
+     */
+    fun decode(text: String, alreadyHave: Map<Int, String> = emptyMap()): DecodeResult {
+        val found = HashMap(alreadyHave)
+        var total: Int? = null
+        val regex = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
+        for (match in regex.findAll(text.take(MAX_PAYLOAD_CHARS * 2))) {
+            val index = match.groupValues[1].toIntOrNull() ?: continue
+            val count = match.groupValues[2].toIntOrNull() ?: continue
+            if (count !in 1..64 || index !in 1..count) continue
+            if (total == null) total = count else if (total != count) return DecodeResult.Invalid
+            found[index] = match.groupValues[3]
+        }
+        val count = total ?: return DecodeResult.Invalid
+        if (found.size < count) return DecodeResult.Incomplete(found.size, count)
+        if ((1..count).any { it !in found }) return DecodeResult.Incomplete(found.size, count)
+        val joined = (1..count).joinToString("") { found.getValue(it) }
+        if (joined.length > MAX_PAYLOAD_CHARS) return DecodeResult.Invalid
+        val bytes = try {
+            Base64.getUrlDecoder().decode(joined)
+        } catch (_: IllegalArgumentException) {
+            return DecodeResult.Invalid
+        }
+        val document = inflate(bytes) ?: return DecodeResult.Invalid
+        return parseDocument(document)?.let { DecodeResult.Ok(it) } ?: DecodeResult.Invalid
+    }
+
+    /** Extracts just the chunk map from [text] so scans can accumulate. */
+    fun chunksIn(text: String): Map<Int, String> {
+        val regex = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
+        return regex.findAll(text).mapNotNull { match ->
+            val index = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+            val count = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+            if (count !in 1..64 || index !in 1..count) null else index to match.groupValues[3]
+        }.toMap()
+    }
+
+    private fun parseDocument(document: String): Payload? {
+        val lines = document.split('\n')
+        if (lines.isEmpty()) return null
+        val name = unescape(lines[0]).trim().take(80)
+        if (name.isEmpty()) return null
+        val entries = lines.drop(1).take(MAX_ENTRIES).mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size < 2) return@mapNotNull null
+            val title = unescape(f[0]).trim().take(200)
+            if (title.isEmpty()) return@mapNotNull null
+            Entry(
+                title = title,
+                type = if (f.getOrNull(1) == "M") MediaType.Movie else MediaType.Series,
+                source = unescape(f.getOrNull(2).orEmpty()).take(40),
+                sourceId = unescape(f.getOrNull(3).orEmpty()).take(80),
+                totalEp = f.getOrNull(4)?.toIntOrNull()?.coerceIn(1, 100_000) ?: 1,
+                year = f.getOrNull(5)?.toIntOrNull()?.coerceIn(0, 9999) ?: 0,
+                // Poster URLs are untrusted input: https + the app's
+                // poster-host allowlist only, so a shared file cannot
+                // plant a tracking-pixel host that fires on library render.
+                poster = unescape(f.getOrNull(6).orEmpty())
+                    .takeIf { isAllowedPosterHost(it) }
+                    ?.take(500).orEmpty(),
+            )
+        }
+        if (entries.isEmpty()) return null
+        return Payload(name, entries)
+    }
+
+    // ---- Applying an imported list -------------------------------------
+
+    data class Plan(
+        val listName: String,
+        val newTitles: List<Entry>,
+        val existingTitles: List<Entry>,
+        val alreadyInList: Int,
+    ) {
+        val total: Int get() = newTitles.size + existingTitles.size
+    }
+
+    private fun isAllowedPosterHost(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.isHttps && PosterHostPolicy.isAllowedHost(parsed.host)
+    }
+
+    private fun normalizeTitle(title: String): String =
+        title.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun match(existing: List<MediaItem>, entry: Entry): MediaItem? {
+        if (entry.source.isNotBlank() && entry.sourceId.isNotBlank()) {
+            existing.firstOrNull {
+                it.source.equals(entry.source, ignoreCase = true) &&
+                    it.sourceId.trimStart('0').ifEmpty { "0" } ==
+                    entry.sourceId.trimStart('0').ifEmpty { "0" }
+            }?.let { return it }
+        }
+        val key = normalizeTitle(entry.title)
+        return existing.firstOrNull { it.type == entry.type && normalizeTitle(it.title) == key }
+            ?: existing.firstOrNull { item ->
+                item.type == entry.type && item.altTitles.any { normalizeTitle(it) == key }
+            }
+    }
+
+    /** Preview: which entries are new, which already exist locally. */
+    fun plan(payload: Payload, existing: List<MediaItem>): Plan {
+        val seen = HashSet<String>()
+        val newTitles = mutableListOf<Entry>()
+        val existingTitles = mutableListOf<Entry>()
+        var already = 0
+        for (entry in payload.entries) {
+            val dedupeKey = if (entry.sourceId.isNotBlank()) {
+                "${entry.source.lowercase()}:${entry.sourceId}"
+            } else {
+                "${entry.type}:${normalizeTitle(entry.title)}"
+            }
+            if (!seen.add(dedupeKey)) continue
+            val local = match(existing, entry)
+            when {
+                local == null -> newTitles += entry
+                local.lists.any { it.equals(payload.name, ignoreCase = true) } -> already++
+                else -> existingTitles += entry
+            }
+        }
+        return Plan(payload.name, newTitles, existingTitles, already)
+    }
+
+    /**
+     * Applies [payload] to [existing]: matched titles join the list,
+     * new titles are added as Plan to Watch. Imported source linkage is
+     * untrusted (it arrived in a file), so it never drives outbound
+     * sync until re-confirmed in-app.
+     */
+    fun apply(
+        payload: Payload,
+        existing: List<MediaItem>,
+        nowMs: Long = System.currentTimeMillis(),
+        newId: () -> String = { UUID.randomUUID().toString() },
+    ): List<MediaItem> {
+        val result = existing.toMutableList()
+        val seen = HashSet<String>()
+        for (entry in payload.entries) {
+            val dedupeKey = if (entry.sourceId.isNotBlank()) {
+                "${entry.source.lowercase()}:${entry.sourceId}"
+            } else {
+                "${entry.type}:${normalizeTitle(entry.title)}"
+            }
+            if (!seen.add(dedupeKey)) continue
+            // Match once per entry: re-running match() per element made
+            // apply() O(N²) with title normalization on the main thread.
+            val found = match(result, entry)
+            val index = if (found == null) -1 else result.indexOfFirst { it === found }
+            if (index >= 0) {
+                val local = result[index]
+                if (local.lists.none { it.equals(payload.name, ignoreCase = true) }) {
+                    result[index] = local.copy(
+                        lists = local.lists + payload.name,
+                        updatedAt = nowMs,
+                    )
+                }
+            } else {
+                result += MediaItem(
+                    id = newId(),
+                    title = entry.title,
+                    type = entry.type,
+                    status = WatchStatus.PlanToWatch,
+                    poster = entry.poster,
+                    totalEp = entry.totalEp,
+                    seasons = if (entry.type == MediaType.Series) {
+                        listOf(Season(number = 1, currentEp = 0, totalEp = entry.totalEp))
+                    } else {
+                        emptyList()
+                    },
+                    source = entry.source,
+                    sourceId = entry.sourceId,
+                    sourceTrusted = false,
+                    lists = listOf(payload.name),
+                    releaseDate = entry.year.takeIf { it > 0 }?.let { year ->
+                        java.util.Calendar.getInstance().apply {
+                            set(year, 0, 1, 0, 0, 0)
+                            set(java.util.Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                    },
+                    updatedAt = nowMs,
+                )
+            }
+        }
+        return result
+    }
+
+    // ---- Encoding helpers ----------------------------------------------
+
+    private fun escape(value: String): String = value
+        .replace("%", "%25").replace("\t", "%09")
+        .replace("\n", "%0A").replace("\r", "%0D")
+
+    private fun unescape(value: String): String = value
+        .replace("%09", "\t").replace("%0A", "\n")
+        .replace("%0D", "\r").replace("%25", "%")
+
+    private fun deflate(bytes: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION)
+        deflater.setInput(bytes)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        while (!deflater.finished()) {
+            val count = deflater.deflate(buffer)
+            out.write(buffer, 0, count)
+        }
+        deflater.end()
+        return out.toByteArray()
+    }
+
+    private fun inflate(bytes: ByteArray): String? {
+        val inflater = Inflater()
+        inflater.setInput(bytes)
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        return try {
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                if (count == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) return null
+                }
+                out.write(buffer, 0, count)
+                if (out.size() > MAX_DECOMPRESSED_BYTES) return null
+            }
+            out.toString(Charsets.UTF_8.name())
+        } catch (_: Exception) {
+            null
+        } finally {
+            inflater.end()
+        }
+    }
+}

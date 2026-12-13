@@ -158,6 +158,17 @@ class LibraryFilterEngineTest {
     }
 
     @Test
+    fun manualSortKeepsStoredOrderWithoutPinnedPartition() {
+        val list = listOf(
+            item("a", title = "Beta", updatedAt = 300, pinned = false),
+            item("b", title = "alpha", updatedAt = 100, pinned = true),
+            item("c", title = "Gamma", updatedAt = 200)
+        )
+        // Drag order wins exactly; pinned does not jump the queue (#440).
+        assertEquals(listOf("a", "b", "c"), filter(list, sortBy = LibrarySort.MANUAL))
+    }
+
+    @Test
     fun titleSortIsCaseInsensitiveWithoutPinned() {
         val list = listOf(
             item("a", title = "banana"),

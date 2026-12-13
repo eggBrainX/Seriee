@@ -129,6 +129,29 @@ object LegacyThemeMap {
     }
 }
 
+/**
+ * Preferred language for poster artwork (issue #439). [Original] keeps the
+ * source's primary poster (the pre-feature behaviour); the others ask
+ * sources that publish language variants (TMDB's images endpoint) for that
+ * language first and fall back to the primary poster. AniList, TVMaze and
+ * OMDb expose a single cover, so they always fall back.
+ */
+enum class PosterLanguage(@StringRes val labelRes: Int, val tmdbCode: String?) {
+    Original(R.string.poster_language_original, null),
+    English(R.string.language_english, "en"),
+    Japanese(R.string.poster_language_japanese, "ja"),
+    Indonesian(R.string.language_indonesian, "id");
+
+    companion object {
+        fun fromName(name: String?): PosterLanguage =
+            entries.firstOrNull { it.name == name } ?: Original
+
+        /** Null = no per-title override (follow the global preference). */
+        fun fromNameOrNull(name: String?): PosterLanguage? =
+            entries.firstOrNull { it.name == name }
+    }
+}
+
 enum class AppLanguage(@StringRes val labelRes: Int, val tag: String) {
     System(R.string.language_system, ""),
     English(R.string.language_english, "en"),
@@ -292,13 +315,33 @@ data class MediaItem(
     /** Vetro: per-season star ratings, keyed by seasonKey(season). Values 1..5. */
     val seasonRatings: Map<String, Int> = emptyMap(),
     /**
+     * Deletion tombstones (issue #387): field/value key -> epoch millis
+     * when the user deliberately cleared it. Merge-restore honours a
+     * tombstone newer than the backup copy's last edit instead of
+     * resurrecting the deleted rating/tag/note. Absent in backups from
+     * before this field existed; those merge as before.
+     */
+    val deletedFields: Map<String, Long> = emptyMap(),
+    /**
      * Which local season the linked AniList entry represents (AniList
      * entries are per-season). Set on AniList list import and in-app
      * metadata fetch, changeable in the title detail; null = unset, and
      * the progress push falls back to the active season (pre-#388
      * libraries). Only meaningful when [source] is AniList.
      */
-    val linkedSeason: Int? = null
+    val linkedSeason: Int? = null,
+    /**
+     * Per-title poster language override (issue #439); null follows the
+     * global preference. Only affects poster refetch/search results —
+     * changing it never rewrites the stored poster by itself.
+     */
+    val posterLanguage: PosterLanguage? = null,
+    /**
+     * Manual franchise/collection assignment for the Library collection
+     * view (issue #430). Blank = no manual collection; the grouping
+     * heuristic may still place the title with its franchise siblings.
+     */
+    val collection: String = ""
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

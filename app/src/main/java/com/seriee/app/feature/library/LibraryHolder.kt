@@ -1,6 +1,7 @@
 package com.seriee.app.feature.library
 
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.applyVisibleOrder
 import com.seriee.app.data.Season
 import com.seriee.app.data.WatchStatus
 
@@ -14,6 +15,18 @@ internal class LibraryHolder(
     private val itemsProvider: () -> List<MediaItem>,
     private val commitItems: (List<MediaItem>) -> Unit,
 ) {
+
+    /**
+     * Manual drag reorder (#440): [visibleOrderedIds] is the new order
+     * of the titles visible in the current Progress/Library view;
+     * hidden titles keep their slots. Commits through the normal path,
+     * so Room gets position-only updates.
+     */
+    fun reorderVisible(visibleOrderedIds: List<String>) {
+        val current = itemsProvider()
+        val reordered = applyVisibleOrder(current, visibleOrderedIds)
+        if (reordered != current) commitItems(reordered)
+    }
 
     fun togglePin(id: String) {
         commitItems(itemsProvider().map {
