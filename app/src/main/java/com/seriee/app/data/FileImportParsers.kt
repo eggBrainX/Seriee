@@ -349,13 +349,10 @@ object FileImportParsers {
                 watched = watched.coerceIn(0, total)
                 if (status == WatchStatus.Completed) watched = total
             }
-            // MDL scores are 1–10 (halves allowed); a 0–5 value is taken as-is.
+            // MDL scores are 1–10 (halves allowed).
             val rawScore = row.at(ratingCol).toDoubleOrNull() ?: 0.0
-            val rating = when {
-                rawScore <= 0 -> 0
-                rawScore > 5 -> (rawScore / 2.0).roundToInt().coerceIn(0, 5)
-                else -> rawScore.roundToInt().coerceIn(0, 5)
-            }
+            val rating = if (rawScore <= 0) 0
+                else (rawScore / 2.0).roundToInt().coerceIn(0, 5)
             val mdlId = row.at(idCol)
             out.add(
                 MediaItem(
@@ -401,7 +398,8 @@ object FileImportParsers {
                 .takeIf { it >= 0 && match.range.first - it < 4_000 }
             val rowEnd = html.indexOf("</tr>", match.range.last)
                 .takeIf { it >= 0 && it - match.range.last < 4_000 }
-            val scope = if (rowStart != null && rowEnd != null) {
+            val inRow = rowStart != null && rowEnd != null
+            val scope = if (inRow) {
                 html.substring(rowStart, rowEnd)
             } else {
                 html.substring(
@@ -413,7 +411,7 @@ object FileImportParsers {
             val progress = MDL_PROGRESS.find(scopeText)
             val watched = progress?.groupValues?.get(1)?.toIntOrNull() ?: 0
             var total = progress?.groupValues?.get(2)?.toIntOrNull() ?: 0
-            if (progress == null && rowStart == null) continue
+            if (progress == null && !inRow) continue
             if (total <= 0) total = maxOf(watched, 1)
             val status = mdlStatus("", watched, total)
             out.putIfAbsent(
