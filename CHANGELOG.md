@@ -6,6 +6,18 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Automation rules with on/off toggles**: a master switch plus one
+  toggle per rule (overflow menu → Automation rules), all persisted and
+  off by default. Rules: stale finale moves to On Hold, 5-star titles
+  join Favorites, Completed titles leave the Watchlist list, titles with
+  a new unwatched episode get pinned, and Coming Soon titles that
+  started airing move to Plan to Watch. A preview shows exactly what
+  the enabled rules would change, Run now applies them immediately, and
+  a short run log records what changed. Nothing runs while the master
+  switch is off, and no rule deletes anything.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup

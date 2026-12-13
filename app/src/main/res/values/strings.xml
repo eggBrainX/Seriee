@@ -1174,4 +1174,32 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+
+    <!-- Automation rules -->
+    <string name="automation_title">Automation rules</string>
+    <string name="automation_desc">Housekeeping that runs once when Seriee opens. Nothing runs while the master switch is off, and no rule deletes anything.</string>
+    <string name="automation_on">On</string>
+    <string name="automation_off">Off</string>
+    <string name="automation_master_title">Automation</string>
+    <string name="automation_master_desc">Master switch for every rule below</string>
+    <string name="automation_rule_stale_title">Stale finale to On Hold</string>
+    <string name="automation_rule_stale_desc">Watching titles with unwatched episodes 7+ days after the last one aired move to On Hold</string>
+    <string name="automation_rule_favorites_title">5 stars to Favorites</string>
+    <string name="automation_rule_favorites_desc">Titles you rate 5 stars join the Favorites list</string>
+    <string name="automation_rule_watchlist_title">Completed leaves Watchlist</string>
+    <string name="automation_rule_watchlist_desc">Completed titles are removed from the Watchlist list</string>
+    <string name="automation_rule_pin_title">Pin new episodes</string>
+    <string name="automation_rule_pin_desc">Titles with an unwatched episode from the last 48 hours get pinned</string>
+    <string name="automation_rule_coming_soon_title">Coming Soon has aired</string>
+    <string name="automation_rule_coming_soon_desc">Coming Soon titles that started airing move to Plan to Watch</string>
+    <string name="automation_preview">Preview</string>
+    <string name="automation_run_now">Run now</string>
+    <string name="automation_run_done">Done — %1$d title(s) changed.</string>
+    <string name="automation_preview_title">Would change %1$d title(s)</string>
+    <string name="automation_preview_empty">Nothing to change right now.</string>
+    <string name="automation_preview_off">Automation is off, so nothing would change. Turn the master switch on first.</string>
+    <string name="automation_preview_more">…and %1$d more</string>
+    <string name="automation_log_title">Recent runs</string>
+    <string name="automation_log_entry">%1$s — %2$d title(s) changed</string>
+    <string name="automation_close">Close</string>
 </resources>

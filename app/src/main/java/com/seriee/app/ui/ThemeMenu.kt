@@ -400,7 +400,8 @@ fun SerieeOverflowMenu(
     onImport: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onAutomation: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -540,6 +541,20 @@ fun SerieeOverflowMenu(
                         icon = Icons.Filled.Science,
                         title = stringResource(R.string.experimental_features)
                     ) { page = MenuPage.Experiments }
+                    SettingRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = stringResource(R.string.automation_title),
+                        value = stringResource(
+                            if (vm.automationConfig.masterEnabled) {
+                                R.string.automation_on
+                            } else {
+                                R.string.automation_off
+                            }
+                        )
+                    ) {
+                        onDismiss()
+                        onAutomation()
+                    }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     Row(
                         modifier = Modifier

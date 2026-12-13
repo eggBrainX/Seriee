@@ -305,6 +305,7 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showAutomation = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -781,6 +782,7 @@ fun SerieeApp(
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
+                onOpenAutomation = { shell.showAutomation = true },
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
@@ -1066,6 +1068,13 @@ fun SerieeApp(
             vm = vm,
             onDismiss = { shell.showLibraryRecovery = false },
             onExport = { corruptExportLauncher.launch("seriee-damaged-library.json") }
+        )
+    }
+
+    if (shell.showAutomation && !appLocked) {
+        AutomationRulesDialog(
+            vm = vm,
+            onDismiss = { shell.showAutomation = false }
         )
     }
 
@@ -1369,6 +1378,7 @@ private fun SerieeTopBar(
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenAutomation: () -> Unit,
     onSchedule: () -> Unit
 ) {
     val p = LocalPalette.current
@@ -1535,7 +1545,8 @@ private fun SerieeTopBar(
                     onImport = onOpenImport,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
-                    onCheckUpdates = onCheckUpdates
+                    onCheckUpdates = onCheckUpdates,
+                    onAutomation = onOpenAutomation
                 )
             }
         }

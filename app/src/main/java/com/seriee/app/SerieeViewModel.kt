@@ -24,6 +24,11 @@ import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
+import com.seriee.app.data.AutomationAction
+import com.seriee.app.data.AutomationConfig
+import com.seriee.app.data.AutomationLogEntry
+import com.seriee.app.data.AutomationRule
+import com.seriee.app.data.AutomationRules
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
@@ -208,6 +213,60 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val appLockTimeout: AppLockTimeout get() = settings.appLockTimeout
     val progressLocked: Boolean get() = progressHolder.progressLocked
     val experimental120Hz: Boolean get() = settings.experimental120Hz
+
+    // Automation rules (#426): master switch + per-rule toggles, persisted
+    // in the repository. Loaded lazily on first read so construction stays
+    // off the settings files until the UI (or the load-time run) asks.
+    private val _automationConfig = mutableStateOf<AutomationConfig?>(null)
+    val automationConfig: AutomationConfig
+        get() = _automationConfig.value
+            ?: repo.loadAutomationConfig().also { _automationConfig.value = it }
+    private val _automationLog = mutableStateOf<List<AutomationLogEntry>?>(null)
+    val automationLog: List<AutomationLogEntry>
+        get() = _automationLog.value
+            ?: repo.loadAutomationLog().also { _automationLog.value = it }
+
+    fun setAutomationMasterEnabled(enabled: Boolean) {
+        val updated = automationConfig.copy(masterEnabled = enabled)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
+        val current = automationConfig
+        val rules = if (enabled) current.enabledRules + rule
+        else current.enabledRules - rule
+        val updated = current.copy(enabledRules = rules)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    /** What the enabled rules would change right now, without changing it. */
+    fun previewAutomation(): List<AutomationAction> =
+        AutomationRules.preview(items, automationConfig, System.currentTimeMillis())
+
+    /**
+     * Runs the enabled rules once, commits any changes through the normal
+     * commit path, and records the run in the log. Returns how many
+     * titles changed. A no-op (master off / nothing to do) still logs
+     * only when it actually changed something, so the log stays meaningful.
+     */
+    fun runAutomationNow(): Int {
+        val now = System.currentTimeMillis()
+        val (updated, actions) = AutomationRules.apply(items, automationConfig, now)
+        if (actions.isEmpty()) return 0
+        commit(updated)
+        val entry = AutomationLogEntry(
+            atMillis = now,
+            actionCount = actions.size,
+            perRule = actions.groupingBy { it.rule }.eachCount(),
+        )
+        val log = (listOf(entry) + automationLog)
+            .take(AutomationLogEntry.MAX_LOG_ENTRIES)
+        _automationLog.value = log
+        repo.saveAutomationLog(log)
+        return actions.size
+    }
 
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
@@ -606,6 +665,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAiringRefresh()
+        // Automation rules (#426) run once per cold start, after the
+        // library is in memory. The engine itself enforces the master
+        // switch and per-rule toggles, so this is a no-op while off.
+        runAutomationNow()
         downscaleOldPostersOnce(app)
         // Auto-backup runs only once the library is actually in memory
         // (#154): firing at first composition raced this async load and
