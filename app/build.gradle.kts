@@ -200,8 +200,22 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
-    // QR encode/decode for watch-together sync packets (issue #448).
+    // Screenshot import OCR (issue #446): the BUNDLED ML Kit text
+    // recognizer, not the Play-services variant. Bundled costs APK size
+    // (native libs, split per ABI by the AAB) but works fully offline on
+    // every device with no model download and no Play services
+    // dependency — the image never leaves the device either way.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // QR encode/decode on-device (theme gallery #421, shared watchlists
+    // #441, watch-together #448): ZXing core only for encode/decode;
+    // CameraX powers the live scanner (CAMERA permission requested only
+    // when Scan is tapped).
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
 
     testImplementation("junit:junit:4.13.2")

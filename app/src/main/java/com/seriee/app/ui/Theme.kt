@@ -1308,6 +1308,7 @@ fun SerieeTheme(
     customExtras: CustomThemeExtras = CustomThemeExtras(),
     reduceTransparency: Boolean = false,
     reduceMotion: Boolean = false,
+    dataSaver: Boolean = false,
     batterySaverAmoled: Boolean = false,
     /**
      * Snapshot cross-fade on theme change. The caller disables it while
@@ -1439,6 +1440,7 @@ fun SerieeTheme(
     val materialScheme = remember(p) { schemeFor(p) }
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
+        LocalDataSaver provides dataSaver,
         LocalPalette provides p,
         LocalThemeBackdrop provides effective.backdrop,
         LocalNeoBrutalistColors provides neoScheme

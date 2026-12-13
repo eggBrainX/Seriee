@@ -75,6 +75,14 @@ fun ApiKeysDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    // Captured in composition for the Toast callbacks below
+    // (LocalContextGetResourceValueCall).
+    val traktSavedToast = stringResource(R.string.trakt_client_id_saved)
+    val traktClearedToast = stringResource(R.string.trakt_client_id_cleared)
+    val simklClientSavedToast = stringResource(R.string.simkl_client_id_saved)
+    val simklClientClearedToast = stringResource(R.string.simkl_client_id_cleared)
+    val simklTokenSavedToast = stringResource(R.string.simkl_token_saved)
+    val simklTokenClearedToast = stringResource(R.string.simkl_token_cleared)
     var dirtySections by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDiscard by remember { mutableStateOf(false) }
     fun requestDismiss() {
@@ -290,6 +298,63 @@ fun ApiKeysDialog(
                     onClear = {
                         vm.setOmdbKey("")
                         Toast.makeText(context, context.getString(R.string.omdb_api_key_cleared), Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                ApiKeySection(
+                    title = stringResource(R.string.trakt_client_id_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "trakt_client_id_title" else dirtySections - "trakt_client_id_title"
+                    },
+                    hint = stringResource(R.string.trakt_client_id_hint),
+                    savedKey = vm.traktClientId,
+                    saveLabel = stringResource(R.string.trakt_client_id_save),
+                    placeholder = stringResource(R.string.api_key_placeholder),
+                    onSave = {
+                        vm.setTraktClientId(it)
+                        Toast.makeText(context, traktSavedToast, Toast.LENGTH_SHORT).show()
+                    },
+                    onClear = {
+                        vm.setTraktClientId("")
+                        Toast.makeText(context, traktClearedToast, Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                ApiKeySection(
+                    title = stringResource(R.string.simkl_client_id_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "simkl_client_id_title" else dirtySections - "simkl_client_id_title"
+                    },
+                    hint = stringResource(R.string.simkl_client_id_hint),
+                    savedKey = vm.simklClientId,
+                    saveLabel = stringResource(R.string.simkl_client_id_save),
+                    placeholder = stringResource(R.string.api_key_placeholder),
+                    onSave = {
+                        vm.setSimklClientId(it)
+                        Toast.makeText(context, simklClientSavedToast, Toast.LENGTH_SHORT).show()
+                    },
+                    onClear = {
+                        vm.setSimklClientId("")
+                        Toast.makeText(context, simklClientClearedToast, Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                ApiKeySection(
+                    title = stringResource(R.string.simkl_token_title),
+                    onDirtyChange = { dirty ->
+                        dirtySections = if (dirty) dirtySections + "simkl_token_title" else dirtySections - "simkl_token_title"
+                    },
+                    hint = stringResource(R.string.simkl_token_hint),
+                    savedKey = vm.simklToken,
+                    saveLabel = stringResource(R.string.simkl_token_save),
+                    placeholder = stringResource(R.string.api_key_placeholder),
+                    onSave = {
+                        vm.setSimklToken(it)
+                        Toast.makeText(context, simklTokenSavedToast, Toast.LENGTH_SHORT).show()
+                    },
+                    onClear = {
+                        vm.setSimklToken("")
+                        Toast.makeText(context, simklTokenClearedToast, Toast.LENGTH_SHORT).show()
                     }
                 )
             }

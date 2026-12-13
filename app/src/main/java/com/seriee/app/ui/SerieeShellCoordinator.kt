@@ -39,9 +39,14 @@ internal class SerieeShellCoordinator(
     var showThemeStudio by mutableStateOf(false)
     var showImport by mutableStateOf(false)
     var showWatchTogether by mutableStateOf(false)
+    var showSharedList by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
+    // Health check is a transient scan; not part of the saveable group.
+    var showLibraryHealth by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
+    var showAutomation by mutableStateOf(false)
+    var showSpinWheel by mutableStateOf(false)
 
     var fabVisible by mutableStateOf(true)
     var topBarVisible by mutableStateOf(true)
@@ -109,10 +114,12 @@ internal class SerieeShellCoordinator(
                     shell.showAbout,
                     shell.showThemeStudio,
                     shell.showImport,
-                    shell.showWatchTogether,
                     shell.showNotifications,
                     shell.showLibraryRecovery,
                     shell.showDebugOverlay,
+                    shell.showAutomation,
+                    shell.showSpinWheel,
+                    shell.showWatchTogether,
                 )
             },
             restore = { saved ->
@@ -125,18 +132,14 @@ internal class SerieeShellCoordinator(
                     showAbout = saved[6] as Boolean
                     showThemeStudio = saved[7] as Boolean
                     showImport = saved[8] as Boolean
-                    // Watch-together was inserted at 9; older saved state
-                    // (12 entries) shifts the rest back by one.
-                    if (saved.size > 12) {
-                        showWatchTogether = saved[9] as Boolean
-                        showNotifications = saved[10] as Boolean
-                        showLibraryRecovery = saved[11] as Boolean
-                        showDebugOverlay = saved[12] as Boolean
-                    } else {
-                        showNotifications = saved[9] as Boolean
-                        showLibraryRecovery = saved[10] as Boolean
-                        showDebugOverlay = saved[11] as Boolean
-                    }
+                    showNotifications = saved[9] as Boolean
+                    showLibraryRecovery = saved[10] as Boolean
+                    showDebugOverlay = saved[11] as Boolean
+                    // Appended after the original group (#426/#418/#448):
+                    // older saved state has none of these and restores closed.
+                    showAutomation = saved.getOrNull(12) as? Boolean ?: false
+                    showSpinWheel = saved.getOrNull(13) as? Boolean ?: false
+                    showWatchTogether = saved.getOrNull(14) as? Boolean ?: false
                 }
             },
         )
