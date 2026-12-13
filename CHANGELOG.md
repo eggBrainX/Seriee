@@ -107,6 +107,10 @@ dialog is generated from the `changelog_*` strings in
   backup asks for its password; a wrong password restores nothing. A
   manual export password is never stored; the automatic-backup
   password is kept only on-device in the encrypted secret store.
+- **Watch journal**: a diary timeline in Insights merging episode
+  notes, episode/season ratings and watch events, grouped by day with
+  search, kind filters (notes/ratings/watched), tap-to-open titles and
+  Markdown/text export of the filtered journal.
 
 ### Fixed
 
