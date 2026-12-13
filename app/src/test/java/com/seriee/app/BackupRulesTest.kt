@@ -56,6 +56,10 @@ class BackupRulesTest {
         assertTrue("$where must exclude debug log prefs", "sharedpref/seriee_debug_logs.xml" in excludes)
         assertTrue("$where must exclude debug log files", "file/logs/" in excludes)
         assertTrue("$where must exclude restore staging", "file/.restore-staging/" in excludes)
+        assertTrue(
+            "$where must exclude decrypted-backup temp plaintext",
+            "file/.decrypted-backup/" in excludes
+        )
     }
 
     @Test

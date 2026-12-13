@@ -148,15 +148,17 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
 }
 
 @Composable
-fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
       // 48dp hit height around the unchanged chip face (#186).
       Box(
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .focusRing(p.border, RoundedCornerShape(8.dp))
             .selectable(
                 selected = selected,
+                enabled = enabled,
                 role = Role.Checkbox,
                 onClick = onClick
             ),
@@ -222,8 +224,10 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .focusRing(p.accentForeground, CircleShape)
             .selectable(
                 selected = selected,
+                enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Checkbox,
@@ -285,7 +289,8 @@ fun SField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     filled: Boolean = false,
     enabled: Boolean = true,
-    autoCorrect: Boolean? = null
+    autoCorrect: Boolean? = null,
+    isError: Boolean = false
 ) {
     // Secret fields must not feed the IME's learned dictionary or
     // suggestion strip: password keyboards get no autocorrect and no
@@ -311,7 +316,7 @@ fun SField(
                 .fillMaxWidth()
                 .neoBrutalist(
                     backgroundColor = p.surface,
-                    borderColor = p.border,
+                    borderColor = if (isError) p.dangerForeground else p.border,
                     shadowColor = NeoBrutalistColors.Black,
                     borderWidth = 2.5.dp,
                     shadowOffset = 4.dp,
@@ -322,6 +327,7 @@ fun SField(
                 value = value,
                 onValueChange = onChange,
                 enabled = enabled,
+                isError = isError,
                 modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
@@ -385,6 +391,7 @@ fun SField(
                 value = value,
                 onValueChange = onChange,
                 enabled = enabled,
+                isError = isError,
                 modifier = Modifier.fillMaxWidth().then(labelModifier),
                 singleLine = true,
                 placeholder = {
@@ -437,6 +444,7 @@ fun SField(
         value = value,
         onValueChange = onChange,
                 enabled = enabled,
+        isError = isError,
         modifier = modifier.fillMaxWidth().then(glassModifier).then(labelModifier),
         singleLine = true,
         placeholder = {
@@ -460,6 +468,8 @@ fun SField(
             cursorColor = p.primaryForeground,
             focusedBorderColor = p.primaryForeground,
             unfocusedBorderColor = p.border,
+            errorBorderColor = p.dangerForeground,
+            errorCursorColor = p.dangerForeground,
             focusedPlaceholderColor = p.muted,
             unfocusedPlaceholderColor = p.muted,
             focusedLeadingIconColor = p.muted,
@@ -488,7 +498,9 @@ fun <T> DropdownField(
     selectedValue: T? = null,
     modifier: Modifier = Modifier,
     accessibleLabel: String? = null,
-    dense: Boolean = false
+    dense: Boolean = false,
+    enabled: Boolean = true,
+    isError: Boolean = false
 ) {
     val p = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
@@ -519,9 +531,10 @@ fun <T> DropdownField(
                             stateDescription = expandedState
                         },
                     onClick = { expanded = true },
+                    enabled = enabled,
                     role = Role.DropdownList,
                     backgroundColor = p.surface,
-                    borderColor = p.border,
+                    borderColor = if (isError) p.dangerForeground else p.border,
                     shadowColor = NeoBrutalistColors.Black,
                     borderWidth = 2.5.dp,
                     shadowOffset = if (dense) 3.dp else 4.dp,
@@ -565,13 +578,17 @@ fun <T> DropdownField(
                             contentDescription = spokenLabel
                             stateDescription = expandedState
                         }
-                        .clickable(role = Role.DropdownList) { expanded = true }
+                        .focusRing(
+                            if (isError) p.dangerForeground else p.accentForeground,
+                            fieldShape
+                        )
+                        .clickable(role = Role.DropdownList, enabled = enabled) { expanded = true }
                         .padding(if (dense) densePadding else PaddingValues(horizontal = 14.dp, vertical = 13.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = valueLabel,
-                        color = p.text,
+                        color = if (enabled) p.text else p.muted,
                         fontSize = if (dense) 12.sp else 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
