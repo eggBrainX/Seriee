@@ -2,7 +2,8 @@ package com.seriee.app.data
 
 /**
  * Quick add from a share intent (issue #404): another app shares a title
- * link (AniList / TMDB / TVMaze / MyAnimeList / IMDb / YouTube trailer)
+ * link (AniList / TMDB / TVMaze / MyAnimeList / MyDramaList / IMDb /
+ * YouTube trailer)
  * and Seriee opens the add form prefilled.
  *
  * Shared text is untrusted input from any app. It is only ever parsed
@@ -92,6 +93,27 @@ object ShareQuickAdd {
                 ShareQuickAddRequest(
                     source = "TVMaze", sourceId = id,
                     titleHint = deslug(seg(2)), typeHint = MediaType.Series, url = url,
+                )
+            }
+            "mydramalist.com" -> {
+                // Title pages are "/808230-choeae-debwi-...": id leads
+                // the slug. The browser share subject ("My Idol, My
+                // Debut (2026) - MyDramaList") carries the real title,
+                // which beats the romanised slug for metadata search.
+                val slug = seg(0)
+                val id = numericId(slug.substringBefore('-')) ?: return null
+                val fromSubject = cleanTitle(
+                    subject.orEmpty().replace(
+                        Regex("""\s*[-|–—]\s*MyDramaList\s*$""", RegexOption.IGNORE_CASE),
+                        "",
+                    ),
+                )
+                ShareQuickAddRequest(
+                    source = "MyDramaList", sourceId = id,
+                    titleHint = fromSubject.ifEmpty {
+                        deslug(slug.substringAfter('-', ""))
+                    },
+                    typeHint = MediaType.Series, url = url,
                 )
             }
             "imdb.com" -> {

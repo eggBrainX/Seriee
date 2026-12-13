@@ -41,6 +41,30 @@ class ShareQuickAddTest {
     }
 
     @Test
+    fun myDramaListBrowserShareParsesIdAndSubjectTitle() {
+        // Browser share: subject is the page title, text is the URL.
+        val r = ShareQuickAdd.parse(
+            "https://mydramalist.com/808230-choeae-debwi-makeuryeoda-naege",
+            "My Idol, My Debut (2026) - MyDramaList",
+        )!!
+        assertEquals("MyDramaList", r.source)
+        assertEquals("808230", r.sourceId)
+        assertEquals("My Idol, My Debut", r.titleHint)
+        assertEquals(MediaType.Series, r.typeHint)
+    }
+
+    @Test
+    fun myDramaListLinkWithoutSubjectFallsBackToSlug() {
+        val r = ShareQuickAdd.parse("https://www.mydramalist.com/12345-my-dearest")!!
+        assertEquals("MyDramaList", r.source)
+        assertEquals("12345", r.sourceId)
+        assertEquals("my dearest", r.titleHint)
+        // Non-title MDL pages and spoofed hosts do not parse as MDL.
+        assertNull(ShareQuickAdd.parseUrl("https://mydramalist.com/dramalist/username"))
+        assertNull(ShareQuickAdd.parseUrl("https://mydramalist.com.evil.example/1-x"))
+    }
+
+    @Test
     fun youtubeTrailerUsesSubjectCleaned() {
         val r = ShareQuickAdd.parse(
             "https://youtu.be/abc123",
@@ -85,5 +109,9 @@ class ShareQuickAddTest {
             ),
         )
         assertNull(ShareQuickAdd.findDuplicate(ShareQuickAddRequest(titleHint = "Frieren"), listOf(item)))
+
+        val mdlItem = item.copy(source = "MyDramaList", sourceId = "808230")
+        val mdlReq = ShareQuickAdd.parse("https://mydramalist.com/808230-choeae-debwi")!!
+        assertEquals(mdlItem, ShareQuickAdd.findDuplicate(mdlReq, listOf(mdlItem)))
     }
 }

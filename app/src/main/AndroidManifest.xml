@@ -240,7 +240,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Quick add (issue #404): other apps share a title link
-                 (AniList/TMDB/TVMaze/MAL/IMDb/YouTube) and Seriee opens
+                 (AniList/TMDB/TVMaze/MAL/MDL/IMDb/YouTube) and Seriee opens
                  the add form prefilled. Shared text is untrusted: it is
                  only parsed into a metadata hint, never navigation. -->
             <intent-filter android:label="@string/quick_add_share_label">
