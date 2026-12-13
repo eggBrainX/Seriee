@@ -2,6 +2,7 @@ package com.seriee.app.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -77,12 +78,12 @@ fun ScreenshotImportDialog(
     val skippedLabel = stringResource(R.string.screenshot_import_skipped)
     val unmatchedLabel = stringResource(R.string.screenshot_import_unmatched)
 
-    fun recognize(bitmap: Bitmap) {
+    fun recognize(bitmap: Bitmap, rotationDegrees: Int = 0) {
         phase = ScreenshotPhase.Recognizing
         errorRes = null
         scope.launch {
             runCatching {
-                val text = recognizeText(bitmap)
+                val text = recognizeText(bitmap, rotationDegrees)
                 ScreenshotTitles.extract(text.lines())
             }.onSuccess { candidates ->
                 rows.clear()
@@ -101,11 +102,14 @@ fun ScreenshotImportDialog(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val bitmap = withContext(Dispatchers.IO) {
+                val decoded = withContext(Dispatchers.IO) {
                     runCatching { decodeBounded(context, uri) }.getOrNull()
                 }
-                if (bitmap == null) errorRes = R.string.screenshot_import_failed
-                else recognize(bitmap)
+                if (decoded == null) {
+                    errorRes = R.string.screenshot_import_failed
+                } else {
+                    recognize(decoded.first, decoded.second)
+                }
             }
         }
     }
@@ -268,10 +272,10 @@ fun ScreenshotImportDialog(
 }
 
 /** Bundled ML Kit recognizer: offline, no Play services download. */
-private suspend fun recognizeText(bitmap: Bitmap): String =
+private suspend fun recognizeText(bitmap: Bitmap, rotationDegrees: Int = 0): String =
     suspendCancellableCoroutine { cont ->
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
+        recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees))
             .addOnSuccessListener { result ->
                 recognizer.close()
                 if (cont.isActive) cont.resume(result.text)
@@ -283,16 +287,40 @@ private suspend fun recognizeText(bitmap: Bitmap): String =
         cont.invokeOnCancellation { recognizer.close() }
     }
 
-/** Decodes a picked image bounds-sampled to at most ~2048px per side. */
-private fun decodeBounded(context: android.content.Context, uri: Uri): Bitmap? {
+/**
+ * Decodes a picked image bounds-sampled to at most ~2048px per side,
+ * paired with its EXIF rotation (degrees) for ML Kit. Picked JPEG photos
+ * are stored sideways with an orientation tag (screenshots/PNGs are 0);
+ * feeding the raw bitmap at rotation 0 made OCR find no titles.
+ */
+private fun decodeBounded(
+    context: android.content.Context,
+    uri: Uri
+): Pair<Bitmap, Int>? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, bounds)
     } ?: return null
+    val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { input ->
+        runCatching {
+            when (
+                ExifInterface(input).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            ) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+        }.getOrDefault(0)
+    } ?: 0
     var sample = 1
     while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return context.contentResolver.openInputStream(uri)?.use {
+    val bitmap = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, options)
-    }
+    } ?: return null
+    return bitmap to rotationDegrees
 }
