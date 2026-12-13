@@ -52,6 +52,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.MutableState
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.EpisodeFile
+import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.FetchScheduleRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
@@ -297,6 +299,8 @@ internal val SeasonDraftsSaver: Saver<MutableList<SeasonDraft>, String> = Saver(
 fun MediaFormDialog(
     initial: MediaItem?,
     existing: List<MediaItem> = emptyList(),
+    // Quick add from a share intent (issue #404): prefill + auto-fetch.
+    prefill: ShareQuickAddRequest? = null,
     onDismiss: () -> Unit,
     onSave: (MediaItem) -> Unit
 ) {
@@ -314,10 +318,10 @@ fun MediaFormDialog(
     val fetchQueryEmptyMsg = stringResource(R.string.fetch_query_empty)
     val scope = rememberCoroutineScope()
 
-    var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     // Hidden names from the metadata source (romaji / native / synonyms).
     var altTitles by rememberSaveable { mutableStateOf(initial?.altTitles ?: emptyList()) }
-    var type by rememberSaveable { mutableStateOf(initial?.type ?: MediaType.Series) }
+    var type by rememberSaveable { mutableStateOf(initial?.type ?: prefill?.typeHint ?: MediaType.Series) }
     var status by rememberSaveable { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
     // URL and local-path posters keep separate state (issue #363) so
     // toggling the source never shows a local path as a URL, and clearing
@@ -331,8 +335,8 @@ fun MediaFormDialog(
     var posterIsStorage by rememberSaveable { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
     fun currentPoster(): String = if (posterIsStorage) posterLocalPath else posterUrl
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
-    var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
-    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
+    var source by rememberSaveable { mutableStateOf(initial?.source ?: prefill?.source ?: "") }
+    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: prefill?.sourceId ?: "") }
     var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
     var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
     var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
@@ -381,7 +385,7 @@ fun MediaFormDialog(
     val episodeListOpenBySeason = remember { mutableStateMapOf<Int, Boolean>() }
 
     // fetch state
-    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: "") }
+    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     var fetchResults by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var fetchLoading by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -675,6 +679,28 @@ fun MediaFormDialog(
         fetchResults = emptyList()
         fetchError = null
         Toast.makeText(context, fetchAppliedMsg, Toast.LENGTH_SHORT).show()
+    }
+
+    // Quick add (issue #404): run the metadata fetch once on open so
+    // the shared link lands as a filled form, and auto-apply the exact
+    // source-id match when the search returns it. The form is pristine
+    // at that point, so applying cannot overwrite typed data (#276).
+    var quickAddAutoApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (initial == null && prefill != null && prefill.titleHint.isNotBlank()) {
+            doFetch()
+        }
+    }
+    LaunchedEffect(fetchResults) {
+        val request = prefill ?: return@LaunchedEffect
+        if (initial != null || quickAddAutoApplied) return@LaunchedEffect
+        if (request.source.isBlank() || request.sourceId.isBlank()) return@LaunchedEffect
+        val exact = fetchResults.firstOrNull {
+            it.source.equals(request.source, ignoreCase = true) &&
+                it.sourceId == request.sourceId
+        } ?: return@LaunchedEffect
+        quickAddAutoApplied = true
+        applyFetch(exact)
     }
 
     fun normalizedTitle(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase()

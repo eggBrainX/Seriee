@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Quick add from share intent**: Seriee now appears in the Android
+  share sheet. Sharing an AniList, TMDB, TVMaze, MyAnimeList, IMDb or
+  YouTube trailer link opens the add form prefilled and runs the
+  metadata fetch automatically, applying the exact match when found.
+  A title already in the library opens its detail instead of creating
+  a duplicate, and shared links wait behind the app lock until unlock.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

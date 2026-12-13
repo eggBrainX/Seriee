@@ -127,6 +127,8 @@
     <string name="pick_file">Pilih File</string>
     <string name="title_required">Judul wajib diisi</string>
     <string name="duplicate_media">Judul ini sudah ada di pustaka kamu.</string>
+    <string name="quick_add_share_label">Tambah ke Seriee</string>
+    <string name="quick_add_already_in_library">Sudah ada di pustaka kamu</string>
     <string name="duplicate_confirm_title">Sudah ada di pustaka?</string>
     <string name="duplicate_confirm_message">Judul dengan nama, tipe, dan season yang sama sudah ada. Tetap simpan sebagai entri terpisah (misalnya remake)?</string>
     <string name="duplicate_save_anyway">Tetap simpan</string>

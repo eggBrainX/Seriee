@@ -132,6 +132,8 @@
     <string name="pick_file">Pick File</string>
     <string name="title_required">Title is required</string>
     <string name="duplicate_media">This title is already in your library.</string>
+    <string name="quick_add_share_label">Add to Seriee</string>
+    <string name="quick_add_already_in_library">Already in your library</string>
     <string name="duplicate_confirm_title">Already in your library?</string>
     <string name="duplicate_confirm_message">A title with the same name, type and season already exists. Save this as a separate entry anyway (for example a remake)?</string>
     <string name="duplicate_save_anyway">Save anyway</string>
