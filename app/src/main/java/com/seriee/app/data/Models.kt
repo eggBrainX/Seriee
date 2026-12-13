@@ -315,6 +315,14 @@ data class MediaItem(
     /** Vetro: per-season star ratings, keyed by seasonKey(season). Values 1..5. */
     val seasonRatings: Map<String, Int> = emptyMap(),
     /**
+     * Deletion tombstones (issue #387): field/value key -> epoch millis
+     * when the user deliberately cleared it. Merge-restore honours a
+     * tombstone newer than the backup copy's last edit instead of
+     * resurrecting the deleted rating/tag/note. Absent in backups from
+     * before this field existed; those merge as before.
+     */
+    val deletedFields: Map<String, Long> = emptyMap(),
+    /**
      * Which local season the linked AniList entry represents (AniList
      * entries are per-season). Set on AniList list import and in-app
      * metadata fetch, changeable in the title detail; null = unset, and
@@ -327,7 +335,13 @@ data class MediaItem(
      * global preference. Only affects poster refetch/search results —
      * changing it never rewrites the stored poster by itself.
      */
-    val posterLanguage: PosterLanguage? = null
+    val posterLanguage: PosterLanguage? = null,
+    /**
+     * Manual franchise/collection assignment for the Library collection
+     * view (issue #430). Blank = no manual collection; the grouping
+     * heuristic may still place the title with its franchise siblings.
+     */
+    val collection: String = ""
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

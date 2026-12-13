@@ -82,6 +82,10 @@ data class MetadataResult(
     val nextAirAt: Long? = null,
     /** Per-episode duration in minutes when the source exposes it (AniList `duration`). */
     val episodeDurationMin: Int = 0,
+    /** AniList popularity (users with the title on a list); 0 = unknown. */
+    val popularity: Int = 0,
+    /** AniList average score 0-100; 0 = unknown/unrated. */
+    val averageScore: Int = 0,
 )
 
 /** AniList GraphQL `Page` envelope for search/Discover/fetchAiring. All fields nullable with defaults to mirror the old `opt*` tolerance. */
@@ -118,6 +122,10 @@ internal data class AniListMediaDto(
     val episodes: Int? = null,
     @Serializable(with = LenientIntSerializer::class)
     val duration: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val popularity: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val averageScore: Int? = null,
     val format: String? = null,
     val status: String? = null,
     val startDate: AniListDateDto? = null,
@@ -253,6 +261,8 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         nextEpisodeSeason = info.nextEpisodeSeason ?: 1,
         nextAirAt = info.nextAirAt,
         episodeDurationMin = media.duration?.coerceAtLeast(0) ?: 0,
+        popularity = media.popularity?.coerceAtLeast(0) ?: 0,
+        averageScore = media.averageScore?.coerceIn(0, 100) ?: 0,
     )
 }
 
@@ -744,29 +754,34 @@ class MetadataRepository {
     }
 
     /** F5 (Discover): anime of the current season on AniList, by popularity. */
-    suspend fun discoverSeasonal(): Result<List<MetadataResult>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val now = java.time.LocalDate.now()
-            val season = when (now.monthValue) {
-                12, 1, 2 -> "WINTER"
-                3, 4, 5 -> "SPRING"
-                6, 7, 8 -> "SUMMER"
-                else -> "FALL"
-            }
-            val year = if (now.monthValue == 12) now.year + 1 else now.year
-            anilistPage("""season: $season, seasonYear: $year, sort: POPULARITY_DESC""")
-        }
-    }
+    suspend fun discoverSeasonal(): Result<List<MetadataResult>> =
+        seasonalChart(SeasonalSelection.current(), perPage = 20)
 
-    private fun anilistPage(args: String): List<MetadataResult> {
+    /**
+     * Seasonal chart (issue #425): one AniList season by popularity,
+     * up to 50 titles so the grid covers the season's real lineup.
+     * Season/year are enum/int values from our own picker, never raw
+     * user text, so interpolating them into the query is safe.
+     */
+    suspend fun seasonalChart(selection: SeasonalSelection, perPage: Int = 50): Result<List<MetadataResult>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                anilistPage(
+                    """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
+                    perPage = perPage,
+                )
+            }
+        }
+
+    private fun anilistPage(args: String, perPage: Int = 20): List<MetadataResult> {
         val body = NetworkJson.instance.encodeToString(
             AniListQueryOnlyDto.serializer(),
             AniListQueryOnlyDto("""
                 query {
-                  Page(page: 1, perPage: 20) {
+                  Page(page: 1, perPage: $perPage) {
                     media(type: ANIME, $args) {
                       id title { english romaji native } synonyms
-                      coverImage { large } description genres episodes duration format status
+                      coverImage { large } description genres episodes duration format status popularity averageScore
                       startDate { year month day }
                       nextAiringEpisode { airingAt episode }
                       externalLinks { url site type }

@@ -101,6 +101,12 @@ internal class SettingsStateHolder(
     private val _notificationPermissionAsked =
         mutableStateOf(repo.loadNotificationPermissionAsked())
     val notificationPermissionAsked: Boolean get() = _notificationPermissionAsked.value
+    private val _staleWatchingReminderEnabled =
+        mutableStateOf(repo.loadStaleWatchingReminderEnabled())
+    val staleWatchingReminderEnabled: Boolean get() = _staleWatchingReminderEnabled.value
+    private val _staleWatchingReminderDays =
+        mutableStateOf(repo.loadStaleWatchingReminderDays())
+    val staleWatchingReminderDays: Int get() = _staleWatchingReminderDays.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
 
@@ -135,6 +141,8 @@ internal class SettingsStateHolder(
 
     private val _gridView = mutableStateOf(repo.loadGridView())
     val gridView: Boolean get() = _gridView.value
+    private val _collectionView = mutableStateOf(repo.loadCollectionView())
+    val collectionView: Boolean get() = _collectionView.value
 
     private val _startTab = mutableStateOf(repo.loadStartTab())
     val startTab: StartTab get() = _startTab.value
@@ -147,6 +155,9 @@ internal class SettingsStateHolder(
 
     private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
     val reduceMotion: Boolean get() = _reduceMotion.value
+
+    private val _dataSaver = mutableStateOf(repo.loadDataSaver())
+    val dataSaver: Boolean get() = _dataSaver.value
 
     /** Pager index the app should open on, resolving the LastUsed choice. */
     fun initialTabIndex(): Int = when (val start = _startTab.value) {
@@ -198,6 +209,12 @@ internal class SettingsStateHolder(
         if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
+    }
+
+    fun setDataSaver(value: Boolean) {
+        if (_dataSaver.value == value) return
+        _dataSaver.value = value
+        repo.saveDataSaver(value)
     }
 
     private val _language = mutableStateOf(repo.loadLanguage())
@@ -262,6 +279,31 @@ internal class SettingsStateHolder(
     fun setOmdbKey(value: String) {
         _omdbKey.value = value.trim()
         repo.saveOmdbKey(value.trim())
+    }
+
+    // Trakt/Simkl import credentials (issue #402), same secret store.
+    private val _traktClientId = mutableStateOf(repo.loadTraktClientId())
+    val traktClientId: String get() = _traktClientId.value
+
+    fun setTraktClientId(value: String) {
+        _traktClientId.value = value.trim()
+        repo.saveTraktClientId(value.trim())
+    }
+
+    private val _simklClientId = mutableStateOf(repo.loadSimklClientId())
+    val simklClientId: String get() = _simklClientId.value
+
+    fun setSimklClientId(value: String) {
+        _simklClientId.value = value.trim()
+        repo.saveSimklClientId(value.trim())
+    }
+
+    private val _simklToken = mutableStateOf(repo.loadSimklToken())
+    val simklToken: String get() = _simklToken.value
+
+    fun setSimklToken(value: String) {
+        _simklToken.value = value.trim()
+        repo.saveSimklToken(value.trim())
     }
 
     fun setThemeMode(value: AppThemeMode) {
@@ -545,6 +587,19 @@ internal class SettingsStateHolder(
         repo.saveNotificationPermissionAsked()
     }
 
+    fun setStaleWatchingReminderEnabled(value: Boolean) {
+        if (_staleWatchingReminderEnabled.value == value) return
+        _staleWatchingReminderEnabled.value = value
+        repo.saveStaleWatchingReminderEnabled(value)
+    }
+
+    fun setStaleWatchingReminderDays(days: Int) {
+        val coerced = days.coerceIn(1, 90)
+        if (_staleWatchingReminderDays.value == coerced) return
+        _staleWatchingReminderDays.value = coerced
+        repo.saveStaleWatchingReminderDays(coerced)
+    }
+
     fun setHideNavigationBar(value: Boolean) {
         _hideNavigationBar.value = value
         repo.saveHideNavigationBar(value)
@@ -660,6 +715,11 @@ internal class SettingsStateHolder(
     fun setGridView(value: Boolean) {
         _gridView.value = value
         repo.saveGridView(value)
+    }
+
+    fun setCollectionView(value: Boolean) {
+        _collectionView.value = value
+        repo.saveCollectionView(value)
     }
 
     fun setUiScalePercent(value: Int) {

@@ -11,6 +11,7 @@ internal enum class LibrarySort(@StringRes val labelRes: Int) {
     TITLE(R.string.sort_title),
     RATING(R.string.sort_rating),
     PROGRESS(R.string.sort_progress),
+    MANUAL(R.string.sort_manual),
 }
 
 internal fun releaseYearOf(ts: Long): Int {
@@ -95,7 +96,13 @@ internal fun filterLibraryItems(
             compareByDescending<MediaItem> { it.rating }.thenByDescending { it.updatedAt }
         LibrarySort.PROGRESS ->
             compareByDescending<MediaItem> { it.fraction }.thenByDescending { it.updatedAt }
+        // Manual order is the stored list order itself; the comparator
+        // is never consulted for MANUAL (see below).
+        LibrarySort.MANUAL -> compareBy { 0 }
     }
+    // MANUAL (#440) is the user's own drag order: no pinned partition,
+    // matched titles keep their stored positions exactly.
+    if (sortBy == LibrarySort.MANUAL) return matched
     return matched.sortedWith(compareByDescending<MediaItem> { it.pinned }.then(secondary))
 }
 
