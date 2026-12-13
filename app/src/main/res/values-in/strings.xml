@@ -75,6 +75,8 @@
     <string name="episode_progress">Episode %1$d / %2$d</string>
     <string name="movie_watched">Sudah ditonton</string>
     <string name="movie_not_watched">Belum ditonton</string>
+    <string name="catchup_estimate">Perkiraan mengejar %1$s · tertinggal %2$d · ~%3$s/hari</string>
+    <string name="catchup_never">Dengan ~%1$s/hari belum bisa mengejar selama masih tayang · tertinggal %2$d</string>
     <string name="add_one_episode">Tambah 1 episode</string>
     <string name="remove_one_episode">Kurangi satu episode</string>
     <string name="lock_progress">Kunci tombol progres</string>

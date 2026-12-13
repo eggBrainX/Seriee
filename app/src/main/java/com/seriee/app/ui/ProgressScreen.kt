@@ -102,6 +102,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.CatchupPrediction
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
@@ -283,6 +284,16 @@ fun ProgressScreen(
     val displayed = baseDisplayed.inDragOrder(dragState.order)
     val smartReasons = remember(smartRanked) {
         smartRanked.associate { it.item.id to it.reason }
+    }
+
+    // Catch-up estimates (issue #450): derived once per list/history/day,
+    // not per card recomposition.
+    val catchupPredictions = remember(list, history, now / 86_400_000L) {
+        list.mapNotNull { item ->
+            CatchupPrediction.predict(item, history, now)
+                ?.takeIf { it.state != CatchupPrediction.State.InsufficientData }
+                ?.let { item.id to it }
+        }.toMap()
     }
 
     val topInset = padding.calculateTopPadding()
@@ -683,6 +694,7 @@ fun ProgressScreen(
                     onIncrement = { onStep(item, true) },
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
+                    catchup = catchupPredictions[item.id],
                     smartReason = if (smartOrder) {
                         smartReasons[item.id] ?: SmartReason.None
                     } else {
@@ -909,6 +921,7 @@ private fun ProgressCard(
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
     progressLocked: Boolean = false,
+    catchup: CatchupPrediction.Prediction? = null,
     smartReason: SmartReason = SmartReason.None,
     modifier: Modifier = Modifier
 ) {
@@ -1183,6 +1196,41 @@ private fun ProgressCard(
                         modifier = Modifier.fillMaxWidth(),
                         height = if (p.isNeoBrutalist) 12.dp else 6.dp
                     )
+                    if (catchup != null) {
+                        Spacer(Modifier.height(4.dp))
+                        val locale = LocalConfiguration.current.primaryLocale()
+                        val paceText = String.format(locale, "%.1f", catchup.pacePerDay)
+                        Text(
+                            if (catchup.state == CatchupPrediction.State.Predicted &&
+                                catchup.predictedAt != null
+                            ) {
+                                val dateText = java.time.Instant.ofEpochMilli(catchup.predictedAt)
+                                    .atZone(java.time.ZoneId.systemDefault())
+                                    .format(
+                                        java.time.format.DateTimeFormatter
+                                            .ofPattern("d MMM", locale)
+                                    )
+                                stringResource(
+                                    R.string.catchup_estimate,
+                                    dateText,
+                                    catchup.behindEpisodes,
+                                    paceText
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.catchup_never,
+                                    paceText,
+                                    catchup.behindEpisodes
+                                )
+                            },
+                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                            fontSize = 11.sp,
+                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

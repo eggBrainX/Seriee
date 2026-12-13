@@ -222,6 +222,12 @@ dialog is generated from the `changelog_*` strings in
   or file — no account, no server. Importing previews every change
   first; furthest progress and the latest rating win, and nothing
   else about your titles is touched.
+- **Catch-up prediction**: Watching series that are behind the latest
+  aired episode now show an estimated catch-up date on the Progress
+  card, derived from your recent watch pace for that title and the
+  airing schedule — or an honest note when the current pace cannot
+  outrun weekly releases. Titles with too little watch history show
+  no estimate.
 
 ### Fixed
 
