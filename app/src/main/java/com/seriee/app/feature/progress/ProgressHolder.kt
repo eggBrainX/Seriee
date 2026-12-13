@@ -32,6 +32,9 @@ internal class ProgressHolder(
     private val _progressLocked = mutableStateOf(repo.loadProgressLocked())
     val progressLocked: Boolean get() = _progressLocked.value
 
+    private val _smartOrder = mutableStateOf(repo.loadSmartOrder())
+    val smartOrder: Boolean get() = _smartOrder.value
+
     fun incrementEpisode(id: String) {
         val target = itemsProvider().find { it.id == id } ?: return
         val before = target.watchedEpisodes
@@ -180,5 +183,10 @@ internal class ProgressHolder(
     fun setProgressLocked(value: Boolean) {
         _progressLocked.value = value
         repo.saveProgressLocked(value)
+    }
+
+    fun setSmartOrder(value: Boolean) {
+        _smartOrder.value = value
+        repo.saveSmartOrder(value)
     }
 }
