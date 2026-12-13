@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -217,6 +218,7 @@ fun LibraryScreen(
     // Saveable by id (not the captured item) so rotation keeps the dialog
     // and saving always applies to the current copy of the title (#365).
     var ratingEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showListExport by rememberSaveable { mutableStateOf(false) }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
     // rememberLazy*State holders are saveable, so rotation, process
@@ -547,6 +549,23 @@ fun LibraryScreen(
                         Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
                 }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.card)
+                        .clickable { showListExport = true }
+                        .testTag("library-list-export"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.list_export_button),
+                        modifier = Modifier.size(20.dp),
+                        tint = p.text
+                    )
+                }
             }
 
             // Tag filter, only when at least one tag exists
@@ -867,6 +886,10 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showListExport) {
+        ListPosterExportDialog(items = list, onDismiss = { showListExport = false })
     }
 
     // Vetro P3c: in-place rating dialog opened from a card's score badge.

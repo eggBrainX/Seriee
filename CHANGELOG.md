@@ -6,6 +6,12 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Export any list as a poster grid**: from Library, pick a custom list,
+  a status, or a tag and share it as a theme-coloured poster-grid image
+  (best-rated first, up to 24 posters) or as a numbered text list.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup
