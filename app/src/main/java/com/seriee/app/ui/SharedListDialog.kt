@@ -105,6 +105,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     var preview by remember { mutableStateOf<SharedList.Payload?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
     val invalidText = stringResource(R.string.shared_list_invalid)
+    val importedTemplate = stringResource(R.string.shared_list_imported)
     val incompleteTemplate = stringResource(R.string.shared_list_incomplete)
 
     fun handleImportText(text: String) {
@@ -352,9 +353,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                                 vm.importSharedList(currentPreview)
                                 Toast.makeText(
                                     context,
-                                    context.getString(
-                                        R.string.shared_list_imported, plan.listName
-                                    ),
+                                    importedTemplate.format(plan.listName),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 onDismiss()
