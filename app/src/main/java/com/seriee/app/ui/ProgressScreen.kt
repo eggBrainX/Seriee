@@ -239,7 +239,6 @@ fun ProgressScreen(
     // drag runs, the live order renders; dropping commits it (hidden
     // titles keep their slots via applyVisibleOrder in the holder).
     val dragState = rememberDragReorderState()
-    val displayed = filtered.inDragOrder(dragState.order)
     val moveUpLabel = stringResource(R.string.reorder_move_up)
     val moveDownLabel = stringResource(R.string.reorder_move_down)
     val reorderSpacingPx = with(LocalDensity.current) { 12.dp.toPx() }
@@ -279,7 +278,9 @@ fun ProgressScreen(
             )
         }
     }
-    val displayed = if (smartOrder) smartRanked.map { it.item } else filtered
+    val baseDisplayed = if (smartOrder) smartRanked.map { it.item } else filtered
+    // Drag order applies on top of whichever base order is showing.
+    val displayed = baseDisplayed.inDragOrder(dragState.order)
     val smartReasons = remember(smartRanked) {
         smartRanked.associate { it.item.id to it.reason }
     }
