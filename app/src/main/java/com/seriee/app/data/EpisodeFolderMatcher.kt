@@ -143,13 +143,27 @@ object EpisodeFolderMatcher {
             .replace(explicitEpisode, " ")
         val parents = file.relativePath.split('/').dropLast(1)
             .filter { seasonFolder.matchEntire(it.trim()) == null }
-        return (tokenize(cleaned) + parents.flatMap { tokenize(it) })
-            .filter { it.toIntOrNull() == null || it.length > 4 }
+        // Numeric tokens stay: season/episode markers are already stripped
+        // above, and dropping short numerics would make numeric-titled
+        // shows ("24", "1899") unmatchable from the file side too.
+        return tokenize(cleaned) + parents.flatMap { tokenize(it) }
+    }
+
+    /**
+     * Title tokens for scoring: short numerics (episode/year noise) are
+     * dropped — unless that empties the title, i.e. the title itself is
+     * numeric ("24", "9-1-1" parts), which must stay matchable.
+     */
+    internal fun titleTokensOf(title: String): List<String> {
+        val raw = tokenize(title)
+        return raw.filter { it.toIntOrNull() == null || it.length > 4 }.ifEmpty { raw }
     }
 
     /** 0..1 similarity between a library title and the file's tokens. */
-    internal fun titleScore(title: String, fileTokens: List<String>): Double {
-        val titleTokens = tokenize(title).filter { it.toIntOrNull() == null || it.length > 4 }
+    internal fun titleScore(title: String, fileTokens: List<String>): Double =
+        titleScoreTokens(titleTokensOf(title), fileTokens)
+
+    internal fun titleScoreTokens(titleTokens: List<String>, fileTokens: List<String>): Double {
         if (titleTokens.isEmpty() || fileTokens.isEmpty()) return 0.0
         // Exact contiguous run of the whole title inside the file tokens.
         if (titleTokens.size <= fileTokens.size) {
@@ -169,6 +183,11 @@ object EpisodeFolderMatcher {
 
     fun match(files: List<ScannedEpisodeFile>, items: List<MediaItem>): Result {
         val series = items.filter { it.type == MediaType.Series }
+        // Tokenize the library once: scoring is files × titles, and
+        // re-tokenizing every title per file dominated the cost.
+        val titleTokensByItem: Map<String, List<List<String>>> = series.associate { item ->
+            item.id to (listOf(item.title) + item.altTitles).map { titleTokensOf(it) }
+        }
         val proposals = mutableListOf<Proposal>()
         val unmatched = mutableListOf<Unmatched>()
         for (file in files) {
@@ -180,8 +199,8 @@ object EpisodeFolderMatcher {
             val (season, episode) = parsed
             val tokens = candidateTokens(file)
             val scored = series.map { item ->
-                val best = (listOf(item.title) + item.altTitles)
-                    .maxOfOrNull { titleScore(it, tokens) } ?: 0.0
+                val best = titleTokensByItem[item.id].orEmpty()
+                    .maxOfOrNull { titleScoreTokens(it, tokens) } ?: 0.0
                 item to best
             }.sortedByDescending { it.second }
             val best = scored.firstOrNull()
@@ -205,8 +224,28 @@ object EpisodeFolderMatcher {
             }
             proposals += Proposal(item.id, item.title, season, episode, file, best.second, state)
         }
+        // One proposal per episode: duplicate files (720p + 1080p copies)
+        // must not both default-check as New with apply() silently picking
+        // the later one. The best copy (already-assigned file first, then
+        // score, then path) keeps its state; the rest become visible
+        // Conflicts the user opts into explicitly.
+        val deduped = proposals.groupBy { Triple(it.itemId, it.season, it.episode) }
+            .values.flatMap { group ->
+                if (group.size == 1) {
+                    group
+                } else {
+                    val winner = group.minWithOrNull(
+                        compareByDescending<Proposal> { it.state == ProposalState.AlreadyAssigned }
+                            .thenByDescending { it.score }
+                            .thenBy { it.file.relativePath.lowercase() }
+                    )!!
+                    group.map {
+                        if (it === winner) it else it.copy(state = ProposalState.Conflict)
+                    }
+                }
+            }
         return Result(
-            proposals.sortedWith(
+            deduped.sortedWith(
                 compareBy<Proposal> { it.itemTitle.lowercase() }
                     .thenBy { it.season }.thenBy { it.episode }
             ),

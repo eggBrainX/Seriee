@@ -41,6 +41,8 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.EpisodeFolderMatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,7 +87,10 @@ fun EpisodeFolderScanDialog(
                 Toast.makeText(context, failedMsg, Toast.LENGTH_LONG).show()
                 return@launch
             }
-            val matched = EpisodeFolderMatcher.match(scanned.first, vm.items)
+            // Matching is files × library work — keep it off the main thread.
+            val matched = withContext(Dispatchers.Default) {
+                EpisodeFolderMatcher.match(scanned.first, vm.items)
+            }
             truncated = scanned.second
             result = matched
             // New assignments default on; conflicts (replacing a different
@@ -314,15 +319,16 @@ private val VIDEO_EXTENSIONS = listOf(
  * [DocumentsContract.buildDocumentUriUsingTree], so the persisted tree
  * grant covers playback after reboot — same rule as the form picker.
  */
-internal fun scanEpisodeFolder(
+internal suspend fun scanEpisodeFolder(
     context: Context,
     treeUri: Uri
 ): Pair<List<EpisodeFolderMatcher.ScannedEpisodeFile>, Boolean> {
     val out = mutableListOf<EpisodeFolderMatcher.ScannedEpisodeFile>()
     var truncated = false
+    var visited = 0
     val rootId = DocumentsContract.getTreeDocumentId(treeUri)
 
-    fun walk(documentId: String, relativeDir: String, depth: Int) {
+    suspend fun walk(documentId: String, relativeDir: String, depth: Int) {
         if (out.size >= MAX_SCAN_FILES) {
             truncated = true
             return
