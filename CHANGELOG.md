@@ -42,6 +42,14 @@ dialog is generated from the `changelog_*` strings in
   recency, streak relevance, pinned state and almost-finished titles,
   each card labelled with the reason it ranked there. Off by default;
   the manual order is unchanged while it is off.
+- **Export the airing calendar as .ics**: the Calendar tab can now save or
+  share an iCalendar file with the next episode of each selected title
+  (per-title include/exclude, optional 15-minute reminder), ready to import
+  into Google Calendar or another calendar app. Times are stored in UTC so
+  they land correctly in any timezone, and stable event IDs mean
+  re-exporting updates the same events instead of duplicating them. Each
+  title can also be added on its own via the calendar app. No calendar
+  permission is requested.
 
 ### Fixed
 
