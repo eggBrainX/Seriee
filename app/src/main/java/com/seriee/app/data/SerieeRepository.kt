@@ -1934,6 +1934,8 @@ class SerieeRepository(context: Context) {
         put("source", m.source)
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
+        put("linkedSeason", m.linkedSeason ?: -1)
+        put("collection", m.collection)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -1980,7 +1982,6 @@ class SerieeRepository(context: Context) {
         val seasonRatings = JSONObject()
         m.seasonRatings.forEach { (k, v) -> seasonRatings.put(k, v) }
         put("seasonRatings", seasonRatings)
-        put("collection", m.collection)
     }
 
     /** Seasons salvaged from one item plus how many nested entries were dropped. */
@@ -2163,6 +2164,9 @@ class SerieeRepository(context: Context) {
             source = o.optString("source"),
             sourceId = o.optString("sourceId"),
             sourceTrusted = o.optBoolean("sourceTrusted", true),
+            linkedSeason = o.optInt("linkedSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            collection = o.optString("collection").trim().take(80),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -2198,8 +2202,7 @@ class SerieeRepository(context: Context) {
             notificationsMuted = o.optBoolean("notificationsMuted", false),
             seasonRatings = parseIntMap(
                 o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
-            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } },
-            collection = o.optString("collection").trim().take(80)
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
         )
     }
 

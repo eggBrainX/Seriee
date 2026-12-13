@@ -1034,15 +1034,16 @@ fun SerieeApp(
                 onAddRewatch = { vm.addRewatch(item.id) },
                 onRemoveRewatch = { vm.removeRewatch(item.id) },
                 onToggleList = { name -> vm.toggleCustomList(item.id, name) },
-                allListNames = vm.customListNames(),
                 onSetCollection = { name -> vm.setCollection(item.id, name) },
                 allCollectionNames = vm.collectionNames(),
+                allListNames = vm.customListNames(),
                 onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },
                 onSeasonRating = { seasonNo, rating ->
                     vm.setSeasonRating(item.id, seasonNo, rating)
                 },
                 onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
-                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
+                onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
+                onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) }
             )
         }
     }

@@ -26,6 +26,13 @@ dialog is generated from the `changelog_*` strings in
   exceed restore size limits the run falls back to a JSON-only backup
   rather than failing. Existing JSON backups still restore as before.
 
+### Added
+
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

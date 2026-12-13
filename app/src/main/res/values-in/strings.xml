@@ -638,6 +638,9 @@
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
     <string name="change_status">Ubah status</string>
+    <string name="anilist_linked_season">AniList: Musim %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: musim belum diatur</string>
+    <string name="anilist_linked_season_change">Ubah musim AniList yang terhubung</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 

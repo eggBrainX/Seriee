@@ -143,13 +143,14 @@ fun DetailDialog(
     onAddRewatch: (() -> Unit)? = null,
     onRemoveRewatch: (() -> Unit)? = null,
     onToggleList: ((String) -> Unit)? = null,
-    allListNames: List<String> = emptyList(),
     onSetCollection: ((String) -> Unit)? = null,
     allCollectionNames: List<String> = emptyList(),
+    allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
-    onUpdateStatus: ((WatchStatus) -> Unit)? = null
+    onUpdateStatus: ((WatchStatus) -> Unit)? = null,
+    onUpdateLinkedSeason: ((Int?) -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -206,6 +207,7 @@ fun DetailDialog(
     var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
+    var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
     var showWatchedPrompt by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -462,6 +464,110 @@ fun DetailDialog(
                                     )
                                 }
                             }
+                        }
+                        // AniList linked season (#388): which local season
+                        // the per-season AniList entry represents. Shown
+                        // for AniList-linked series; tap to change/clear.
+                        if (item.type == MediaType.Series &&
+                            item.source.equals("AniList", ignoreCase = true) &&
+                            item.sourceId.isNotBlank()
+                        ) {
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(p.accentSoft)
+                                        .then(
+                                            if (onUpdateLinkedSeason != null) {
+                                                Modifier.clickable(role = Role.Button) {
+                                                    linkedSeasonMenuOpen = true
+                                                }
+                                            } else Modifier
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        if (item.linkedSeason != null) {
+                                            stringResource(
+                                                R.string.anilist_linked_season,
+                                                item.linkedSeason
+                                            )
+                                        } else {
+                                            stringResource(R.string.anilist_linked_season_unset)
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentForeground
+                                    )
+                                    if (onUpdateLinkedSeason != null) {
+                                        Icon(
+                                            Icons.Filled.ArrowDropDown,
+                                            contentDescription = stringResource(
+                                                R.string.anilist_linked_season_change
+                                            ),
+                                            tint = p.muted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (onUpdateLinkedSeason != null) {
+                                    DropdownMenu(
+                                        expanded = linkedSeasonMenuOpen,
+                                        onDismissRequest = { linkedSeasonMenuOpen = false }
+                                    ) {
+                                        item.effectiveSeasons.forEach { s ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            R.string.anilist_linked_season,
+                                                            s.number
+                                                        )
+                                                    )
+                                                },
+                                                onClick = {
+                                                    onUpdateLinkedSeason(s.number)
+                                                    linkedSeasonMenuOpen = false
+                                                },
+                                                leadingIcon = if (s.number == item.linkedSeason) {
+                                                    {
+                                                        Icon(
+                                                            Icons.Filled.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                } else null
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.anilist_linked_season_unset
+                                                    )
+                                                )
+                                            },
+                                            onClick = {
+                                                onUpdateLinkedSeason(null)
+                                                linkedSeasonMenuOpen = false
+                                            },
+                                            leadingIcon = if (item.linkedSeason == null) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
                         }
                         Spacer(Modifier.height(10.dp))
                         // The alarm pill is 180dp wide while the title
