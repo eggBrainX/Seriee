@@ -41,6 +41,9 @@ class WidgetDataTest {
         rating: Int = 0,
         shareComment: String = "",
         updatedAt: Long = 0L,
+        lastAiredEpisode: Int? = null,
+        lastAiredEpisodeSeason: Int? = null,
+        lastAiredAt: Long? = null,
     ) = MediaItem(
         id = id,
         title = "Title $id",
@@ -60,6 +63,9 @@ class WidgetDataTest {
         rating = rating,
         shareComment = shareComment,
         updatedAt = updatedAt,
+        lastAiredEpisode = lastAiredEpisode,
+        lastAiredEpisodeSeason = lastAiredEpisodeSeason,
+        lastAiredAt = lastAiredAt,
     )
 
     private fun event(itemId: String, date: LocalDate, count: Int = 1, episode: Int = 1) =
@@ -162,6 +168,62 @@ class WidgetDataTest {
         )
         val rows = WidgetData.tonight(listOf(done, planned, watched, tomorrow, onHold), now, zone)
         assertEquals(listOf("hold"), rows.map { it.item.id })
+    }
+
+    @Test
+    fun tonight_onHoldAndComingSoonAiredCannotMarkWatched() {
+        // The shared +1 receiver only advances Watching titles, so an
+        // aired OnHold/ComingSoon row must never offer the button.
+        val at = ts(LocalDate.of(2026, 12, 2), 9)
+        val onHold = item(
+            "hold", status = WatchStatus.OnHold, nextAirAt = at, nextEpisode = 5, currentEp = 4,
+        )
+        val comingSoon = item(
+            "soon", status = WatchStatus.ComingSoon, nextAirAt = at, nextEpisode = 1, currentEp = 0,
+        )
+        val rows = WidgetData.tonight(listOf(onHold, comingSoon), now, zone)
+            .associateBy { it.item.id }
+        assertTrue(rows.getValue("hold").aired)
+        assertEquals(false, rows.getValue("hold").canMarkWatched)
+        assertTrue(rows.getValue("soon").aired)
+        assertEquals(false, rows.getValue("soon").canMarkWatched)
+    }
+
+    @Test
+    fun tonight_includesRefreshedJustAiredEpisode() {
+        // After an airing refresh nextAirAt points at the NEXT episode;
+        // the just-aired one survives only in lastAired*. Tonight must
+        // still surface it, aired and markable, with its own season/ep.
+        val refreshed = item(
+            "live",
+            nextAirAt = ts(LocalDate.of(2026, 12, 9), 20),
+            nextEpisode = 6,
+            currentEp = 4,
+            lastAiredEpisode = 5,
+            lastAiredEpisodeSeason = 2,
+            lastAiredAt = ts(LocalDate.of(2026, 12, 2), 9),
+        )
+        val rows = WidgetData.tonight(listOf(refreshed), now, zone)
+        assertEquals(1, rows.size)
+        val row = rows.single()
+        assertTrue(row.aired)
+        assertEquals(2, row.season)
+        assertEquals(5, row.episode)
+        assertTrue(row.canMarkWatched)
+    }
+
+    @Test
+    fun tonight_refreshedAlreadyWatchedNotIncluded() {
+        val refreshed = item(
+            "seen",
+            nextAirAt = ts(LocalDate.of(2026, 12, 9), 20),
+            nextEpisode = 6,
+            currentEp = 5,
+            lastAiredEpisode = 5,
+            lastAiredAt = ts(LocalDate.of(2026, 12, 2), 9),
+        )
+        val rows = WidgetData.tonight(listOf(refreshed), now, zone)
+        assertTrue(rows.isEmpty())
     }
 
     // ---------------------------------------------------------------
