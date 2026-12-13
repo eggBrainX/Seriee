@@ -48,7 +48,7 @@ private val ORDINAL_SEASON_SUFFIX = Regex(
     RegexOption.IGNORE_CASE
 )
 private val TRAILING_SUFFIX_WORDS = Regex(
-    """[\s:–—-]+(the\s+movie|movie|film|final\s+season|new\s+season|ova|ona|special|specials|recap|remake|remastered|uncut|director'?s\s+cut)\s*$""",
+    """[\s:–—-]+(the\s+movie|movie|film|final\s+season|new\s+season|season|series|part|cour|ova|ona|special|specials|recap|remake|remastered|uncut|director'?s\s+cut)\s*$""",
     RegexOption.IGNORE_CASE
 )
 private val TRAILING_NUMBER = Regex("""[\s:–—-]+\d{1,3}\s*$""")
