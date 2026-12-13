@@ -188,6 +188,13 @@ dialog is generated from the `changelog_*` strings in
   with no title on the lockscreen. The feature never re-asks for the
   notification permission; if notifications are off, the setting links
   to the system notification settings instead.
+- **Data saver mode**: a new settings toggle for limited mobile data.
+  Posters load at a smaller CDN size, background airing/metadata
+  refresh and the automatic update check wait for an unmetered
+  (Wi-Fi) network, and Discover posters on mobile data are served
+  from cache only instead of being downloaded. Explicit actions —
+  search, pull-to-refresh, manual update check — still work on
+  mobile data, and existing poster caches are kept.
 
 ### Fixed
 

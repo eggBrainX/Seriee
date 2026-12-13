@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 internal class DiscoverStateHolder(
     private val metadataRepo: MetadataRepository,
     private val scope: CoroutineScope,
+    /** Data saver (#18): false defers automatic loads; force bypasses. */
+    private val backgroundLoadAllowed: () -> Boolean = { true },
 ) {
 
     // ---- Discover cache ---------------------------------------------------
@@ -152,6 +154,9 @@ internal class DiscoverStateHolder(
             if (force) pendingForceRefresh = true
             return
         }
+        // Data saver on metered data: keep serving the cache (or the
+        // empty state) instead of spending mobile data automatically.
+        if (!force && !backgroundLoadAllowed()) return
         val now = System.currentTimeMillis()
         if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) return
         if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) return

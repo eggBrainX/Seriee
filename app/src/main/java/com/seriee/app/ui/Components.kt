@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,11 +81,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.seriee.app.data.UnmeteredNetwork
 import com.seriee.app.R
 
 @Composable
-fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12.dp)) {
+fun Poster(
+    url: String,
+    modifier: Modifier,
+    shape: Shape = RoundedCornerShape(12.dp),
+    /**
+     * Data saver (#18): when true (Discover), a metered network defers
+     * the poster network fetch — Coil serves memory/disk cache only.
+     */
+    deferOnMetered: Boolean = false,
+) {
     val p = LocalPalette.current
+    val dataSaver = LocalDataSaver.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val effectiveShape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else shape
     val borderMod = when {
@@ -99,18 +111,45 @@ fun Poster(url: String, modifier: Modifier, shape: Shape = RoundedCornerShape(12
     // Anything else — content://, file://, absolute paths,
     // `posters/../../...` traversal from a crafted backup/import —
     // renders the placeholder instead of reaching Coil's mappers.
-    val model: Any? = remember(url) {
+    // Observable connectivity: re-evaluates when the network changes
+    // instead of sampling isUnmeteredNetwork() once at composition.
+    val unmetered by UnmeteredNetwork.unmetered.collectAsState()
+    val deferred = deferOnMetered && com.seriee.app.data.DataSaverPolicy
+        .discoverImagesDeferred(dataSaver, unmetered)
+    val model: Any? = remember(url, dataSaver, deferred) {
         when {
-            com.seriee.app.data.PosterStore.isRemoteUrl(url) -> url
+            // Data saver requests the smaller CDN variant; local files
+            // are already on disk and cost no data. While deferred the
+            // ORIGINAL url stays the model: Coil's cache key is the URL,
+            // so the rewritten variant would miss posters cached at
+            // full size. The disabled network policy still prevents
+            // any fetch; only the decode-size cap applies.
+            com.seriee.app.data.PosterStore.isRemoteUrl(url) ->
+                if (deferred) url
+                else com.seriee.app.data.DataSaverPolicy.posterUrl(url, dataSaver)
             com.seriee.app.data.PosterStore.isLocalPath(url) ->
                 com.seriee.app.data.PosterStore.fileFor(context, url)
             else -> null
         }
     }
     if (model != null) {
-        val request = remember(model) {
+        val request = remember(model, dataSaver, deferred) {
             coil.request.ImageRequest.Builder(context)
                 .data(model)
+                .apply {
+                    if (dataSaver) {
+                        size(
+                            com.seriee.app.data.DataSaverPolicy.POSTER_MAX_WIDTH_PX,
+                            com.seriee.app.data.DataSaverPolicy.POSTER_MAX_HEIGHT_PX
+                        )
+                    }
+                    if (deferred) {
+                        // Cache-only: existing memory/disk entries still
+                        // show; a miss renders the placeholder instead of
+                        // spending mobile data. Caches are never cleared.
+                        networkCachePolicy(coil.request.CachePolicy.DISABLED)
+                    }
+                }
                 // No crossfade: in the Library grid every poster a fling
                 // composes would otherwise run a 120 ms alpha animation
                 // (extra layer per entering card). Posters appear as soon

@@ -851,6 +851,8 @@
     <string name="settings_haptics_desc">Light vibration on taps and tab changes</string>
     <string name="settings_reduce_motion">Reduce motion</string>
     <string name="settings_reduce_motion_desc">Tab jumps and the splash wordmark appear without spring animations</string>
+    <string name="settings_data_saver">Data saver</string>
+    <string name="settings_data_saver_desc">Low-resolution posters; background refresh and Discover images wait for Wi-Fi</string>
     <string name="app_lock_timeout_title">Re-lock after</string>
     <string name="app_lock_timeout_immediately">Immediately</string>
     <string name="app_lock_timeout_30s">30 seconds</string>
