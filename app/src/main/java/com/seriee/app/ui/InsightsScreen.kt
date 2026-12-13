@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -136,12 +137,28 @@ fun InsightsScreen(
     ) {
         item(key = "insights-header", contentType = "insights-header") {
             Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.insights_title),
-                    fontSize = if (p.isMetro) 40.sp else 24.sp,
-                    fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                    color = p.text
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.insights_title),
+                        fontSize = if (p.isMetro) 40.sp else 24.sp,
+                        fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
+                        color = p.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // The add FAB is hidden on Insights, so a filled
+                    // library had no Add action here (#386).
+                    if (list.isNotEmpty()) {
+                        TextButton(onClick = onAdd) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.add), fontSize = 13.sp)
+                        }
+                    }
+                }
                 Text(
                     stringResource(R.string.insights_subtitle),
                     fontSize = 12.sp,
@@ -162,6 +179,14 @@ fun InsightsScreen(
                         Text(stringResource(R.string.journal_open), fontSize = 13.sp)
                     }
                 }
+            }
+        }
+
+        // Yearly Wrapped recap (issue #398). Shown whenever there is a
+        // library or any retained history to recap.
+        if (list.isNotEmpty() || history.isNotEmpty()) {
+            item(key = "insights-wrapped", contentType = "insights-wrapped") {
+                WrappedCard(items = list, history = history)
             }
         }
 
