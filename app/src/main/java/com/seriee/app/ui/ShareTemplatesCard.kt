@@ -331,6 +331,17 @@ private fun renderTopMonthCard(
         monthLabel
     )
 
+    // Budget the rows above the footer (baseline CARD_HEIGHT - 96):
+    // derive the step from the row count so the last row's detail line
+    // can never draw over the footer text.
+    val rowCount = minOf(top.size, 5)
+    val footerBaseline = CARD_HEIGHT - 96f
+    val rowStep = if (rowCount > 1) {
+        ((footerBaseline - 24f) - 420f - 150f) / (rowCount - 1).toFloat()
+            .coerceAtMost(178f)
+    } else {
+        178f
+    }
     var y = 420f
     top.take(5).forEachIndexed { index, entry ->
         val rowRect = RectF(MARGIN, y, CARD_WIDTH - MARGIN, y + 150f)
@@ -357,7 +368,7 @@ private fun renderTopMonthCard(
             context.getString(R.string.share_template_episodes_count, entry.watchedCount)
         } + if (entry.rating > 0) "  ·  ★ ${entry.rating}/5" else ""
         canvas.drawText(detail, titleX, y + 126f, paint(palette.muted.toArgb(), 40f))
-        y += 178f
+        y += rowStep
     }
 
     canvas.drawText(
