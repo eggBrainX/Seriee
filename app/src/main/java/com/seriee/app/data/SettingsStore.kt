@@ -249,7 +249,11 @@ internal fun MutablePreferences.putTyped(key: String, value: Any?) {
  * (which rewrites the whole file) also scrubs any copy an older version
  * already persisted there.
  */
-internal val SETTINGS_SECRET_KEYS = setOf("tmdb_api_key", "omdb_api_key", "anilist_access_token", "auto_backup_password")
+internal val SETTINGS_SECRET_KEYS = setOf(
+    "tmdb_api_key", "omdb_api_key", "anilist_access_token",
+    "trakt_client_id", "simkl_client_id", "simkl_access_token",
+    "auto_backup_password"
+)
 
 private fun settingsFile(context: Context): File =
     File(context.filesDir, "datastore/settings.preferences_pb").apply { parentFile?.mkdirs() }

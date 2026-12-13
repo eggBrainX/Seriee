@@ -403,6 +403,13 @@ fun BackupRestoreDialog(
         }
     }
 
+    // Captured in composition so the async result callback does not query
+    // resources through LocalContext (lint LocalContextGetResourceValueCall);
+    // sentinel counts are swapped for the real ones in the callback.
+    val mergeConflictSummaryTemplate = stringResource(
+        R.string.restore_merge_conflict_summary, 111111, 222222
+    )
+
     fun runImport(
         uri: android.net.Uri,
         replace: Boolean,
@@ -410,15 +417,20 @@ fun BackupRestoreDialog(
     ) {
         vm.importBackup(context, uri, replace = replace, password = password) { result ->
             result.onSuccess { outcome ->
-                if (outcome.skippedTotal > 0) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
-                        Toast.LENGTH_LONG
-                    ).show()
+                val base = if (outcome.skippedTotal > 0) {
+                    context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal)
                 } else {
-                    Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
+                    context.getString(R.string.restore_success, outcome.restoredCount)
                 }
+                // Merge conflict summary (#387): say when deletions were
+                // honoured, and when values from a pre-tombstone backup
+                // were kept because a deletion could not be proven.
+                val message = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
+                    base + " " + mergeConflictSummaryTemplate
+                        .replace("111111", outcome.deletionsKept.toString())
+                        .replace("222222", outcome.ambiguousKept.toString())
+                } else base
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 onDismiss()
             }.onFailure { err ->
                 Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()

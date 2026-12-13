@@ -19,6 +19,7 @@ import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
 import com.seriee.app.data.BackupExportRefusal
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.FileImportParsers
 import com.seriee.app.data.ImportError
 import com.seriee.app.data.ImportException
 import com.seriee.app.data.ImportMapper
@@ -28,13 +29,15 @@ import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.SimklImportClient
+import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
-import com.seriee.app.data.mergeBackupItems
+import com.seriee.app.data.mergeBackupItemsWithSummary
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readPlainBackup
@@ -70,6 +73,8 @@ internal class BackupImportHolder(
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
 ) {
     private val aniListClient = AniListListClient()
+    private val traktClient = TraktImportClient()
+    private val simklClient = SimklImportClient()
 
     var showBackupReminder by mutableStateOf(repo.loadPendingBackupPrompt())
         internal set
@@ -217,6 +222,60 @@ internal class BackupImportHolder(
         }
     }
 
+    fun fetchTrakt(username: String) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = traktClient.fetch(username, repo.loadTraktClientId())
+                val mapped = ImportMapper.fromTrakt(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
+    fun fetchSimkl() {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = simklClient.fetch(repo.loadSimklClientId(), repo.loadSimklToken())
+                val mapped = ImportMapper.fromSimkl(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
     fun loadMalFile(context: Context, uri: Uri, displayName: String) {
         importJob?.cancel()
         _importState.value = _importState.value.copy(
@@ -233,6 +292,56 @@ internal class BackupImportHolder(
                         it.readPlainBackup(MalXmlParser.MAX_BYTES)
                     } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                }
+                if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(result, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
+            }
+        }
+    }
+
+    /**
+     * File-based sources (#406): Letterboxd export zip/CSV, IMDb CSV and
+     * MyDramaList CSV/saved HTML, plus the existing MAL XML route. All
+     * parsing is on-device with the same size bound; the preview/merge/
+     * replace flow afterwards is shared.
+     */
+    fun loadImportFile(context: Context, uri: Uri, displayName: String) {
+        val source = _importState.value.source
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            fileName = displayName,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
+                    when (source) {
+                        ImportSource.MyAnimeList ->
+                            ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                        ImportSource.Letterboxd ->
+                            FileImportParsers.parseLetterboxd(bytes, displayName)
+                        ImportSource.IMDb ->
+                            FileImportParsers.parseImdb(bytes)
+                        ImportSource.MyDramaList ->
+                            FileImportParsers.parseMyDramaList(bytes, displayName)
+                        ImportSource.AniList, ImportSource.Trakt, ImportSource.Simkl ->
+                            throw ImportException(ImportError.FileInvalid)
+                    }
                 }
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
@@ -351,6 +460,8 @@ internal class BackupImportHolder(
         // library even if the user edits while the write is in flight.
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
+        val snapshotExtras = settings.customExtras
+        val snapshotThemeCode = settings.themeCode()
         val folderUri = autoBackupFolderUri
         scope.launch {
             try {
@@ -362,34 +473,81 @@ internal class BackupImportHolder(
                         .format(java.util.Date(nowMs))
                     val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
                         .toByteArray(Charsets.UTF_8)
-                    // Never leave behind an auto-backup restore would reject.
-                    validatePlainBackupExportSize(jsonBytes.size.toLong())
-                    // Optional password encryption (issue #405): the
-                    // password lives in the SecretStore because these
+                    val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                    // Full archive (posters + theme) like the manual .zip
+                    // backup (issue #384), planned against the restore
+                    // limits before the destination file exists so an
+                    // unrestorable archive is never left behind. When the
+                    // archive cannot fit those limits (e.g. a huge poster
+                    // library), fall back to the JSON-only backup for this
+                    // run instead of losing periodic protection entirely;
+                    // a too-large backup.json still fails via the plain
+                    // size validation below. Optional password encryption
+                    // (issue #405) then wraps whichever payload was chosen:
+                    // the password lives in the SecretStore because these
                     // runs are unattended; empty means plain, as before.
+                    val planned = try {
+                        planFullBackupExport(
+                            app.filesDir,
+                            jsonBytes.size.toLong(),
+                            extrasJson.size.toLong()
+                        )
+                    } catch (error: BackupExportException) {
+                        null
+                    }
+                    if (planned == null) {
+                        // Never leave behind an auto-backup restore would reject.
+                        validatePlainBackupExportSize(jsonBytes.size.toLong())
+                    }
                     val autoPassword = repo.loadAutoBackupPassword()
                     val encrypted = autoPassword.isNotEmpty()
-                    val payload = if (encrypted) {
-                        val chars = autoPassword.toCharArray()
-                        try {
-                            BackupCrypto.encrypt(jsonBytes, chars)
-                        } finally {
-                            chars.fill('\u0000')
-                        }
+                    val baseName = if (planned != null) {
+                        "seriee_autobackup_$stamp.zip"
                     } else {
-                        jsonBytes
+                        "seriee_autobackup_$stamp.json"
                     }
                     val file = parentDoc.createFile(
-                        if (encrypted) "application/octet-stream" else "application/json",
-                        if (encrypted) {
-                            "seriee_autobackup_$stamp.json.enc"
-                        } else {
-                            "seriee_autobackup_$stamp.json"
-                        }
+                        when {
+                            encrypted -> "application/octet-stream"
+                            planned != null -> "application/zip"
+                            else -> "application/json"
+                        },
+                        if (encrypted) "$baseName.enc" else baseName
                     ) ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                            out.write(payload)
+                            if (encrypted) {
+                                val payload = java.io.ByteArrayOutputStream().use { buffer ->
+                                    if (planned != null) {
+                                        writeFullBackupArchive(
+                                            buffer,
+                                            jsonBytes,
+                                            extrasJson,
+                                            snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                            planned
+                                        )
+                                    } else {
+                                        buffer.write(jsonBytes)
+                                    }
+                                    buffer.toByteArray()
+                                }
+                                val chars = autoPassword.toCharArray()
+                                try {
+                                    out.write(BackupCrypto.encrypt(payload, chars))
+                                } finally {
+                                    chars.fill('\u0000')
+                                }
+                            } else if (planned != null) {
+                                writeFullBackupArchive(
+                                    out,
+                                    jsonBytes,
+                                    extrasJson,
+                                    snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                    planned
+                                )
+                            } else {
+                                out.write(jsonBytes)
+                            }
                         } ?: error("stream")
                     } catch (e: Exception) {
                         // Don't leave a corrupt partial file behind to
@@ -403,6 +561,9 @@ internal class BackupImportHolder(
                 }
                 autoBackupFailureCount = 0
                 repo.saveAutoBackupFailureCount(0)
+            } catch (e: CancellationException) {
+                // A cancelled run is not a folder failure; do not count it.
+                throw e
             } catch (e: Exception) {
                 // Counted, not swallowed: a revoked folder permission used
                 // to disable auto-backup silently forever. The backup
@@ -812,16 +973,17 @@ internal class BackupImportHolder(
                         if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
                         val previousItems = itemsProvider()
-                        val finalItems = (if (replace) {
-                            imported
-                        } else {
-                            // Field-wise merge (issue #292): a same-ID
-                            // local title is merged with the backup copy
-                            // instead of being overwritten wholesale, so
-                            // newer local progress/notes never regress.
-                            // Linkage-trust rules live in mergeBackupItems.
-                            mergeBackupItems(itemsProvider(), imported)
-                        }).distinctBy { it.id }
+                        // Field-wise merge (issue #292): a same-ID local
+                        // title is merged with the backup copy instead of
+                        // being overwritten wholesale, so newer local
+                        // progress/notes never regress. Deletion
+                        // tombstones (#387) keep deliberate deletions
+                        // deleted; the conflict counts ride along to the
+                        // result summary. Replace stays exact.
+                        val mergeOutcome = if (replace) null else
+                            mergeBackupItemsWithSummary(itemsProvider(), imported)
+                        val finalItems = (mergeOutcome?.items ?: imported)
+                            .distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
                         // streak; only an explicit history replaces or merges.
@@ -920,7 +1082,9 @@ internal class BackupImportHolder(
                                 // in the restore, so report them too.
                                 skippedMalformed = prepared.parsed.skippedMalformedItems +
                                     prepared.parsed.skippedMalformedSeasonEntries,
-                                skippedDuplicates = prepared.parsed.skippedDuplicateItems
+                                skippedDuplicates = prepared.parsed.skippedDuplicateItems,
+                                deletionsKept = mergeOutcome?.deletionsKept ?: 0,
+                                ambiguousKept = mergeOutcome?.ambiguousKept ?: 0
                             )
                         )
                     } finally {
