@@ -320,11 +320,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // so a widget save cannot slip between them. On mismatch the widget
         // changed storage underneath us: merge our edit onto the newest
         // stored list so its increment survives (#169).
-        val fastVersion = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
+        val fastSave = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
         val uniqueItems: List<MediaItem>
-        if (fastVersion != null) {
-            uniqueItems = local
-            knownItemsVersion = fastVersion
+        if (fastSave != null) {
+            // Show the repository-stamped snapshot (deletion tombstones
+            // included), not the unstamped local edit: exports read this
+            // state, and an unstamped copy would lose the deletions (#387).
+            uniqueItems = fastSave.second
+            knownItemsVersion = fastSave.first
         } else {
             val (merged, version) = repo.updateItemsAsync { remote ->
                 LibraryMerge.mergeItems(base, local, remote)
@@ -953,7 +956,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 data class BackupImportResult(
     val restoredCount: Int,
     val skippedMalformed: Int,
-    val skippedDuplicates: Int
+    val skippedDuplicates: Int,
+    /** Merge-restore conflicts (#387): deletions a tombstone kept deleted. */
+    val deletionsKept: Int = 0,
+    /** Values kept from a backup too old to prove they were deleted. */
+    val ambiguousKept: Int = 0
 ) {
     val skippedTotal: Int get() = skippedMalformed + skippedDuplicates
 }

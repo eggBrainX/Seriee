@@ -31,7 +31,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
-import com.seriee.app.data.mergeBackupItems
+import com.seriee.app.data.mergeBackupItemsWithSummary
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readPlainBackup
@@ -654,16 +654,17 @@ internal class BackupImportHolder(
                         if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
 
                         val previousItems = itemsProvider()
-                        val finalItems = (if (replace) {
-                            imported
-                        } else {
-                            // Field-wise merge (issue #292): a same-ID
-                            // local title is merged with the backup copy
-                            // instead of being overwritten wholesale, so
-                            // newer local progress/notes never regress.
-                            // Linkage-trust rules live in mergeBackupItems.
-                            mergeBackupItems(itemsProvider(), imported)
-                        }).distinctBy { it.id }
+                        // Field-wise merge (issue #292): a same-ID local
+                        // title is merged with the backup copy instead of
+                        // being overwritten wholesale, so newer local
+                        // progress/notes never regress. Deletion
+                        // tombstones (#387) keep deliberate deletions
+                        // deleted; the conflict counts ride along to the
+                        // result summary. Replace stays exact.
+                        val mergeOutcome = if (replace) null else
+                            mergeBackupItemsWithSummary(itemsProvider(), imported)
+                        val finalItems = (mergeOutcome?.items ?: imported)
+                            .distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
                         // streak; only an explicit history replaces or merges.
@@ -762,7 +763,9 @@ internal class BackupImportHolder(
                                 // in the restore, so report them too.
                                 skippedMalformed = prepared.parsed.skippedMalformedItems +
                                     prepared.parsed.skippedMalformedSeasonEntries,
-                                skippedDuplicates = prepared.parsed.skippedDuplicateItems
+                                skippedDuplicates = prepared.parsed.skippedDuplicateItems,
+                                deletionsKept = mergeOutcome?.deletionsKept ?: 0,
+                                ambiguousKept = mergeOutcome?.ambiguousKept ?: 0
                             )
                         )
                     } finally {
