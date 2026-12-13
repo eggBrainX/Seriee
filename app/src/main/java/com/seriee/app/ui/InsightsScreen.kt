@@ -216,9 +216,9 @@ fun InsightsScreen(
                     TextButton(onClick = { showJournal = true }) {
                         Text(stringResource(R.string.journal_open), fontSize = 13.sp)
                     }
-                    }
                 }
             }
+        }
         }
 
         // Yearly Wrapped recap (issue #398). Shown whenever there is a
