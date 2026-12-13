@@ -1141,4 +1141,24 @@
     <string name="experimental_features">Fitur eksperimental</string>
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
+
+    <!-- Offline episode folder scan -->
+    <string name="folder_scan_title">Pindai folder episode</string>
+    <string name="folder_scan_desc">Pilih folder unduhanmu sekali. Seriee memindainya untuk file video, mencocokkan nama S01E05 / 1x02 / EP07 ke library-mu, dan kamu konfirmasi dulu sebelum ada yang ditandai tersedia offline. Tanpa izin penyimpanan.</string>
+    <string name="folder_scan_pick">Pilih folder</string>
+    <string name="folder_scan_rescan">Pindai ulang folder</string>
+    <string name="folder_scan_change">Ganti folder</string>
+    <string name="folder_scan_scanning">Memindai…</string>
+    <string name="folder_scan_summary">%1$d cocok • %2$d tidak cocok</string>
+    <string name="folder_scan_truncated">Folder sangat besar; hanya bagian awal yang dipindai.</string>
+    <string name="folder_scan_state_new">File offline baru • kecocokan %1$d%%</string>
+    <string name="folder_scan_state_assigned">Sudah terpasang • kecocokan %1$d%%</string>
+    <string name="folder_scan_state_conflict">Mengganti file yang ada • kecocokan %1$d%%</string>
+    <string name="folder_scan_unmatched">File tidak cocok</string>
+    <string name="folder_scan_reason_no_episode">Tidak ada nomor episode di nama file</string>
+    <string name="folder_scan_reason_no_title">Tidak ada judul library yang cocok</string>
+    <string name="folder_scan_reason_ambiguous">Cocok dengan lebih dari satu judul</string>
+    <string name="folder_scan_apply">Pasang %1$d</string>
+    <string name="folder_scan_applied">%1$d file episode ditandai tersedia offline</string>
+    <string name="folder_scan_failed">Folder tidak bisa dibaca. Pilih lagi.</string>
 </resources>

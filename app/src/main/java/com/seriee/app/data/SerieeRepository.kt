@@ -1660,6 +1660,16 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
 
+    // Episode folder scan (issue #408): the picked SAF tree URI is only
+    // meaningful on this device, so it lives in the device-local file
+    // that Auto Backup / device transfer exclude.
+    fun loadEpisodeScanFolderUri(): String =
+        deviceLocalPrefs.safeGetString(KEY_EPISODE_SCAN_URI, "") ?: ""
+
+    fun saveEpisodeScanFolderUri(uri: String) {
+        deviceLocalPrefs.edit().putString(KEY_EPISODE_SCAN_URI, uri).apply()
+    }
+
     fun loadAutoBackupFolderUri(): String = prefs.safeGetString(KEY_AUTO_BACKUP_URI, "") ?: ""
     fun saveAutoBackupFolderUri(uri: String) {
         prefs.edit().putString(KEY_AUTO_BACKUP_URI, uri).apply()
@@ -2497,6 +2507,7 @@ class SerieeRepository(context: Context) {
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
+        const val KEY_EPISODE_SCAN_URI = "episode_scan_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
         const val KEY_AUTO_BACKUP_FAILURES = "auto_backup_failure_count"
         const val KEY_THEME = "seriee_theme"

@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Scan episode folder**: pick a download folder once (no storage
+  permission) and Seriee recursively matches `S01E05` / `1x02` / `EP07`
+  video files to your library titles, shows a confirmation list with
+  conflicts unchecked and an unmatched list with reasons, then assigns
+  the confirmed files as available offline. The folder is remembered
+  for rescans.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

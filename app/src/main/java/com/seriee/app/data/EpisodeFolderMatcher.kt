@@ -1,0 +1,272 @@
+package com.seriee.app.data
+
+/**
+ * Library-wide offline episode folder matching (issue #408).
+ *
+ * Pure logic, no Android types: the SAF scan in the UI layer hands over
+ * [ScannedEpisodeFile]s (document URI string, display name, path relative
+ * to the picked folder) and this object decides which library title /
+ * season / episode each file belongs to. Nothing is assigned here —
+ * [match] only produces proposals for the confirmation list, and [apply]
+ * folds the accepted ones into the library.
+ *
+ * Filename patterns understood, in priority order:
+ *  - `Show.S01E05.1080p.mkv`, `Show - s4e12 - title.mp4`, `Show.S01.E05.mkv`
+ *  - `Show 1x02.mkv`
+ *  - season folder + episode marker: `Show/Season 2/EP07.mkv`,
+ *    `Show/S02/Show - 07.mkv`
+ *  - episode-only markers with the show in the name or parent folder:
+ *    `Show.EP07.mkv`, `Show/Episode 7.mkv`, `Show - 12.mkv`
+ *
+ * Title matching is token based against [MediaItem.title] and
+ * [MediaItem.altTitles]: an exact token run scores highest, then full
+ * containment, then token overlap (Jaccard). A file is only proposed when
+ * the best title clears [MIN_SCORE] and beats the runner-up by
+ * [MIN_MARGIN]; otherwise it lands in the unmatched list with a reason
+ * instead of being guessed onto the wrong show.
+ */
+object EpisodeFolderMatcher {
+
+    /** One video file found by the folder scan. */
+    data class ScannedEpisodeFile(
+        val uri: String,
+        val displayName: String,
+        /** Path below the picked folder, '/'-separated; may be just the name. */
+        val relativePath: String
+    )
+
+    enum class ProposalState {
+        /** Episode has no file yet. */
+        New,
+
+        /** Episode already points at this exact file. */
+        AlreadyAssigned,
+
+        /** Episode already has a different file; replacing needs explicit opt-in. */
+        Conflict
+    }
+
+    data class Proposal(
+        val itemId: String,
+        val itemTitle: String,
+        val season: Int,
+        val episode: Int,
+        val file: ScannedEpisodeFile,
+        /** 0..1 title-match confidence. */
+        val score: Double,
+        val state: ProposalState
+    )
+
+    enum class UnmatchedReason { NoEpisodeNumber, NoTitleMatch, AmbiguousTitle }
+
+    data class Unmatched(val file: ScannedEpisodeFile, val reason: UnmatchedReason)
+
+    data class Result(
+        val proposals: List<Proposal>,
+        val unmatched: List<Unmatched>
+    )
+
+    const val MIN_SCORE = 0.55
+    const val MIN_MARGIN = 0.12
+
+    private val videoExtension =
+        Regex("""\.(?:mkv|mp4|avi|mov|m4v|webm|ts|m2ts|wmv|flv|mpg|mpeg|3gp|ogv)$""", RegexOption.IGNORE_CASE)
+    private val sxe = Regex("""S(\d{1,3})[^E0-9]*E(\d{1,5})""", RegexOption.IGNORE_CASE)
+    private val nxm = Regex("""(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?:[^0-9]|$)""", RegexOption.IGNORE_CASE)
+    private val explicitEpisode =
+        Regex("""(?:^|[^A-Za-z])E(?:P|PISODE)?\s*0*(\d{1,5})""", RegexOption.IGNORE_CASE)
+    private val seasonFolder =
+        Regex("""^(?:season|series|s)\s*0*(\d{1,3})$""", RegexOption.IGNORE_CASE)
+    private val bracketGroup = Regex("""\[[^\]]*]|\([^)]*\)""")
+    private val separators = Regex("""[._\-+~|]+""")
+    private val qualityTokens = setOf(
+        "1080p", "720p", "2160p", "480p", "360p", "4k", "x264", "x265", "h264", "h265",
+        "hevc", "avc", "web", "webrip", "webdl", "bluray", "bdrip", "hdtv", "aac", "ac3",
+        "dts", "hdr", "proper", "repack", "internal", "amzn", "nf", "dsnp", "hmax"
+    )
+
+    /** Season/episode parsed from a file name + its relative path, or null. */
+    internal fun parseSeasonEpisode(file: ScannedEpisodeFile): Pair<Int, Int>? {
+        val name = file.displayName
+        sxe.find(name)?.let { m ->
+            val s = m.groupValues[1].toIntOrNull() ?: return@let
+            val e = m.groupValues[2].toIntOrNull() ?: return@let
+            if (s >= 1 && e >= 1) return s to e
+        }
+        nxm.find(name)?.let { m ->
+            val s = m.groupValues[1].toIntOrNull() ?: return@let
+            val e = m.groupValues[2].toIntOrNull() ?: return@let
+            if (s >= 1 && e >= 1) return s to e
+        }
+        val folderSeason = file.relativePath.split('/')
+            .dropLast(1)
+            .asReversed()
+            .firstNotNullOfOrNull { segment ->
+                seasonFolder.matchEntire(segment.trim())?.groupValues?.get(1)?.toIntOrNull()
+            }
+        val episode = explicitEpisode.find(name)?.groupValues?.get(1)?.toIntOrNull()
+            ?: trailingNumber(name)
+        if (episode == null || episode < 1) return null
+        return (folderSeason ?: 1) to episode
+    }
+
+    /** Last standalone number token, ignoring years/resolutions/codecs. */
+    private fun trailingNumber(name: String): Int? {
+        val tokens = tokenize(name)
+        return tokens.asReversed().firstNotNullOfOrNull { token ->
+            val value = token.toIntOrNull() ?: return@firstNotNullOfOrNull null
+            value.takeIf {
+                it in 1..99_999 && it !in 1900..2100 &&
+                    it !in setOf(360, 480, 540, 576, 720, 1080, 1440, 2160, 4320, 264, 265)
+            }
+        }
+    }
+
+    internal fun tokenize(raw: String): List<String> =
+        raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(videoExtension, "")
+            .replace(bracketGroup, " ")
+            .replace(separators, " ")
+            .split(' ')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && it !in qualityTokens }
+
+    /**
+     * Candidate title tokens for a file: its own name with the
+     * season/episode marker removed, plus parent folder names (show
+     * folders are the common layout: `Show Name/Season 1/...`).
+     */
+    private fun candidateTokens(file: ScannedEpisodeFile): List<String> {
+        val cleaned = file.displayName
+            .replace(sxe, " ")
+            .replace(nxm, " ")
+            .replace(explicitEpisode, " ")
+        val parents = file.relativePath.split('/').dropLast(1)
+            .filter { seasonFolder.matchEntire(it.trim()) == null }
+        return (tokenize(cleaned) + parents.flatMap { tokenize(it) })
+            .filter { it.toIntOrNull() == null || it.length > 4 }
+    }
+
+    /** 0..1 similarity between a library title and the file's tokens. */
+    internal fun titleScore(title: String, fileTokens: List<String>): Double {
+        val titleTokens = tokenize(title).filter { it.toIntOrNull() == null || it.length > 4 }
+        if (titleTokens.isEmpty() || fileTokens.isEmpty()) return 0.0
+        // Exact contiguous run of the whole title inside the file tokens.
+        if (titleTokens.size <= fileTokens.size) {
+            for (start in 0..(fileTokens.size - titleTokens.size)) {
+                if (fileTokens.subList(start, start + titleTokens.size) == titleTokens) return 1.0
+            }
+        }
+        val titleSet = titleTokens.toSet()
+        val fileSet = fileTokens.toSet()
+        val overlap = titleSet.intersect(fileSet).size
+        if (overlap == 0) return 0.0
+        if (overlap == titleSet.size) return 0.92 // all title words present, reordered
+        val jaccard = overlap.toDouble() / titleSet.union(fileSet).size
+        val coverage = overlap.toDouble() / titleSet.size
+        return (0.65 * coverage + 0.35 * jaccard).coerceAtMost(0.9)
+    }
+
+    fun match(files: List<ScannedEpisodeFile>, items: List<MediaItem>): Result {
+        val series = items.filter { it.type == MediaType.Series }
+        val proposals = mutableListOf<Proposal>()
+        val unmatched = mutableListOf<Unmatched>()
+        for (file in files) {
+            val parsed = parseSeasonEpisode(file)
+            if (parsed == null) {
+                unmatched += Unmatched(file, UnmatchedReason.NoEpisodeNumber)
+                continue
+            }
+            val (season, episode) = parsed
+            val tokens = candidateTokens(file)
+            val scored = series.map { item ->
+                val best = (listOf(item.title) + item.altTitles)
+                    .maxOfOrNull { titleScore(it, tokens) } ?: 0.0
+                item to best
+            }.sortedByDescending { it.second }
+            val best = scored.firstOrNull()
+            if (best == null || best.second < MIN_SCORE) {
+                unmatched += Unmatched(file, UnmatchedReason.NoTitleMatch)
+                continue
+            }
+            val runnerUp = scored.getOrNull(1)?.second ?: 0.0
+            if (best.second - runnerUp < MIN_MARGIN && runnerUp >= MIN_SCORE) {
+                unmatched += Unmatched(file, UnmatchedReason.AmbiguousTitle)
+                continue
+            }
+            val item = best.first
+            val existing = item.effectiveSeasons
+                .firstOrNull { it.number == season }
+                ?.episodes?.firstOrNull { it.number == episode }
+            val state = when {
+                existing == null -> ProposalState.New
+                existing.uri == file.uri -> ProposalState.AlreadyAssigned
+                else -> ProposalState.Conflict
+            }
+            proposals += Proposal(item.id, item.title, season, episode, file, best.second, state)
+        }
+        return Result(
+            proposals.sortedWith(
+                compareBy<Proposal> { it.itemTitle.lowercase() }
+                    .thenBy { it.season }.thenBy { it.episode }
+            ),
+            unmatched.sortedBy { it.file.relativePath.lowercase() }
+        )
+    }
+
+    /**
+     * Folds accepted [proposals] into [items]. A missing season is created
+     * (total grows to cover the episode); an existing episode file is
+     * replaced only for proposals the caller accepted — the confirmation
+     * list keeps conflicts unchecked by default. Returns the new library
+     * and how many episode files were assigned/changed.
+     */
+    fun apply(items: List<MediaItem>, proposals: List<Proposal>): Pair<List<MediaItem>, Int> {
+        if (proposals.isEmpty()) return items to 0
+        val byItem = proposals.groupBy { it.itemId }
+        var changed = 0
+        val updated = items.map { item ->
+            val mine = byItem[item.id] ?: return@map item
+            var seasons = item.effectiveSeasons
+            for (proposal in mine) {
+                val episodeFile = EpisodeFile(
+                    number = proposal.episode,
+                    uri = proposal.file.uri,
+                    displayName = proposal.file.displayName
+                )
+                val seasonIdx = seasons.indexOfFirst { it.number == proposal.season }
+                seasons = if (seasonIdx < 0) {
+                    seasons + Season(
+                        number = proposal.season,
+                        currentEp = 0,
+                        totalEp = proposal.episode,
+                        episodes = listOf(episodeFile)
+                    )
+                } else {
+                    val season = seasons[seasonIdx]
+                    val episodes = (season.episodes.filterNot { it.number == proposal.episode } +
+                        episodeFile).sortedBy { it.number }
+                    seasons.toMutableList().also {
+                        it[seasonIdx] = season.copy(
+                            totalEp = maxOf(season.totalEp, proposal.episode),
+                            episodes = episodes
+                        )
+                    }
+                }
+                changed++
+            }
+            val sorted = seasons.sortedBy { it.number }
+            val watched = sorted.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
+            val total = sorted.sumOf { it.totalEp.coerceAtLeast(1) }
+            val active = sorted.firstOrNull { it.currentEp < it.totalEp } ?: sorted.lastOrNull()
+            item.copy(
+                seasons = sorted,
+                season = active?.number ?: item.season,
+                currentEp = watched,
+                totalEp = total.coerceAtLeast(1),
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        return updated to changed
+    }
+}
