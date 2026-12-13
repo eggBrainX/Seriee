@@ -132,6 +132,29 @@ class SerieeRepositoryWriteBehindTest {
     }
 
     @Test
+    fun `cleared rating tombstone is visible before the async flush`() {
+        // The stamped snapshot must be what read-your-writes (and thus
+        // exports from VM state) serve; otherwise a same-process backup
+        // omits deletedFields and a merge-restore resurrects the rating.
+        val repo = SerieeRepository(context)
+        val rated = item("1", 3).copy(rating = 4)
+        repo.saveItems(listOf(rated))
+        repo.saveItemsAsync(listOf(rated.copy(rating = 0)))
+        val loaded = repo.loadItems().single()
+        assertEquals(setOf(DeletedField.RATING), loaded.deletedFields.keys)
+    }
+
+    @Test
+    fun `updateItems returns the stamped list`() {
+        val repo = SerieeRepository(context)
+        repo.saveItems(listOf(item("1", 3).copy(rating = 4)))
+        val (saved, _) = repo.updateItems { items ->
+            items.map { it.copy(rating = 0) }
+        }
+        assertEquals(setOf(DeletedField.RATING), saved.single().deletedFields.keys)
+    }
+
+    @Test
     fun `history async save round-trips`() {
         val repo = SerieeRepository(context)
         val events = listOf(WatchEvent("1", "T", MediaType.Series, 1, 4, 1, 1_000L))
