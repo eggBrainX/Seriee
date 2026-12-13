@@ -342,6 +342,7 @@ fun SerieeApp(
             shell.showAbout = false
             shell.showThemeStudio = false
             shell.showImport = false
+            shell.showWatchTogether = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
             shell.showAutomation = false
@@ -636,7 +637,8 @@ fun SerieeApp(
     // does not set a dialog flag, so previews keep animating too.
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
-        shell.showThemeStudio || shell.showImport || shell.showNotifications ||
+        shell.showThemeStudio || shell.showImport || shell.showWatchTogether ||
+        shell.showNotifications ||
         shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
@@ -872,6 +874,7 @@ fun SerieeApp(
                     vm.beginImport()
                     shell.showImport = true
                 },
+                onOpenWatchTogether = { shell.showWatchTogether = true },
                 onOpenSharedList = { shell.showSharedList = true },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
@@ -1238,6 +1241,13 @@ fun SerieeApp(
                 shell.showImport = false
                 goToTab(1)
             }
+        )
+    }
+
+    if (shell.showWatchTogether && !appLocked) {
+        WatchTogetherDialog(
+            vm = vm,
+            onDismiss = { shell.showWatchTogether = false }
         )
     }
 
@@ -1754,6 +1764,7 @@ private fun SerieeTopBar(
     onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenWatchTogether: () -> Unit,
     onOpenSharedList: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -1927,6 +1938,7 @@ private fun SerieeTopBar(
                     onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onWatchTogether = onOpenWatchTogether,
                     onSharedList = onOpenSharedList,
                     onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,

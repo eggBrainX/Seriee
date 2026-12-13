@@ -45,6 +45,7 @@ import com.seriee.app.data.ImportMode
 import com.seriee.app.data.ImportPhase
 import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
+import com.seriee.app.data.WatchTogetherSync
 import com.seriee.app.data.BackupArchiveException
 import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
@@ -1407,6 +1408,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         backupHolder.loadImportFile(context, uri, displayName)
 
     fun applyImport() = backupHolder.applyImport()
+
+    /**
+     * Applies a previewed watch-together sync packet (issue #448).
+     * Returns how many titles actually changed.
+     */
+    fun applyWatchTogether(packet: WatchTogetherSync.Packet): Int {
+        val merged = WatchTogetherSync.apply(items, packet)
+        val changed = merged.zip(items).count { (new, old) -> new != old }
+        if (changed > 0) commit(merged)
+        return changed
+    }
 
     fun dismissImport() = backupHolder.dismissImport()
 

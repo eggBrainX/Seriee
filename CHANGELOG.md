@@ -217,6 +217,11 @@ dialog is generated from the `changelog_*` strings in
   on-device OCR, lets you confirm/edit the list, then matches and adds
   them. The image never leaves the device and no storage or camera
   permission is requested.
+- **Watch-together sync**: keep shared titles in sync with another
+  Seriee phone by exchanging a small packet via QR code, pasted text
+  or file — no account, no server. Importing previews every change
+  first; furthest progress and the latest rating win, and nothing
+  else about your titles is touched.
 
 ### Fixed
 

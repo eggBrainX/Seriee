@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
@@ -407,6 +408,7 @@ fun SerieeOverflowMenu(
     onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
+    onWatchTogether: () -> Unit,
     onSharedList: () -> Unit,
     onFolderScan: () -> Unit,
     onChangelog: () -> Unit,
@@ -538,6 +540,13 @@ fun SerieeOverflowMenu(
                     ) {
                         onDismiss()
                         onImport()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.Groups,
+                        title = stringResource(R.string.watch_together_title)
+                    ) {
+                        onDismiss()
+                        onWatchTogether()
                     }
                     SettingRow(
                         icon = Icons.Filled.QrCode2,

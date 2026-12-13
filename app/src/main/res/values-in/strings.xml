@@ -1418,6 +1418,34 @@
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 
+    <!-- Watch-together sync -->
+    <string name="watch_together_title">Nonton bareng</string>
+    <string name="watch_together_desc">Sinkronkan progres dengan HP Seriee lain lewat kode QR, teks, atau file. Tanpa akun, tanpa server — tukar paket kecil kapan pun kamu mau.</string>
+    <string name="watch_together_send_title">Kirim progresku</string>
+    <string name="watch_together_no_candidates">Belum ada judul Watching atau On Hold. Mulai satu judul dulu, lalu kembali untuk menyinkronkannya.</string>
+    <string name="watch_together_show_qr">Tampilkan kode QR</string>
+    <string name="watch_together_qr_desc">Kode QR nonton bareng</string>
+    <string name="watch_together_qr_too_big">Terlalu banyak judul untuk satu kode QR. Pilih lebih sedikit, atau bagikan filenya.</string>
+    <string name="watch_together_share_file">Bagikan file sinkron</string>
+    <string name="watch_together_copy">Salin teks sinkron</string>
+    <string name="watch_together_copied">Teks sinkron disalin</string>
+    <string name="watch_together_receive_title">Terima progres</string>
+    <string name="watch_together_paste_label">Teks sinkron</string>
+    <string name="watch_together_paste_hint">Tempel teks sinkron dari HP lain</string>
+    <string name="watch_together_preview">Pratinjau perubahan</string>
+    <string name="watch_together_import_file">Impor file sinkron</string>
+    <string name="watch_together_import_qr_image">Impor gambar QR</string>
+    <string name="watch_together_invalid">Itu bukan paket sinkron Seriee yang valid.</string>
+    <string name="watch_together_preview_summary">%1$d cocok · %2$d akan berubah · %3$d tidak ada di library-mu</string>
+    <string name="watch_together_unmatched">Tidak ada di library-mu — dilewati</string>
+    <string name="watch_together_no_change">Sudah mutakhir</string>
+    <string name="watch_together_change_progress">Progres</string>
+    <string name="watch_together_change_rating">Rating</string>
+    <string name="watch_together_change_status">Status</string>
+    <string name="watch_together_change_rewatch">Rewatch</string>
+    <string name="watch_together_progress_line">%1$d/%2$d → %3$d/%4$d episode</string>
+    <string name="watch_together_apply">Terapkan sinkron</string>
+    <string name="watch_together_applied">%1$d judul tersinkron</string>
     <!-- Daftar bersama -->
     <string name="shared_list_title">Bagikan daftar</string>
     <string name="shared_list_subtitle">Kirim daftar kustom ke teman lewat QR, file, atau kode. Tanpa akun, tanpa server.</string>

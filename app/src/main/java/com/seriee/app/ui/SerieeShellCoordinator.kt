@@ -38,6 +38,7 @@ internal class SerieeShellCoordinator(
     var showAbout by mutableStateOf(false)
     var showThemeStudio by mutableStateOf(false)
     var showImport by mutableStateOf(false)
+    var showWatchTogether by mutableStateOf(false)
     var showSharedList by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
@@ -118,6 +119,7 @@ internal class SerieeShellCoordinator(
                     shell.showDebugOverlay,
                     shell.showAutomation,
                     shell.showSpinWheel,
+                    shell.showWatchTogether,
                 )
             },
             restore = { saved ->
@@ -133,10 +135,11 @@ internal class SerieeShellCoordinator(
                     showNotifications = saved[9] as Boolean
                     showLibraryRecovery = saved[10] as Boolean
                     showDebugOverlay = saved[11] as Boolean
-                    // Appended after the original group (#426/#418): older
-                    // saved state has neither index and restores as closed.
+                    // Appended after the original group (#426/#418/#448):
+                    // older saved state has none of these and restores closed.
                     showAutomation = saved.getOrNull(12) as? Boolean ?: false
                     showSpinWheel = saved.getOrNull(13) as? Boolean ?: false
+                    showWatchTogether = saved.getOrNull(14) as? Boolean ?: false
                 }
             },
         )
