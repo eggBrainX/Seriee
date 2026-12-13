@@ -35,12 +35,37 @@ object AniListSyncClient {
      * at that season's total), not the all-seasons total — that could
      * overflow the linked entry or mark it completed incorrectly.
      */
+    /** The season the linked AniList entry represents: the stored
+     *  [MediaItem.linkedSeason] when set and still tracked, else the
+     *  active season (libraries from before the field existed). */
+    fun linkedSeasonOf(item: MediaItem): Season? =
+        item.linkedSeason?.let { n -> item.effectiveSeasons.firstOrNull { it.number == n } }
+            ?: item.effectiveSeasons.firstOrNull { it.number == item.season }
+            ?: item.effectiveSeasons.firstOrNull()
+
     fun progressFor(item: MediaItem): Int {
         if (item.type == MediaType.Movie) return item.watchedEpisodes
-        val season = item.effectiveSeasons.firstOrNull { it.number == item.season }
-            ?: item.effectiveSeasons.firstOrNull()
-            ?: return item.watchedEpisodes
+        val season = linkedSeasonOf(item) ?: return item.watchedEpisodes
         return season.currentEp.coerceIn(0, season.totalEp.coerceAtLeast(1))
+    }
+
+    /**
+     * Status to push, derived from the linked season so finishing a
+     * later season never marks the linked entry completed (and vice
+     * versa). Explicit Dropped/OnHold always win; movies and items
+     * without a stored linked season keep the item status.
+     */
+    fun statusForItem(item: MediaItem): WatchStatus {
+        if (item.type == MediaType.Movie || item.linkedSeason == null) return item.status
+        if (item.status == WatchStatus.Dropped || item.status == WatchStatus.OnHold) {
+            return item.status
+        }
+        val season = linkedSeasonOf(item) ?: return item.status
+        return when {
+            season.totalEp > 0 && season.currentEp >= season.totalEp -> WatchStatus.Completed
+            season.currentEp > 0 -> WatchStatus.Watching
+            else -> WatchStatus.PlanToWatch
+        }
     }
 
     fun statusFor(status: WatchStatus): String = when (status) {

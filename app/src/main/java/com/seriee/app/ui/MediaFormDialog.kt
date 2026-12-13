@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.remember
@@ -333,6 +334,8 @@ fun MediaFormDialog(
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
     var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
     var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
+    // Season the linked AniList entry represents (#388); -1 = unset.
+    var linkedSeason by rememberSaveable { mutableIntStateOf(initial?.linkedSeason ?: -1) }
     var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
     var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
     var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
@@ -639,6 +642,11 @@ fun MediaFormDialog(
         // saving as a Season 1 card — so Pick Folder targets Season 4.
         val detectedSeason = r.seasonNumbers.firstOrNull()?.takeIf { it > 0 }
             ?: parseSeasonNumberFromText(r.title)
+        // Link confirmation (#388): an AniList fetch states which season
+        // the entry is; any other source clears the AniList linkage.
+        linkedSeason = if (r.source.equals("AniList", ignoreCase = true)) {
+            detectedSeason ?: 1
+        } else -1
         // Season-scoped result: the source named one explicit season (TMDB
         // filter / single AniList entry), so counts hold just that season.
         if (r.seasonEpisodeCounts.isNotEmpty()) {
@@ -698,7 +706,7 @@ fun MediaFormDialog(
     // opened, so a stray tap can no longer throw away a filled-in form.
     fun formSignature(): String = mediaFormSignature(
         listOf(
-            title, description, type, status, posterUrl, posterLocalPath, posterIsStorage, altTitles, source, sourceId,
+            title, description, type, status, posterUrl, posterLocalPath, posterIsStorage, altTitles, source, sourceId, linkedSeason,
             streamUrl, videoPath, videoUri, releaseDate, reminderEnabled, tags, pendingTag,
             rating, episodeDurationMin,
             airing, airingStarted, nextEpisode, nextEpisodeSeason, nextAirAt,
@@ -793,6 +801,10 @@ fun MediaFormDialog(
                         description = description.trim(),
                         source = source,
                         sourceId = sourceId,
+                        linkedSeason = linkedSeason.takeIf {
+                            it >= 1 && source.equals("AniList", ignoreCase = true) &&
+                                type == MediaType.Series
+                        },
                         season = builtSeasons.firstOrNull()?.number
                             ?: base.season,
                         currentEp = legacyCurrent,

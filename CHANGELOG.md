@@ -6,6 +6,13 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

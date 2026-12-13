@@ -70,6 +70,15 @@ internal class DetailHolder(
         }
     }
 
+    /** Set/clear which season the linked AniList entry represents (#388). */
+    fun setLinkedSeason(id: String, season: Int?) {
+        val value = season?.takeIf { it >= 1 }
+        commitItems(itemsProvider().map { m ->
+            if (m.id != id || m.linkedSeason == value) m
+            else m.copy(linkedSeason = value, updatedAt = System.currentTimeMillis())
+        })
+    }
+
     /** Vetro P1a: set the share-card thought-bubble comment (trimmed, max 52 chars). */
     fun setShareComment(id: String, comment: String) {
         val trimmed = comment.trim().take(52)

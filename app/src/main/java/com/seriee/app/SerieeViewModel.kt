@@ -718,6 +718,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateStatus(id: String, status: WatchStatus) = detailHolder.updateStatus(id, status)
 
+    fun setLinkedSeason(id: String, season: Int?) = detailHolder.setLinkedSeason(id, season)
+
     fun setShareComment(id: String, comment: String) = detailHolder.setShareComment(id, comment)
 
     fun toggleNotificationsMuted(id: String) = detailHolder.toggleNotificationsMuted(id)
