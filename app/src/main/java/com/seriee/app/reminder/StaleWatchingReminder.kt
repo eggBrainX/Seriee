@@ -292,6 +292,13 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
     }
 
     private fun handle(context: Context, id: String) {
+        // The one-shot alarm has now fired: invalidate its armed entry
+        // (and PendingIntent) regardless of outcome. Otherwise a silent
+        // firing (notifications off) leaves armed[id] == desired with the
+        // fired PendingIntent still present, and every later sweep skips
+        // re-arming — the reminder is lost until process death, even after
+        // the user grants permission. The next sweep re-arms if still due.
+        StaleWatchingReminderScheduler.cancel(context, id)
         val repo = SerieeRepository.shared(context)
         val item = repo.loadItem(id)
         if (item == null || !repo.loadStaleWatchingReminderEnabled()) {
