@@ -864,8 +864,9 @@ class SerieeRepository(context: Context) {
     fun saveItems(items: List<MediaItem>): Long {
         ensureLegacyImported()
         return synchronized(writeLock) {
+            val stamped = stampAgainstCurrent(items)
             pendingItems = null
-            writeItems(items)
+            writeItems(stamped)
             ++ws.itemsVersion
         }
     }
@@ -884,7 +885,8 @@ class SerieeRepository(context: Context) {
         val current = loadItems()
         val next = transform(current)
             ?: return@synchronized current to ws.itemsVersion
-        next to saveItems(next)
+        val stamped = stampAgainstCurrent(next)
+        stamped to saveItems(stamped)
     }
 
     /**
@@ -896,9 +898,9 @@ class SerieeRepository(context: Context) {
         transform: (List<MediaItem>) -> List<MediaItem>,
     ): Pair<List<MediaItem>, Long> {
         val result = synchronized(writeLock) {
-            val next = transform(loadItems())
-            pendingItems = next
-            next to ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(transform(loadItems()))
+            pendingItems = stamped
+            stamped to ++ws.itemsVersion
         }
         writer.execute { flushItems() }
         return result
@@ -915,7 +917,7 @@ class SerieeRepository(context: Context) {
     fun saveItemsAsync(items: List<MediaItem>): Long {
         ensureLegacyImported()
         val version = synchronized(writeLock) {
-            pendingItems = items
+            pendingItems = stampAgainstCurrent(items)
             ++ws.itemsVersion
         }
         writer.execute { flushItems() }
@@ -925,18 +927,24 @@ class SerieeRepository(context: Context) {
     /**
      * Like [saveItemsAsync], but only if no other writer saved since
      * [expectedVersion] — the check and the queueing are one atomic step, so
-     * a widget save cannot slip between them (#169). Returns the new version,
-     * or null when storage moved on and the caller must merge instead.
+     * a widget save cannot slip between them (#169). Returns the new version
+     * and the stamped snapshot (so callers can show exactly what was
+     * queued), or null when storage moved on and the caller must merge
+     * instead.
      */
-    fun saveItemsAsyncIfVersion(expectedVersion: Long, items: List<MediaItem>): Long? {
+    fun saveItemsAsyncIfVersion(
+        expectedVersion: Long,
+        items: List<MediaItem>
+    ): Pair<Long, List<MediaItem>>? {
         ensureLegacyImported()
-        val version = synchronized(writeLock) {
+        val queued = synchronized(writeLock) {
             if (ws.itemsVersion != expectedVersion) return@synchronized null
-            pendingItems = items
-            ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(items)
+            pendingItems = stamped
+            ++ws.itemsVersion to stamped
         } ?: return null
         writer.execute { flushItems() }
-        return version
+        return queued
     }
 
     private fun flushItems() {
@@ -957,6 +965,24 @@ class SerieeRepository(context: Context) {
                 // backgrounding flush as a repeating crash.
                 Log.w(TAG, "Queued library write failed (${e.javaClass.simpleName}); snapshot kept for retry")
             }
+        }
+    }
+
+    /**
+     * Stamps deletion tombstones (issue #387) against the freshest known
+     * snapshot — the queued async snapshot when present, else the cache —
+     * and returns the stamped list. Caller must hold [writeLock]. Stamping
+     * at queue time (not only at flush in [writeItems]) keeps the
+     * in-memory snapshot that exports/auto-backup read carrying the
+     * tombstones; the flush-time stamp in [writeItems] stays as a
+     * backstop and is idempotent for already-stamped input.
+     */
+    private fun stampAgainstCurrent(items: List<MediaItem>): List<MediaItem> {
+        val previous = pendingItems ?: ws.itemsCache ?: return items
+        return items.distinctBy { it.id }.map { item ->
+            val before = previous.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
         }
     }
 

@@ -320,11 +320,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // so a widget save cannot slip between them. On mismatch the widget
         // changed storage underneath us: merge our edit onto the newest
         // stored list so its increment survives (#169).
-        val fastVersion = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
+        val fastSave = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
         val uniqueItems: List<MediaItem>
-        if (fastVersion != null) {
-            uniqueItems = local
-            knownItemsVersion = fastVersion
+        if (fastSave != null) {
+            // Show the repository-stamped snapshot (deletion tombstones
+            // included), not the unstamped local edit: exports read this
+            // state, and an unstamped copy would lose the deletions (#387).
+            uniqueItems = fastSave.second
+            knownItemsVersion = fastSave.first
         } else {
             val (merged, version) = repo.updateItemsAsync { remote ->
                 LibraryMerge.mergeItems(base, local, remote)
