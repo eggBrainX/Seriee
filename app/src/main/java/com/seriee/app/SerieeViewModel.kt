@@ -49,6 +49,7 @@ import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.normalizeSeasons
 import com.seriee.app.data.episodeKey
@@ -230,6 +231,37 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val tmdbKey: String get() = settings.tmdbKey
     val omdbKey: String get() = settings.omdbKey
     val secretStorePlaintextFallback: Boolean get() = settings.secretStorePlaintextFallback
+    // Marathon focus mode (issue #431): one active plan, persisted as a
+    // device-local preference. Starting a new marathon replaces the old.
+    private val _marathonPlan = mutableStateOf(repo.loadMarathonPlan())
+    val marathonPlan: MarathonPlan? get() = _marathonPlan.value
+
+    fun startMarathon(item: MediaItem, pacePerDay: Int) {
+        val plan = MarathonPlan(
+            itemId = item.id,
+            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE),
+            startedOn = java.time.LocalDate.now().toString(),
+            startWatched = item.watchedEpisodes
+        )
+        _marathonPlan.value = plan
+        repo.saveMarathonPlan(plan)
+    }
+
+    /** Pace changes keep the original start snapshot and date. */
+    fun setMarathonPace(pacePerDay: Int) {
+        val current = _marathonPlan.value ?: return
+        val plan = current.copy(
+            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE)
+        )
+        _marathonPlan.value = plan
+        repo.saveMarathonPlan(plan)
+    }
+
+    fun endMarathon() {
+        _marathonPlan.value = null
+        repo.saveMarathonPlan(null)
+    }
+
     private val _streakDays = mutableStateOf(repo.loadStreakDays())
     val streakDays: Int get() = _streakDays.value
     private val _bestStreak = mutableStateOf(repo.loadBestStreak())

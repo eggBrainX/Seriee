@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.EpisodeProgressRules
+import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SerieeRepository
@@ -128,6 +129,10 @@ fun ProgressScreen(
     watchDays: Set<String> = emptySet(),
     history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
+    marathonPlan: MarathonPlan? = null,
+    onStartMarathon: (MediaItem, Int) -> Unit = { _, _ -> },
+    onMarathonPaceChange: (Int) -> Unit = {},
+    onEndMarathon: () -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false
@@ -333,6 +338,16 @@ fun ProgressScreen(
                     bestStreak = bestStreak,
                     watchDays = watchDays,
                     history = history,
+                    now = now
+                )
+
+                MarathonModeCard(
+                    items = list,
+                    plan = marathonPlan,
+                    onStart = onStartMarathon,
+                    onPaceChange = onMarathonPaceChange,
+                    onEnd = onEndMarathon,
+                    onOpen = onOpen,
                     now = now
                 )
             }

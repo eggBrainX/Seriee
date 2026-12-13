@@ -1141,4 +1141,28 @@
     <string name="experimental_features">Fitur eksperimental</string>
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
+
+    <!-- Mode fokus maraton -->
+    <string name="marathon_title">Maraton</string>
+    <string name="marathon_invite">Pilih judul dan tempo harian — Seriee menghitung mundur sampai tamat.</string>
+    <string name="marathon_days_left">%1$d hari lagi</string>
+    <string name="marathon_remaining">Sisa %1$d episode · tonton %2$d hari ini</string>
+    <string name="marathon_finish_estimate">Tamat sekitar %1$s dengan tempo ini</string>
+    <string name="marathon_pace_value">%1$d/hari</string>
+    <string name="marathon_on_pace">Sesuai tempo</string>
+    <string name="marathon_ahead">%1$d di depan</string>
+    <string name="marathon_behind">%1$d tertinggal</string>
+    <string name="marathon_complete">Maraton selesai: %1$s</string>
+    <string name="marathon_complete_sub">%1$d episode ditonton di maraton ini. Ketuk untuk mulai lagi.</string>
+    <string name="marathon_setup_desc">Pilih judul dan berapa episode per hari yang akan kamu tonton. Hitung mundurnya ada di tab Progress.</string>
+    <string name="marathon_no_candidates">Tidak ada series dengan episode tersisa. Tambah atau aktifkan lagi series dulu.</string>
+    <string name="marathon_candidate_remaining">Sisa %1$d episode</string>
+    <string name="marathon_pace_label">Episode per hari</string>
+    <string name="marathon_pace_decrease">Kurangi tempo</string>
+    <string name="marathon_pace_increase">Tambah tempo</string>
+    <string name="marathon_estimate">Sekitar %1$d hari lagi tamat dengan tempo ini.</string>
+    <string name="marathon_open_title">Buka judul</string>
+    <string name="marathon_end">Akhiri maraton</string>
+    <string name="marathon_start">Mulai maraton</string>
+    <string name="marathon_save_pace">Simpan tempo</string>
 </resources>

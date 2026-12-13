@@ -1174,4 +1174,28 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+
+    <!-- Marathon focus mode -->
+    <string name="marathon_title">Marathon</string>
+    <string name="marathon_invite">Pick a title and a daily pace — Seriee counts down the finish.</string>
+    <string name="marathon_days_left">%1$d days left</string>
+    <string name="marathon_remaining">%1$d episodes left · watch %2$d today</string>
+    <string name="marathon_finish_estimate">Finish by %1$s at this pace</string>
+    <string name="marathon_pace_value">%1$d/day</string>
+    <string name="marathon_on_pace">On pace</string>
+    <string name="marathon_ahead">%1$d ahead</string>
+    <string name="marathon_behind">%1$d behind</string>
+    <string name="marathon_complete">Marathon complete: %1$s</string>
+    <string name="marathon_complete_sub">%1$d episodes watched in this marathon. Tap to start another.</string>
+    <string name="marathon_setup_desc">Choose a title and how many episodes a day you will watch. The countdown lives on the Progress tab.</string>
+    <string name="marathon_no_candidates">No series with episodes left. Add or un-drop a series first.</string>
+    <string name="marathon_candidate_remaining">%1$d episodes left</string>
+    <string name="marathon_pace_label">Episodes per day</string>
+    <string name="marathon_pace_decrease">Decrease pace</string>
+    <string name="marathon_pace_increase">Increase pace</string>
+    <string name="marathon_estimate">About %1$d days to finish at this pace.</string>
+    <string name="marathon_open_title">Open title</string>
+    <string name="marathon_end">End marathon</string>
+    <string name="marathon_start">Start marathon</string>
+    <string name="marathon_save_pace">Save pace</string>
 </resources>

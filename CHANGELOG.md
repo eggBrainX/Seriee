@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Marathon focus mode**: pick a title and a daily pace from the new
+  Marathon card on the Progress tab, and Seriee counts down the
+  remaining episodes — days left, estimated finish date, today's
+  target, and whether you are on pace, ahead, or behind. Adjust the
+  pace or end the marathon any time; finishing the title flips the
+  card to a completion state. The plan is stored on the device only
+  and is not part of backups.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup
