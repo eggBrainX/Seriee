@@ -35,6 +35,24 @@ class CollectionsTest {
     }
 
     @Test
+    fun numericAndGenericTitlesDoNotFalseGroup() {
+        // "9-1-1" must not reduce to "9" (hyphen is not a separator here).
+        assertEquals("9-1-1", franchiseBaseTitle("9-1-1"))
+        val entries = groupIntoCollections(
+            listOf(
+                item("1", "9-1-1"),
+                item("2", "9"),
+                item("3", "The Movie"),
+                item("4", "The Special"),
+                item("5", ""),
+                item("6", ""),
+            )
+        )
+        assertEquals(6, entries.size)
+        assertTrue(entries.all { it is LibraryEntry.Single })
+    }
+
+    @Test
     fun franchiseSiblingsGroupAndSinglesStay() {
         val entries = groupIntoCollections(
             listOf(

@@ -51,7 +51,15 @@ private val TRAILING_SUFFIX_WORDS = Regex(
     """[\s:–—-]+(the\s+movie|movie|film|final\s+season|new\s+season|season|series|part|cour|ova|ona|special|specials|recap|remake|remastered|uncut|director'?s\s+cut)\s*$""",
     RegexOption.IGNORE_CASE
 )
-private val TRAILING_NUMBER = Regex("""[\s:–—-]+\d{1,3}\s*$""")
+// Whitespace separator required: a hyphenated number ("9-1-1") is part
+// of the title, not a sequel number.
+private val TRAILING_NUMBER = Regex("""\s+\d{1,3}\s*$""")
+
+/** Bases that are just a generic word: never auto-group under them. */
+private val GENERIC_BASE_WORDS = setOf(
+    "the", "a", "an", "movie", "film", "special", "specials", "ova", "ona",
+    "recap", "remake", "remastered",
+)
 private val TRAILING_YEAR = Regex("""\s*\(\d{4}\)\s*$""")
 
 /**
@@ -72,10 +80,26 @@ fun franchiseBaseTitle(title: String): String {
             .replace(TRAILING_SUFFIX_WORDS, "")
             .replace(TRAILING_NUMBER, "")
             .trim(' ', ':', '-', '–', '—')
-        if (next == base || next.isBlank()) return base
+        // Stop when stripping would leave nothing, or a letter-less
+        // fragment ("2024 2" -> "2024"): that remainder is not a base.
+        if (next == base || next.isBlank() || next.none { it.isLetter() }) return base
         base = next
     }
     return base
+}
+
+/**
+ * Auto-group key for [item], forcing a per-item single when the base is
+ * blank, letter-less (purely numeric titles), or a lone generic word —
+ * those would otherwise collide unrelated titles into one collection.
+ */
+private fun autoGroupKey(item: MediaItem): String {
+    val base = franchiseBaseTitle(item.title)
+    return if (base.isBlank() || base in GENERIC_BASE_WORDS || base.none { it.isLetter() }) {
+        "auto-single:${item.id}"
+    } else {
+        "auto:$base"
+    }
 }
 
 /** Display form of a base title: the shortest member title, suffix-stripped. */
@@ -112,7 +136,7 @@ fun groupIntoCollections(items: List<MediaItem>): List<LibraryEntry> {
             manualKeys += "manual:${manual.lowercase()}"
             "manual:${manual.lowercase()}"
         } else {
-            "auto:${franchiseBaseTitle(item.title)}"
+            autoGroupKey(item)
         }
         groups.getOrPut(key) { mutableListOf() } += item
     }
@@ -121,7 +145,7 @@ fun groupIntoCollections(items: List<MediaItem>): List<LibraryEntry> {
     for (item in items) {
         val manual = item.collection.trim()
         val key = if (manual.isNotEmpty()) "manual:${manual.lowercase()}"
-        else "auto:${franchiseBaseTitle(item.title)}"
+        else autoGroupKey(item)
         if (!emitted.add(key)) continue
         val members = groups.getValue(key)
         if (members.size < 2) {
