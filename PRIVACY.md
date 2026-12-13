@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 12 December 2026**
+**Last updated: 13 December 2026**
 
 Seriee is a local-first Android app. There is no Seriee account, server, ads, or
 analytics, and the project does not receive your data.
@@ -13,15 +13,18 @@ analytics, and the project does not receive your data.
   advance or jump episodes.
 - App settings (theme, custom colours, background image copy, view mode,
   language, Neo-Brutalism tone) and streak history.
-- Optional TMDB and OMDb API keys that you enter yourself, and an
-  optional AniList access token if you connect AniList sync.
+- Optional TMDB and OMDb API keys that you enter yourself, an
+  optional AniList access token if you connect AniList sync, and your
+  own Trakt Client ID plus Simkl Client ID and access token if you use
+  those imports.
 
 This data is stored in the app's private storage: the library and watch
 
 history in a local Room database, settings in DataStore preferences, and
-poster/background images as local files. API keys and the AniList token
-are kept in a separate encrypted store (AES-GCM with an Android Keystore
-key) that is excluded from backups. Nothing is uploaded to the project.
+poster/background images as local files. API keys, the AniList token,
+and the Trakt/Simkl credentials are kept in a separate encrypted store
+(AES-GCM with an Android Keystore key) that is excluded from backups.
+Nothing is uploaded to the project.
 
 ## Network requests
 
@@ -49,6 +52,13 @@ blocked by the app. Each provider has its own privacy policy and terms.
   to push your progress/status/score for linked titles.
 - **MyAnimeList import** reads the `.xml` or `.xml.gz` file you choose directly
   on your device. The file and its contents are never uploaded.
+- **Trakt import** sends the public username you type and your own
+  Trakt Client ID to `api.trakt.tv` and reads the public watched,
+  watchlist, and ratings lists. The username is not persisted to disk.
+  No Trakt account is connected and nothing is written back.
+- **Simkl import** sends your own Simkl Client ID and access token to
+  `api.simkl.com` and reads your lists once, when you tap import.
+  Nothing is synced back, and there is no background polling.
 
 Other requests the app itself makes:
 
@@ -65,7 +75,7 @@ app you choose.
 
 | Permission | Why |
 |---|---|
-| `INTERNET` | Posters, metadata, Discover, AniList import/sync, update check, streaming links |
+| `INTERNET` | Posters, metadata, Discover, AniList/Trakt/Simkl import and AniList sync, update check, streaming links |
 | `POST_NOTIFICATIONS` | Release reminders (Android 13+) |
 | `SCHEDULE_EXACT_ALARM` | Exact reminder timing |
 | `VIBRATE` | Vibration for reminders |
@@ -85,12 +95,14 @@ storage access. Files you pick are accessed through Android's system picker.
 
 - **Exported backups** are created only when you ask for them and stay
   wherever you save them. They include your library, streak, and watch
-  history, but not API keys or the AniList token.
+  history, but not API keys, the AniList token, or the Trakt/Simkl
+  credentials.
 - **Automatic backup** (optional, off unless you enable it and pick a
   folder) periodically writes the same backup JSON into the folder you
   chose via Android's system picker.
 - **Android Auto Backup / device transfer** may include your library, watch
-  history, and settings, but the secret store (API keys, AniList token),
+  history, and settings, but the secret store (API keys, AniList token,
+  Trakt/Simkl credentials),
   debug logs, and device-local trust settings (approved poster hosts,
   app-lock flag) are explicitly excluded. You can disable system backup
   in Android settings.

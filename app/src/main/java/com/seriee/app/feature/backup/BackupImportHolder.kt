@@ -12,10 +12,14 @@ import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.BackupArchiveException
+import com.seriee.app.data.BackupCrypto
+import com.seriee.app.data.BackupCryptoFormatException
+import com.seriee.app.data.BackupPasswordException
 import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
 import com.seriee.app.data.BackupExportRefusal
 import com.seriee.app.data.CustomThemeExtras
+import com.seriee.app.data.FileImportParsers
 import com.seriee.app.data.ImportError
 import com.seriee.app.data.ImportException
 import com.seriee.app.data.ImportMapper
@@ -25,6 +29,8 @@ import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.SimklImportClient
+import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.SerieeRepository
@@ -67,6 +73,8 @@ internal class BackupImportHolder(
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
 ) {
     private val aniListClient = AniListListClient()
+    private val traktClient = TraktImportClient()
+    private val simklClient = SimklImportClient()
 
     var showBackupReminder by mutableStateOf(repo.loadPendingBackupPrompt())
         internal set
@@ -115,6 +123,34 @@ internal class BackupImportHolder(
     /** Consecutive failed runs; the backup sheet warns once this repeats. */
     var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
         internal set
+
+    /**
+     * Whether automatic backups are password-encrypted (issue #405).
+     * Starts false and is refreshed when the backup sheet opens:
+     * reading it resolves the SecretStore (Keystore + blocking read),
+     * which must stay off the startup path.
+     */
+    var autoBackupPasswordSet by mutableStateOf(false)
+        internal set
+
+    fun refreshAutoBackupPasswordState() {
+        scope.launch {
+            val set = withContext(Dispatchers.IO) {
+                repo.loadAutoBackupPassword().isNotEmpty()
+            }
+            autoBackupPasswordSet = set
+        }
+    }
+
+    /** Sets (or with null/empty, removes) the auto-backup password. */
+    fun setAutoBackupPassword(password: String?) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                repo.saveAutoBackupPassword(password.orEmpty())
+            }
+            autoBackupPasswordSet = !password.isNullOrEmpty()
+        }
+    }
 
     private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -186,6 +222,60 @@ internal class BackupImportHolder(
         }
     }
 
+    fun fetchTrakt(username: String) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = traktClient.fetch(username, repo.loadTraktClientId())
+                val mapped = ImportMapper.fromTrakt(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
+    fun fetchSimkl() {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = simklClient.fetch(repo.loadSimklClientId(), repo.loadSimklToken())
+                val mapped = ImportMapper.fromSimkl(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
     fun loadMalFile(context: Context, uri: Uri, displayName: String) {
         importJob?.cancel()
         _importState.value = _importState.value.copy(
@@ -202,6 +292,56 @@ internal class BackupImportHolder(
                         it.readPlainBackup(MalXmlParser.MAX_BYTES)
                     } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                }
+                if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(result, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
+            }
+        }
+    }
+
+    /**
+     * File-based sources (#406): Letterboxd export zip/CSV, IMDb CSV and
+     * MyDramaList CSV/saved HTML, plus the existing MAL XML route. All
+     * parsing is on-device with the same size bound; the preview/merge/
+     * replace flow afterwards is shared.
+     */
+    fun loadImportFile(context: Context, uri: Uri, displayName: String) {
+        val source = _importState.value.source
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            fileName = displayName,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        it.readPlainBackup(MalXmlParser.MAX_BYTES)
+                    } ?: throw ImportException(ImportError.FileInvalid)
+                    when (source) {
+                        ImportSource.MyAnimeList ->
+                            ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                        ImportSource.Letterboxd ->
+                            FileImportParsers.parseLetterboxd(bytes, displayName)
+                        ImportSource.IMDb ->
+                            FileImportParsers.parseImdb(bytes)
+                        ImportSource.MyDramaList ->
+                            FileImportParsers.parseMyDramaList(bytes, displayName)
+                        ImportSource.AniList, ImportSource.Trakt, ImportSource.Simkl ->
+                            throw ImportException(ImportError.FileInvalid)
+                    }
                 }
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
@@ -342,7 +482,10 @@ internal class BackupImportHolder(
                     // library), fall back to the JSON-only backup for this
                     // run instead of losing periodic protection entirely;
                     // a too-large backup.json still fails via the plain
-                    // size validation below.
+                    // size validation below. Optional password encryption
+                    // (issue #405) then wraps whichever payload was chosen:
+                    // the password lives in the SecretStore because these
+                    // runs are unattended; empty means plain, as before.
                     val planned = try {
                         planFullBackupExport(
                             app.filesDir,
@@ -352,15 +495,49 @@ internal class BackupImportHolder(
                     } catch (error: BackupExportException) {
                         null
                     }
-                    val file = if (planned != null) {
-                        parentDoc.createFile("application/zip", "seriee_autobackup_$stamp.zip")
-                    } else {
+                    if (planned == null) {
+                        // Never leave behind an auto-backup restore would reject.
                         validatePlainBackupExportSize(jsonBytes.size.toLong())
-                        parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
-                    } ?: error("file")
+                    }
+                    val autoPassword = repo.loadAutoBackupPassword()
+                    val encrypted = autoPassword.isNotEmpty()
+                    val baseName = if (planned != null) {
+                        "seriee_autobackup_$stamp.zip"
+                    } else {
+                        "seriee_autobackup_$stamp.json"
+                    }
+                    val file = parentDoc.createFile(
+                        when {
+                            encrypted -> "application/octet-stream"
+                            planned != null -> "application/zip"
+                            else -> "application/json"
+                        },
+                        if (encrypted) "$baseName.enc" else baseName
+                    ) ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                            if (planned != null) {
+                            if (encrypted) {
+                                val payload = java.io.ByteArrayOutputStream().use { buffer ->
+                                    if (planned != null) {
+                                        writeFullBackupArchive(
+                                            buffer,
+                                            jsonBytes,
+                                            extrasJson,
+                                            snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                            planned
+                                        )
+                                    } else {
+                                        buffer.write(jsonBytes)
+                                    }
+                                    buffer.toByteArray()
+                                }
+                                val chars = autoPassword.toCharArray()
+                                try {
+                                    out.write(BackupCrypto.encrypt(payload, chars))
+                                } finally {
+                                    chars.fill('\u0000')
+                                }
+                            } else if (planned != null) {
                                 writeFullBackupArchive(
                                     out,
                                     jsonBytes,
@@ -436,7 +613,11 @@ internal class BackupImportHolder(
      * the payload exceeds what restore reads back, so the file left behind is
      * never an unrestorable backup.
      */
-    suspend fun exportBackup(context: Context, uri: Uri): Result<Int> {
+    suspend fun exportBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         return withContext(Dispatchers.IO) {
@@ -448,8 +629,19 @@ internal class BackupImportHolder(
                 } catch (error: BackupExportException) {
                     throw IllegalStateException(backupExportRefusalMessage(error), error)
                 }
+                // Optional password (issue #405): never stored, wiped
+                // after this one export.
+                val payload = if (password == null || password.isEmpty()) {
+                    jsonBytes
+                } else {
+                    try {
+                        BackupCrypto.encrypt(jsonBytes, password)
+                    } finally {
+                        password.fill('\u0000')
+                    }
+                }
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(jsonBytes)
+                    out.write(payload)
                     out.flush()
                 } ?: error(app.getString(R.string.error_open_output))
                 snapshotItems.size
@@ -483,7 +675,11 @@ internal class BackupImportHolder(
      * instead of producing a backup restore would reject wholesale. All
      * serialization and SAF writing runs on IO.
      */
-    suspend fun exportFullBackup(context: Context, uri: Uri): Result<Int> {
+    suspend fun exportFullBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
@@ -501,8 +697,31 @@ internal class BackupImportHolder(
                     )
                     val out = context.contentResolver.openOutputStream(uri)
                         ?: error(app.getString(R.string.error_open_output))
-                    out.use {
-                        writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
+                    if (password == null || password.isEmpty()) {
+                        out.use {
+                            writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
+                        }
+                    } else {
+                        // Encrypt streaming from a temp file so a large
+                        // archive never sits in memory; the plain temp
+                        // copy is deleted whatever happens. The password
+                        // is never stored and is wiped after use.
+                        val temp = java.io.File.createTempFile(
+                            "seriee-backup-", ".zip", app.cacheDir
+                        )
+                        try {
+                            temp.outputStream().use {
+                                writeFullBackupArchive(
+                                    it, backupJson, extrasJson, themePreset, planned
+                                )
+                            }
+                            temp.inputStream().use { plain ->
+                                out.use { BackupCrypto.encrypt(plain, it, password) }
+                            }
+                        } finally {
+                            password.fill('\u0000')
+                            temp.delete()
+                        }
                     }
                 } catch (error: BackupExportException) {
                     throw IllegalStateException(backupExportRefusalMessage(error), error)
@@ -515,18 +734,106 @@ internal class BackupImportHolder(
             }
     }
 
+
+    /** True when the picked file is a password-encrypted backup (#405). */
+    suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val prefix = ByteArray(BackupCrypto.MAGIC.size)
+                    var offset = 0
+                    while (offset < prefix.size) {
+                        val read = input.read(prefix, offset, prefix.size - offset)
+                        if (read < 0) break
+                        offset += read
+                    }
+                    BackupCrypto.isEncrypted(prefix.copyOf(offset))
+                } ?: false
+            }.getOrDefault(false)
+        }
+
+    /**
+     * Opens [uri], transparently decrypting a password-encrypted backup
+     * (#405) into a temp file under [tempDir] first — GCM plaintext is
+     * only trustworthy once the tag verifies at end of stream, so it
+     * must never feed the restore staging directly. Returns the stream
+     * to read plus the temp file to delete afterwards (null for plain
+     * backups, whose path is unchanged). The password is wiped after
+     * use and never stored.
+     */
+    private fun openBackupStream(
+        context: Context,
+        uri: Uri,
+        password: CharArray?,
+        tempDir: java.io.File
+    ): Pair<java.io.InputStream, java.io.File?> {
+        val input = context.contentResolver.openInputStream(uri)?.buffered()
+            ?: error(app.getString(R.string.error_read_backup))
+        val prefix = ByteArray(BackupCrypto.MAGIC.size)
+        var offset = 0
+        while (offset < prefix.size) {
+            val read = input.read(prefix, offset, prefix.size - offset)
+            if (read < 0) break
+            offset += read
+        }
+        if (!BackupCrypto.isEncrypted(prefix.copyOf(offset))) {
+            return java.io.SequenceInputStream(
+                java.io.ByteArrayInputStream(prefix, 0, offset), input
+            ) to null
+        }
+        if (password == null || password.isEmpty()) {
+            input.close()
+            throw IllegalStateException(
+                app.getString(R.string.error_backup_password_required)
+            )
+        }
+        tempDir.mkdirs()
+        val temp = java.io.File.createTempFile("seriee-decrypted-", ".bin", tempDir)
+        try {
+            val full = java.io.SequenceInputStream(
+                java.io.ByteArrayInputStream(prefix, 0, offset), input
+            )
+            full.use { encrypted ->
+                temp.outputStream().use { plain ->
+                    BackupCrypto.decrypt(encrypted, plain, password)
+                }
+            }
+        } catch (error: BackupPasswordException) {
+            temp.delete()
+            throw IllegalStateException(
+                app.getString(R.string.error_backup_wrong_password), error
+            )
+        } catch (error: BackupCryptoFormatException) {
+            temp.delete()
+            throw IllegalStateException(
+                app.getString(R.string.error_read_backup), error
+            )
+        } catch (error: Throwable) {
+            temp.delete()
+            throw error
+        } finally {
+            password.fill('\u0000')
+        }
+        return temp.inputStream().buffered() to temp
+    }
+
     /**
      * Counts the titles in a picked backup file without restoring anything,
      * so the replace confirmation can show current vs incoming counts
      * (issue #291). Reads under the same size caps as restore; a .zip is
      * scanned for its backup.json entry only, nothing is staged or written.
      */
-    suspend fun previewBackupTitleCount(context: Context, uri: Uri): Result<Int> =
+    suspend fun previewBackupTitleCount(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: error(app.getString(R.string.error_read_backup))
-                val json = input.buffered().use { buffered ->
+                val (input, decryptedTemp) =
+                    openBackupStream(context, uri, password, app.cacheDir)
+                try {
+                val json = input.use { buffered ->
                     val signature = ByteArray(2)
                     val read = buffered.read(signature)
                     val isZip = read == 2 &&
@@ -556,6 +863,9 @@ internal class BackupImportHolder(
                     }
                 }
                 repo.parseBackupJson(json).payload.items.size
+                } finally {
+                    decryptedTemp?.delete()
+                }
             }.onFailure { if (it is CancellationException) throw it }
         }
 
@@ -568,6 +878,7 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         replace: Boolean,
+        password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
     ) {
         if (backupImportInProgress) {
@@ -597,9 +908,14 @@ internal class BackupImportHolder(
                             // Leftover staging from versions that staged
                             // under cacheDir; reclaim the disk.
                             java.io.File(app.cacheDir, ".restore-staging").deleteRecursively()
-                            val input = context.contentResolver.openInputStream(uri)
-                                ?: error(app.getString(R.string.error_read_backup))
-                            val staged = input.buffered().use { buffered ->
+                            val (input, decryptedTemp) = openBackupStream(
+                                context, uri, password,
+                                // Not stagingDir: stageBackupArchive wipes
+                                // it recursively before staging.
+                                java.io.File(app.filesDir, ".decrypted-backup")
+                            )
+                            val staged = try {
+                                input.use { buffered ->
                                 val signature = ByteArray(2)
                                 val read = buffered.read(signature)
                                 val isZip = read == 2 &&
@@ -622,6 +938,9 @@ internal class BackupImportHolder(
                                         .toString(Charsets.UTF_8)
                                         .let(StagedBackup::plain)
                                 }
+                                }
+                            } finally {
+                                decryptedTemp?.delete()
                             }
                             PreparedBackup(staged, repo.parseBackupJson(staged.backupJson))
                         } catch (error: CancellationException) {
