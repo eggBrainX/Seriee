@@ -53,6 +53,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
@@ -574,7 +575,7 @@ fun LibraryScreen(
                 // composed every chip up front, however far off-screen.
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().selectableGroup()
                 ) {
                     item(key = "all-tags") {
                         FilterChip(
@@ -599,7 +600,7 @@ fun LibraryScreen(
             if (availableLists.isNotEmpty()) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().selectableGroup()
                 ) {
                     item(key = "all-lists") {
                         FilterChip(

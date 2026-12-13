@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,12 +50,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
@@ -396,11 +400,15 @@ fun SerieeOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onBackupRestore: () -> Unit,
+    onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
+    onFolderScan: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onAutomation: () -> Unit,
+    onSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -508,6 +516,13 @@ fun SerieeOverflowMenu(
                     ) { page = MenuPage.StartTab }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SettingRow(
+                        icon = Icons.Filled.Casino,
+                        title = stringResource(R.string.spin_menu)
+                    ) {
+                        onDismiss()
+                        onSpinWheel()
+                    }
+                    SettingRow(
                         icon = Icons.Filled.CloudDownload,
                         title = stringResource(R.string.import_collection)
                     ) {
@@ -515,11 +530,25 @@ fun SerieeOverflowMenu(
                         onImport()
                     }
                     SettingRow(
+                        icon = Icons.Filled.FolderOpen,
+                        title = stringResource(R.string.folder_scan_title)
+                    ) {
+                        onDismiss()
+                        onFolderScan()
+                    }
+                    SettingRow(
                         icon = Icons.Filled.Storage,
                         title = stringResource(R.string.backup_restore)
                     ) {
                         onDismiss()
                         onBackupRestore()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.CheckCircle,
+                        title = stringResource(R.string.health_title)
+                    ) {
+                        onDismiss()
+                        onLibraryHealth()
                     }
                     SettingRow(
                         icon = Icons.Filled.Key,
@@ -540,6 +569,20 @@ fun SerieeOverflowMenu(
                         icon = Icons.Filled.Science,
                         title = stringResource(R.string.experimental_features)
                     ) { page = MenuPage.Experiments }
+                    SettingRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = stringResource(R.string.automation_title),
+                        value = stringResource(
+                            if (vm.automationConfig.masterEnabled) {
+                                R.string.automation_on
+                            } else {
+                                R.string.automation_off
+                            }
+                        )
+                    ) {
+                        onDismiss()
+                        onAutomation()
+                    }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     Row(
                         modifier = Modifier
@@ -723,7 +766,7 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
     ) {
         if (p.isNeoBrutalist) {
             NeoBrutalistBox(
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(48.dp),
                 onClick = onBack,
                 role = Role.Button,
                 backgroundColor = NeoBrutalistColors.OffWhite,
@@ -742,9 +785,11 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
                 )
             }
         } else {
+            // 48dp hit area (#386); the visible circle stays 36dp.
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
+                    .focusRing(p.accentForeground, CircleShape)
                     .clip(CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
@@ -911,8 +956,12 @@ private fun ThemePage(
                                         isSelected -> p.accentForeground
                                         else -> p.text
                                     },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Two lines before ellipsizing: names
+                                    // like "Material You" clipped in the
+                                    // ~70dp cells at larger fonts (#386).
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 12.sp
                                 )
                             }
                             if (isSelected) {
@@ -2051,14 +2100,19 @@ private fun AppLockTimeoutRow(
             color = p.text
         )
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup()
+        ) {
             AppLockTimeout.entries.forEach { option ->
                 val isSelected = option == selected
                 val pillShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(pillShape)
+                        .focusRing(p.accentForeground, pillShape)
                         .background(
                             when {
                                 isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
@@ -2081,7 +2135,7 @@ private fun AppLockTimeoutRow(
                             selected = isSelected,
                             role = Role.RadioButton
                         ) { onSelect(option) }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -2093,7 +2147,8 @@ private fun AppLockTimeoutRow(
                             isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                             else -> p.text
                         },
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

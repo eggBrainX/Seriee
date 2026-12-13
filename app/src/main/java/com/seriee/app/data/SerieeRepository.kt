@@ -56,6 +56,7 @@ internal object BackupDataCaps {
     const val MAX_EPISODE_RATINGS = 10_000
     const val MAX_EPISODE_NOTES = 10_000
     const val MAX_SEASON_RATINGS = 1_000
+    const val MAX_DELETED_FIELDS = 2_000
     const val MAX_SEASON_NUMBER = 10_000
     const val MAX_EPISODE_NUMBER = 100_000
     const val MAX_EVENT_COUNT = 10_000
@@ -140,7 +141,11 @@ class SerieeRepository(context: Context) {
     private val secretPrefs: SharedPreferences by lazy {
         SecretStore.prefs(
             appContext,
-            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+            listOf(
+                KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
+                KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
+                KEY_AUTO_BACKUP_PASSWORD,
+            )
         )
     }
 
@@ -231,7 +236,11 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
+        val pending = listOf(
+            KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
+            KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
+            KEY_AUTO_BACKUP_PASSWORD,
+        ).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -763,6 +772,14 @@ class SerieeRepository(context: Context) {
      * still carries the original text. The rows themselves also stay in
      * Room, protected from deletion, until the user resolves the issue.
      */
+    /** Payload equality for quarantine matching: verbatim, or parsed-object equality. */
+    private fun sameQuarantinePayload(stored: String, shown: String): Boolean {
+        if (stored == shown) return true
+        val a = runCatching { JSONObject(stored) }.getOrNull() ?: return false
+        val b = runCatching { JSONObject(shown) }.getOrNull() ?: return false
+        return a.toString() == b.toString()
+    }
+
     private fun quarantineCorruptRows(rows: List<MediaItemRow>) {
         if (rows.isEmpty()) return
         val arr = JSONArray()
@@ -807,6 +824,111 @@ class SerieeRepository(context: Context) {
         return (0 until minOf(arr.length(), BackupDataCaps.MAX_ITEMS))
             .mapNotNull { i -> runCatching { fromJson(arr.getJSONObject(i)) }.getOrNull() }
             .distinctBy { it.id }
+    }
+
+    /**
+     * Every quarantined entry from both slots, described for the
+     * recovery screen (issue #385). Library entries are recoverable
+     * when the strict decoder accepts them and repairable when the
+     * lenient decoder still salvages a title; history entries are
+     * recoverable when they parse as a watch event.
+     */
+    fun quarantineEntries(): List<QuarantineEntry> =
+        QuarantineRecovery.entries(
+            QuarantineSlot.Library,
+            quarantinedData(),
+            strict = { fromJsonOrNull(it) != null },
+            lenientTitle = { obj ->
+                runCatching { fromJson(obj).title }.getOrNull()
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        ) + QuarantineRecovery.entries(
+            QuarantineSlot.History,
+            quarantinedHistoryData(),
+            strict = { historyFromJson(it) != null },
+            lenientTitle = { null }
+        )
+
+    /**
+     * Decodes one quarantined library entry with the lenient decoder
+     * (the repair path: invalid fields are coerced/defaulted, a missing
+     * id is re-synthesized). Null when nothing with a title survives.
+     */
+    fun recoverQuarantineItem(entry: QuarantineEntry): MediaItem? {
+        if (entry.slot != QuarantineSlot.Library) return null
+        val item = runCatching {
+            requireJsonDepthWithinCap(entry.raw)
+            fromJson(JSONObject(entry.raw))
+        }.getOrNull() ?: return null
+        return item.takeIf { it.title.isNotBlank() }
+    }
+
+    /** Decodes one quarantined history entry, or null when unreadable. */
+    fun recoverQuarantineEvent(entry: QuarantineEntry): WatchEvent? {
+        if (entry.slot != QuarantineSlot.History) return null
+        return runCatching {
+            requireJsonDepthWithinCap(entry.raw)
+            historyFromJson(JSONObject(entry.raw))
+        }.getOrNull()
+    }
+
+    /**
+     * Removes one resolved entry from its quarantine slot (issue #385).
+     * For a library entry this also deletes the protected corrupt Room
+     * row carrying the same id — the entry was restored or explicitly
+     * discarded, so the row must not resurrect it. When the last entry
+     * goes, the whole quarantine resolution ([discardQuarantinedData])
+     * runs so legacy keys and the load issue clear too; while entries
+     * remain, the issue stays up with the remaining count. Returns
+     * false when the stored slot no longer matches [entry] (stale UI),
+     * in which case nothing is touched.
+     */
+    fun removeQuarantineEntry(entry: QuarantineEntry): Boolean {
+        synchronized(writeLock) {
+            val key = if (entry.slot == QuarantineSlot.Library) {
+                KEY_DATA_CORRUPT
+            } else {
+                KEY_HISTORY_CORRUPT
+            }
+            val current = try {
+                prefs.getString(key, null)
+            } catch (e: ClassCastException) {
+                null
+            } ?: return false
+            if (current.isBlank()) return false
+            val updated = QuarantineRecovery.removeEntry(current, entry)
+            if (updated == current) return false
+            if (entry.slot == QuarantineSlot.Library) {
+                val protectedIds = ensureProtectedItemIds()
+                // Resolve the protected row by parsed id when possible,
+                // else by payload match: raw-only entries (non-JSON
+                // payloads) carry no id, and leaving their row behind
+                // would re-quarantine the discarded text on the next load.
+                val rowId = entry.idHint?.takeIf { it in protectedIds }
+                    ?: dao.items().firstOrNull { row ->
+                        row.id in protectedIds && sameQuarantinePayload(row.payload, entry.raw)
+                    }?.id
+                if (rowId != null && protectedIds.remove(rowId)) {
+                    db.runInTransaction { deleteItemsChunked(listOf(rowId)) }
+                }
+            }
+            if (updated == null) {
+                prefs.edit().remove(key).apply()
+            } else {
+                prefs.edit().putString(key, updated).apply()
+            }
+            val remaining = quarantineEntries()
+            if (remaining.isEmpty()) {
+                discardQuarantinedData()
+            } else {
+                ws.loadIssue = LibraryLoadIssue(
+                    unrecoverable = false,
+                    skippedEntries = remaining.size,
+                    quarantinePresent = true
+                )
+            }
+            return true
+        }
     }
 
     /**
@@ -863,8 +985,9 @@ class SerieeRepository(context: Context) {
     fun saveItems(items: List<MediaItem>): Long {
         ensureLegacyImported()
         return synchronized(writeLock) {
+            val stamped = stampAgainstCurrent(items)
             pendingItems = null
-            writeItems(items)
+            writeItems(stamped)
             ++ws.itemsVersion
         }
     }
@@ -883,7 +1006,8 @@ class SerieeRepository(context: Context) {
         val current = loadItems()
         val next = transform(current)
             ?: return@synchronized current to ws.itemsVersion
-        next to saveItems(next)
+        val stamped = stampAgainstCurrent(next)
+        stamped to saveItems(stamped)
     }
 
     /**
@@ -895,9 +1019,9 @@ class SerieeRepository(context: Context) {
         transform: (List<MediaItem>) -> List<MediaItem>,
     ): Pair<List<MediaItem>, Long> {
         val result = synchronized(writeLock) {
-            val next = transform(loadItems())
-            pendingItems = next
-            next to ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(transform(loadItems()))
+            pendingItems = stamped
+            stamped to ++ws.itemsVersion
         }
         writer.execute { flushItems() }
         return result
@@ -914,7 +1038,7 @@ class SerieeRepository(context: Context) {
     fun saveItemsAsync(items: List<MediaItem>): Long {
         ensureLegacyImported()
         val version = synchronized(writeLock) {
-            pendingItems = items
+            pendingItems = stampAgainstCurrent(items)
             ++ws.itemsVersion
         }
         writer.execute { flushItems() }
@@ -924,18 +1048,24 @@ class SerieeRepository(context: Context) {
     /**
      * Like [saveItemsAsync], but only if no other writer saved since
      * [expectedVersion] — the check and the queueing are one atomic step, so
-     * a widget save cannot slip between them (#169). Returns the new version,
-     * or null when storage moved on and the caller must merge instead.
+     * a widget save cannot slip between them (#169). Returns the new version
+     * and the stamped snapshot (so callers can show exactly what was
+     * queued), or null when storage moved on and the caller must merge
+     * instead.
      */
-    fun saveItemsAsyncIfVersion(expectedVersion: Long, items: List<MediaItem>): Long? {
+    fun saveItemsAsyncIfVersion(
+        expectedVersion: Long,
+        items: List<MediaItem>
+    ): Pair<Long, List<MediaItem>>? {
         ensureLegacyImported()
-        val version = synchronized(writeLock) {
+        val queued = synchronized(writeLock) {
             if (ws.itemsVersion != expectedVersion) return@synchronized null
-            pendingItems = items
-            ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(items)
+            pendingItems = stamped
+            ++ws.itemsVersion to stamped
         } ?: return null
         writer.execute { flushItems() }
-        return version
+        return queued
     }
 
     private fun flushItems() {
@@ -960,6 +1090,24 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * Stamps deletion tombstones (issue #387) against the freshest known
+     * snapshot — the queued async snapshot when present, else the cache —
+     * and returns the stamped list. Caller must hold [writeLock]. Stamping
+     * at queue time (not only at flush in [writeItems]) keeps the
+     * in-memory snapshot that exports/auto-backup read carrying the
+     * tombstones; the flush-time stamp in [writeItems] stays as a
+     * backstop and is idempotent for already-stamped input.
+     */
+    private fun stampAgainstCurrent(items: List<MediaItem>): List<MediaItem> {
+        val previous = pendingItems ?: ws.itemsCache ?: return items
+        return items.distinctBy { it.id }.map { item ->
+            val before = previous.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
+        }
+    }
+
+    /**
      * Writes one row per changed title (issue #92). The first write of a
      * process has no diff base, so it upserts the list and removes rows that
      * are no longer present; later writes touch only the items whose data
@@ -969,8 +1117,17 @@ class SerieeRepository(context: Context) {
      */
     private fun writeItems(items: List<MediaItem>) {
         storageFailureInjectorForTest?.invoke("writeItems")
-        val unique = items.distinctBy { it.id }
         val previous = ws.itemsCache
+        // Stamp deletion tombstones (issue #387) against the last known
+        // snapshot, so clearing a rating/tag/note is remembered and a
+        // later merge-restore of an older backup cannot resurrect it.
+        // The first write of a process has no diff base and stamps
+        // nothing; tombstones already on the items pass through.
+        val unique = items.distinctBy { it.id }.map { item ->
+            val before = previous?.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
+        }
         val protectedIds = ensureProtectedItemIds()
         db.runInTransaction {
             if (previous == null) {
@@ -1452,6 +1609,30 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
+    /** Automation rules (#426): master switch + per-rule toggles. Off by default. */
+    fun loadAutomationConfig(): AutomationConfig = AutomationConfig(
+        masterEnabled = prefs.safeGetBoolean(KEY_AUTOMATION_MASTER, false),
+        enabledRules = AutomationConfig.decodeRules(
+            prefs.safeGetString(KEY_AUTOMATION_RULES, null)
+        ),
+    )
+
+    fun saveAutomationConfig(config: AutomationConfig) {
+        prefs.edit()
+            .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
+            .putString(KEY_AUTOMATION_RULES, config.encodeRules())
+            .apply()
+    }
+
+    fun loadAutomationLog(): List<AutomationLogEntry> =
+        AutomationLogEntry.decodeAll(prefs.safeGetString(KEY_AUTOMATION_LOG, null))
+
+    fun saveAutomationLog(entries: List<AutomationLogEntry>) {
+        prefs.edit()
+            .putString(KEY_AUTOMATION_LOG, AutomationLogEntry.encodeAll(entries))
+            .apply()
+    }
+
     /**
      * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
      * returned a black backdrop (lens broken on this device), 1 = passed.
@@ -1574,6 +1755,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
+    /** Smart Continue Watching order on Progress (issue #394). Opt-in. */
+    fun loadSmartOrder(): Boolean = prefs.safeGetBoolean(KEY_SMART_ORDER, false)
+
+    fun saveSmartOrder(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_ORDER, value).apply()
+    }
+
     /** Experimental: request 120 Hz refresh rate when the display supports it. */
     fun loadExperimental120Hz(): Boolean = prefs.safeGetBoolean(KEY_EXPERIMENTAL_120HZ, true)
 
@@ -1660,6 +1848,16 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
     }
 
+    // Episode folder scan (issue #408): the picked SAF tree URI is only
+    // meaningful on this device, so it lives in the device-local file
+    // that Auto Backup / device transfer exclude.
+    fun loadEpisodeScanFolderUri(): String =
+        deviceLocalPrefs.safeGetString(KEY_EPISODE_SCAN_URI, "") ?: ""
+
+    fun saveEpisodeScanFolderUri(uri: String) {
+        deviceLocalPrefs.edit().putString(KEY_EPISODE_SCAN_URI, uri).apply()
+    }
+
     fun loadAutoBackupFolderUri(): String = prefs.safeGetString(KEY_AUTO_BACKUP_URI, "") ?: ""
     fun saveAutoBackupFolderUri(uri: String) {
         prefs.edit().putString(KEY_AUTO_BACKUP_URI, uri).apply()
@@ -1684,6 +1882,25 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
     }
 
+    /**
+     * Password for encrypted automatic backups (issue #405), or "" when
+     * auto-backups are written plain. Unlike a manual export password —
+     * which is never stored — unattended auto-backup runs need this on
+     * device, so it lives in the SecretStore with the API keys:
+     * Keystore-encrypted at rest and excluded from Android Auto Backup
+     * and device transfer. It is never written into a backup file.
+     */
+    fun loadAutoBackupPassword(): String =
+        secretPrefs.safeGetString(KEY_AUTO_BACKUP_PASSWORD, "") ?: ""
+
+    fun saveAutoBackupPassword(password: String) {
+        if (password.isEmpty()) {
+            secretPrefs.edit().remove(KEY_AUTO_BACKUP_PASSWORD).apply()
+        } else {
+            secretPrefs.edit().putString(KEY_AUTO_BACKUP_PASSWORD, password).apply()
+        }
+    }
+
     fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
@@ -1692,6 +1909,24 @@ class SerieeRepository(context: Context) {
     fun loadOmdbKey(): String = secretPrefs.safeGetString(KEY_OMDB, "") ?: ""
     fun saveOmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
+    }
+
+    // Trakt/Simkl import credentials (user-supplied, issue #402). Stored
+    // with the other API secrets: encrypted at rest, excluded from
+    // backups, never hardcoded in the app.
+    fun loadTraktClientId(): String = secretPrefs.safeGetString(KEY_TRAKT_CLIENT_ID, "") ?: ""
+    fun saveTraktClientId(key: String) {
+        secretPrefs.edit().putString(KEY_TRAKT_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklClientId(): String = secretPrefs.safeGetString(KEY_SIMKL_CLIENT_ID, "") ?: ""
+    fun saveSimklClientId(key: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklToken(): String = secretPrefs.safeGetString(KEY_SIMKL_TOKEN, "") ?: ""
+    fun saveSimklToken(token: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
     }
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
@@ -1927,6 +2162,7 @@ class SerieeRepository(context: Context) {
         put("source", m.source)
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
+        put("linkedSeason", m.linkedSeason ?: -1)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -1973,6 +2209,11 @@ class SerieeRepository(context: Context) {
         val seasonRatings = JSONObject()
         m.seasonRatings.forEach { (k, v) -> seasonRatings.put(k, v) }
         put("seasonRatings", seasonRatings)
+        if (m.deletedFields.isNotEmpty()) {
+            val deleted = JSONObject()
+            m.deletedFields.forEach { (k, v) -> deleted.put(k, v) }
+            put("deletedFields", deleted)
+        }
     }
 
     /** Seasons salvaged from one item plus how many nested entries were dropped. */
@@ -2155,6 +2396,8 @@ class SerieeRepository(context: Context) {
             source = o.optString("source"),
             sourceId = o.optString("sourceId"),
             sourceTrusted = o.optBoolean("sourceTrusted", true),
+            linkedSeason = o.optInt("linkedSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -2190,8 +2433,27 @@ class SerieeRepository(context: Context) {
             notificationsMuted = o.optBoolean("notificationsMuted", false),
             seasonRatings = parseIntMap(
                 o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
-            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } },
+            // Deletion tombstones (issue #387); absent in older backups.
+            // Keys and timestamps are bounded like every other imported
+            // map, and a future timestamp is clamped to now so a crafted
+            // backup cannot tombstone values forever.
+            deletedFields = parseDeletedFields(o.optJSONObject("deletedFields"), now)
         )
+    }
+
+    private fun parseDeletedFields(obj: JSONObject?, now: Long): Map<String, Long> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<String, Long>()
+        val keys = obj.keys()
+        while (keys.hasNext() && result.size < BackupDataCaps.MAX_DELETED_FIELDS) {
+            val key = keys.next()
+            if (key.isBlank() || key.length > 200) continue
+            val at = obj.optLong(key, 0L)
+            if (at <= 0L) continue
+            result[key] = at.coerceAtMost(now + WatchHistoryRules.MAX_FUTURE_SKEW_MS)
+        }
+        return result
     }
 
     private fun historyToJson(event: WatchEvent): JSONObject = JSONObject().apply {
@@ -2497,6 +2759,7 @@ class SerieeRepository(context: Context) {
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
+        const val KEY_EPISODE_SCAN_URI = "episode_scan_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
         const val KEY_AUTO_BACKUP_FAILURES = "auto_backup_failure_count"
         const val KEY_THEME = "seriee_theme"
@@ -2517,7 +2780,11 @@ class SerieeRepository(context: Context) {
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_SMART_ORDER = "seriee_smart_order"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
+        const val KEY_AUTOMATION_MASTER = "seriee_automation_master"
+        const val KEY_AUTOMATION_RULES = "seriee_automation_rules"
+        const val KEY_AUTOMATION_LOG = "seriee_automation_log"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
@@ -2536,6 +2803,10 @@ class SerieeRepository(context: Context) {
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+        const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
+        const val KEY_SIMKL_TOKEN = "simkl_access_token"
+        const val KEY_AUTO_BACKUP_PASSWORD = "auto_backup_password"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"
