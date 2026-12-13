@@ -1120,6 +1120,22 @@
     <string name="calendar_episode_label">Episode %1$d</string>
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Released</string>
+    <string name="calendar_export_button">Export</string>
+    <string name="calendar_export_title">Export airing calendar</string>
+    <string name="calendar_export_desc">Save or share an .ics file with the next episode of each selected title, then import it into Google Calendar or another calendar app. Re-exporting later updates the same events instead of duplicating them.</string>
+    <string name="calendar_export_name">Seriee airing calendar</string>
+    <string name="calendar_export_release">Release</string>
+    <string name="calendar_export_description">Tracked in Seriee • %1$s</string>
+    <string name="calendar_export_select_all">Select all</string>
+    <string name="calendar_export_select_none">Select none</string>
+    <string name="calendar_export_reminder">Remind 15 minutes before</string>
+    <string name="calendar_export_save">Save .ics</string>
+    <string name="calendar_export_share">Share .ics</string>
+    <string name="calendar_export_share_text">My Seriee airing calendar (.ics)</string>
+    <string name="calendar_export_add_one">Add %1$s to calendar</string>
+    <string name="calendar_export_success">Calendar saved: %1$d events</string>
+    <string name="calendar_export_failed">Calendar export failed: %1$s</string>
+    <string name="calendar_export_no_app">No calendar app found to add this event</string>
 
     <string name="all_lists">All Lists</string>
 
