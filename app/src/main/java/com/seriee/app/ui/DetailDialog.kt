@@ -121,6 +121,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.seriee.app.R
 import com.seriee.app.data.AiringRules
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
@@ -155,7 +156,10 @@ fun DetailDialog(
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
     onUpdateStatus: ((WatchStatus) -> Unit)? = null,
-    onUpdateLinkedSeason: ((Int?) -> Unit)? = null
+    onUpdateLinkedSeason: ((Int?) -> Unit)? = null,
+    globalPosterLanguage: PosterLanguage = PosterLanguage.Original,
+    onUpdatePosterLanguage: ((PosterLanguage?) -> Unit)? = null,
+    onRefetchPoster: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -213,6 +217,7 @@ fun DetailDialog(
     var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
+    var posterLanguageMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
     var showWatchedPrompt by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -573,6 +578,104 @@ fun DetailDialog(
                                                     )
                                                 }
                                             } else null
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        // Poster language (#439): per-title override or
+                        // follow the global preference; changing it (or
+                        // the refetch action) re-asks the source.
+                        if (item.source.isNotBlank() && item.sourceId.isNotBlank() &&
+                            onUpdatePosterLanguage != null
+                        ) {
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(p.accentSoft)
+                                        .clickable(role = Role.Button) {
+                                            posterLanguageMenuOpen = true
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.poster_language_chip,
+                                            stringResource(
+                                                (item.posterLanguage ?: globalPosterLanguage).labelRes
+                                            )
+                                        ),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentForeground
+                                    )
+                                    Icon(
+                                        Icons.Filled.ArrowDropDown,
+                                        contentDescription = stringResource(
+                                            R.string.poster_language_change
+                                        ),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = posterLanguageMenuOpen,
+                                    onDismissRequest = { posterLanguageMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.poster_language_follow_global,
+                                                    stringResource(globalPosterLanguage.labelRes)
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            onUpdatePosterLanguage(null)
+                                            posterLanguageMenuOpen = false
+                                        },
+                                        leadingIcon = if (item.posterLanguage == null) {
+                                            {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else null
+                                    )
+                                    PosterLanguage.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(option.labelRes)) },
+                                            onClick = {
+                                                onUpdatePosterLanguage(option)
+                                                posterLanguageMenuOpen = false
+                                            },
+                                            leadingIcon = if (item.posterLanguage == option) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                    if (onRefetchPoster != null) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(R.string.poster_refetch))
+                                            },
+                                            onClick = {
+                                                onRefetchPoster()
+                                                posterLanguageMenuOpen = false
+                                            }
                                         )
                                     }
                                 }

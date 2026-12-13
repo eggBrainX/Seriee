@@ -201,6 +201,12 @@ dialog is generated from the `changelog_*` strings in
   from cache only instead of being downloaded. Explicit actions —
   search, pull-to-refresh, manual update check — still work on
   mobile data, and existing poster caches are kept.
+- **Poster language preference**: choose Original, English, Japanese or
+  Indonesian posters globally (overflow menu → Poster language) and
+  override it per title from the title detail. TMDB titles fetch the
+  localized poster variant; sources with a single cover (AniList,
+  TVMaze, OMDb) keep theirs. The detail's poster chip also has a
+  "Refetch poster" action for existing titles.
 
 ### Fixed
 

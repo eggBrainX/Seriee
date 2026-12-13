@@ -594,7 +594,7 @@ fun MediaFormDialog(
         fetchError = null
         hasSearched = true
         scope.launch {
-            val res = metadataRepo.search(q, tmdbKey, omdbKey)
+            val res = metadataRepo.search(q, tmdbKey, omdbKey, posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage())
             withContext(Dispatchers.Main) {
                 fetchLoading = false
                 res.onSuccess { fetchResults = it }

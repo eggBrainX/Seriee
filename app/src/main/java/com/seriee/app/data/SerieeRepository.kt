@@ -1857,6 +1857,14 @@ class SerieeRepository(context: Context) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
     }
 
+    /** Global poster language preference (issue #439); Original = source default. */
+    fun loadPosterLanguage(): PosterLanguage =
+        PosterLanguage.fromName(prefs.safeGetString(KEY_POSTER_LANGUAGE, ""))
+
+    fun savePosterLanguage(language: PosterLanguage) {
+        prefs.edit().putString(KEY_POSTER_LANGUAGE, language.name).apply()
+    }
+
     /**
      * Display size as a percentage (85–125, default 100), applied to the
      * whole interface through the composition's density. The first
@@ -2245,6 +2253,7 @@ class SerieeRepository(context: Context) {
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
         put("linkedSeason", m.linkedSeason ?: -1)
+        put("posterLanguage", m.posterLanguage?.name ?: "")
         put("collection", m.collection)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
@@ -2481,6 +2490,7 @@ class SerieeRepository(context: Context) {
             sourceTrusted = o.optBoolean("sourceTrusted", true),
             linkedSeason = o.optInt("linkedSeason", -1)
                 .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            posterLanguage = PosterLanguage.fromNameOrNull(o.optString("posterLanguage")),
             collection = o.optString("collection").trim().take(80),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
@@ -2882,6 +2892,7 @@ class SerieeRepository(context: Context) {
         const val KEY_COLLECTION_VIEW = "seriee_collection_view"
         const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
         const val KEY_LANG = "seriee_lang"
+        const val KEY_POSTER_LANGUAGE = "seriee_poster_language"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_START_TAB = "seriee_start_tab"

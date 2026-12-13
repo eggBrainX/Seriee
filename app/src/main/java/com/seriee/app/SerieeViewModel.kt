@@ -300,6 +300,58 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language
+    val posterLanguage: com.seriee.app.data.PosterLanguage get() = settings.posterLanguage
+    fun setPosterLanguage(value: com.seriee.app.data.PosterLanguage) = settings.setPosterLanguage(value)
+
+    /** Per-title poster language override (issue #439); refetches the poster in the new effective language. */
+    fun setItemPosterLanguage(id: String, language: com.seriee.app.data.PosterLanguage?) {
+        val item = items.find { it.id == id } ?: return
+        if (item.posterLanguage == language) return
+        upsert(item.copy(posterLanguage = language))
+        refetchPoster(id)
+    }
+
+    /**
+     * Refetches the title's poster from its source in the effective
+     * language (per-title override, else global). Keeps the current
+     * poster when the source has no variant.
+     */
+    // Per-title refetch generations (main-thread accessed): a slower
+    // earlier fetch must never overwrite a later language choice.
+    private val posterRefetchGenerations = HashMap<String, Int>()
+
+    fun refetchPoster(id: String) {
+        val item = items.find { it.id == id } ?: return
+        if (item.source.isBlank() || item.sourceId.isBlank()) return
+        val language = item.posterLanguage ?: settings.posterLanguage
+        val generation = (posterRefetchGenerations[id] ?: 0) + 1
+        posterRefetchGenerations[id] = generation
+        viewModelScope.launch {
+            val url = metadataRepo.fetchPoster(
+                source = item.source,
+                sourceId = item.sourceId,
+                type = item.type,
+                language = language,
+                tmdbKey = settings.tmdbKey,
+                omdbKey = settings.omdbKey,
+            )
+            if (posterRefetchGenerations[id] != generation) return@launch
+            val context = getApplication<Application>()
+            val current = items.find { it.id == id }
+            // The language may have changed while the fetch was in flight.
+            if (current != null &&
+                (current.posterLanguage ?: settings.posterLanguage) != language
+            ) {
+                return@launch
+            }
+            if (url.isNullOrBlank() || current == null) {
+                Toast.makeText(context, context.getString(R.string.poster_refetch_none), Toast.LENGTH_SHORT).show()
+            } else {
+                if (url != current.poster) upsert(current.copy(poster = url))
+                Toast.makeText(context, context.getString(R.string.poster_refetch_done), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val uiScalePercent: Int get() = settings.uiScalePercent
     val tmdbKey: String get() = settings.tmdbKey
     val omdbKey: String get() = settings.omdbKey

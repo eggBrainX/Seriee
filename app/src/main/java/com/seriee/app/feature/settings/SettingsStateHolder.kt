@@ -20,6 +20,7 @@ import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.FabStyle
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.ThemePresetCodec
@@ -218,6 +219,15 @@ internal class SettingsStateHolder(
 
     private val _language = mutableStateOf(repo.loadLanguage())
     val language: AppLanguage get() = _language.value
+
+    private val _posterLanguage = mutableStateOf(repo.loadPosterLanguage())
+    val posterLanguage: PosterLanguage get() = _posterLanguage.value
+
+    fun setPosterLanguage(value: PosterLanguage) {
+        if (_posterLanguage.value == value) return
+        _posterLanguage.value = value
+        repo.savePosterLanguage(value)
+    }
 
     private val _uiScalePercent = mutableStateOf(repo.loadUiScalePercent())
     val uiScalePercent: Int get() = _uiScalePercent.value
