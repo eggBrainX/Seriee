@@ -56,6 +56,7 @@ internal object BackupDataCaps {
     const val MAX_EPISODE_RATINGS = 10_000
     const val MAX_EPISODE_NOTES = 10_000
     const val MAX_SEASON_RATINGS = 1_000
+    const val MAX_DELETED_FIELDS = 2_000
     const val MAX_SEASON_NUMBER = 10_000
     const val MAX_EPISODE_NUMBER = 100_000
     const val MAX_EVENT_COUNT = 10_000
@@ -976,8 +977,9 @@ class SerieeRepository(context: Context) {
     fun saveItems(items: List<MediaItem>): Long {
         ensureLegacyImported()
         return synchronized(writeLock) {
+            val stamped = stampAgainstCurrent(items)
             pendingItems = null
-            writeItems(items)
+            writeItems(stamped)
             ++ws.itemsVersion
         }
     }
@@ -996,7 +998,8 @@ class SerieeRepository(context: Context) {
         val current = loadItems()
         val next = transform(current)
             ?: return@synchronized current to ws.itemsVersion
-        next to saveItems(next)
+        val stamped = stampAgainstCurrent(next)
+        stamped to saveItems(stamped)
     }
 
     /**
@@ -1008,9 +1011,9 @@ class SerieeRepository(context: Context) {
         transform: (List<MediaItem>) -> List<MediaItem>,
     ): Pair<List<MediaItem>, Long> {
         val result = synchronized(writeLock) {
-            val next = transform(loadItems())
-            pendingItems = next
-            next to ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(transform(loadItems()))
+            pendingItems = stamped
+            stamped to ++ws.itemsVersion
         }
         writer.execute { flushItems() }
         return result
@@ -1027,7 +1030,7 @@ class SerieeRepository(context: Context) {
     fun saveItemsAsync(items: List<MediaItem>): Long {
         ensureLegacyImported()
         val version = synchronized(writeLock) {
-            pendingItems = items
+            pendingItems = stampAgainstCurrent(items)
             ++ws.itemsVersion
         }
         writer.execute { flushItems() }
@@ -1037,18 +1040,24 @@ class SerieeRepository(context: Context) {
     /**
      * Like [saveItemsAsync], but only if no other writer saved since
      * [expectedVersion] — the check and the queueing are one atomic step, so
-     * a widget save cannot slip between them (#169). Returns the new version,
-     * or null when storage moved on and the caller must merge instead.
+     * a widget save cannot slip between them (#169). Returns the new version
+     * and the stamped snapshot (so callers can show exactly what was
+     * queued), or null when storage moved on and the caller must merge
+     * instead.
      */
-    fun saveItemsAsyncIfVersion(expectedVersion: Long, items: List<MediaItem>): Long? {
+    fun saveItemsAsyncIfVersion(
+        expectedVersion: Long,
+        items: List<MediaItem>
+    ): Pair<Long, List<MediaItem>>? {
         ensureLegacyImported()
-        val version = synchronized(writeLock) {
+        val queued = synchronized(writeLock) {
             if (ws.itemsVersion != expectedVersion) return@synchronized null
-            pendingItems = items
-            ++ws.itemsVersion
+            val stamped = stampAgainstCurrent(items)
+            pendingItems = stamped
+            ++ws.itemsVersion to stamped
         } ?: return null
         writer.execute { flushItems() }
-        return version
+        return queued
     }
 
     private fun flushItems() {
@@ -1073,6 +1082,24 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * Stamps deletion tombstones (issue #387) against the freshest known
+     * snapshot — the queued async snapshot when present, else the cache —
+     * and returns the stamped list. Caller must hold [writeLock]. Stamping
+     * at queue time (not only at flush in [writeItems]) keeps the
+     * in-memory snapshot that exports/auto-backup read carrying the
+     * tombstones; the flush-time stamp in [writeItems] stays as a
+     * backstop and is idempotent for already-stamped input.
+     */
+    private fun stampAgainstCurrent(items: List<MediaItem>): List<MediaItem> {
+        val previous = pendingItems ?: ws.itemsCache ?: return items
+        return items.distinctBy { it.id }.map { item ->
+            val before = previous.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
+        }
+    }
+
+    /**
      * Writes one row per changed title (issue #92). The first write of a
      * process has no diff base, so it upserts the list and removes rows that
      * are no longer present; later writes touch only the items whose data
@@ -1082,8 +1109,17 @@ class SerieeRepository(context: Context) {
      */
     private fun writeItems(items: List<MediaItem>) {
         storageFailureInjectorForTest?.invoke("writeItems")
-        val unique = items.distinctBy { it.id }
         val previous = ws.itemsCache
+        // Stamp deletion tombstones (issue #387) against the last known
+        // snapshot, so clearing a rating/tag/note is remembered and a
+        // later merge-restore of an older backup cannot resurrect it.
+        // The first write of a process has no diff base and stamps
+        // nothing; tombstones already on the items pass through.
+        val unique = items.distinctBy { it.id }.map { item ->
+            val before = previous?.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
+        }
         val protectedIds = ensureProtectedItemIds()
         db.runInTransaction {
             if (previous == null) {
@@ -2040,6 +2076,7 @@ class SerieeRepository(context: Context) {
         put("source", m.source)
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
+        put("linkedSeason", m.linkedSeason ?: -1)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -2086,6 +2123,11 @@ class SerieeRepository(context: Context) {
         val seasonRatings = JSONObject()
         m.seasonRatings.forEach { (k, v) -> seasonRatings.put(k, v) }
         put("seasonRatings", seasonRatings)
+        if (m.deletedFields.isNotEmpty()) {
+            val deleted = JSONObject()
+            m.deletedFields.forEach { (k, v) -> deleted.put(k, v) }
+            put("deletedFields", deleted)
+        }
     }
 
     /** Seasons salvaged from one item plus how many nested entries were dropped. */
@@ -2268,6 +2310,8 @@ class SerieeRepository(context: Context) {
             source = o.optString("source"),
             sourceId = o.optString("sourceId"),
             sourceTrusted = o.optBoolean("sourceTrusted", true),
+            linkedSeason = o.optInt("linkedSeason", -1)
+                .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -2303,8 +2347,27 @@ class SerieeRepository(context: Context) {
             notificationsMuted = o.optBoolean("notificationsMuted", false),
             seasonRatings = parseIntMap(
                 o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
-            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } },
+            // Deletion tombstones (issue #387); absent in older backups.
+            // Keys and timestamps are bounded like every other imported
+            // map, and a future timestamp is clamped to now so a crafted
+            // backup cannot tombstone values forever.
+            deletedFields = parseDeletedFields(o.optJSONObject("deletedFields"), now)
         )
+    }
+
+    private fun parseDeletedFields(obj: JSONObject?, now: Long): Map<String, Long> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<String, Long>()
+        val keys = obj.keys()
+        while (keys.hasNext() && result.size < BackupDataCaps.MAX_DELETED_FIELDS) {
+            val key = keys.next()
+            if (key.isBlank() || key.length > 200) continue
+            val at = obj.optLong(key, 0L)
+            if (at <= 0L) continue
+            result[key] = at.coerceAtMost(now + WatchHistoryRules.MAX_FUTURE_SKEW_MS)
+        }
+        return result
     }
 
     private fun historyToJson(event: WatchEvent): JSONObject = JSONObject().apply {

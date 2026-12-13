@@ -101,9 +101,12 @@ class AutoBackupRulesTest {
     fun recognizesOnlyOwnFileNames() {
         assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.json"))
         assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000 (1).json"))
+        // Full archive format (issue #384), incl. SAF clash copies.
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip"))
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000 (2).zip"))
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_backup.json"))
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210.json"))
-        assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip"))
+        assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip.bak"))
         // #339: user files that merely share the prefix are not ours
         // and must never be pruned.
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000-notes.json"))
@@ -125,6 +128,32 @@ class AutoBackupRulesTest {
                 "seriee_autobackup_20261201_120000.json"
             ),
             pruned
+        )
+    }
+
+    @Test
+    fun pruneKeepsNewestAcrossZipAndLegacyJson() {
+        // Transition folders hold legacy .json beside new .zip archives;
+        // the newest 7 across both survive (issue #384).
+        val names = listOf(
+            "seriee_autobackup_20261201_120000.json",
+            "seriee_autobackup_20261202_120000.json",
+            "seriee_autobackup_20261203_120000.zip",
+            "seriee_autobackup_20261204_120000.zip",
+            "seriee_autobackup_20261205_120000.zip",
+            "seriee_autobackup_20261206_120000.zip",
+            "seriee_autobackup_20261207_120000.zip",
+            "seriee_autobackup_20261208_120000.zip",
+            "seriee_autobackup_20261209_120000.zip",
+            "seriee_autobackup_20261210_120000.zip"
+        )
+        assertEquals(
+            listOf(
+                "seriee_autobackup_20261203_120000.zip",
+                "seriee_autobackup_20261202_120000.json",
+                "seriee_autobackup_20261201_120000.json"
+            ),
+            AutoBackupRules.fileNamesToPrune(names)
         )
     }
 

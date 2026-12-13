@@ -1051,7 +1051,8 @@ fun SerieeApp(
                     vm.setSeasonRating(item.id, seasonNo, rating)
                 },
                 onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
-                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
+                onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
+                onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) }
             )
         }
     }

@@ -269,6 +269,7 @@
     <string name="backup_success">✅ Successfully backed up %1$d items to JSON!</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_success">✅ Successfully restored %1$d items from backup!</string>
+    <string name="restore_merge_conflict_summary">Merge conflicts: %1$d deleted value(s) stayed deleted, %2$d value(s) from the older backup were kept.</string>
     <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
@@ -680,6 +681,9 @@
     <string name="status_on_hold">On Hold</string>
     <string name="status_dropped">Dropped</string>
     <string name="change_status">Change status</string>
+    <string name="anilist_linked_season">AniList: Season %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: season not set</string>
+    <string name="anilist_linked_season_change">Change AniList linked season</string>
     <string name="filter_on_hold">On Hold</string>
     <string name="filter_dropped">Dropped</string>
 
@@ -1112,7 +1116,7 @@
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval). JSON only: local poster and theme background images are not included — use the full .zip backup above to keep images.</string>
+    <string name="auto_backup_desc">When the app opens, a full .zip backup — including local poster and theme background images — is written to your chosen folder (at most once per chosen interval). The newest 7 are kept.</string>
     <string name="auto_backup_interval_title">Backup interval</string>
     <string name="auto_backup_daily">Daily</string>
     <string name="auto_backup_weekly">Weekly</string>

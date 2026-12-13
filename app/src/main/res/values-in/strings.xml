@@ -256,6 +256,7 @@
     <string name="backup_success">✅ Berhasil mencadangkan %1$d item ke file JSON!</string>
     <string name="backup_failed">Gagal mencadangkan: %1$s</string>
     <string name="restore_success">✅ Berhasil memulihkan %1$d item dari file cadangan!</string>
+    <string name="restore_merge_conflict_summary">Konflik merge: %1$d nilai yang dihapus tetap terhapus, %2$d nilai dari cadangan lama dipertahankan.</string>
     <string name="restore_success_with_skipped">✅ Berhasil memulihkan %1$d item dari file cadangan! %2$d entri rusak atau duplikat dilewati.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="backup_to_json_title">Cadangkan ke File JSON</string>
@@ -654,6 +655,9 @@
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
     <string name="change_status">Ubah status</string>
+    <string name="anilist_linked_season">AniList: Musim %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: musim belum diatur</string>
+    <string name="anilist_linked_season_change">Ubah musim AniList yang terhubung</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 
@@ -1079,7 +1083,7 @@
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
     <string name="auto_backup_title">Backup Otomatis</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Hanya JSON: gambar poster lokal dan latar tema tidak ikut — gunakan backup lengkap .zip di atas untuk menyimpan gambar.</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup lengkap .zip — termasuk gambar poster lokal dan latar tema — ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Tujuh yang terbaru disimpan.</string>
     <string name="auto_backup_interval_title">Interval backup</string>
     <string name="auto_backup_daily">Harian</string>
     <string name="auto_backup_weekly">Mingguan</string>
