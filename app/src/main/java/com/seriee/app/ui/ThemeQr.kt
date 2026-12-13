@@ -134,6 +134,9 @@ internal fun themeQrBitmap(code: String, sizePx: Int = 1024): Bitmap? = runCatch
 internal fun extractThemeCode(raw: String?): String? {
     val text = raw?.trim().orEmpty()
     if (text.isEmpty()) return null
+    // Cap before splitting/decoding: paste runs on the main thread, and
+    // share-prose wrapping never needs more than a few KB around the code.
+    if (text.length > ThemePresetCodec.MAX_CODE_LENGTH) return null
     if (ThemePresetCodec.decode(text) != null) return text
     return text.split(Regex("\\s+"))
         .firstOrNull { ThemePresetCodec.decode(it) != null }

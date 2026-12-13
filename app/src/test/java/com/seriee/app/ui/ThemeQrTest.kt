@@ -55,6 +55,17 @@ class ThemeQrTest {
     }
 
     @Test
+    fun `extract rejects oversized paste input without decoding it`() {
+        val code = ThemeGallery.themes.first().code
+        // A valid code padded with blank segments decodes pre-cap; the
+        // paste path must refuse it before walking the whole payload.
+        val padded = code + ";".repeat(100_000)
+        assertNull(extractThemeCode(padded))
+        assertNull(ThemePresetCodec.decode(padded))
+        assertEquals(code, extractThemeCode(code))
+    }
+
+    @Test
     fun `decoded gallery preset equals the gallery preset`() {
         val entry = ThemeGallery.themes.last()
         val bitmap = themeQrBitmap(entry.code, sizePx = 512)!!
