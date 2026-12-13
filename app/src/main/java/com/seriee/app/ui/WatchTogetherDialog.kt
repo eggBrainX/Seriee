@@ -62,6 +62,7 @@ import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.WatchTogetherSync
+import com.seriee.app.data.readBoundedBytes
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -129,13 +130,10 @@ fun WatchTogetherDialog(
                 val text = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            val bytes = input.readBytes()
-                            String(
-                                bytes.copyOf(
-                                    minOf(bytes.size, WatchTogetherSync.MAX_PACKET_CHARS)
-                                ),
-                                Charsets.UTF_8
-                            )
+                            // Bounded while streaming: readBytes() first
+                            // allocated the whole picked file.
+                            input.readBoundedBytes(WatchTogetherSync.MAX_PACKET_CHARS.toLong())
+                                .toString(Charsets.UTF_8)
                         }
                     }.getOrNull()
                 }
@@ -154,10 +152,27 @@ fun WatchTogetherDialog(
             scope.launch {
                 val text = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            val bitmap = BitmapFactory.decodeStream(input)
-                                ?: return@use null
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            input.readBoundedBytes(16L * 1024 * 1024)
+                        } ?: return@runCatching null
+                        // Bounds-sampled decode + recycle: a full-res
+                        // camera photo would OOM in the pixel array.
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                            return@runCatching null
+                        }
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2048) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                            ?: return@runCatching null
+                        try {
                             decodeQrBitmap(bitmap)
+                        } finally {
+                            bitmap.recycle()
                         }
                     }.getOrNull()
                 }
@@ -246,7 +261,9 @@ fun WatchTogetherDialog(
                                     } + "  ·  " + stringResource(
                                         R.string.watch_together_progress_line,
                                         row.local?.watchedEpisodes ?: 0,
-                                        row.incoming.watchedEpisodes
+                                        row.local?.totalEpisodes ?: 0,
+                                        row.incoming.watchedEpisodes,
+                                        row.incoming.seasons.sumOf { it.totalEp },
                                     )
                                 },
                                 fontSize = 12.sp,

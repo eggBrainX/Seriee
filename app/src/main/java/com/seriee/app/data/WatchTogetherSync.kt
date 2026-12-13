@@ -151,7 +151,10 @@ object WatchTogetherSync {
             if (root.string("kind") != PACKET_KIND) return null
             val version = root.int("version") ?: return null
             if (version != PACKET_VERSION) return null
-            val exportedAt = (root.long("exportedAt") ?: 0L).coerceAtLeast(0L)
+            // Future stamps are clamped (7-day skew precedent): an
+            // unbounded exportedAt would make the packet win every
+            // conflict and then poison the item's updatedAt forever.
+            val exportedAt = clampStamp(root.long("exportedAt") ?: 0L)
             val titles = root["titles"]?.jsonArray ?: return null
             if (titles.size > MAX_TITLES) return null
             Packet(exportedAt, titles.mapNotNull { decodeTitle(it) })
@@ -185,7 +188,7 @@ object WatchTogetherSync {
                 ?: WatchStatus.Watching,
             rating = (obj.int("rating") ?: 0).coerceIn(0, 5),
             rewatchCount = (obj.int("rewatchCount") ?: 0).coerceIn(0, 10_000),
-            updatedAt = (obj.long("updatedAt") ?: 0L).coerceAtLeast(0L),
+            updatedAt = clampStamp(obj.long("updatedAt") ?: 0L),
             seasons = seasons,
             episodeRatings = decodeRatings(obj["episodeRatings"], episode = true),
             seasonRatings = decodeRatings(obj["seasonRatings"], episode = false)
@@ -270,20 +273,23 @@ object WatchTogetherSync {
         val incomingNewer = incomingStamp >= local.updatedAt
 
         val localSeasons = local.effectiveSeasons
-        val mergedSeasons = (localSeasons.map { it.number } + incoming.seasons.map { it.number })
-            .distinct().sorted().map { number ->
-                val l = localSeasons.firstOrNull { it.number == number }
-                val r = incoming.seasons.firstOrNull { it.number == number }
-                val total = maxOf(l?.totalEp ?: 0, r?.totalEp ?: 0)
-                val current = maxOf(l?.currentEp ?: 0, r?.currentEp ?: 0)
-                    .let { if (total > 0) it.coerceAtMost(total) else it }
-                Season(
-                    number = number,
-                    currentEp = current,
-                    totalEp = total,
-                    episodes = l?.episodes ?: emptyList()
-                )
-            }
+        // Only locally-known seasons merge, and a known local total is
+        // authoritative: a packet cannot invent seasons or balloon
+        // totals (which would regress Completed and collapse percent).
+        val mergedSeasons = localSeasons.map { l ->
+            val r = incoming.seasons.firstOrNull { it.number == l.number }
+            val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
+            val current = maxOf(l.currentEp, r?.currentEp ?: 0)
+                .let { if (total > 0) it.coerceAtMost(total) else it }
+            Season(
+                number = l.number,
+                currentEp = current,
+                totalEp = total,
+                episodes = l.episodes
+            )
+        }
+        val activeSeason = mergedSeasons.firstOrNull { it.currentEp < it.totalEp }
+            ?: mergedSeasons.lastOrNull()
 
         val rating = if (incomingNewer && incoming.rating > 0) incoming.rating else local.rating
         val episodeRatings = if (incomingNewer) {
@@ -311,9 +317,11 @@ object WatchTogetherSync {
 
         val merged = local.copy(
             seasons = mergedSeasons,
-            season = mergedSeasons.firstOrNull()?.number ?: local.season,
-            currentEp = mergedSeasons.firstOrNull()?.currentEp ?: local.currentEp,
-            totalEp = mergedSeasons.firstOrNull()?.totalEp?.coerceAtLeast(1) ?: local.totalEp,
+            // Flat fields follow the app-wide convention (active season
+            // number, summed watched/total), not the first season's.
+            season = activeSeason?.number ?: local.season,
+            currentEp = watched,
+            totalEp = total.coerceAtLeast(1),
             rating = rating,
             episodeRatings = episodeRatings,
             seasonRatings = seasonRatings,
@@ -339,6 +347,13 @@ object WatchTogetherSync {
         }
         return result
     }
+
+    /** Clamps an untrusted packet stamp to [0, now + 7d skew]. */
+    private fun clampStamp(value: Long): Long =
+        value.coerceIn(
+            0L,
+            System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS,
+        )
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull
