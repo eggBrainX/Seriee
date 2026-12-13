@@ -65,7 +65,9 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.Insights
 import com.seriee.app.data.InsightsCalculator
+import android.widget.Toast
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.ShareTemplates
 import com.seriee.app.data.WatchEvent
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -167,12 +169,48 @@ fun InsightsScreen(
                 )
                 // F8: share the stats as an image card. Hidden while the
                 // library is empty - there is nothing to share (#362).
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val shareContext = LocalContext.current
+                val shareScope = rememberCoroutineScope()
+                val locale = LocalConfiguration.current.primaryLocale()
+                val noneFinished = stringResource(R.string.share_template_none_finished)
+                val noneThisMonth = stringResource(R.string.share_template_none_this_month)
+                val shareFailed = stringResource(R.string.share_card_failed)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (list.isNotEmpty()) {
-                        val shareContext = LocalContext.current
-                        val shareScope = rememberCoroutineScope()
                         TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
                             Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                        }
+                        // Round-3 templates (#424): most recently finished
+                        // title and this month's top 5, theme-aware cards.
+                        TextButton(onClick = {
+                            val finished = ShareTemplates.justFinished(list, history)
+                            if (finished == null) {
+                                Toast.makeText(shareContext, noneFinished, Toast.LENGTH_SHORT).show()
+                            } else {
+                                shareScope.launch {
+                                    if (!shareJustFinishedCard(shareContext, finished, p)) {
+                                        Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.share_template_just_finished_button), fontSize = 13.sp)
+                        }
+                        TextButton(onClick = {
+                            val top = ShareTemplates.topThisMonth(list, history)
+                            if (top.isEmpty()) {
+                                Toast.makeText(shareContext, noneThisMonth, Toast.LENGTH_SHORT).show()
+                            } else {
+                                val monthLabel = java.time.YearMonth.now()
+                                    .format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                                shareScope.launch {
+                                    if (!shareTopMonthCard(shareContext, top, monthLabel, p)) {
+                                        Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.share_template_top_month_button), fontSize = 13.sp)
                         }
                     }
                     TextButton(onClick = { showJournal = true }) {
