@@ -2,7 +2,12 @@ package com.seriee.app.data
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Data saver decisions (enhancement #18), kept pure where possible so
@@ -59,7 +64,9 @@ object DataSaverPolicy {
 
 /**
  * True when the active network is unmetered (Wi-Fi / ethernet, or a
- * mobile plan the user marked unmetered). No active network counts as
+ * mobile plan the user marked unmetered) AND actually usable: a captive
+ * portal is unmetered but offline, and treating it as ready would burn
+ * refresh backoff on a guaranteed failure. No active network counts as
  * metered: a background refresh would fail anyway, and deferring it
  * keeps the failure from consuming refresh backoff.
  */
@@ -67,5 +74,55 @@ fun Context.isUnmeteredNetwork(): Boolean {
     val cm = getSystemService(ConnectivityManager::class.java) ?: return false
     val network = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+}
+
+/**
+ * Observable unmetered-network state. Registered once at process start;
+ * Compose reads it (so deferred posters re-evaluate when connectivity
+ * changes instead of being sampled once at composition) and the
+ * ViewModel re-runs deferred background refreshes when unmetered
+ * connectivity is regained.
+ */
+object UnmeteredNetwork {
+
+    private val _unmetered = MutableStateFlow(false)
+    val unmetered: StateFlow<Boolean> = _unmetered.asStateFlow()
+
+    @Volatile
+    private var registered = false
+
+    fun ensureRegistered(context: Context) {
+        if (registered) return
+        registered = true
+        val appContext = context.applicationContext
+        _unmetered.value = appContext.isUnmeteredNetwork()
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(
+                request,
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        _unmetered.value = appContext.isUnmeteredNetwork()
+                    }
+
+                    override fun onLost(network: Network) {
+                        _unmetered.value = appContext.isUnmeteredNetwork()
+                    }
+
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        capabilities: NetworkCapabilities,
+                    ) {
+                        _unmetered.value = appContext.isUnmeteredNetwork()
+                    }
+                },
+            )
+        }
+    }
 }

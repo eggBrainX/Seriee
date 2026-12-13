@@ -20,7 +20,7 @@ import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
 import com.seriee.app.data.DataSaverPolicy
 import com.seriee.app.data.RefreshPolicy
-import com.seriee.app.data.isUnmeteredNetwork
+import com.seriee.app.data.UnmeteredNetwork
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
@@ -268,7 +268,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // pull-to-refresh (force) is an explicit user action and runs.
         DataSaverPolicy.backgroundRefreshAllowed(
             settings.dataSaver,
-            getApplication<Application>().isUnmeteredNetwork()
+            UnmeteredNetwork.unmetered.value
         )
     }
 
@@ -575,6 +575,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
+        // Data saver (#18): when unmetered connectivity is regained,
+        // re-run the background work deferred while metered. Airing
+        // refresh left its started flag unset in that case, so the same
+        // entry point runs it now; the update check and Discover auto
+        // load self-gate on their usual intervals/policies.
+        viewModelScope.launch {
+            var wasUnmetered = UnmeteredNetwork.unmetered.value
+            UnmeteredNetwork.unmetered.collect { nowUnmetered ->
+                if (nowUnmetered && !wasUnmetered && isLoaded && settings.dataSaver) {
+                    startAiringRefresh()
+                    checkForUpdates(app, manual = false)
+                    discoverHolder.loadDiscover(force = false)
+                }
+                wasUnmetered = nowUnmetered
+            }
+        }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 repo.loadItemsWithVersion() to repo.loadHistoryWithVersion()
@@ -651,7 +667,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // is consumed, so a later app open on Wi-Fi still refreshes.
         if (!DataSaverPolicy.backgroundRefreshAllowed(
                 settings.dataSaver,
-                getApplication<Application>().isUnmeteredNetwork()
+                UnmeteredNetwork.unmetered.value
             )
         ) return
         airingRefreshStarted = true
