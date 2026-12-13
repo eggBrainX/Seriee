@@ -171,7 +171,10 @@ object WidgetData {
         // with 24h-period remainders clamped hours to 0 whenever the
         // target's time-of-day was earlier than now's (e.g. 23:00 -> 01:00).
         val span = java.time.Duration.ofMillis((target - now).coerceAtLeast(0L))
-        return Countdown(item, target, span.toDays(), span.toHoursPart().toLong(), pinned)
+        val days = span.toDays()
+        // toHoursPart is API 31+; derive from total hours instead.
+        val hours = span.toHours() - days * 24
+        return Countdown(item, target, days, hours, pinned)
     }
 
     /**
