@@ -181,6 +181,35 @@ class WidgetDataTest {
     }
 
     @Test
+    fun countdown_hoursDecomposeAcrossMidnight() {
+        // 23:00 -> tomorrow 01:00 is 2 hours away, not "1 day, 0 hours":
+        // calendar-day diffs mixed with 24h remainders clamped to 0.
+        val tonight = item(
+            "a", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 3), 1),
+        )
+        val lateNow = ts(LocalDate.of(2026, 12, 2), 23)
+        val result = WidgetData.countdown(listOf(tonight), lateNow, zone)
+        assertEquals(0L, result?.daysLeft)
+        assertEquals(2L, result?.hoursLeft)
+    }
+
+    @Test
+    fun countdown_completedPinFallsBackToSoonest() {
+        val soonest = item(
+            "soon", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 5)),
+        )
+        val donePin = item(
+            "done", status = WatchStatus.Completed,
+            nextAirAt = ts(LocalDate.of(2026, 12, 4), 20),
+        )
+        val result = WidgetData.countdown(listOf(soonest, donePin), now, zone, pinnedId = "done")
+        assertEquals("soon", result?.item?.id)
+        assertEquals(false, result?.pinned)
+    }
+
+    @Test
     fun countdownCandidates_wideNetSortedSoonestFirst() {
         val film = item(
             "film", status = WatchStatus.PlanToWatch, type = MediaType.Movie,

@@ -25,6 +25,9 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
 
         val data = WidgetData.countdown(snapshot.items, System.currentTimeMillis(), pinnedId = snapshot.countdownItemId)
+        // Let the shared refresh arm at the countdown target when it
+        // lands before midnight (see SerieeWidgetProvider.scheduleRefresh).
+        SerieeWidgetProvider.noteCountdownTarget(data?.targetAt ?: 0L)
         setEmpty(views, data == null, R.id.widget_empty, R.id.countdown_content)
         if (data == null) {
             views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))

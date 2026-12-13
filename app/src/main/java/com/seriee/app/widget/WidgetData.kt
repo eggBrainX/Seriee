@@ -79,7 +79,7 @@ object WidgetData {
     data class Countdown(
         val item: MediaItem,
         val targetAt: Long,
-        /** Whole days between today and the target day (0 = later today). */
+        /** Whole 24h periods remaining (0 = later today). */
         val daysLeft: Long,
         /** Whole hours remaining after [daysLeft] whole days (0..23). */
         val hoursLeft: Long = 0,
@@ -92,9 +92,11 @@ object WidgetData {
         listOfNotNull(item.releaseDate, item.nextAirAt).filter { it > now }.minOrNull()
 
     private fun countdownOf(item: MediaItem, target: Long, now: Long, zone: ZoneId, pinned: Boolean): Countdown {
-        val days = ChronoUnit.DAYS.between(dateOf(now, zone), dateOf(target, zone))
-        val remainder = (target - now) - days * 86_400_000L
-        return Countdown(item, target, days, (remainder / 3_600_000L).coerceIn(0, 23), pinned)
+        // Decompose the actual elapsed span: mixing calendar-date diffs
+        // with 24h-period remainders clamped hours to 0 whenever the
+        // target's time-of-day was earlier than now's (e.g. 23:00 -> 01:00).
+        val span = java.time.Duration.ofMillis((target - now).coerceAtLeast(0L))
+        return Countdown(item, target, span.toDays(), span.toHoursPart().toLong(), pinned)
     }
 
     /**
@@ -114,7 +116,12 @@ object WidgetData {
     ): Countdown? {
         if (pinnedId != null) {
             val pinned = items.firstOrNull { it.id == pinnedId }
-            val target = pinned?.let { countdownTarget(it, now) }
+            // Same exclusion as the picker: a pin since completed/dropped
+            // falls back to the automatic pick instead of counting down a
+            // finished title (its stored nextAirAt can outlive the status).
+            val target = pinned?.takeIf {
+                it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped
+            }?.let { countdownTarget(it, now) }
             if (pinned != null && target != null) return countdownOf(pinned, target, now, zone, pinned = true)
         }
         return items.asSequence()
