@@ -1769,6 +1769,20 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
     }
 
+    /**
+     * Marathon focus mode plan (issue #431): a device-local preference,
+     * deliberately not part of library data or backups.
+     */
+    fun loadMarathonPlan(): MarathonPlan? =
+        MarathonPlan.decode(prefs.safeGetString(KEY_MARATHON_PLAN, null))
+
+    fun saveMarathonPlan(plan: MarathonPlan?) {
+        val editor = prefs.edit()
+        if (plan == null) editor.remove(KEY_MARATHON_PLAN)
+        else editor.putString(KEY_MARATHON_PLAN, plan.encode())
+        editor.apply()
+    }
+
     fun loadGridView(): Boolean = prefs.safeGetBoolean(KEY_GRID, true)
 
     fun saveGridView(grid: Boolean) {
@@ -2792,6 +2806,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
         const val KEY_GRID = "seriee_grid"
+        const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"

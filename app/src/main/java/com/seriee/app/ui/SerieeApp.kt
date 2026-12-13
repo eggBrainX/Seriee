@@ -741,6 +741,10 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
+                                marathonPlan = vm.marathonPlan,
+                                onStartMarathon = vm::startMarathon,
+                                onMarathonPaceChange = vm::setMarathonPace,
+                                onEndMarathon = vm::endMarathon,
                                 isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
