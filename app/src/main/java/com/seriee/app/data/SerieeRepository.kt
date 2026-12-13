@@ -810,6 +810,102 @@ class SerieeRepository(context: Context) {
     }
 
     /**
+     * Every quarantined entry from both slots, described for the
+     * recovery screen (issue #385). Library entries are recoverable
+     * when the strict decoder accepts them and repairable when the
+     * lenient decoder still salvages a title; history entries are
+     * recoverable when they parse as a watch event.
+     */
+    fun quarantineEntries(): List<QuarantineEntry> =
+        QuarantineRecovery.entries(
+            QuarantineSlot.Library,
+            quarantinedData(),
+            strict = { fromJsonOrNull(it) != null },
+            lenientTitle = { obj ->
+                runCatching { fromJson(obj).title }.getOrNull()
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        ) + QuarantineRecovery.entries(
+            QuarantineSlot.History,
+            quarantinedHistoryData(),
+            strict = { historyFromJson(it) != null },
+            lenientTitle = { null }
+        )
+
+    /**
+     * Decodes one quarantined library entry with the lenient decoder
+     * (the repair path: invalid fields are coerced/defaulted, a missing
+     * id is re-synthesized). Null when nothing with a title survives.
+     */
+    fun recoverQuarantineItem(entry: QuarantineEntry): MediaItem? {
+        if (entry.slot != QuarantineSlot.Library) return null
+        val item = runCatching {
+            requireJsonDepthWithinCap(entry.raw)
+            fromJson(JSONObject(entry.raw))
+        }.getOrNull() ?: return null
+        return item.takeIf { it.title.isNotBlank() }
+    }
+
+    /** Decodes one quarantined history entry, or null when unreadable. */
+    fun recoverQuarantineEvent(entry: QuarantineEntry): WatchEvent? {
+        if (entry.slot != QuarantineSlot.History) return null
+        return runCatching {
+            requireJsonDepthWithinCap(entry.raw)
+            historyFromJson(JSONObject(entry.raw))
+        }.getOrNull()
+    }
+
+    /**
+     * Removes one resolved entry from its quarantine slot (issue #385).
+     * For a library entry this also deletes the protected corrupt Room
+     * row carrying the same id — the entry was restored or explicitly
+     * discarded, so the row must not resurrect it. When the last entry
+     * goes, the whole quarantine resolution ([discardQuarantinedData])
+     * runs so legacy keys and the load issue clear too; while entries
+     * remain, the issue stays up with the remaining count. Returns
+     * false when the stored slot no longer matches [entry] (stale UI),
+     * in which case nothing is touched.
+     */
+    fun removeQuarantineEntry(entry: QuarantineEntry): Boolean {
+        synchronized(writeLock) {
+            val key = if (entry.slot == QuarantineSlot.Library) {
+                KEY_DATA_CORRUPT
+            } else {
+                KEY_HISTORY_CORRUPT
+            }
+            val current = try {
+                prefs.getString(key, null)
+            } catch (e: ClassCastException) {
+                null
+            } ?: return false
+            val updated = QuarantineRecovery.removeEntry(current, entry)
+            if (updated == current) return false
+            if (entry.slot == QuarantineSlot.Library && entry.idHint != null) {
+                val protectedIds = ensureProtectedItemIds()
+                if (protectedIds.remove(entry.idHint)) {
+                    db.runInTransaction { deleteItemsChunked(listOf(entry.idHint)) }
+                }
+            }
+            if (updated == null) {
+                prefs.edit().remove(key).apply()
+            } else {
+                prefs.edit().putString(key, updated).apply()
+            }
+            val remaining = quarantineEntries()
+            if (remaining.isEmpty()) {
+                discardQuarantinedData()
+            } else {
+                ws.loadIssue = LibraryLoadIssue(
+                    unrecoverable = false,
+                    skippedEntries = remaining.size,
+                    quarantinePresent = true
+                )
+            }
+            return true
+        }
+    }
+
+    /**
      * Removes the quarantined payloads (successful restore or confirmed
      * discard) and clears the load issue, so the recovery banner cannot
      * come back from a slot or let an old payload be merged over a

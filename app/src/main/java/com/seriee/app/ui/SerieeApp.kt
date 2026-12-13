@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,6 +136,11 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.QuarantineEntry
+import com.seriee.app.data.QuarantineEntryState
+import com.seriee.app.data.QuarantineSlot
+import java.text.DateFormat
+import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
@@ -1210,7 +1216,12 @@ private fun LibraryIssueBanner(
     }
 }
 
-/** Issue #88: restore / export / discard actions for the quarantined payload. */
+/**
+ * Quarantine recovery screen (issues #88, #385): every quarantined
+ * entry listed with title/date/size/recoverability and per-entry
+ * restore, export/share and discard, plus the whole-payload bulk
+ * actions. The banner clears only when nothing remains quarantined.
+ */
 @Composable
 private fun LibraryRecoveryDialog(
     vm: SerieeViewModel,
@@ -1218,7 +1229,57 @@ private fun LibraryRecoveryDialog(
     onExport: () -> Unit
 ) {
     val context = LocalContext.current
+    val p = LocalPalette.current
     var confirmDiscard by remember { mutableStateOf(false) }
+    var discardEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val entries = remember(refreshTick, vm.libraryLoadIssue) { vm.quarantineEntries() }
+    val exportScope = rememberCoroutineScope()
+    var exportEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
+    val entryExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val entry = exportEntry
+        exportEntry = null
+        if (uri != null && entry != null) {
+            exportScope.launch {
+                val msg = vm.exportQuarantineEntry(context, uri, entry).fold(
+                    onSuccess = { context.getString(R.string.library_recovery_exported) },
+                    onFailure = { context.getString(R.string.library_recovery_export_failed) }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    discardEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { discardEntry = null },
+            title = { Text(stringResource(R.string.library_recovery_discard_entry_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.library_recovery_discard_entry_desc,
+                        entry.title ?: stringResource(R.string.library_recovery_untitled)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.discardQuarantineEntry(entry)
+                    discardEntry = null
+                    refreshTick++
+                    if (vm.libraryLoadIssue == null) onDismiss()
+                }) { Text(stringResource(R.string.discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { discardEntry = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+        return
+    }
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
@@ -1245,12 +1306,141 @@ private fun LibraryRecoveryDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.library_recovery_title)) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     libraryIssueDescription(vm.libraryLoadIssue),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
+                if (entries.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.library_recovery_entries, entries.size),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    entries.forEach { entry ->
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.card)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                entry.title
+                                    ?: stringResource(R.string.library_recovery_untitled),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val slotLabel = stringResource(
+                                if (entry.slot == QuarantineSlot.Library) {
+                                    R.string.library_recovery_slot_library
+                                } else {
+                                    R.string.library_recovery_slot_history
+                                }
+                            )
+                            val stateLabel = stringResource(
+                                when (entry.state) {
+                                    QuarantineEntryState.Recoverable ->
+                                        R.string.library_recovery_state_recoverable
+                                    QuarantineEntryState.Repairable ->
+                                        R.string.library_recovery_state_repairable
+                                    QuarantineEntryState.RawOnly ->
+                                        R.string.library_recovery_state_raw
+                                }
+                            )
+                            val dateLabel = entry.dateMs?.let {
+                                DateFormat.getDateInstance(DateFormat.MEDIUM)
+                                    .format(Date(it))
+                            }
+                            Text(
+                                listOfNotNull(
+                                    slotLabel,
+                                    stateLabel,
+                                    dateLabel,
+                                    stringResource(
+                                        R.string.library_recovery_size,
+                                        entry.sizeBytes
+                                    )
+                                ).joinToString(" · "),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 15.sp
+                            )
+                            Row {
+                                if (entry.state != QuarantineEntryState.RawOnly) {
+                                    TextButton(onClick = {
+                                        vm.restoreQuarantineEntry(entry) { ok ->
+                                            val msg = if (ok) {
+                                                context.getString(
+                                                    R.string.library_recovery_entry_restored
+                                                )
+                                            } else {
+                                                context.getString(
+                                                    R.string.library_recovery_restore_failed
+                                                )
+                                            }
+                                            Toast.makeText(
+                                                context, msg, Toast.LENGTH_LONG
+                                            ).show()
+                                            refreshTick++
+                                            if (vm.libraryLoadIssue == null) onDismiss()
+                                        }
+                                    }) {
+                                        Text(
+                                            stringResource(
+                                                R.string.library_recovery_entry_restore
+                                            )
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = {
+                                    exportEntry = entry
+                                    entryExportLauncher.launch(
+                                        "seriee-quarantine-entry.json"
+                                    )
+                                }) {
+                                    Text(stringResource(R.string.library_recovery_entry_export))
+                                }
+                                TextButton(onClick = {
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, entry.raw)
+                                        putExtra(
+                                            Intent.EXTRA_SUBJECT,
+                                            entry.title ?: "Seriee quarantine entry"
+                                        )
+                                    }
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                send,
+                                                context.getString(
+                                                    R.string.library_recovery_entry_share
+                                                )
+                                            )
+                                        )
+                                    }
+                                }) {
+                                    Text(stringResource(R.string.library_recovery_entry_share))
+                                }
+                                TextButton(onClick = { discardEntry = entry }) {
+                                    Text(stringResource(R.string.discard))
+                                }
+                            }
+                        }
+                    }
+                }
                 if (vm.libraryLoadIssue?.quarantinePresent == true) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = onExport) {
@@ -1272,7 +1462,8 @@ private fun LibraryRecoveryDialog(
                             context.getString(R.string.library_recovery_restore_failed)
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        if (restored > 0) onDismiss()
+                        refreshTick++
+                        if (restored > 0 && vm.libraryLoadIssue == null) onDismiss()
                     }
                 }) {
                     Text(stringResource(R.string.library_recovery_restore))
