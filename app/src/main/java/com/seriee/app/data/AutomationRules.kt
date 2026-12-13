@@ -172,8 +172,10 @@ object AutomationRules {
             // is over a week old and nothing newer is scheduled: the
             // finale (or latest drop) has been sitting unwatched.
             val lastAired = item.lastAiredAt
-            val nothingScheduled =
-                item.nextAirAt == null || item.nextAirAt <= nowMillis
+            // An overdue nextAirAt means an episode aired and is pending
+            // refresh — that is "something scheduled (just aired)", not
+            // nothing scheduled. Only a missing next airing qualifies.
+            val nothingScheduled = item.nextAirAt == null
             if (item.status == WatchStatus.Watching &&
                 item.watchedEpisodes < item.totalEpisodes &&
                 lastAired != null &&

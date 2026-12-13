@@ -665,10 +665,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAiringRefresh()
-        // Automation rules (#426) run once per cold start, after the
-        // library is in memory. The engine itself enforces the master
-        // switch and per-rule toggles, so this is a no-op while off.
-        runAutomationNow()
+        // Automation rules (#426) run once per cold start AFTER the
+        // airing refresh settles (chained in startAiringRefresh): rules
+        // read airing fields, and firing them on the pre-refresh snapshot
+        // could act on episodes that aired while the app was closed.
         downscaleOldPostersOnce(app)
         // Auto-backup runs only once the library is actually in memory
         // (#154): firing at first composition raced this async load and
@@ -696,10 +696,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * `id_in`, TVmaze on stale items). Merges updates onto the latest list;
      * repaired items get their pending alarms cancelled.
      */
+    private var automationRanThisStart = false
+
+    /** Runs automation once per cold start, after the airing refresh settles. */
+    private fun runAutomationOnceAfterRefresh() {
+        if (automationRanThisStart) return
+        automationRanThisStart = true
+        runAutomationNow()
+    }
+
     private fun startAiringRefresh() {
         if (airingRefreshStarted) return
         airingRefreshStarted = true
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            runAutomationOnceAfterRefresh()
+            return
+        }
         // Backoff across app opens: AniList/TVmaze are rate-limited, and
         // reopening the app every few minutes must not re-hit every item.
         // An overdue or never-checked title still refreshes promptly.
@@ -709,7 +721,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 it.source.equals("TVMaze", ignoreCase = true)) &&
                 (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
         }
-        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
+        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) {
+            // Data is fresh enough by policy; automation need not wait.
+            runAutomationOnceAfterRefresh()
+            return
+        }
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { refresher.refresh(items) }.getOrNull()
@@ -720,17 +736,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 if (result != null && result.updates.isNotEmpty()) now
                 else RefreshPolicy.airingFailureStamp(now)
             )
-            if (result == null) return@launch
+            if (result == null) {
+                withContext(Dispatchers.Main) { runAutomationOnceAfterRefresh() }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 val applied = AiringApply.apply(items, result)
-                if (!applied.changed) return@withContext
-                commit(applied.items)
-                applied.items.forEach { item ->
-                    if (item.reminderEnabled && result.updates.containsKey(item.id)) {
-                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                if (applied.changed) {
+                    commit(applied.items)
+                    applied.items.forEach { item ->
+                        if (item.reminderEnabled && result.updates.containsKey(item.id)) {
+                            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                        }
                     }
+                    applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
                 }
-                applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
+                runAutomationOnceAfterRefresh()
             }
         }
     }
