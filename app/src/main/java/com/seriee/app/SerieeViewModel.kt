@@ -46,7 +46,12 @@ import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.validatePlainBackupExportSize
 import com.seriee.app.data.writeFullBackupArchive
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.HealthIssue
+import com.seriee.app.data.HealthIssueKind
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.analyzeLibraryHealth
+import com.seriee.app.data.mergeDuplicateGroup
+import com.seriee.app.data.repairHealthIssue
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.MediaItem
@@ -906,6 +911,117 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // present but posterless. commit()'s prune deletes the file once
         // no remaining (or quarantined) entry references it.
         commit(items.filterNot { it.id == id })
+    }
+
+    // --- Library health check (issue #407) -------------------------------
+    // Detection is pure (data/LibraryHealth.kt); the file predicates live
+    // here because they need the app context / content resolver. A SAF
+    // URI is only reported broken when the grant is gone or the provider
+    // definitively says the document is missing — transient provider
+    // errors return null (unknown) and are never flagged.
+
+    private fun episodeFileReadable(uriString: String): Boolean? {
+        val uri = try {
+            Uri.parse(uriString)
+        } catch (_: Exception) {
+            return false
+        }
+        if (uri.scheme != "content") return false
+        val resolver = getApplication<Application>().contentResolver
+        // No equality check against persistedUriPermissions: episode
+        // files picked via a folder grant are descendants of a persisted
+        // TREE uri and never equal it, yet they open fine. A successful
+        // open is itself proof of access; SecurityException (grant gone)
+        // and FileNotFound (document deleted) are the definitive negatives.
+        return try {
+            resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (_: java.io.FileNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun libraryHealthIssues(): List<HealthIssue> {
+        val snapshot = items
+        val app = getApplication<Application>()
+        return withContext(Dispatchers.IO) {
+            analyzeLibraryHealth(
+                items = snapshot,
+                localPosterExists = { PosterStore.fileFor(app, it) != null },
+                episodeFileReadable = { episodeFileReadable(it) }
+            )
+        }
+    }
+
+    /** Applies the confirmed one-tap repair for [issue]. */
+    fun applyHealthFix(issue: HealthIssue) {
+        when (issue.kind) {
+            HealthIssueKind.DuplicateTitle -> {
+                val removed = issue.itemIds.drop(1)
+                removed.forEach {
+                    com.seriee.app.reminder.ReminderScheduler
+                        .cancelReminder(getApplication(), it)
+                }
+                commit(mergeDuplicateGroup(items, issue.itemIds))
+            }
+            else -> {
+                val item = items.firstOrNull { it.id == issue.primaryId } ?: return
+                // The broken-file repair re-opens every episode file —
+                // binder I/O that must not run on the click (main) thread.
+                viewModelScope.launch {
+                    val repaired = withContext(Dispatchers.IO) {
+                        repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                    }
+                    if (repaired != item) {
+                        commit(items.map { if (it.id == item.id) repaired else it })
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Refetches a missing/broken poster from the metadata sources.
+     * Prefers an exact source+id match, then same title + type; only a
+     * result with a poster URL is applied. [onResult] runs on the main
+     * thread with true when a poster was set.
+     */
+    fun refetchPoster(id: String, onResult: (Boolean) -> Unit) {
+        val item = items.firstOrNull { it.id == id } ?: run {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val results = metadataRepo.search(item.title, tmdbKey, omdbKey)
+                .getOrNull().orEmpty()
+            val match = results.firstOrNull {
+                it.posterUrl.isNotBlank() &&
+                    item.sourceId.isNotBlank() &&
+                    it.source.equals(item.source, ignoreCase = true) &&
+                    it.sourceId == item.sourceId
+            } ?: results.firstOrNull {
+                // Exact title (or a known alternate title) + type only:
+                // a same-type first hit is usually the wrong poster.
+                it.posterUrl.isNotBlank() && it.type == item.type &&
+                    (it.title.equals(item.title, ignoreCase = true) ||
+                        item.altTitles.any { alt -> alt.equals(it.title, ignoreCase = true) })
+            }
+            if (match == null) {
+                onResult(false)
+                return@launch
+            }
+            val current = items.firstOrNull { it.id == id } ?: run {
+                onResult(false)
+                return@launch
+            }
+            commit(items.map {
+                if (it.id == id) current.copy(poster = match.posterUrl) else it
+            })
+            onResult(true)
+        }
     }
 
     val anilistToken: String get() = settings.anilistToken

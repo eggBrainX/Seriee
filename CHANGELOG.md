@@ -92,6 +92,13 @@ dialog is generated from the `changelog_*` strings in
   conflicts unchecked and an unmatched list with reasons, then assigns
   the confirmed files as available offline. The folder is remembered
   for rescans.
+- **Library health check**: a new overflow-menu screen scans every
+  title for duplicates, missing or broken posters, progress beyond
+  the season total, untrusted source links, dead episode files,
+  empty/duplicate seasons, stale airing data, unrated completions,
+  status mismatches and orphan ratings/notes — each with a confirmed
+  one-tap fix (merge duplicates, refetch poster, clamp, unlink,
+  remove dead references, repair seasons, clear stale airing).
 
 ### Fixed
 
