@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
+import com.seriee.app.data.PdfCatalogScope
+import com.seriee.app.data.pdfScopeOptions
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -210,6 +212,13 @@ fun BackupRestoreDialog(
 
     var confirmResetStreak by rememberSaveable { mutableStateOf(false) }
 
+    // PDF catalog scope picker (issue #454): Export/Share first ask what
+    // the catalog covers (whole library, one status, one custom list).
+    // pdfScopeAction is "export" or "share" while the picker is open;
+    // pdfPendingScope carries the chosen scope into the SAF launcher.
+    var pdfScopeAction by remember { mutableStateOf<String?>(null) }
+    var pdfPendingScope by remember { mutableStateOf<PdfCatalogScope>(PdfCatalogScope.All) }
+
     // Optional export password (issue #405): plain remember only, so the
     // secret never lands in saved-instance-state. The pending flag is
     // saveable so a rotation while the document picker is open cannot
@@ -348,7 +357,7 @@ fun BackupRestoreDialog(
         if (uri != null) {
             coroutineScope.launch {
                 try {
-                writeCollectionPdf(context, uri, vm.items).onSuccess { count ->
+                writeCollectionPdf(context, uri, vm.items, pdfPendingScope).onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
@@ -356,6 +365,85 @@ fun BackupRestoreDialog(
                 } finally { exportBusy = false }
             }
         }
+    }
+
+    // PDF catalog scope picker (issue #454).
+    pdfScopeAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pdfScopeAction = null },
+            containerColor = p.surface,
+            title = { Text(stringResource(R.string.pdf_scope_title), color = p.text) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    pdfScopeOptions(vm.items).forEach { (scope, count) ->
+                        val label = when (scope) {
+                            PdfCatalogScope.All -> stringResource(R.string.pdf_scope_all)
+                            is PdfCatalogScope.Status -> stringResource(scope.status.labelRes)
+                            is PdfCatalogScope.CustomList -> scope.name
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) {
+                                    pdfScopeAction = null
+                                    exportBusy = true
+                                    if (action == "export") {
+                                        pdfPendingScope = scope
+                                        val timeStamp = SimpleDateFormat(
+                                            "yyyyMMdd_HHmmss", Locale.getDefault()
+                                        ).format(Date())
+                                        pdfExportLauncher.launch(
+                                            "seriee_collection_$timeStamp.pdf"
+                                        )
+                                    } else {
+                                        val items = vm.items
+                                        coroutineScope.launch {
+                                            try {
+                                                shareCollectionPdf(
+                                                    context, items, scope
+                                                ).onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        resources.getString(
+                                                            R.string.pdf_export_failed,
+                                                            err.localizedMessage ?: ""
+                                                        ),
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            } finally { exportBusy = false }
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 14.sp,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                stringResource(R.string.pdf_item_count, count),
+                                fontSize = 12.sp,
+                                color = p.muted
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pdfScopeAction = null }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
     }
 
     // Issue #118: export the collection as a CSV spreadsheet. Building and
@@ -828,23 +916,14 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f),
                             enabled = !exportBusy
                         ) {
-                            exportBusy = true
-                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                            pdfExportLauncher.launch("seriee_collection_$timeStamp.pdf")
+                            pdfScopeAction = "export"
                         }
                         BackupActionButton(
                             text = stringResource(R.string.share_pdf_button),
                             modifier = Modifier.weight(1f),
                             enabled = !exportBusy
                         ) {
-                            exportBusy = true
-                            coroutineScope.launch {
-                                try {
-                                    shareCollectionPdf(context, vm.items).onFailure { err ->
-                                        Toast.makeText(context, resources.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                                    }
-                                } finally { exportBusy = false }
-                            }
+                            pdfScopeAction = "share"
                         }
                     }
                     // Issue #118: CSV export of the collection, beside the PDF export.

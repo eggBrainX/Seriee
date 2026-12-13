@@ -232,6 +232,14 @@ dialog is generated from the `changelog_*` strings in
   slow ken-burns zoom and parallax. It can be turned off in
   Look & Feel, Reduce Motion always disables it, and it only runs
   while the detail sheet is visible in the foreground.
+- **PDF collection catalog**: Export PDF / Share PDF now ask what the
+  catalog covers — the whole library, one status, or one custom list —
+  and render a clean multi-page, print-friendly catalog instead of a
+  plain text list: cover header with scope, title count and date, one
+  section per status, and a row per title with poster thumbnail, type,
+  year, tags, localized status, star rating, episode progress and a
+  progress bar, plus page numbers. Titles without a usable poster get
+  an initials tile.
 
 ### Fixed
 
