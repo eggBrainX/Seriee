@@ -1053,6 +1053,23 @@ class MetadataRepository {
     }
 
     /**
+     * Primary (default-language) TMDB poster via the detail endpoint:
+     * the fallback when [tmdbPosterUrl] has no localized variant (or the
+     * preference is Original), mirroring search's poster_path fallback.
+     */
+    private fun tmdbPrimaryPosterUrl(key: String, type: String, id: String): String? =
+        try {
+            val detail = getJson<TmdbItemDto>(
+                "https://api.themoviedb.org/3/$type/${URLEncoder.encode(id, "UTF-8")}" +
+                    "?api_key=${URLEncoder.encode(key, "UTF-8")}"
+            )
+            detail.poster_path?.takeIf { it.isNotBlank() }
+                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+        } catch (_: Exception) {
+            null
+        }
+
+    /**
      * Refetches one title's poster from its source in [language]
      * (issue #439). Returns null when the source has no usable variant —
      * the caller keeps the current poster. AniList/TVMaze/OMDb publish a
@@ -1073,7 +1090,11 @@ class MetadataRepository {
                 source.equals("TMDB", ignoreCase = true) -> {
                     val key = tmdbKey?.trim().orEmpty()
                     if (key.isBlank()) null
-                    else tmdbPosterUrl(key, if (type == MediaType.Movie) "movie" else "tv", id, language)
+                    else {
+                        val typePath = if (type == MediaType.Movie) "movie" else "tv"
+                        tmdbPosterUrl(key, typePath, id, language)
+                            ?: tmdbPrimaryPosterUrl(key, typePath, id)
+                    }
                 }
                 source.equals("AniList", ignoreCase = true) -> {
                     val numericId = id.toIntOrNull()?.takeIf { it > 0 } ?: return@withContext null

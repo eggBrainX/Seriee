@@ -242,10 +242,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * language (per-title override, else global). Keeps the current
      * poster when the source has no variant.
      */
+    // Per-title refetch generations (main-thread accessed): a slower
+    // earlier fetch must never overwrite a later language choice.
+    private val posterRefetchGenerations = HashMap<String, Int>()
+
     fun refetchPoster(id: String) {
         val item = items.find { it.id == id } ?: return
         if (item.source.isBlank() || item.sourceId.isBlank()) return
         val language = item.posterLanguage ?: settings.posterLanguage
+        val generation = (posterRefetchGenerations[id] ?: 0) + 1
+        posterRefetchGenerations[id] = generation
         viewModelScope.launch {
             val url = metadataRepo.fetchPoster(
                 source = item.source,
@@ -255,8 +261,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 tmdbKey = settings.tmdbKey,
                 omdbKey = settings.omdbKey,
             )
+            if (posterRefetchGenerations[id] != generation) return@launch
             val context = getApplication<Application>()
             val current = items.find { it.id == id }
+            // The language may have changed while the fetch was in flight.
+            if (current != null &&
+                (current.posterLanguage ?: settings.posterLanguage) != language
+            ) {
+                return@launch
+            }
             if (url.isNullOrBlank() || current == null) {
                 Toast.makeText(context, context.getString(R.string.poster_refetch_none), Toast.LENGTH_SHORT).show()
             } else {
