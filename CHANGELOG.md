@@ -36,6 +36,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Manual drag reorder**: long-press and drag cards in Progress to
+  arrange them your way, and pick the new **Manual** sort in Library
+  to do the same there (list view; grid view offers Move up / Move
+  down accessibility actions). The order is saved, reordering inside a
+  search/filter keeps hidden titles in place, and TalkBack users get
+  Move up / Move down actions on each card.
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

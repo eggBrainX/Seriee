@@ -83,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -200,6 +201,8 @@ fun LibraryScreen(
     onUpdateRating: (MediaItem, Int) -> Unit,
     onAdd: () -> Unit,
     onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    // Manual drag reorder (#440): receives the new visible id order.
+    onReorder: (List<String>) -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false,
@@ -310,7 +313,7 @@ fun LibraryScreen(
             ratingMin, ratingMax, yearMin, yearMax
         )
     }
-    var filtered by remember {
+    var filteredAsync by remember {
         mutableStateOf(
             filterLibraryItems(
                 list, query, typeFilter, statusFilter, tagFilter, listFilter,
@@ -322,13 +325,43 @@ fun LibraryScreen(
         list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
         sortBy, ratingMin, ratingMax, yearMin, yearMax
     ) {
-        filtered = withContext(Dispatchers.Default) {
-            filterLibraryItems(
-                list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-                sortBy, ratingMin, ratingMax, yearMin, yearMax
-            )
+        // MANUAL order is computed synchronously below (derivedStateOf):
+        // the async path left a frame where a dropped card snapped back
+        // to its old slot before the recompute landed.
+        if (sortBy != LibrarySort.MANUAL) {
+            filteredAsync = withContext(Dispatchers.Default) {
+                filterLibraryItems(
+                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                )
+            }
         }
     }
+    val filtered by remember(
+        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+        sortBy, ratingMin, ratingMax, yearMin, yearMax
+    ) {
+        derivedStateOf {
+            if (sortBy == LibrarySort.MANUAL) {
+                filterLibraryItems(
+                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                )
+            } else {
+                filteredAsync
+            }
+        }
+    }
+
+    // Manual sort (#440): long-press drag in list view, accessibility
+    // move actions in both views. While dragging, the live order
+    // renders; dropping commits it.
+    val manualSort = sortBy == LibrarySort.MANUAL
+    val dragState = rememberDragReorderState()
+    val displayed = filtered.inDragOrder(dragState.order)
+    val moveUpLabel = stringResource(R.string.reorder_move_up)
+    val moveDownLabel = stringResource(R.string.reorder_move_down)
+    val reorderSpacingPx = with(LocalDensity.current) { 12.dp.toPx() }
 
     // Collection grouping (issue #430) runs over the already-filtered,
     // already-sorted list, so search/filters/sort keep their meaning and
@@ -607,6 +640,14 @@ fun LibraryScreen(
                         tint = p.text
                     )
                 }
+            }
+
+            if (manualSort) {
+                Text(
+                    stringResource(R.string.manual_sort_hint),
+                    fontSize = 12.sp,
+                    color = p.muted
+                )
             }
 
             // Tag filter, only when at least one tag exists
@@ -897,7 +938,8 @@ fun LibraryScreen(
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditId = item.id },
-                            onQuickStatus = onQuickStatus,
+                            // Manual mode: long-press belongs to reorder.
+                            onQuickStatus = if (manualSort) null else onQuickStatus,
                             // Placement only: a fade-in spec runs for every
                             // card a fling composes, putting an alpha layer
                             // animation on each entering row. Placement still
@@ -906,6 +948,18 @@ fun LibraryScreen(
                                 fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                 fadeOutSpec = null
+                            ).dragReorderItem(
+                                state = dragState,
+                                id = item.id,
+                                // Grid is 2-D: no drag, move actions only.
+                                dragEnabled = false,
+                                actionsEnabled = manualSort,
+                                listState = listState,
+                                spacingPx = reorderSpacingPx,
+                                moveUpLabel = moveUpLabel,
+                                moveDownLabel = moveDownLabel,
+                                currentOrder = { displayed.map { it.id } },
+                                onCommit = onReorder
                             )
                         )
                         }
@@ -948,11 +1002,24 @@ fun LibraryScreen(
                             onClick = { onOpen(item) },
                             onPin = { onPin(item.id) },
                             onRate = { ratingEditId = item.id },
-                            onQuickStatus = onQuickStatus,
+                            // Manual mode: long-press drag wins over the
+                            // quick-status menu.
+                            onQuickStatus = if (manualSort) null else onQuickStatus,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                 fadeOutSpec = null
+                            ).dragReorderItem(
+                                state = dragState,
+                                id = item.id,
+                                dragEnabled = manualSort,
+                                actionsEnabled = manualSort,
+                                listState = listState,
+                                spacingPx = reorderSpacingPx,
+                                moveUpLabel = moveUpLabel,
+                                moveDownLabel = moveDownLabel,
+                                currentOrder = { displayed.map { it.id } },
+                                onCommit = onReorder
                             )
                         )
                         }

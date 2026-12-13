@@ -1013,6 +1013,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePin(id: String) = libraryHolder.togglePin(id)
 
+    fun reorderVisible(visibleOrderedIds: List<String>) =
+        libraryHolder.reorderVisible(visibleOrderedIds)
+
     fun addFromMetadata(r: com.seriee.app.data.MetadataResult) = libraryHolder.addFromMetadata(r)
 
     fun setEpisodeRating(id: String, season: Int, episode: Int, rating: Int) =

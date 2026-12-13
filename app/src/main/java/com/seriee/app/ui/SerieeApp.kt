@@ -741,6 +741,7 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
+                                onReorder = vm::reorderVisible,
                                 marathonPlan = vm.marathonPlan,
                                 onStartMarathon = vm::startMarathon,
                                 onMarathonPaceChange = vm::setMarathonPace,
@@ -760,6 +761,7 @@ fun SerieeApp(
                                 onQuickStatus = { item, status ->
                                     vm.updateStatus(item.id, status)
                                 },
+                                onReorder = vm::reorderVisible,
                                 isCurrentTab = shell.tab == 1,
                                 collectionView = vm.collectionView,
                                 onSetCollectionView = vm::setCollectionView,
