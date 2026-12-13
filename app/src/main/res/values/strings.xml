@@ -1048,7 +1048,7 @@
     <string name="wrapped_share_text_title">My %1$d Wrapped (Seriee)</string>
     <string name="wrapped_share_text_episodes">Episodes watched: %1$d</string>
     <string name="wrapped_share_text_movies">Movies watched: %1$d</string>
-    <string name="wrapped_share_text_hours">Estimated watch time: %1$d h</string>
+    <string name="wrapped_share_text_hours">Estimated watch time: %1$.1f h</string>
     <string name="wrapped_share_text_streak">Longest streak: %1$d days</string>
     <string name="wrapped_share_text_completed">Titles completed: %1$d</string>
     <string name="wrapped_share_text_top_title">Top title: %1$s</string>

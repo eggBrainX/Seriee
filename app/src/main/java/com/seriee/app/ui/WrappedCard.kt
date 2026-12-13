@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +62,12 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
     val years = remember(history) { YearWrappedCalculator.availableYears(history) }
     var selectedYear by rememberSaveable { mutableIntStateOf(years.first()) }
     // History can shrink (clear) under a saved selection; fall back to the
-    // newest offered year instead of showing a year the picker dropped.
+    // newest offered year instead of showing a year the picker dropped,
+    // and write the fallback back so a reappearing year cannot silently
+    // re-select itself later.
+    LaunchedEffect(years) {
+        if (years.isNotEmpty() && selectedYear !in years) selectedYear = years.first()
+    }
     val year = if (selectedYear in years) selectedYear else years.first()
     val wrapped = remember(items, history, year) {
         YearWrappedCalculator.calculate(items, history, year)

@@ -1015,7 +1015,7 @@
     <string name="wrapped_share_text_title">Wrapped %1$d-ku (Seriee)</string>
     <string name="wrapped_share_text_episodes">Episode ditonton: %1$d</string>
     <string name="wrapped_share_text_movies">Film ditonton: %1$d</string>
-    <string name="wrapped_share_text_hours">Estimasi waktu nonton: %1$d jam</string>
+    <string name="wrapped_share_text_hours">Estimasi waktu nonton: %1$.1f jam</string>
     <string name="wrapped_share_text_streak">Streak terpanjang: %1$d hari</string>
     <string name="wrapped_share_text_completed">Judul selesai: %1$d</string>
     <string name="wrapped_share_text_top_title">Judul teratas: %1$s</string>

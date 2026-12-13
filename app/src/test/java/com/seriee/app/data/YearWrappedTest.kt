@@ -139,6 +139,18 @@ class YearWrappedTest {
     }
 
     @Test
+    fun deletedTitleUsesNewestSnapshotName() {
+        // History is newest-first, so a plain overwrite loop ends on the
+        // OLDEST snapshot. The recap should show the latest known name.
+        val history = listOf(
+            event("gone", watchedAt = at("2026-06-01T10:00:00Z"), title = "New Name"),
+            event("gone", watchedAt = at("2026-01-01T10:00:00Z"), title = "Old Name"),
+        )
+        val wrapped = YearWrappedCalculator.calculate(emptyList(), history, 2026, zone)
+        assertEquals("New Name", wrapped.topTitles.single().label)
+    }
+
+    @Test
     fun truncatedFlagWhenHistoryCapSaturated() {
         val history = (1..WatchHistoryRules.MAX_EVENTS).map { i ->
             event("a", watchedAt = at("2026-06-01T10:00:00Z") + i)

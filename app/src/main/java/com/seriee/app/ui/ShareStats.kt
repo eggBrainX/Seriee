@@ -145,7 +145,7 @@ fun wrappedShareText(context: Context, wrapped: com.seriee.app.data.YearWrapped)
         context.getString(R.string.wrapped_share_text_episodes, wrapped.episodes),
         context.getString(R.string.wrapped_share_text_movies, wrapped.movies),
         context.getString(
-            R.string.wrapped_share_text_hours, wrapped.estimatedMinutes / 60
+            R.string.wrapped_share_text_hours, wrapped.estimatedMinutes / 60f
         ),
         context.getString(R.string.wrapped_share_text_streak, wrapped.longestStreakDays),
         context.getString(R.string.wrapped_share_text_completed, wrapped.completedTitles)
@@ -210,7 +210,14 @@ private fun renderWrappedCardFile(
         context.getString(R.string.wrapped_stat_episodes) to wrapped.episodes.toString(),
         context.getString(R.string.wrapped_stat_movies) to wrapped.movies.toString(),
         context.getString(R.string.wrapped_stat_hours) to
-            context.getString(R.string.insights_share_hours_value, wrapped.estimatedMinutes / 60),
+            context.getString(
+                R.string.insights_hours_value,
+                String.format(
+                    context.resources.configuration.locales.get(0),
+                    "%.1f",
+                    wrapped.estimatedMinutes / 60f,
+                ),
+            ),
         context.getString(R.string.wrapped_stat_streak) to
             context.getString(R.string.wrapped_days_value, wrapped.longestStreakDays),
         context.getString(R.string.wrapped_stat_completed) to wrapped.completedTitles.toString(),
@@ -225,11 +232,14 @@ private fun renderWrappedCardFile(
         rows += context.getString(R.string.wrapped_top_genre) to ellipsize(top.label, value, width - 144f)
     }
 
-    var y = 360f
+    // Budget: 8 rows from y=340 at a 118px step put the last value
+    // baseline at 340 + 7*118 + 72 = 1238, leaving room for descenders
+    // inside the 1350px canvas (the old 360/132 step drew it at 1356).
+    var y = 340f
     rows.take(8).forEach { (k, v) ->
         canvas.drawText(k, 72f, y, label)
         canvas.drawText(v, 72f, y + 72f, value)
-        y += 132f
+        y += 118f
     }
 
     val file = ShareFiles.uniqueFile(

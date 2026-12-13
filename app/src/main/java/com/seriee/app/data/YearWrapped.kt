@@ -94,6 +94,7 @@ object YearWrappedCalculator {
         val watchesByMonth = LongArray(13)
         val watchesByItem = LinkedHashMap<String, Long>()
         val titleByItem = HashMap<String, String>()
+        val titleSeenAtByItem = HashMap<String, Long>()
 
         dated.forEach { (date, event) ->
             val count = event.count.coerceAtLeast(1).toLong()
@@ -111,8 +112,16 @@ object YearWrappedCalculator {
             watchesByMonth[date.monthValue] += count
             watchesByItem[event.itemId] = (watchesByItem[event.itemId] ?: 0L) + count
             // Prefer the live title (renames), fall back to the snapshot
-            // so deleted titles still appear in their year's recap.
-            titleByItem[event.itemId] = item?.title?.takeIf { it.isNotBlank() } ?: event.title
+            // so deleted titles still appear in their year's recap. Keep
+            // the snapshot from the newest event: history arrives
+            // newest-first, so an unconditional overwrite would end on
+            // the oldest name.
+            val snapshotTitle = item?.title?.takeIf { it.isNotBlank() } ?: event.title
+            val seenAt = titleSeenAtByItem[event.itemId]
+            if (seenAt == null || event.watchedAt > seenAt) {
+                titleByItem[event.itemId] = snapshotTitle
+                titleSeenAtByItem[event.itemId] = event.watchedAt
+            }
         }
 
         val activeDays = watchesByDay.keys.sorted()
