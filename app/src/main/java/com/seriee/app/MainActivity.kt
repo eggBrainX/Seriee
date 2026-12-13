@@ -74,6 +74,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pendingWidgetItem.value = widgetItemFrom(intent)
         pendingWidgetDest.value = widgetDestFrom(intent)
+        // Launcher shortcuts carry the launch token, so they are
+        // (re)published from here where the token is available (#420).
+        runCatching { com.seriee.app.shortcut.AppShortcuts.publish(this) }
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
         runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
@@ -407,7 +410,7 @@ class MainActivity : AppCompatActivity() {
         /** Per-install token proving a widget intent is ours (#336). */
         const val EXTRA_LAUNCH_TOKEN = "seriee_launch_token"
 
-        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats")
+        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats", "tonight", "random")
 
         /** Intent extra carrying the title a reminder notification tap opens. */
         const val EXTRA_OPEN_MEDIA_ID = "open_media_id"

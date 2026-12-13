@@ -233,6 +233,26 @@ internal fun progressPillSemanticsHidden(
     pillSearchOpen: Boolean
 ): Boolean = !(controlsScrolledAway && !searchExpanded && !pillSearchOpen)
 
+/**
+ * Random-shortcut pick (issue #420): a random title that still has
+ * something to watch — Watching / On Hold / Plan to Watch with unwatched
+ * episodes (or an unwatched movie). Pure with an injectable [random] so
+ * eligibility is unit-testable.
+ */
+internal fun randomShortcutPick(
+    items: List<com.seriee.app.data.MediaItem>,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): com.seriee.app.data.MediaItem? {
+    val eligible = items.filter { item ->
+        item.status in setOf(
+            com.seriee.app.data.WatchStatus.Watching,
+            com.seriee.app.data.WatchStatus.OnHold,
+            com.seriee.app.data.WatchStatus.PlanToWatch,
+        ) && item.watchedEpisodes < item.totalEpisodes
+    }
+    return eligible.randomOrNull(random)
+}
+
 @Composable
 fun SerieeApp(
     vm: SerieeViewModel,
@@ -427,11 +447,14 @@ fun SerieeApp(
 
     // Quick Actions widget destinations: search lands on the Library shell.tab
     // (which hosts the library search field), stats is the Insights shell.tab.
-    LaunchedEffect(widgetDest, appLocked) {
+    LaunchedEffect(widgetDest, appLocked, vm.isLoaded) {
         // Defer Quick Actions destinations until after unlock (issue #172):
         // consuming "add" while locked would arm the form behind the gate.
         if (appLocked) return@LaunchedEffect
         val dest = widgetDest ?: return@LaunchedEffect
+        // "random" picks from the library, so on a cold start it must wait
+        // for the load instead of consuming against an empty list (#420).
+        if (dest == "random" && !vm.isLoaded) return@LaunchedEffect
         when (dest) {
             "search" -> {
                 goToTab(1)
@@ -446,6 +469,15 @@ fun SerieeApp(
             }
             "stats" -> goToTab(2)
             "calendar" -> goToTab(3)
+            // Tonight shortcut (#420): the Calendar tab is the airing
+            // surface; it opens on today.
+            "tonight" -> goToTab(3)
+            // Random shortcut (#420): open a random title that still has
+            // something to watch; an empty pick just lands on Progress.
+            "random" -> {
+                val pick = randomShortcutPick(vm.items)
+                if (pick != null) shell.detailId = pick.id else goToTab(0)
+            }
         }
         onWidgetDestHandled()
     }
