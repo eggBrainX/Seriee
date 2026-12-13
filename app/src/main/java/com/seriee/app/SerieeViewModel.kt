@@ -212,6 +212,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
     val startTab: StartTab get() = settings.startTab
+
+    /** Title pinned to the Countdown widget; null = automatic (soonest). */
+    private val _countdownWidgetItemId = mutableStateOf(repo.loadCountdownWidgetItemId())
+    val countdownWidgetItemId: String? get() = _countdownWidgetItemId.value
+
+    fun setCountdownWidgetItemId(itemId: String?) {
+        _countdownWidgetItemId.value = itemId
+        repo.saveCountdownWidgetItemId(itemId)
+        scheduleWidgetThemeRefresh()
+    }
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion

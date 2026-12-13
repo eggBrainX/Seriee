@@ -43,6 +43,9 @@ data class WidgetSnapshot(
      *  widgets must not mutate persisted state (e.g. the Random Pick
      *  pick) based on the empty snapshot (issue #290). */
     val locked: Boolean = false,
+    /** Title pinned to the Countdown widget; null = automatic, and always
+     *  null while locked so the pin cannot leak which title is awaited. */
+    val countdownItemId: String? = null,
 )
 
 /** Storage reads and RemoteViews work must stay off the main thread. */
@@ -64,6 +67,7 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
         weeklyGoal = repo.loadWeeklyGoal(),
         streakDays = if (locked) 0 else repo.loadStreakDays(),
         locked = locked,
+        countdownItemId = if (locked) null else repo.loadCountdownWidgetItemId(),
     )
 }
 

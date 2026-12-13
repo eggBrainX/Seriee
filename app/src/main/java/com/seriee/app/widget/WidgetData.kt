@@ -81,26 +81,62 @@ object WidgetData {
         val targetAt: Long,
         /** Whole days between today and the target day (0 = later today). */
         val daysLeft: Long,
+        /** Whole hours remaining after [daysLeft] whole days (0..23). */
+        val hoursLeft: Long = 0,
+        /** True when this is the title the user pinned in the picker. */
+        val pinned: Boolean = false,
     )
 
+    /** The earlier future release/air date of [item], or null when none. */
+    private fun countdownTarget(item: MediaItem, now: Long): Long? =
+        listOfNotNull(item.releaseDate, item.nextAirAt).filter { it > now }.minOrNull()
+
+    private fun countdownOf(item: MediaItem, target: Long, now: Long, zone: ZoneId, pinned: Boolean): Countdown {
+        val days = ChronoUnit.DAYS.between(dateOf(now, zone), dateOf(target, zone))
+        val remainder = (target - now) - days * 86_400_000L
+        return Countdown(item, target, days, (remainder / 3_600_000L).coerceIn(0, 23), pinned)
+    }
+
     /**
-     * The soonest upcoming release: an [AiringRules.isComingSoon] item (or a
-     * title the user filed under [WatchStatus.ComingSoon]) with a future
-     * [MediaItem.releaseDate] or [MediaItem.nextAirAt]. The earlier of the two
-     * future dates is the countdown target.
+     * The countdown the widget shows. When [pinnedId] names a title that
+     * still exists with a future release/air date, that title wins whatever
+     * its status — pinning is the user saying "this is the one I am waiting
+     * for" (a Plan to Watch film counts). A deleted or already-released pin
+     * falls back to the soonest upcoming release: an [AiringRules.isComingSoon]
+     * item (or one filed under [WatchStatus.ComingSoon]) with a future
+     * [MediaItem.releaseDate] or [MediaItem.nextAirAt], earlier date first.
      */
-    fun countdown(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Countdown? {
-        val today = dateOf(now, zone)
+    fun countdown(
+        items: List<MediaItem>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        pinnedId: String? = null,
+    ): Countdown? {
+        if (pinnedId != null) {
+            val pinned = items.firstOrNull { it.id == pinnedId }
+            val target = pinned?.let { countdownTarget(it, now) }
+            if (pinned != null && target != null) return countdownOf(pinned, target, now, zone, pinned = true)
+        }
         return items.asSequence()
             .filter { AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon }
-            .mapNotNull { item ->
-                val target = listOfNotNull(item.releaseDate, item.nextAirAt)
-                    .filter { it > now }
-                    .minOrNull() ?: return@mapNotNull null
-                Countdown(item, target, ChronoUnit.DAYS.between(today, dateOf(target, zone)))
-            }
-            .minByOrNull { it.targetAt }
+            .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
+            .minByOrNull { it.second }
+            ?.let { (item, target) -> countdownOf(item, target, now, zone, pinned = false) }
     }
+
+    /**
+     * Titles the in-app picker offers to pin: anything not finished/dropped
+     * with a future release/air date, soonest first. Wider than the automatic
+     * pick on purpose — a Watching title's next season and a Plan to Watch
+     * film are both things people count down to.
+     */
+    fun countdownCandidates(items: List<MediaItem>, now: Long): List<Countdown> =
+        items.asSequence()
+            .filter { it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped }
+            .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
+            .sortedBy { it.second }
+            .map { (item, target) -> countdownOf(item, target, now, ZoneId.systemDefault(), pinned = false) }
+            .toList()
 
     // ------------------------------------------------------------------
     // 3. Weekly stats

@@ -433,6 +433,14 @@
         <item quantity="one">%d day left</item>
         <item quantity="other">%d days left</item>
     </plurals>
+    <plurals name="widget_hours_left">
+        <item quantity="one">%d hour left</item>
+        <item quantity="other">%d hours left</item>
+    </plurals>
+    <string name="countdown_widget_title">Countdown widget</string>
+    <string name="countdown_widget_automatic">Automatic (soonest release)</string>
+    <string name="countdown_widget_desc">Pin one film or season you are waiting for. If it is released or removed, the widget falls back to the soonest upcoming release.</string>
+    <string name="countdown_widget_empty">No upcoming releases to pin yet. Add a title with a future release or air date first.</string>
 
     <string name="widget_stats_description">Episodes, watch time and streak for this week</string>
     <string name="widget_stats_title">This week</string>

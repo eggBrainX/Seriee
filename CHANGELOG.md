@@ -26,6 +26,15 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Countdown widget picker**: the Countdown widget no longer only shows
+  the soonest upcoming release — Settings (overflow menu) → Countdown
+  widget lets you pin one awaited film or season (including Plan to Watch
+  titles), or keep Automatic. The widget now counts days and remaining
+  hours (hours only under a day). The pin is stored on-device only, and
+  if the pinned title is released or removed the widget falls back to the
+  soonest upcoming release. App-lock redaction and theme mirroring are
+  unchanged.
+
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

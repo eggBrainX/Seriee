@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -128,9 +129,10 @@ import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
+import com.seriee.app.widget.WidgetData
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, Experiments, StartTab }
+private enum class MenuPage { Root, Language, Experiments, StartTab, CountdownWidget }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -506,6 +508,12 @@ fun SerieeOverflowMenu(
                         title = stringResource(R.string.start_tab_title),
                         value = stringResource(vm.startTab.labelRes)
                     ) { page = MenuPage.StartTab }
+                    SettingRow(
+                        icon = Icons.Filled.HourglassTop,
+                        title = stringResource(R.string.countdown_widget_title),
+                        value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
+                            ?: stringResource(R.string.countdown_widget_automatic)
+                    ) { page = MenuPage.CountdownWidget }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SettingRow(
                         icon = Icons.Filled.CloudDownload,
@@ -696,6 +704,12 @@ fun SerieeOverflowMenu(
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
+                )
+
+                MenuPage.CountdownWidget -> CountdownWidgetPage(
+                    maxHeight = maxHeight,
+                    vm = vm,
+                    onBack = { page = MenuPage.Root }
                 )
 
                 MenuPage.Experiments -> ExperimentsPage(
@@ -2244,5 +2258,116 @@ private fun ExperimentsPage(
             checked = vm.experimental120Hz,
             onCheckedChange = vm::setExperimental120Hz
         )
+    }
+}
+
+/**
+ * Picker for the Countdown widget: Automatic (soonest upcoming release) or
+ * one pinned awaited film/season. Candidates come from
+ * [WidgetData.countdownCandidates]; the pin itself is device-local.
+ */
+@Composable
+private fun CountdownWidgetPage(
+    maxHeight: Dp,
+    vm: SerieeViewModel,
+    onBack: () -> Unit
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val candidates = remember(vm.items) {
+        WidgetData.countdownCandidates(vm.items, System.currentTimeMillis())
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        MenuHeader(stringResource(R.string.countdown_widget_title), onBack)
+        Text(
+            stringResource(R.string.countdown_widget_desc),
+            fontSize = 12.sp,
+            color = p.muted,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        CountdownPickRow(
+            title = stringResource(R.string.countdown_widget_automatic),
+            subtitle = null,
+            selected = vm.countdownWidgetItemId == null
+        ) { vm.setCountdownWidgetItemId(null) }
+        if (candidates.isEmpty()) {
+            Text(
+                stringResource(R.string.countdown_widget_empty),
+                fontSize = 12.sp,
+                color = p.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        }
+        candidates.forEach { candidate ->
+            val dateText = android.text.format.DateFormat.getDateFormat(context)
+                .format(java.util.Date(candidate.targetAt))
+            val season = candidate.item.nextEpisodeSeason
+            CountdownPickRow(
+                title = candidate.item.title,
+                subtitle = if (season != null) {
+                    stringResource(R.string.widget_countdown_season, season, dateText)
+                } else {
+                    dateText
+                },
+                selected = vm.countdownWidgetItemId == candidate.item.id
+            ) { vm.setCountdownWidgetItemId(candidate.item.id) }
+        }
+    }
+}
+
+@Composable
+private fun CountdownPickRow(
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    val p = LocalPalette.current
+    val rowBg by animateColorAsState(
+        targetValue = when {
+            selected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+            selected -> p.accentSoft
+            else -> Color.Transparent
+        },
+        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+        label = "countdownPickBg"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(rowBg)
+            .selectable(selected = selected, role = Role.RadioButton) { onSelect() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 13.sp,
+                fontWeight = if (selected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    selected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                    selected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                    else -> p.text
+                }
+            )
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 11.sp, color = p.muted)
+            }
+        }
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }

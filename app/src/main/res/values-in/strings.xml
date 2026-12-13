@@ -426,6 +426,14 @@
         <item quantity="one">%d hari lagi</item>
         <item quantity="other">%d hari lagi</item>
     </plurals>
+    <plurals name="widget_hours_left">
+        <item quantity="one">%d jam lagi</item>
+        <item quantity="other">%d jam lagi</item>
+    </plurals>
+    <string name="countdown_widget_title">Widget hitung mundur</string>
+    <string name="countdown_widget_automatic">Otomatis (rilisan terdekat)</string>
+    <string name="countdown_widget_desc">Sematkan satu film atau musim yang kamu tunggu. Kalau sudah rilis atau dihapus, widget kembali ke rilisan terdekat berikutnya.</string>
+    <string name="countdown_widget_empty">Belum ada rilisan mendatang untuk disematkan. Tambahkan judul dengan tanggal rilis atau tayang di masa depan dulu.</string>
 
     <string name="widget_stats_description">Episode, durasi tonton, dan streak minggu ini</string>
     <string name="widget_stats_title">Minggu ini</string>
