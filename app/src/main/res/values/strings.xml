@@ -39,6 +39,20 @@
     <string name="discover_retry">Try Again</string>
     <string name="discover_empty_title">Nothing to discover yet</string>
     <string name="discover_empty_hint">The feed returned no titles. Pull down to refresh and try again.</string>
+    <string name="discover_seasonal_chart">Seasonal Chart</string>
+    <string name="season_winter">Winter</string>
+    <string name="season_spring">Spring</string>
+    <string name="season_summer">Summer</string>
+    <string name="season_fall">Fall</string>
+    <string name="chart_sort_popularity">Popular</string>
+    <string name="chart_sort_score">Score</string>
+    <string name="chart_sort_airing">Airing soon</string>
+    <string name="chart_previous_year">Previous year</string>
+    <string name="chart_next_year">Next year</string>
+    <string name="chart_score">Score %1$d</string>
+    <string name="chart_next_episode">Ep %1$d soon</string>
+    <string name="chart_in_library">In library</string>
+    <string name="chart_add_title">Add %1$s</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>

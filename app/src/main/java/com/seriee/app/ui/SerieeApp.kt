@@ -797,7 +797,15 @@ fun SerieeApp(
                                 failed = vm.discoverFailed,
                                 onLoad = { vm.loadDiscover() },
                                 onRefresh = { vm.loadDiscover(force = true) },
-                                listState = vm.discoverListState(vm.discoverMode)
+                                listState = vm.discoverListState(vm.discoverMode),
+                                chartSelection = vm.chartSelection,
+                                chartSort = vm.chartSort,
+                                chartResults = vm.chartDisplayResults(),
+                                chartLoading = vm.chartLoading,
+                                chartFailed = vm.chartFailed,
+                                onChartSeason = vm::selectChartSeason,
+                                onChartYearShift = vm::shiftChartYear,
+                                onChartSort = vm::selectChartSort
                             )
                         }
                       }

@@ -147,6 +147,13 @@ dialog is generated from the `changelog_*` strings in
   import a theme by scanning a QR code, picking a QR image, or pasting
   a code — always with a preview and confirmation before anything is
   applied. The camera permission is requested only when you tap Scan.
+- **Seasonal Chart in Discover**: a poster grid of one AniList season
+  (current season by default) with a Winter/Spring/Summer/Fall picker,
+  year stepper for past and next seasons, and sorting by popularity,
+  AniList score, or next airing time. Tapping a title adds it to the
+  library; titles already in the library are marked. Each season/year
+  is cached under the usual Discover freshness window, so flipping
+  between seasons does not refetch.
 
 ### Fixed
 
