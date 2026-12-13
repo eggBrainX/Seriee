@@ -176,6 +176,9 @@ fun InsightsScreen(
         } else {
             item(key = "insights-hero", contentType = "insights-hero") { HeroCard(insights) }
             item(key = "insights-tiles", contentType = "insights-tiles") { QuickTiles(insights) }
+            item(key = "insights-challenges", contentType = "insights-challenges") {
+                ChallengesCard(list = list, history = history)
+            }
             item(key = "insights-status", contentType = "insights-status") { StatusCard(insights) }
             item(key = "insights-ratings", contentType = "insights-ratings") { RatingsCard(insights) }
             if (insights.topTags.isNotEmpty()) {

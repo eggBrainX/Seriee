@@ -6,6 +6,17 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Monthly challenges and badges**: Insights now shows seven
+  challenges that reset every calendar month (finish a season, watch
+  a new genre, 7-day streak, rate 5 titles watched this month, movie
+  night, 30 episodes, watch on 10 different days) with progress
+  bars, a badge collection derived from retained watch history, and
+  a shareable badge card. Badges older than the retained history
+  (latest 500 events, up to a year) can disappear when history
+  trims; the card says so.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

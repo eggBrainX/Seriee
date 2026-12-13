@@ -1174,4 +1174,30 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+    <!-- Monthly challenges and badges (issue #416) -->
+    <string name="challenges_title">Monthly challenges</string>
+    <string name="challenges_subtitle">Fresh goals every month. Finish one to earn its badge.</string>
+    <string name="challenges_progress_a11y">%1$s: %2$d of %3$d</string>
+    <string name="challenge_finish_season">Season finale</string>
+    <string name="challenge_finish_season_desc">Finish a season this month</string>
+    <string name="challenge_new_genre">New genre</string>
+    <string name="challenge_new_genre_desc">Watch a genre you have not watched before</string>
+    <string name="challenge_streak7">7-day streak</string>
+    <string name="challenge_streak7_desc">Watch on 7 days in a row</string>
+    <string name="challenge_rate5">Rate 5 titles</string>
+    <string name="challenge_rate5_desc">Rate 5 titles you watch this month</string>
+    <string name="challenge_movie_night">Movie night</string>
+    <string name="challenge_movie_night_desc">Watch 2 movies this month</string>
+    <string name="challenge_episodes30">Episode marathon</string>
+    <string name="challenge_episodes30_desc">Watch 30 episodes this month</string>
+    <string name="challenge_active_days10">Regular viewer</string>
+    <string name="challenge_active_days10_desc">Watch on 10 different days</string>
+    <string name="challenges_badges_title">Badge collection</string>
+    <string name="challenges_badges_empty">No badges yet. Finish a monthly challenge to earn your first.</string>
+    <string name="challenges_badges_more">+%1$d more badges</string>
+    <string name="challenges_share_badges">Share badges</string>
+    <string name="challenges_share_card_title">My Badges</string>
+    <string name="challenges_share_card_count">%1$d badges earned</string>
+    <string name="challenges_share_intent_text">My Seriee badges</string>
+    <string name="challenges_retention_note">Badges are worked out from your watch history, which keeps the latest 500 events (up to a year), so very old badges can disappear when history trims.</string>
 </resources>
