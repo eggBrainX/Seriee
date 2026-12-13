@@ -251,7 +251,8 @@ internal fun MutablePreferences.putTyped(key: String, value: Any?) {
  */
 internal val SETTINGS_SECRET_KEYS = setOf(
     "tmdb_api_key", "omdb_api_key", "anilist_access_token",
-    "trakt_client_id", "simkl_client_id", "simkl_access_token"
+    "trakt_client_id", "simkl_client_id", "simkl_access_token",
+    "auto_backup_password"
 )
 
 private fun settingsFile(context: Context): File =
