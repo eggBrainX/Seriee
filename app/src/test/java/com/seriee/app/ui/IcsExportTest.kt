@@ -111,6 +111,21 @@ class IcsExportTest {
     }
 
     @Test
+    fun `folding never splits a surrogate pair at the boundary`() {
+        // 8 + 66 = 74 octets, then a 4-byte emoji straddling the fold.
+        val line = "SUMMARY:" + "x".repeat(66) + "😀" + "END"
+        val folded = foldIcsLine(line)
+        for (part in folded.split("\r\n")) {
+            val bytes = part.toByteArray(Charsets.UTF_8)
+            assertTrue(bytes.size <= 75)
+            // Each physical line is encoded separately: a lone surrogate
+            // half would come back as '?', so require an exact round-trip.
+            assertEquals(part, bytes.decodeToString())
+        }
+        assertEquals(line, folded.replace("\r\n ", ""))
+    }
+
+    @Test
     fun `utc timestamps are correct across dst transitions`() {
         val newYork = ZoneId.of("America/New_York")
         // Spring forward 2026-03-08: 03:30 EDT is 07:30 UTC.

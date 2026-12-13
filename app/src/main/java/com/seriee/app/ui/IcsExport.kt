@@ -157,15 +157,21 @@ internal fun foldIcsLine(line: String): String {
     val out = StringBuilder()
     var budget = 75
     var used = 0
-    for (c in line) {
-        val bytes = c.toString().toByteArray(Charsets.UTF_8).size
+    var i = 0
+    // Fold on code points: a lone UTF-16 surrogate half encodes as '?'
+    // and would corrupt supplementary characters (e.g. emoji) at the seam.
+    while (i < line.length) {
+        val codePoint = line.codePointAt(i)
+        val width = Character.charCount(codePoint)
+        val bytes = line.substring(i, i + width).toByteArray(Charsets.UTF_8).size
         if (used + bytes > budget) {
             out.append("\r\n ")
             budget = 75
             used = 1
         }
-        out.append(c)
+        out.appendCodePoint(codePoint)
         used += bytes
+        i += width
     }
     return out.toString()
 }
