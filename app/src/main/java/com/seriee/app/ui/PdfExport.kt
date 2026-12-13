@@ -113,7 +113,7 @@ private suspend fun loadPosterThumb(context: Context, item: MediaItem): Bitmap? 
     }.getOrNull()
 }
 
-private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String =
+private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
     TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 
 private fun releaseYear(item: MediaItem): String =
