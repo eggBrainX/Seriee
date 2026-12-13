@@ -66,6 +66,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.SharedList
+import com.seriee.app.data.readBoundedBytes
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,7 +131,9 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                 val text = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            input.readBytes().take(512 * 1024).toByteArray()
+                            // Bounded while streaming: readBytes() first
+                            // would allocate the whole picked file.
+                            input.readBoundedBytes(512L * 1024)
                                 .toString(Charsets.UTF_8)
                         }
                     }.getOrNull()
@@ -380,16 +383,34 @@ private fun qrBitmap(content: String, sizePx: Int = 720): Bitmap? = runCatching 
 }.getOrNull()
 
 private fun decodeQrImage(context: Context, uri: Uri): String? = runCatching {
-    val bitmap = context.contentResolver.openInputStream(uri)?.use {
-        BitmapFactory.decodeStream(it)
+    // Bounded read + bounds-sampled decode: a full-res decode (or its
+    // IntArray) of a camera photo would OOM before any cap could apply.
+    val bytes = context.contentResolver.openInputStream(uri)?.use {
+        it.readBoundedBytes(MAX_QR_IMAGE_BYTES)
     } ?: return null
-    val width = bitmap.width
-    val height = bitmap.height
-    val pixels = IntArray(width * height)
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-    val source = RGBLuminanceSource(width, height, pixels)
-    MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= QR_IMAGE_MAX_DIM) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+    try {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val source = RGBLuminanceSource(width, height, pixels)
+        MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+    } finally {
+        bitmap.recycle()
+    }
 }.getOrNull()
+
+private const val MAX_QR_IMAGE_BYTES = 16L * 1024 * 1024
+private const val QR_IMAGE_MAX_DIM = 2048
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

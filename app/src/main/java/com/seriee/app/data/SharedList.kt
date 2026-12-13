@@ -1,7 +1,9 @@
 package com.seriee.app.data
 
+import com.seriee.app.PosterHostPolicy
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -154,8 +156,11 @@ object SharedList {
                 sourceId = unescape(f.getOrNull(3).orEmpty()).take(80),
                 totalEp = f.getOrNull(4)?.toIntOrNull()?.coerceIn(1, 100_000) ?: 1,
                 year = f.getOrNull(5)?.toIntOrNull()?.coerceIn(0, 9999) ?: 0,
+                // Poster URLs are untrusted input: https + the app's
+                // poster-host allowlist only, so a shared file cannot
+                // plant a tracking-pixel host that fires on library render.
                 poster = unescape(f.getOrNull(6).orEmpty())
-                    .takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    .takeIf { isAllowedPosterHost(it) }
                     ?.take(500).orEmpty(),
             )
         }
@@ -172,6 +177,11 @@ object SharedList {
         val alreadyInList: Int,
     ) {
         val total: Int get() = newTitles.size + existingTitles.size
+    }
+
+    private fun isAllowedPosterHost(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.isHttps && PosterHostPolicy.isAllowedHost(parsed.host)
     }
 
     private fun normalizeTitle(title: String): String =
@@ -236,7 +246,10 @@ object SharedList {
                 "${entry.type}:${normalizeTitle(entry.title)}"
             }
             if (!seen.add(dedupeKey)) continue
-            val index = result.indexOfFirst { it === match(result, entry) }
+            // Match once per entry: re-running match() per element made
+            // apply() O(N²) with title normalization on the main thread.
+            val found = match(result, entry)
+            val index = if (found == null) -1 else result.indexOfFirst { it === found }
             if (index >= 0) {
                 val local = result[index]
                 if (local.lists.none { it.equals(payload.name, ignoreCase = true) }) {
