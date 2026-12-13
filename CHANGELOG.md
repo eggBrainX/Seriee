@@ -50,6 +50,12 @@ dialog is generated from the `changelog_*` strings in
   re-exporting updates the same events instead of duplicating them. Each
   title can also be added on its own via the calendar app. No calendar
   permission is requested.
+- **Yearly Wrapped in Insights**: pick a year and see your recap —
+  episodes and movies watched, estimated watch time, longest streak,
+  busiest month and day, titles completed, average rating, and your top
+  titles and genres — then share it as a theme-coloured image card or
+  plain text. The recap is built from retained watch history (up to 500
+  events / 365 days), so older years may be partial; the card says so.
 
 ### Fixed
 

@@ -167,6 +167,14 @@ fun InsightsScreen(
             }
         }
 
+        // Yearly Wrapped recap (issue #398). Shown whenever there is a
+        // library or any retained history to recap.
+        if (list.isNotEmpty() || history.isNotEmpty()) {
+            item(key = "insights-wrapped", contentType = "insights-wrapped") {
+                WrappedCard(items = list, history = history)
+            }
+        }
+
         if (list.isEmpty()) {
             item(key = "insights-empty", contentType = "insights-empty") {
                 EmptyState(
