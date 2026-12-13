@@ -62,6 +62,14 @@ dialog is generated from the `changelog_*` strings in
   **+1 EP** button; tapping a row opens the title. It mirrors the app
   theme (including Custom extras), respects the app lock, and refreshes
   with the other widgets.
+- **Import from Trakt and Simkl**: the import sheet gains Trakt and
+  Simkl sources next to AniList and MyAnimeList, reusing the same
+  preview / merge / replace flow. Trakt reads a public profile
+  (watched, watchlist, ratings) with your own free Client ID; Simkl
+  reads your library with your own Client ID and access token, since
+  Simkl has no public-username list. Credentials live in
+  Settings → API Keys, encrypted at rest and excluded from backups —
+  Seriee ships no shared key.
 
 ### Fixed
 

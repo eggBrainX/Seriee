@@ -1261,6 +1261,9 @@ fun SegmentedTabs(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
+                        // selected may be -1 when the active tab lives in
+                        // another row (import sheet source picker).
+                        if (selected !in labels.indices) return@drawBehind
                         val tabWidth = size.width / labels.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
@@ -1327,6 +1330,7 @@ fun SegmentedTabs(
             modifier = Modifier
                 .matchParentSize()
                 .drawBehind {
+                    if (selected !in labels.indices) return@drawBehind
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
                     // Face stays 36dp tall inside the 48dp hit row (#186).

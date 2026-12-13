@@ -254,6 +254,31 @@ internal class SettingsStateHolder(
         repo.saveOmdbKey(value.trim())
     }
 
+    // Trakt/Simkl import credentials (issue #402), same secret store.
+    private val _traktClientId = mutableStateOf(repo.loadTraktClientId())
+    val traktClientId: String get() = _traktClientId.value
+
+    fun setTraktClientId(value: String) {
+        _traktClientId.value = value.trim()
+        repo.saveTraktClientId(value.trim())
+    }
+
+    private val _simklClientId = mutableStateOf(repo.loadSimklClientId())
+    val simklClientId: String get() = _simklClientId.value
+
+    fun setSimklClientId(value: String) {
+        _simklClientId.value = value.trim()
+        repo.saveSimklClientId(value.trim())
+    }
+
+    private val _simklToken = mutableStateOf(repo.loadSimklToken())
+    val simklToken: String get() = _simklToken.value
+
+    fun setSimklToken(value: String) {
+        _simklToken.value = value.trim()
+        repo.saveSimklToken(value.trim())
+    }
+
     fun setThemeMode(value: AppThemeMode) {
         if (_themeMode.value == value) return
         _themeMode.value = value

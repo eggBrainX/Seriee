@@ -894,6 +894,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setTmdbKey(value: String) = settings.setTmdbKey(value)
     fun setOmdbKey(value: String) = settings.setOmdbKey(value)
 
+    val traktClientId: String get() = settings.traktClientId
+    fun setTraktClientId(value: String) = settings.setTraktClientId(value)
+
+    val simklClientId: String get() = settings.simklClientId
+    fun setSimklClientId(value: String) = settings.setSimklClientId(value)
+
+    val simklToken: String get() = settings.simklToken
+    fun setSimklToken(value: String) = settings.setSimklToken(value)
+
     /** Closes the welcome slides (finished or skipped) and never shows them again. */
     fun finishWelcome() {
         _showWelcome.value = false
@@ -960,6 +969,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setImportMode(mode: ImportMode) = backupHolder.setImportMode(mode)
 
     fun fetchAniList(username: String) = backupHolder.fetchAniList(username)
+
+    fun fetchTrakt(username: String) = backupHolder.fetchTrakt(username)
+
+    fun fetchSimkl() = backupHolder.fetchSimkl()
 
     fun loadMalFile(context: Context, uri: Uri, displayName: String) =
         backupHolder.loadMalFile(context, uri, displayName)

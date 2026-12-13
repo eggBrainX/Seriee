@@ -11,6 +11,21 @@
     <string name="anilist_token_save">Save token</string>
     <string name="anilist_token_saved">AniList token saved</string>
     <string name="anilist_token_cleared">AniList token cleared</string>
+    <string name="trakt_client_id_title">Trakt Client ID (for import)</string>
+    <string name="trakt_client_id_hint">Your own app Client ID from trakt.tv/oauth/applications — enables importing a public Trakt profile. Seriee ships no shared key.</string>
+    <string name="trakt_client_id_save">Save Client ID</string>
+    <string name="trakt_client_id_saved">Trakt Client ID saved</string>
+    <string name="trakt_client_id_cleared">Trakt Client ID cleared</string>
+    <string name="simkl_client_id_title">Simkl Client ID (for import)</string>
+    <string name="simkl_client_id_hint">Your own app Client ID from simkl.com/settings/developer — together with the access token below it enables Simkl import.</string>
+    <string name="simkl_client_id_save">Save Client ID</string>
+    <string name="simkl_client_id_saved">Simkl Client ID saved</string>
+    <string name="simkl_client_id_cleared">Simkl Client ID cleared</string>
+    <string name="simkl_token_title">Simkl Access Token (for import)</string>
+    <string name="simkl_token_hint">Access token for your Simkl account, used only to read your library during import. Stored encrypted, excluded from backups.</string>
+    <string name="simkl_token_save">Save token</string>
+    <string name="simkl_token_saved">Simkl token saved</string>
+    <string name="simkl_token_cleared">Simkl token cleared</string>
     <string name="nav_discover">Discover</string>
     <string name="add">Add</string>
 
@@ -389,9 +404,9 @@
     <string name="about_data_sources">Data sources &amp; credits</string>
     <string name="about_tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="about_justwatch_notice">Watch-provider data is provided by JustWatch.</string>
-    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists and MyAnimeList XML exports. Posters and metadata remain the property of their respective rights holders.</string>
+    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists, MyAnimeList XML exports, public Trakt profiles, and your own Simkl lists. Posters and metadata remain the property of their respective rights holders.</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys stay on-device and are excluded from system backups.</string>
+    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type, a Trakt import sends your public username and your own Client ID, and a Simkl import sends your own Client ID and token. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys and import credentials stay on-device and are excluded from system backups.</string>
     <string name="about_privacy_link">Read the privacy policy</string>
     <string name="about_license">License</string>
     <string name="about_license_value">Apache License 2.0</string>
@@ -900,7 +915,7 @@
     <!-- Collection import -->
     <string name="import_collection">Import collection</string>
     <string name="import_title">Import collection</string>
-    <string name="import_subtitle">Bring your anime list into Seriee</string>
+    <string name="import_subtitle">Bring your list into Seriee</string>
     <string name="import_source_anilist">AniList</string>
     <string name="import_source_mal">MyAnimeList</string>
     <string name="import_mode_merge">Merge with current library</string>
@@ -941,6 +956,13 @@
     <string name="import_error_cancelled">Import cancelled</string>
     <string name="import_error_unknown">Import failed. Try again.</string>
     <string name="import_no_entries">No entries found in that list</string>
+    <string name="import_source_trakt">Trakt</string>
+    <string name="import_source_simkl">Simkl</string>
+    <string name="import_trakt_username">Trakt username</string>
+    <string name="import_trakt_privacy">Public profiles only. Needs your own Trakt Client ID in Settings → API Keys (free at trakt.tv/oauth/applications). The username is sent to api.trakt.tv and is not stored.</string>
+    <string name="import_simkl_help">Simkl has no public-username list, so import uses your own Simkl Client ID and access token from Settings → API Keys. Nothing is synced back.</string>
+    <string name="import_error_missing_credentials">Add the required Client ID / token in Settings → API Keys first</string>
+    <string name="import_error_invalid_credentials">That Client ID / token was rejected, or the profile is private</string>
 
     <!-- Welcome / onboarding -->
     <string name="welcome_skip">Skip</string>
