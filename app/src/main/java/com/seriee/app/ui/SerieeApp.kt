@@ -77,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -143,6 +144,8 @@ import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.QuarantineEntry
 import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
+import com.seriee.app.data.ShareQuickAdd
+import com.seriee.app.data.ShareQuickAddRequest
 import java.text.DateFormat
 import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
@@ -252,7 +255,9 @@ fun SerieeApp(
     openItemId: String? = null,
     onOpenItemHandled: () -> Unit = {},
     widgetDest: String? = null,
-    onWidgetDestHandled: () -> Unit = {}
+    onWidgetDestHandled: () -> Unit = {},
+    quickAdd: ShareQuickAddRequest? = null,
+    onQuickAddHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -461,6 +466,27 @@ fun SerieeApp(
             "calendar" -> goToTab(3)
         }
         onWidgetDestHandled()
+    }
+
+    // Quick add from a share intent (issue #404): deferred while locked
+    // and until the library has loaded, like widget destinations. An
+    // exact source-id match opens the existing title instead of
+    // creating a duplicate; anything else opens the add form prefilled.
+    var quickAddPrefill by remember { mutableStateOf<ShareQuickAddRequest?>(null) }
+    val quickAddDuplicateMsg = stringResource(R.string.quick_add_already_in_library)
+    LaunchedEffect(quickAdd, appLocked, vm.isLoaded) {
+        if (appLocked || !vm.isLoaded) return@LaunchedEffect
+        val request = quickAdd ?: return@LaunchedEffect
+        val duplicate = ShareQuickAdd.findDuplicate(request, vm.items)
+        if (duplicate != null) {
+            shell.detailId = duplicate.id
+            Toast.makeText(context, quickAddDuplicateMsg, Toast.LENGTH_SHORT).show()
+        } else {
+            quickAddPrefill = request
+            shell.editingId = null
+            shell.showForm = true
+        }
+        onQuickAddHandled()
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
@@ -976,6 +1002,7 @@ fun SerieeApp(
                         },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        quickAddPrefill = null
                         shell.editingId = null
                         shell.showForm = true
                     }
@@ -1004,15 +1031,28 @@ fun SerieeApp(
     }
 
     if (shell.showForm && !appLocked) {
-        MediaFormDialog(
-            initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
-            existing = vm.items,
-            onDismiss = { shell.showForm = false },
-            onSave = {
-                vm.upsert(it)
-                shell.showForm = false
-            }
-        )
+        // Keyed on the opened identity: a share arriving while the form
+        // is already open must start a fresh prefilled form, not fall
+        // into stale rememberSaveable fields from the previous opening.
+        key(
+            shell.editingId,
+            quickAddPrefill?.let { "${it.source}:${it.sourceId}:${it.titleHint}:${it.url.hashCode()}" },
+        ) {
+            MediaFormDialog(
+                initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
+                existing = vm.items,
+                prefill = if (shell.editingId == null) quickAddPrefill else null,
+                onDismiss = {
+                    shell.showForm = false
+                    quickAddPrefill = null
+                },
+                onSave = {
+                    vm.upsert(it)
+                    shell.showForm = false
+                    quickAddPrefill = null
+                }
+            )
+        }
     }
 
     shell.detailId?.let { id ->
