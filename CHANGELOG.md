@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Tonight widget**: a new home-screen widget listing today's unwatched
+  episodes — already-aired ones first, then upcoming by air time — with
+  poster, season/episode and air time per row. Aired rows get a one-tap
+  **+1 EP** button; tapping a row opens the title. It mirrors the app
+  theme (including Custom extras), respects the app lock, and refreshes
+  with the other widgets.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

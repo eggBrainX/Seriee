@@ -498,6 +498,9 @@
     <string name="widget_wall_empty">Nothing watched yet</string>
     <string name="widget_wall_title">Last watched</string>
     <string name="widget_wall_hint">Tap to open Seriee</string>
+    <string name="widget_tonight_description">Today\'s unwatched episodes, with one-tap +1 once they air</string>
+    <string name="widget_tonight_title">Tonight</string>
+    <string name="widget_tonight_empty">Nothing on tonight</string>
 
     <!-- Backup reminder -->
     <string name="backup_reminder_title">Back up your updated library</string>

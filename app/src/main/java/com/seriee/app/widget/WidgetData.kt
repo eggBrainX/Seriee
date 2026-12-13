@@ -73,6 +73,46 @@ object WidgetData {
     }
 
     // ------------------------------------------------------------------
+    // Tonight
+    // ------------------------------------------------------------------
+
+    /** One row of the Tonight widget. */
+    data class TonightRow(
+        val item: MediaItem,
+        val season: Int,
+        val episode: Int,
+        val airAt: Long,
+        /** True once the episode's air time has passed: watchable now. */
+        val aired: Boolean,
+        /**
+         * True when the row may offer the one-tap +1: the episode has
+         * aired and progress can still advance. Upcoming episodes never
+         * offer it — there is nothing to mark watched yet.
+         */
+        val canMarkWatched: Boolean,
+    )
+
+    /**
+     * Tonight's unwatched episodes: the [airingToday] set, ordered for
+     * an evening watch session — already-aired episodes first (oldest
+     * first, they have waited longest), then upcoming ones by air time.
+     */
+    fun tonight(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<TonightRow> =
+        airingToday(items, now, zone)
+            .map { row ->
+                val aired = row.airAt <= now
+                TonightRow(
+                    item = row.item,
+                    season = row.season,
+                    episode = row.episode,
+                    airAt = row.airAt,
+                    aired = aired,
+                    canMarkWatched = aired && EpisodeProgressRules.canIncrement(row.item),
+                )
+            }
+            .sortedWith(compareBy({ !it.aired }, { it.airAt }))
+
+    // ------------------------------------------------------------------
     // 2. Countdown
     // ------------------------------------------------------------------
 

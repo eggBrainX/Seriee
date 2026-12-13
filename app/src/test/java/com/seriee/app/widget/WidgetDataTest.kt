@@ -105,6 +105,66 @@ class WidgetDataTest {
     }
 
     // ---------------------------------------------------------------
+    // Tonight
+    // ---------------------------------------------------------------
+
+    @Test
+    fun tonight_airedUnwatchedFirstThenUpcoming() {
+        // now = 12:00; aired rows (oldest first) lead, then upcoming.
+        val upcomingLate = item("up-late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 23), nextEpisode = 3)
+        val airedLate = item("aired-late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 10), nextEpisode = 3)
+        val upcomingEarly = item("up-early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 19), nextEpisode = 3)
+        val airedEarly = item("aired-early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 8), nextEpisode = 3)
+        val rows = WidgetData.tonight(
+            listOf(upcomingLate, airedLate, upcomingEarly, airedEarly), now, zone,
+        )
+        assertEquals(
+            listOf("aired-early", "aired-late", "up-early", "up-late"),
+            rows.map { it.item.id },
+        )
+        assertEquals(listOf(true, true, false, false), rows.map { it.aired })
+    }
+
+    @Test
+    fun tonight_canMarkWatchedOnlyWhenAiredAndProgressCanAdvance() {
+        val aired = item(
+            "aired", nextAirAt = ts(LocalDate.of(2026, 12, 2), 9),
+            nextEpisode = 5, currentEp = 4,
+        )
+        val upcoming = item(
+            "upcoming", nextAirAt = ts(LocalDate.of(2026, 12, 2), 21),
+            nextEpisode = 5, currentEp = 4,
+        )
+        // Aired today but already at the known total: nothing to advance.
+        val atTotal = item(
+            "at-total", nextAirAt = ts(LocalDate.of(2026, 12, 2), 9),
+            currentEp = 12, totalEp = 12,
+        )
+        val rows = WidgetData.tonight(listOf(upcoming, atTotal, aired), now, zone)
+            .associateBy { it.item.id }
+        assertTrue(rows.getValue("aired").canMarkWatched)
+        assertEquals(false, rows.getValue("upcoming").canMarkWatched)
+        assertTrue(rows.getValue("at-total").aired)
+        assertEquals(false, rows.getValue("at-total").canMarkWatched)
+    }
+
+    @Test
+    fun tonight_excludesInactiveWatchedAndOtherDays() {
+        val at = ts(LocalDate.of(2026, 12, 2), 9)
+        val done = item("done", status = WatchStatus.Completed, nextAirAt = at, nextEpisode = 5)
+        val planned = item("plan", status = WatchStatus.PlanToWatch, nextAirAt = at, nextEpisode = 5)
+        val watched = item("seen", nextAirAt = at, nextEpisode = 5, currentEp = 5)
+        val tomorrow = item(
+            "tomorrow", nextAirAt = ts(LocalDate.of(2026, 12, 3), 9), nextEpisode = 5,
+        )
+        val onHold = item(
+            "hold", status = WatchStatus.OnHold, nextAirAt = at, nextEpisode = 5, currentEp = 4,
+        )
+        val rows = WidgetData.tonight(listOf(done, planned, watched, tomorrow, onHold), now, zone)
+        assertEquals(listOf("hold"), rows.map { it.item.id })
+    }
+
+    // ---------------------------------------------------------------
     // Countdown
     // ---------------------------------------------------------------
 
