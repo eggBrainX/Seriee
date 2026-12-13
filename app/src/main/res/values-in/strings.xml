@@ -501,6 +501,9 @@
     <string name="widget_wall_empty">Belum ada yang ditonton</string>
     <string name="widget_wall_title">Terakhir ditonton</string>
     <string name="widget_wall_hint">Ketuk untuk membuka Seriee</string>
+    <string name="widget_tonight_description">Episode hari ini yang belum ditonton, +1 sekali ketuk setelah tayang</string>
+    <string name="widget_tonight_title">Malam ini</string>
+    <string name="widget_tonight_empty">Tidak ada tayangan malam ini</string>
 
     <!-- Pengingat cadangan -->
     <string name="backup_reminder_title">Cadangkan pustaka terbaru Anda</string>

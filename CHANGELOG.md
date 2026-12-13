@@ -56,6 +56,12 @@ dialog is generated from the `changelog_*` strings in
   titles and genres — then share it as a theme-coloured image card or
   plain text. The recap is built from retained watch history (up to 500
   events / 365 days), so older years may be partial; the card says so.
+- **Tonight widget**: a new home-screen widget listing today's unwatched
+  episodes — already-aired ones first, then upcoming by air time — with
+  poster, season/episode and air time per row. Aired rows get a one-tap
+  **+1 EP** button; tapping a row opens the title. It mirrors the app
+  theme (including Custom extras), respects the app lock, and refreshes
+  with the other widgets.
 
 ### Fixed
 
