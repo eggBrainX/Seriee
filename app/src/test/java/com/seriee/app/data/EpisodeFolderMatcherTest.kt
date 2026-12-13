@@ -1,0 +1,173 @@
+package com.seriee.app.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EpisodeFolderMatcherTest {
+
+    private fun item(
+        id: String,
+        title: String,
+        altTitles: List<String> = emptyList(),
+        seasons: List<Season> = listOf(Season(number = 1, currentEp = 0, totalEp = 12))
+    ) = MediaItem(
+        id = id,
+        title = title,
+        type = MediaType.Series,
+        status = WatchStatus.Watching,
+        poster = "",
+        seasons = seasons,
+        altTitles = altTitles
+    )
+
+    private fun file(name: String, path: String = name) =
+        EpisodeFolderMatcher.ScannedEpisodeFile(
+            uri = "content://tree/$path",
+            displayName = name,
+            relativePath = path
+        )
+
+    @Test
+    fun `parses SxxEyy, 1x02 and EP patterns`() {
+        val items = listOf(item("1", "Frieren"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("Frieren.S01E05.1080p.mkv"),
+                file("Frieren 1x06.mkv"),
+                file("Frieren.EP07.mkv"),
+                file("Frieren - Episode 8.mkv")
+            ),
+            items
+        )
+        assertEquals(listOf(5, 6, 7, 8), result.proposals.map { it.episode })
+        assertTrue(result.proposals.all { it.season == 1 && it.itemId == "1" })
+        assertTrue(result.unmatched.isEmpty())
+    }
+
+    @Test
+    fun `season folder supplies the season`() {
+        val items = listOf(item("1", "Frieren"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("EP03.mkv", "Frieren/Season 2/EP03.mkv")),
+            items
+        )
+        assertEquals(1, result.proposals.size)
+        assertEquals(2, result.proposals[0].season)
+        assertEquals(3, result.proposals[0].episode)
+    }
+
+    @Test
+    fun `matches alternate titles`() {
+        val items = listOf(item("1", "Demon Slayer", altTitles = listOf("Kimetsu no Yaiba")))
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("[SubsPlease] Kimetsu no Yaiba - 05 [1080p].mkv")),
+            items
+        )
+        assertEquals(1, result.proposals.size)
+        assertEquals(5, result.proposals[0].episode)
+    }
+
+    @Test
+    fun `fuzzy title with extra words still matches`() {
+        val items = listOf(item("1", "The Apothecary Diaries"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("Apothecary.Diaries.S02E03.WEBRip.x265.mkv")),
+            items
+        )
+        assertEquals(1, result.proposals.size)
+        assertEquals(2, result.proposals[0].season)
+    }
+
+    @Test
+    fun `unmatched reasons are reported`() {
+        val items = listOf(item("1", "Frieren"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("Frieren.Special.mkv"),
+                file("Unknown Show S01E01.mkv")
+            ),
+            items
+        )
+        assertTrue(result.proposals.isEmpty())
+        assertEquals(
+            listOf(
+                EpisodeFolderMatcher.UnmatchedReason.NoEpisodeNumber,
+                EpisodeFolderMatcher.UnmatchedReason.NoTitleMatch
+            ),
+            result.unmatched.map { it.reason }
+        )
+    }
+
+    @Test
+    fun `ambiguous titles are not guessed`() {
+        val items = listOf(
+            item("1", "Star Wars"),
+            item("2", "Star Trek")
+        )
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("Star.S01E01.mkv")),
+            items
+        )
+        // "Star" alone covers half of either title: below the score floor.
+        assertTrue(result.proposals.isEmpty())
+        assertEquals(1, result.unmatched.size)
+    }
+
+    @Test
+    fun `conflict and already assigned states`() {
+        val assigned = file("Frieren.S01E01.mkv")
+        val items = listOf(
+            item(
+                "1", "Frieren",
+                seasons = listOf(
+                    Season(
+                        number = 1, currentEp = 1, totalEp = 12,
+                        episodes = listOf(
+                            EpisodeFile(1, assigned.uri, assigned.displayName),
+                            EpisodeFile(2, "content://old/2", "old.mkv")
+                        )
+                    )
+                )
+            )
+        )
+        val result = EpisodeFolderMatcher.match(
+            listOf(assigned, file("Frieren.S01E02.mkv"), file("Frieren.S01E03.mkv")),
+            items
+        )
+        assertEquals(
+            listOf(
+                EpisodeFolderMatcher.ProposalState.AlreadyAssigned,
+                EpisodeFolderMatcher.ProposalState.Conflict,
+                EpisodeFolderMatcher.ProposalState.New
+            ),
+            result.proposals.map { it.state }
+        )
+    }
+
+    @Test
+    fun `apply assigns files, creates seasons and grows totals`() {
+        val items = listOf(item("1", "Frieren"))
+        val matched = EpisodeFolderMatcher.match(
+            listOf(
+                file("Frieren.S01E05.mkv"),
+                file("Frieren.S02E14.mkv")
+            ),
+            items
+        )
+        val (updated, changed) = EpisodeFolderMatcher.apply(items, matched.proposals)
+        assertEquals(2, changed)
+        val seasons = updated[0].seasons
+        assertEquals(listOf(1, 2), seasons.map { it.number })
+        assertEquals(5, seasons[0].episodes.single().number)
+        assertEquals(14, seasons[1].totalEp)
+        assertEquals(14, seasons[1].episodes.single().number)
+    }
+
+    @Test
+    fun `movies are not matched`() {
+        val movie = item("m", "Frieren").copy(type = MediaType.Movie)
+        val result = EpisodeFolderMatcher.match(listOf(file("Frieren.S01E01.mkv")), listOf(movie))
+        assertTrue(result.proposals.isEmpty())
+    }
+}
