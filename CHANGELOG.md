@@ -19,6 +19,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Import from a screenshot**: pick a screenshot of a watch list from
+  another app (or take a photo) and Seriee reads the titles with
+  on-device OCR, lets you confirm/edit the list, then matches and adds
+  them. The image never leaves the device and no storage or camera
+  permission is requested.
+
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

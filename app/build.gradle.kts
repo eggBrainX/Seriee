@@ -200,6 +200,12 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Screenshot import OCR (issue #446): the BUNDLED ML Kit text
+    // recognizer, not the Play-services variant. Bundled costs APK size
+    // (native libs, split per ABI by the AAB) but works fully offline on
+    // every device with no model download and no Play services
+    // dependency — the image never leaves the device either way.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
 
     testImplementation("junit:junit:4.13.2")
