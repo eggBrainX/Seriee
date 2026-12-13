@@ -41,7 +41,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -186,13 +189,32 @@ fun ThemeStudioDialog(
     // Destructive Studio actions ask first (#329): reset-all, pasting a code
     // over the current theme, and removing the background image.
     var pendingConfirm by remember { mutableStateOf<StudioConfirm?>(null) }
-    var pendingPaste by remember { mutableStateOf<String?>(null) }
+    // Every import path (gallery / scan / image / paste) funnels into
+    // this preview-and-confirm gate before anything is applied (#421).
+    var pendingImport by remember { mutableStateOf<String?>(null) }
+    var showGallery by remember { mutableStateOf(false) }
+    var showShareQr by remember { mutableStateOf(false) }
+    var showScan by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) vm.setCustomBackgroundImage(context, uri) }
     val launchPicker = {
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    // Import a theme QR from a picked image (no permission needed).
+    val qrImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val code = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    decodeThemeQrUri(context, uri)
+                }
+                if (code != null) pendingImport = code
+                else codeMessage = R.string.theme_qr_invalid_image
+            }
+        }
     }
 
     Dialog(
@@ -490,15 +512,36 @@ fun ThemeStudioDialog(
                             codeMessage = R.string.theme_code_copied
                         }
                         CodeRow(
+                            icon = Icons.Filled.GridView,
+                            label = stringResource(R.string.theme_gallery_title)
+                        ) { showGallery = true }
+                        CodeRow(
+                            icon = Icons.Filled.QrCode2,
+                            label = stringResource(R.string.theme_qr_share_title)
+                        ) { showShareQr = true }
+                        CodeRow(
+                            icon = Icons.Filled.QrCodeScanner,
+                            label = stringResource(R.string.theme_qr_scan_title)
+                        ) { showScan = true }
+                        CodeRow(
+                            icon = Icons.Filled.Image,
+                            label = stringResource(R.string.theme_qr_import_image)
+                        ) {
+                            qrImagePicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                        CodeRow(
                             icon = Icons.Filled.ContentPaste,
                             label = stringResource(R.string.theme_paste_code)
                         ) {
-                            val text = clipboard.getText()?.text
-                            if (ThemePresetCodec.decode(text) == null) {
+                            val code = extractThemeCode(clipboard.getText()?.text)
+                            if (code == null) {
                                 codeMessage = R.string.theme_code_invalid
                             } else {
-                                pendingPaste = text
-                                pendingConfirm = StudioConfirm.PasteCode
+                                pendingImport = code
                             }
                         }
                         codeMessage?.let {
@@ -516,54 +559,77 @@ fun ThemeStudioDialog(
         }
     }
 
+    if (showGallery) {
+        ThemeGalleryDialog(
+            onApplyCode = { code ->
+                showGallery = false
+                pendingImport = code
+            },
+            onDismiss = { showGallery = false }
+        )
+    }
+    if (showShareQr) {
+        ThemeShareQrDialog(code = vm.themeCode(), onDismiss = { showShareQr = false })
+    }
+    if (showScan) {
+        ThemeQrScanDialog(
+            onCode = { code ->
+                showScan = false
+                pendingImport = code
+            },
+            onDismiss = { showScan = false }
+        )
+    }
+    pendingImport?.let { code ->
+        val preset = ThemePresetCodec.decode(code)
+        if (preset == null) {
+            pendingImport = null
+            codeMessage = R.string.theme_code_invalid
+        } else {
+            ThemeImportPreviewDialog(
+                preset = preset,
+                onConfirm = {
+                    pendingImport = null
+                    val applied = vm.applyThemeCode(code)
+                    if (applied && preset.style != AppThemeStyle.Custom) {
+                        // Coherent state (#329): Studio only edits the
+                        // Custom theme, so a non-Custom code closes it
+                        // instead of leaving a mixed editor that silently
+                        // switches back on the next edit.
+                        onDismiss()
+                    } else {
+                        codeMessage = if (applied) {
+                            R.string.theme_code_applied
+                        } else {
+                            R.string.theme_code_invalid
+                        }
+                    }
+                },
+                onDismiss = { pendingImport = null }
+            )
+        }
+    }
+
     pendingConfirm?.let { confirm ->
-        val pasteStyle = if (confirm == StudioConfirm.PasteCode) {
-            ThemePresetCodec.decode(pendingPaste)?.style
-        } else null
         StudioConfirmDialog(
             confirm = confirm,
-            pasteStyleName = pasteStyle?.name,
-            onCancel = {
-                pendingConfirm = null
-                pendingPaste = null
-            },
+            onCancel = { pendingConfirm = null },
             onConfirm = {
                 pendingConfirm = null
                 when (confirm) {
                     StudioConfirm.ResetColors -> vm.resetCustomColorOverrides()
                     StudioConfirm.RemoveImage -> vm.removeCustomBackgroundImage()
-                    StudioConfirm.PasteCode -> {
-                        val applied = vm.applyThemeCode(pendingPaste)
-                        pendingPaste = null
-                        if (applied && pasteStyle != null &&
-                            pasteStyle != AppThemeStyle.Custom
-                        ) {
-                            // Coherent state (#329): Studio only edits the
-                            // Custom theme, so a non-Custom code closes it
-                            // (the confirm dialog said so) instead of leaving
-                            // a mixed editor that silently switches back on
-                            // the next edit.
-                            onDismiss()
-                        } else {
-                            codeMessage = if (applied) {
-                                R.string.theme_code_applied
-                            } else {
-                                R.string.theme_code_invalid
-                            }
-                        }
-                    }
                 }
             }
         )
     }
 }
 
-private enum class StudioConfirm { ResetColors, PasteCode, RemoveImage }
+private enum class StudioConfirm { ResetColors, RemoveImage }
 
 @Composable
 private fun StudioConfirmDialog(
     confirm: StudioConfirm,
-    pasteStyleName: String?,
     onCancel: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -580,15 +646,6 @@ private fun StudioConfirmDialog(
             titleRes = R.string.studio_remove_image_confirm_title
             body = stringResource(R.string.studio_remove_image_confirm_body)
             confirmRes = R.string.studio_remove_image
-        }
-        StudioConfirm.PasteCode -> {
-            titleRes = R.string.studio_paste_confirm_title
-            body = if (pasteStyleName != null && pasteStyleName != AppThemeStyle.Custom.name) {
-                stringResource(R.string.studio_paste_confirm_body_style, pasteStyleName)
-            } else {
-                stringResource(R.string.studio_paste_confirm_body)
-            }
-            confirmRes = R.string.theme_paste_code
         }
     }
     AlertDialog(

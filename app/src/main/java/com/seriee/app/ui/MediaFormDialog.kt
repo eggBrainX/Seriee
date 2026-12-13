@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +57,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.MutableState
@@ -82,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.EpisodeFile
+import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.FetchScheduleRules
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
@@ -298,6 +305,8 @@ internal val SeasonDraftsSaver: Saver<MutableList<SeasonDraft>, String> = Saver(
 fun MediaFormDialog(
     initial: MediaItem?,
     existing: List<MediaItem> = emptyList(),
+    // Quick add from a share intent (issue #404): prefill + auto-fetch.
+    prefill: ShareQuickAddRequest? = null,
     onDismiss: () -> Unit,
     onSave: (MediaItem) -> Unit
 ) {
@@ -315,10 +324,10 @@ fun MediaFormDialog(
     val fetchQueryEmptyMsg = stringResource(R.string.fetch_query_empty)
     val scope = rememberCoroutineScope()
 
-    var title by rememberSaveable { mutableStateOf(initial?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     // Hidden names from the metadata source (romaji / native / synonyms).
     var altTitles by rememberSaveable { mutableStateOf(initial?.altTitles ?: emptyList()) }
-    var type by rememberSaveable { mutableStateOf(initial?.type ?: MediaType.Series) }
+    var type by rememberSaveable { mutableStateOf(initial?.type ?: prefill?.typeHint ?: MediaType.Series) }
     var status by rememberSaveable { mutableStateOf(initial?.status ?: WatchStatus.Watching) }
     // URL and local-path posters keep separate state (issue #363) so
     // toggling the source never shows a local path as a URL, and clearing
@@ -332,11 +341,20 @@ fun MediaFormDialog(
     var posterIsStorage by rememberSaveable { mutableStateOf(PosterStore.isLocalPath(initial?.poster ?: "")) }
     fun currentPoster(): String = if (posterIsStorage) posterLocalPath else posterUrl
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
-    var source by rememberSaveable { mutableStateOf(initial?.source ?: "") }
-    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: "") }
+    var source by rememberSaveable { mutableStateOf(initial?.source ?: prefill?.source ?: "") }
+    var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: prefill?.sourceId ?: "") }
     // Season the linked AniList entry represents (#388); -1 = unset.
     var linkedSeason by rememberSaveable { mutableIntStateOf(initial?.linkedSeason ?: -1) }
-    var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
+    // A YouTube trailer share keeps its link as the streaming URL (#404).
+    var streamUrl by rememberSaveable {
+        mutableStateOf(
+            initial?.streamUrl
+                ?: prefill?.url?.takeIf {
+                    it.contains("youtube.com") || it.contains("youtu.be")
+                }
+                ?: ""
+        )
+    }
     var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
     var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
     var releaseDate by rememberSaveable { mutableStateOf(initial?.releaseDate) }
@@ -384,7 +402,7 @@ fun MediaFormDialog(
     val episodeListOpenBySeason = remember { mutableStateMapOf<Int, Boolean>() }
 
     // fetch state
-    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: "") }
+    var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     var fetchResults by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var fetchLoading by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -576,7 +594,7 @@ fun MediaFormDialog(
         fetchError = null
         hasSearched = true
         scope.launch {
-            val res = metadataRepo.search(q, tmdbKey, omdbKey)
+            val res = metadataRepo.search(q, tmdbKey, omdbKey, posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage())
             withContext(Dispatchers.Main) {
                 fetchLoading = false
                 res.onSuccess { fetchResults = it }
@@ -683,6 +701,45 @@ fun MediaFormDialog(
         fetchResults = emptyList()
         fetchError = null
         Toast.makeText(context, fetchAppliedMsg, Toast.LENGTH_SHORT).show()
+    }
+
+    // Quick add (issue #404): run the metadata fetch once on open so
+    // the shared link lands as a filled form, and auto-apply the exact
+    // source-id match when the search returns it — only while the form
+    // is still exactly as prefilled. Edits made during the fetch (or a
+    // rotation, which resets plain remember state) must never be
+    // overwritten, so the applied flag is saveable and applicability is
+    // re-checked against the pristine snapshot captured on open (#276).
+    var quickAddAutoApplied by rememberSaveable { mutableStateOf(false) }
+    val quickAddPristine = rememberSaveable {
+        mutableStateOf(
+            listOf(
+                title, description, tags.joinToString(","), source, sourceId,
+                posterUrl, streamUrl, rating.toString(), status.name, type.name,
+            ).joinToString("\u0000")
+        )
+    }
+    fun quickAddFormUntouched(): Boolean =
+        listOf(
+            title, description, tags.joinToString(","), source, sourceId,
+            posterUrl, streamUrl, rating.toString(), status.name, type.name,
+        ).joinToString("\u0000") == quickAddPristine.value
+    LaunchedEffect(Unit) {
+        if (initial == null && prefill != null && prefill.titleHint.isNotBlank()) {
+            doFetch()
+        }
+    }
+    LaunchedEffect(fetchResults) {
+        val request = prefill ?: return@LaunchedEffect
+        if (initial != null || quickAddAutoApplied) return@LaunchedEffect
+        if (request.source.isBlank() || request.sourceId.isBlank()) return@LaunchedEffect
+        val exact = fetchResults.firstOrNull {
+            it.source.equals(request.source, ignoreCase = true) &&
+                it.sourceId == request.sourceId
+        } ?: return@LaunchedEffect
+        quickAddAutoApplied = true
+        if (!quickAddFormUntouched()) return@LaunchedEffect
+        applyFetch(exact)
     }
 
     fun normalizedTitle(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase()
@@ -964,6 +1021,10 @@ fun MediaFormDialog(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
+                    // Landscape punch-hole clearance (#386).
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)

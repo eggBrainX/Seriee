@@ -428,27 +428,9 @@ fun NeoBrutalistBox(
 
     Box(
         modifier = modifier
-            .padding(end = shadowOffset, bottom = shadowOffset)
-            .graphicsLayer {
-                val shiftPx = shadowOffset.toPx() * pressProgress
-                translationX = shiftPx * endSign
-                translationY = shiftPx
-            }
-            .drawBehind {
-                val remainingPx = shadowOffset.toPx() * (1f - pressProgress)
-                val radiusPx = cornerRadius.toPx()
-                if (remainingPx > 0.25f) {
-                    drawRoundRect(
-                        color = shadowColor,
-                        topLeft = Offset(remainingPx * endSign, remainingPx),
-                        size = size,
-                        cornerRadius = CornerRadius(radiusPx, radiusPx)
-                    )
-                }
-            }
-            .clip(shape)
-            .background(backgroundColor)
-            .border(borderWidth, borderColor, shape)
+            // Clickable/selectable first (#386): the shadow reserve below
+            // is part of the hit area, so a 48dp box is a 48dp target
+            // instead of a ~44dp face. The face still shifts on press.
             .then(
                 if (onClick != null && selected != null) {
                     Modifier.selectable(
@@ -471,6 +453,27 @@ fun NeoBrutalistBox(
                     Modifier
                 }
             )
+            .padding(end = shadowOffset, bottom = shadowOffset)
+            .graphicsLayer {
+                val shiftPx = shadowOffset.toPx() * pressProgress
+                translationX = shiftPx * endSign
+                translationY = shiftPx
+            }
+            .drawBehind {
+                val remainingPx = shadowOffset.toPx() * (1f - pressProgress)
+                val radiusPx = cornerRadius.toPx()
+                if (remainingPx > 0.25f) {
+                    drawRoundRect(
+                        color = shadowColor,
+                        topLeft = Offset(remainingPx * endSign, remainingPx),
+                        size = size,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx)
+                    )
+                }
+            }
+            .clip(shape)
+            .background(backgroundColor)
+            .border(borderWidth, borderColor, shape)
             .padding(contentPadding),
         contentAlignment = contentAlignment,
         content = content
