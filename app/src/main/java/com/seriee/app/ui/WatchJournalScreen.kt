@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,15 +46,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.seriee.app.R
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.JournalEntry
 import com.seriee.app.data.JournalFilter
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchJournal
+import java.io.File
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Watch journal (issue #414): episode notes, episode/season ratings and
@@ -98,6 +105,7 @@ fun WatchJournalView(
     val seasonTemplate = stringResource(R.string.journal_season, 0)
     val movieLabel = stringResource(R.string.type_movie)
     val watchedTemplate = pluralStringResource(R.plurals.journal_watched_count, 1, 1)
+    val exportScope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -137,25 +145,46 @@ fun WatchJournalView(
             }
             IconButton(
                 onClick = {
-                    val markdown = WatchJournal.toMarkdown(
-                        entries = filtered,
-                        zone = zone,
-                        locale = locale,
-                        heading = exportHeading,
-                        watchedLabel = { count ->
-                            watchedTemplate.replace("1", count.toString())
-                        },
-                        seasonLabel = { season ->
-                            seasonTemplate.replace("0", season.toString())
-                        },
-                        movieLabel = movieLabel
-                    )
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, exportHeading)
-                        putExtra(Intent.EXTRA_TEXT, markdown)
+                    // Build + write off the main thread and share a file:
+                    // a large journal as EXTRA_TEXT blows the ~1MB Binder
+                    // limit and the chooser launch throws.
+                    val snapshot = filtered
+                    exportScope.launch {
+                        val file = withContext(Dispatchers.Default) {
+                            runCatching {
+                                val markdown = WatchJournal.toMarkdown(
+                                    entries = snapshot,
+                                    zone = zone,
+                                    locale = locale,
+                                    heading = exportHeading,
+                                    watchedLabel = { count ->
+                                        watchedTemplate.replace("1", count.toString())
+                                    },
+                                    seasonLabel = { season ->
+                                        seasonTemplate.replace("0", season.toString())
+                                    },
+                                    movieLabel = movieLabel
+                                )
+                                ShareFiles.uniqueFile(
+                                    File(context.cacheDir, "shared"), "seriee-journal", "md",
+                                ).apply { writeText(markdown) }
+                            }.getOrNull()
+                        }
+                        if (file != null) {
+                            val uri = FileProvider.getUriForFile(
+                                context, "${context.packageName}.fileprovider", file,
+                            )
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/markdown"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, exportHeading)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(send, exportChooser))
+                            }
+                        }
                     }
-                    context.startActivity(Intent.createChooser(send, exportChooser))
                 },
                 enabled = filtered.isNotEmpty()
             ) {
