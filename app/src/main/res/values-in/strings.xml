@@ -839,6 +839,8 @@
     <string name="settings_haptics_desc">Getaran halus saat mengetuk dan berpindah tab</string>
     <string name="settings_reduce_motion">Kurangi animasi</string>
     <string name="settings_reduce_motion_desc">Lompatan tab dan wordmark splash tampil tanpa animasi pegas</string>
+    <string name="settings_poster_accent">Aksen poster</string>
+    <string name="settings_poster_accent_desc">Saat judul dibuka, aksen aplikasi mengikuti warna posternya</string>
     <string name="settings_animated_poster">Poster beranimasi</string>
     <string name="settings_animated_poster_desc">Zoom dan geser perlahan pada poster di detail judul</string>
     <string name="settings_data_saver">Hemat data</string>

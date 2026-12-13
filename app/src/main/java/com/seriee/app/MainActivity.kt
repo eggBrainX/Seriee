@@ -174,6 +174,7 @@ class MainActivity : AppCompatActivity() {
                 reduceMotion = vm.reduceMotion,
                 dataSaver = vm.dataSaver,
                 batterySaverAmoled = vm.batterySaverAmoled,
+                posterAccent = vm.posterAccentColor,
                 // No snapshot cross-fade before the library loads or while
                 // the app lock gate is up: a frozen frame must never show
                 // library content above the gate.

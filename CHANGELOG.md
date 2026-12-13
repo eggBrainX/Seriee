@@ -248,6 +248,11 @@ dialog is generated from the `changelog_*` strings in
   if the pinned title is released or removed the widget falls back to
   the soonest upcoming release. App-lock redaction and theme mirroring are
   unchanged.
+- **Poster accent** (opt-in, Look & Feel): while a title detail is open,
+  the app accent follows the dominant colour of its poster and eases
+  back to your theme/custom accent when you close it. Contrast-safe
+  foregrounds are derived as usual, Reduce Motion makes the change
+  instant, and posters without a usable colour keep the theme accent.
 
 ### Fixed
 

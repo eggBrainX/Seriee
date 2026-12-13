@@ -865,6 +865,8 @@
     <string name="settings_haptics_desc">Light vibration on taps and tab changes</string>
     <string name="settings_reduce_motion">Reduce motion</string>
     <string name="settings_reduce_motion_desc">Tab jumps and the splash wordmark appear without spring animations</string>
+    <string name="settings_poster_accent">Poster accent</string>
+    <string name="settings_poster_accent_desc">While a title is open, the app accent follows its poster colour</string>
     <string name="settings_animated_poster">Animated poster</string>
     <string name="settings_animated_poster_desc">Slow zoom and drift on the poster in title details</string>
     <string name="settings_data_saver">Data saver</string>

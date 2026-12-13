@@ -156,6 +156,9 @@ internal class SettingsStateHolder(
     private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
     val reduceMotion: Boolean get() = _reduceMotion.value
 
+    private val _posterAccent = mutableStateOf(repo.loadPosterAccent())
+    val posterAccent: Boolean get() = _posterAccent.value
+
     private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
     val animatedPoster: Boolean get() = _animatedPoster.value
 
@@ -212,6 +215,12 @@ internal class SettingsStateHolder(
         if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
+    }
+
+    fun setPosterAccent(value: Boolean) {
+        if (_posterAccent.value == value) return
+        _posterAccent.value = value
+        repo.savePosterAccent(value)
     }
 
     fun setAnimatedPoster(value: Boolean) {
@@ -342,6 +351,7 @@ internal class SettingsStateHolder(
         _customExtras.value = repo.loadCustomExtras()
         _reduceTransparency.value = repo.loadReduceTransparency()
         _reduceMotion.value = repo.loadReduceMotion()
+        _posterAccent.value = repo.loadPosterAccent()
         _batterySaverAmoled.value = repo.loadBatterySaverAmoled()
         onThemeChanged()
         com.seriee.app.debug.AppLogger.dismissPendingCrash()

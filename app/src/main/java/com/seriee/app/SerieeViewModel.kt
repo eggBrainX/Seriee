@@ -300,6 +300,41 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val reduceMotion: Boolean get() = settings.reduceMotion
     val animatedPoster: Boolean get() = settings.animatedPoster
     val dataSaver: Boolean get() = settings.dataSaver
+    val posterAccentEnabled: Boolean get() = settings.posterAccent
+
+    // Poster-following accent (#458): the extracted colour of the open
+    // detail's poster, or null whenever the toggle is off, no detail is
+    // open, or the poster yields no usable hue. MainActivity hands it to
+    // SerieeTheme; the palette derivation itself is applyPosterAccent().
+    private val _posterAccentColor = mutableStateOf<Color?>(null)
+    val posterAccentColor: Color? get() = _posterAccentColor.value
+    private var posterAccentJob: Job? = null
+    private var posterAccentSource: String? = null
+
+    /**
+     * SerieeApp reports the open detail's poster (null when closed).
+     * Extraction reuses accentFromPoster()'s poster-form policy, so a
+     * crafted poster value never reaches Coil; results are cached per
+     * poster string and a stale extraction can never land after the
+     * detail moved on (the job is cancelled and the source re-checked).
+     */
+    fun updatePosterAccent(poster: String?) {
+        if (!posterAccentEnabled || poster.isNullOrBlank()) {
+            posterAccentJob?.cancel()
+            posterAccentSource = null
+            _posterAccentColor.value = null
+            return
+        }
+        if (poster == posterAccentSource) return
+        posterAccentSource = poster
+        posterAccentJob?.cancel()
+        posterAccentJob = viewModelScope.launch {
+            val color = com.seriee.app.ui.accentFromPoster(getApplication(), poster)
+            if (posterAccentSource == poster && posterAccentEnabled) {
+                _posterAccentColor.value = color
+            }
+        }
+    }
     fun setAppUnlocked(value: Boolean) = settings.setAppUnlocked(value)
     fun markAppBackgrounded() = settings.markAppBackgrounded()
     fun shouldRelockOnResume(): Boolean = settings.shouldRelockOnResume()
@@ -310,6 +345,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setFabStyle(value: FabStyle) = settings.setFabStyle(value)
     fun setHapticsEnabled(value: Boolean) = settings.setHapticsEnabled(value)
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
+    fun setPosterAccent(value: Boolean) {
+        settings.setPosterAccent(value)
+        // Turning it off mid-detail restores the theme accent at once;
+        // turning it on lets SerieeApp's effect re-report the poster.
+        if (!value) updatePosterAccent(null)
+    }
     fun setAnimatedPoster(value: Boolean) = settings.setAnimatedPoster(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language

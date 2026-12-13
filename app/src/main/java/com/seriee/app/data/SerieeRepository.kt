@@ -1918,6 +1918,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
     }
 
+    /** Poster-following accent (#458), opt-in, off by default. */
+    fun loadPosterAccent(): Boolean = prefs.safeGetBoolean(KEY_POSTER_ACCENT, false)
+
+    fun savePosterAccent(value: Boolean) {
+        prefs.edit().putBoolean(KEY_POSTER_ACCENT, value).apply()
+    }
+
     /** Subtle ken-burns/parallax motion on the detail poster (#451). */
     fun loadAnimatedPoster(): Boolean = prefs.safeGetBoolean(KEY_ANIMATED_POSTER, true)
 
@@ -2169,6 +2176,7 @@ class SerieeRepository(context: Context) {
             .remove(KEY_CUSTOM_EXTRAS)
             .remove(KEY_REDUCE_TRANSPARENCY)
             .remove(KEY_REDUCE_MOTION)
+            .remove(KEY_POSTER_ACCENT)
             .remove(KEY_BATTERY_AMOLED)
             .commit()
         // The picked background image lives in files/theme; extras no
@@ -2923,6 +2931,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_TAB = "seriee_last_tab"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
+        const val KEY_POSTER_ACCENT = "seriee_poster_accent"
         const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
         const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_TMDB = "tmdb_api_key"

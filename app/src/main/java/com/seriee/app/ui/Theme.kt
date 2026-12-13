@@ -1311,6 +1311,14 @@ fun SerieeTheme(
     dataSaver: Boolean = false,
     batterySaverAmoled: Boolean = false,
     /**
+     * Poster-following accent (#458): when non-null (opt-in toggle on and
+     * a title detail open), primary/accent take this poster colour. The
+     * transition key ignores colours, so opening/closing a detail is a
+     * colour-only change: animatedColors cross-fades it, and Reduce
+     * Motion snaps it, exactly like a custom-accent tweak.
+     */
+    posterAccent: Color? = null,
+    /**
      * Snapshot cross-fade on theme change. The caller disables it while
      * the app is locked or the library has not loaded, so a frozen frame
      * of library content can never sit above the lock gate. Reduce Motion
@@ -1329,7 +1337,7 @@ fun SerieeTheme(
     val effectiveStyle = effectiveThemeStyle(style, isDark, batterySaverAmoled, powerSave)
     val dynamicScheme = rememberMaterialYouScheme(effectiveStyle == AppThemeStyle.MaterialYou, isDark)
 
-    val target = resolvePalette(
+    val target = applyPosterAccent(resolvePalette(
         mode = mode,
         style = effectiveStyle,
         systemDark = systemDark,
@@ -1344,7 +1352,7 @@ fun SerieeTheme(
         ),
         dynamicScheme = dynamicScheme,
         reduceTransparency = reduceTransparency
-    )
+    ), posterAccent)
     // Reduce transparency hides the photo entirely: flattened surfaces over
     // a busy picture (worst at 0% dim) defeat the setting's purpose.
     val pendingBackdrop = remember(effectiveStyle, customExtras, reduceTransparency) {

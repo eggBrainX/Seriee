@@ -1319,6 +1319,13 @@ private fun ThemePage(
             compact = true
         )
         SwitchRow(
+            title = stringResource(R.string.settings_poster_accent),
+            subtitle = stringResource(R.string.settings_poster_accent_desc),
+            checked = vm.posterAccentEnabled,
+            onCheckedChange = vm::setPosterAccent,
+            compact = true
+        )
+        SwitchRow(
             title = stringResource(R.string.settings_animated_poster),
             subtitle = stringResource(R.string.settings_animated_poster_desc),
             checked = vm.animatedPoster,
