@@ -998,6 +998,7 @@
     <string name="share_pdf_button">Bagikan PDF</string>
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
     <string name="pdf_export_failed">Ekspor PDF gagal: %1$s</string>
+    <string name="pdf_catalog_too_large">Katalog terlalu besar untuk diekspor (lebih dari %1$d judul). Persempit cakupan lalu coba lagi.</string>
     <string name="export_csv_desc">Simpan seluruh koleksi sebagai spreadsheet CSV (judul, tipe, status, progres, rating, tag, tahun) — praktis untuk pelacak lain.</string>
     <string name="export_csv_button">Ekspor CSV</string>
     <string name="share_csv_button">Bagikan CSV</string>

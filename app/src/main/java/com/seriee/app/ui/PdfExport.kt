@@ -34,6 +34,11 @@ import java.time.ZoneId
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -49,6 +54,12 @@ import kotlinx.coroutines.withContext
  * the planned pages. Written either to a user-picked document
  * ([writeCollectionPdf]) or to the cache for sharing ([shareCollectionPdf]).
  */
+/** Hard catalog cap: PdfDocument retains all pages until writeTo(). */
+private const val MAX_PDF_TITLES = 2_000
+
+/** Poster loads per page run with this bounded parallelism. */
+private const val PDF_THUMB_PARALLELISM = 4
+
 private const val PAGE_WIDTH = 595 // A4 at 72 dpi
 private const val PAGE_HEIGHT = 842
 private const val MARGIN = 40f
@@ -103,14 +114,20 @@ private suspend fun loadPosterThumb(context: Context, item: MediaItem): Bitmap? 
             null
         }
     ) ?: return null
-    return runCatching {
+    return try {
         val request = ImageRequest.Builder(context)
             .data(source)
             .size(114, 171)
             .allowHardware(false)
             .build()
         (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
-    }.getOrNull()
+    } catch (e: CancellationException) {
+        // Dismissing the dialog must stop the export, not draw fallbacks
+        // for every remaining page.
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 }
 
 private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
@@ -266,6 +283,12 @@ private suspend fun buildCatalogPdf(
     scope: PdfCatalogScope
 ): PdfDocument {
     val scoped = pdfCatalogItems(items, scope)
+    // PdfDocument retains every page's native content until writeTo():
+    // memory grows with catalog size (posters embedded per page), so
+    // refuse oversized exports explicitly instead of risking OOM.
+    require(scoped.size <= MAX_PDF_TITLES) {
+        context.getString(R.string.pdf_catalog_too_large, MAX_PDF_TITLES)
+    }
     val pages = planPdfCatalogPages(
         sections = pdfCatalogSections(items, scope),
         firstPageCapacity = CONTENT_BOTTOM - MARGIN.toInt() - COVER_HEIGHT,
@@ -275,11 +298,17 @@ private suspend fun buildCatalogPdf(
     )
     val document = PdfDocument()
     pages.forEachIndexed { pageIndex, elements ->
-        // Load this page's thumbnails only, so memory stays bounded
-        // however large the catalog is.
+        currentCoroutineContext().ensureActive()
+        // Load this page's thumbnails only (bounded parallelism), so a
+        // page of uncached posters does not serialize minutes of fetches.
         val thumbs = mutableMapOf<String, Bitmap?>()
-        elements.filterIsInstance<PdfCatalogElement.Row>().forEach { row ->
-            thumbs[row.item.id] = loadPosterThumb(context, row.item)
+        val pageRows = elements.filterIsInstance<PdfCatalogElement.Row>()
+        coroutineScope {
+            pageRows.chunked(PDF_THUMB_PARALLELISM).forEach { chunk ->
+                chunk.map { row ->
+                    async { row.item.id to loadPosterThumb(context, row.item) }
+                }.awaitAll().forEach { (id, bitmap) -> thumbs[id] = bitmap }
+            }
         }
         val page = document.startPage(
             PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()

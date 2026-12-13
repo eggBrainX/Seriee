@@ -1031,6 +1031,7 @@
     <string name="share_pdf_button">Share PDF</string>
     <string name="pdf_export_success">PDF saved: %1$d titles</string>
     <string name="pdf_export_failed">PDF export failed: %1$s</string>
+    <string name="pdf_catalog_too_large">Catalog is too large to export (over %1$d titles). Narrow the scope and try again.</string>
     <string name="export_csv_desc">Save the whole collection as a CSV spreadsheet (title, type, status, progress, rating, tags, year) — handy for other trackers.</string>
     <string name="export_csv_button">Export CSV</string>
     <string name="share_csv_button">Share CSV</string>
