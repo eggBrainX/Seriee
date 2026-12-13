@@ -97,6 +97,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.toggleable
@@ -202,6 +204,12 @@ fun DetailDialog(
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    // Poster on-screen gate (#453): the sheet scrolls, and an off-screen
+    // poster must not keep its infinite transition invalidating frames.
+    var posterVisible by remember(item.id) { mutableStateOf(true) }
+    val posterWindowHeightPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
@@ -364,6 +372,11 @@ fun DetailDialog(
                             Modifier
                                 .size(width = 112.dp, height = 144.dp)
                                 .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 12.dp))
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    posterVisible =
+                                        rect.bottom > 0f && rect.top < posterWindowHeightPx
+                                }
                                 .clickable { posterPreviewOpen = true }
                         ) {
                             Poster(
@@ -375,7 +388,8 @@ fun DetailDialog(
                                             enabled = animatedPoster,
                                             reduceMotion = reduceMotion,
                                             resumed = appResumed,
-                                            previewOpen = posterPreviewOpen
+                                            previewOpen = posterPreviewOpen,
+                                            visible = posterVisible
                                         )
                                     )
                             )

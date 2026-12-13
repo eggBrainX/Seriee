@@ -40,8 +40,9 @@ object PosterMotion {
         enabled: Boolean,
         reduceMotion: Boolean,
         resumed: Boolean,
-        previewOpen: Boolean
-    ): Boolean = enabled && !reduceMotion && resumed && !previewOpen
+        previewOpen: Boolean,
+        visible: Boolean = true
+    ): Boolean = enabled && !reduceMotion && resumed && !previewOpen && visible
 
     /**
      * Motion at [progress] in 0..1 (one direction of the cycle; the
