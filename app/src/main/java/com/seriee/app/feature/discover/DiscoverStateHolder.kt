@@ -4,9 +4,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.seriee.app.data.AnimeSeason
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.RefreshPolicy
+import com.seriee.app.data.SeasonalSelection
+import com.seriee.app.data.SeasonalSort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -53,7 +56,76 @@ internal class DiscoverStateHolder(
      * shared state would carry Trending's position over to This season (and
      * vice versa), dropping the user halfway down a list they just opened.
      */
-    private val discoverListStates = mapOf(0 to LazyListState(), 1 to LazyListState())
+    private val discoverListStates = mapOf(0 to LazyListState(), 1 to LazyListState(), 2 to LazyListState())
+
+    // ---- Seasonal chart (issue #425, mode 2) ------------------------------
+    // Cached per season/year under the same Discover TTL: flipping
+    // between seasons re-renders instantly instead of refetching, and a
+    // stale season refetches once it passes the TTL.
+    var chartSelection by mutableStateOf(SeasonalSelection.current())
+        private set
+    var chartSort by mutableStateOf(SeasonalSort.POPULARITY)
+        private set
+    var chartResults by mutableStateOf<List<MetadataResult>>(emptyList())
+        private set
+    var chartLoading by mutableStateOf(false)
+        private set
+    var chartFailed by mutableStateOf(false)
+        private set
+    private val chartCache = mutableMapOf<String, Pair<List<MetadataResult>, Long>>()
+    private val chartFailedAt = mutableMapOf<String, Long>()
+
+    /** Sorted view of the current chart selection for the grid. */
+    fun chartDisplayResults(): List<MetadataResult> = chartSort.sorted(chartResults)
+
+    fun selectChartSeason(season: AnimeSeason) =
+        selectChartSelection(chartSelection.copy(season = season))
+
+    fun shiftChartYear(delta: Int) =
+        selectChartSelection(chartSelection.copy(year = chartSelection.year + delta))
+
+    fun selectChartSort(sort: SeasonalSort) {
+        chartSort = sort
+    }
+
+    private fun selectChartSelection(selection: SeasonalSelection) {
+        if (selection == chartSelection) return
+        chartSelection = selection
+        chartFailed = false
+        val cached = chartCache[selection.cacheKey]
+        chartResults = cached?.first ?: emptyList()
+        loadChart()
+    }
+
+    fun loadChart(force: Boolean = false) {
+        if (chartLoading) return
+        val selection = chartSelection
+        val now = System.currentTimeMillis()
+        val cached = chartCache[selection.cacheKey]
+        if (!force && cached != null && RefreshPolicy.isDiscoverCacheFresh(cached.second, now)) {
+            chartResults = cached.first
+            return
+        }
+        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[selection.cacheKey] ?: 0L, now)) return
+        chartLoading = true
+        scope.launch {
+            metadataRepo.seasonalChart(selection).onSuccess {
+                chartCache[selection.cacheKey] = it to System.currentTimeMillis()
+                chartFailedAt.remove(selection.cacheKey)
+                if (chartSelection == selection) {
+                    chartResults = it
+                    chartFailed = false
+                }
+            }.onFailure {
+                chartFailedAt[selection.cacheKey] = System.currentTimeMillis()
+                if (chartSelection == selection) chartFailed = true
+            }
+            chartLoading = false
+            // Selection changed mid-load: serve the new one from cache
+            // or fetch it now (the guard above skipped it while loading).
+            if (chartSelection != selection) loadChart()
+        }
+    }
 
     fun discoverListState(mode: Int): LazyListState =
         discoverListStates[mode] ?: discoverListStates.getValue(0)
@@ -67,10 +139,14 @@ internal class DiscoverStateHolder(
         if (mode == discoverMode) return
         discoverMode = mode
         discoverFailed = mode in discoverFailedModes
-        loadDiscover()
+        if (mode == 2) loadChart() else loadDiscover()
     }
 
     fun loadDiscover(force: Boolean = false) {
+        if (discoverMode == 2) {
+            loadChart(force)
+            return
+        }
         val mode = discoverMode
         if (discoverLoading) {
             // Pull-to-refresh during a load used to be swallowed; queue

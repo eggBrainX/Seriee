@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
@@ -41,8 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.AnimeSeason
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
+import com.seriee.app.data.SeasonalSelection
+import com.seriee.app.data.SeasonalSort
 
 /**
  * F5: Discover new anime from AniList — Trending now or this season's
@@ -67,7 +81,15 @@ fun DiscoverScreen(
     failed: Boolean,
     onLoad: () -> Unit,
     onRefresh: () -> Unit,
-    listState: LazyListState
+    listState: LazyListState,
+    chartSelection: SeasonalSelection = SeasonalSelection.current(),
+    chartSort: SeasonalSort = SeasonalSort.POPULARITY,
+    chartResults: List<MetadataResult> = emptyList(),
+    chartLoading: Boolean = false,
+    chartFailed: Boolean = false,
+    onChartSeason: (AnimeSeason) -> Unit = {},
+    onChartYearShift: (Int) -> Unit = {},
+    onChartSort: (SeasonalSort) -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
@@ -85,11 +107,28 @@ fun DiscoverScreen(
     LaunchedEffect(Unit) { onLoad() }
 
     PullToRefreshBox(
-        isRefreshing = loading && results.isNotEmpty(),
+        isRefreshing = if (mode == 2) chartLoading && chartResults.isNotEmpty()
+            else loading && results.isNotEmpty(),
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
     ) {
-        LazyColumn(
+        if (mode == 2) {
+            SeasonalChartSection(
+                padding = padding,
+                selection = chartSelection,
+                sort = chartSort,
+                results = chartResults,
+                loading = chartLoading,
+                failed = chartFailed,
+                addedKeys = addedKeys,
+                onModeChange = onModeChange,
+                onSeason = onChartSeason,
+                onYearShift = onChartYearShift,
+                onSort = onChartSort,
+                onRefresh = onRefresh,
+                onAddFromMetadata = onAddFromMetadata
+            )
+        } else LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
@@ -106,7 +145,8 @@ fun DiscoverScreen(
                 Row(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
@@ -118,6 +158,11 @@ fun DiscoverScreen(
                         label = stringResource(R.string.discover_this_season),
                         selected = mode == 1,
                         onClick = { onModeChange(1) }
+                    )
+                    FilterChip(
+                        label = stringResource(R.string.discover_seasonal_chart),
+                        selected = mode == 2,
+                        onClick = { onModeChange(2) }
                     )
                 }
             }
@@ -272,6 +317,267 @@ fun DiscoverScreen(
                 }
             }
             item { Spacer(Modifier.height(72.dp)) }
+        }
+    }
+}
+
+/**
+ * Seasonal chart (issue #425): poster grid for one AniList season with
+ * a season/year picker and popularity/score/airing sort. Tapping a
+ * title adds it; titles already in the library carry an "In library"
+ * badge and no longer react to taps.
+ */
+@Composable
+private fun SeasonalChartSection(
+    padding: PaddingValues,
+    selection: SeasonalSelection,
+    sort: SeasonalSort,
+    results: List<MetadataResult>,
+    loading: Boolean,
+    failed: Boolean,
+    addedKeys: Set<Triple<String, String, com.seriee.app.data.MediaType>>,
+    onModeChange: (Int) -> Unit,
+    onSeason: (AnimeSeason) -> Unit,
+    onYearShift: (Int) -> Unit,
+    onSort: (SeasonalSort) -> Unit,
+    onRefresh: () -> Unit,
+    onAddFromMetadata: (MetadataResult) -> Unit
+) {
+    val p = LocalPalette.current
+    val current = remember { SeasonalSelection.current() }
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.nav_discover),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(stringResource(R.string.discover_trending), false, onClick = { onModeChange(0) })
+            FilterChip(stringResource(R.string.discover_this_season), false, onClick = { onModeChange(1) })
+            FilterChip(stringResource(R.string.discover_seasonal_chart), true, onClick = { onModeChange(2) })
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AnimeSeason.entries.forEach { season ->
+                    FilterChip(
+                        label = stringResource(
+                            when (season) {
+                                AnimeSeason.WINTER -> R.string.season_winter
+                                AnimeSeason.SPRING -> R.string.season_spring
+                                AnimeSeason.SUMMER -> R.string.season_summer
+                                AnimeSeason.FALL -> R.string.season_fall
+                            }
+                        ),
+                        selected = selection.season == season,
+                        onClick = { onSeason(season) }
+                    )
+                }
+            }
+            IconButton(
+                onClick = { onYearShift(-1) },
+                enabled = selection.year > current.year - 10,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    Icons.Filled.ChevronLeft,
+                    contentDescription = stringResource(R.string.chart_previous_year),
+                    tint = p.text
+                )
+            }
+            Text(
+                selection.year.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = p.text
+            )
+            IconButton(
+                onClick = { onYearShift(1) },
+                enabled = selection.year < current.year + 1,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = stringResource(R.string.chart_next_year),
+                    tint = p.text
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                label = stringResource(R.string.chart_sort_popularity),
+                selected = sort == SeasonalSort.POPULARITY,
+                onClick = { onSort(SeasonalSort.POPULARITY) }
+            )
+            FilterChip(
+                label = stringResource(R.string.chart_sort_score),
+                selected = sort == SeasonalSort.SCORE,
+                onClick = { onSort(SeasonalSort.SCORE) }
+            )
+            FilterChip(
+                label = stringResource(R.string.chart_sort_airing),
+                selected = sort == SeasonalSort.AIRING,
+                onClick = { onSort(SeasonalSort.AIRING) }
+            )
+        }
+        if (failed && results.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.discover_stale_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.muted,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = onRefresh) {
+                    Text(stringResource(R.string.discover_retry), color = p.text)
+                }
+            }
+        }
+        when {
+            loading && results.isEmpty() -> Row(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalArrangement = Arrangement.Center
+            ) { SerieeCircularProgress() }
+            failed && results.isEmpty() -> Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                TimeoutCat(Modifier.size(170.dp))
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    stringResource(R.string.discover_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.text,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onRefresh) {
+                    Text(stringResource(R.string.discover_retry), color = p.text)
+                }
+            }
+            results.isEmpty() -> EmptyState(
+                icon = Icons.Filled.SearchOff,
+                title = stringResource(R.string.discover_empty_title),
+                hint = stringResource(R.string.discover_empty_hint),
+                ctaLabel = stringResource(R.string.discover_retry),
+                onCta = onRefresh,
+                modifier = Modifier.padding(top = 24.dp)
+            )
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 104.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 8.dp,
+                    bottom = padding.calculateBottomPadding() + 72.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                gridItems(
+                    results,
+                    key = { "chart-${it.source}-${it.type}-${it.sourceId}" },
+                    contentType = { "chart" }
+                ) { r ->
+                    val alreadyAdded = r.sourceId.isNotBlank() &&
+                        Triple(r.source, r.sourceId, r.type) in addedKeys
+                    Column(
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = null,
+                                placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                fadeOutSpec = null
+                            )
+                            .clickable(
+                                enabled = !alreadyAdded,
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.chart_add_title, r.title)
+                            ) { onAddFromMetadata(r) }
+                    ) {
+                        Box {
+                            Poster(
+                                r.posterUrl,
+                                Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                            )
+                            if (alreadyAdded) {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .background(p.primary, CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = p.onPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        stringResource(R.string.chart_in_library),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.onPrimary
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            r.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = p.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = listOfNotNull(
+                            r.averageScore.takeIf { it > 0 }?.let {
+                                stringResource(R.string.chart_score, it)
+                            },
+                            r.nextEpisode?.takeIf { r.nextAirAt != null }?.let {
+                                stringResource(R.string.chart_next_episode, it)
+                            },
+                            r.tags.firstOrNull()
+                        ).joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

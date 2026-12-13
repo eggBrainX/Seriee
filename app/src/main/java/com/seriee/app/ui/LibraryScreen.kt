@@ -53,17 +53,23 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -72,6 +78,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -113,7 +120,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.LibraryEntry
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.TitleCollection
+import com.seriee.app.data.groupIntoCollections
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
@@ -196,7 +206,10 @@ fun LibraryScreen(
     // One-shot widget Search request: expand the filter block and focus
     // the search field, then consume via onSearchHandled (issue #349).
     searchTick: Int = 0,
-    onSearchHandled: () -> Unit = {}
+    onSearchHandled: () -> Unit = {},
+    // Franchise/collection grouping (issue #430); off = plain cards.
+    collectionView: Boolean = false,
+    onSetCollectionView: (Boolean) -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -217,6 +230,7 @@ fun LibraryScreen(
     // Saveable by id (not the captured item) so rotation keeps the dialog
     // and saving always applies to the current copy of the title (#365).
     var ratingEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showListExport by rememberSaveable { mutableStateOf(false) }
     // Scroll positions hoisted above the view-mode AnimatedContent so
     // grid<->list switches and filter-to-empty-and-back keep them; the
     // rememberLazy*State holders are saveable, so rotation, process
@@ -313,6 +327,35 @@ fun LibraryScreen(
                 list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
                 sortBy, ratingMin, ratingMax, yearMin, yearMax
             )
+        }
+    }
+
+    // Collection grouping (issue #430) runs over the already-filtered,
+    // already-sorted list, so search/filters/sort keep their meaning and
+    // a collection appears at its first matching member's position.
+    val entries = remember(filtered, collectionView) {
+        if (collectionView) groupIntoCollections(filtered)
+        else filtered.map { LibraryEntry.Single(it) }
+    }
+    var expandedCollections by remember { mutableStateOf<Set<String>>(emptySet()) }
+    fun toggleCollection(key: String) {
+        expandedCollections = if (key in expandedCollections) {
+            expandedCollections - key
+        } else {
+            expandedCollections + key
+        }
+    }
+    // Flattened rows: collection card, then its members when expanded.
+    val rows = remember(entries, expandedCollections) {
+        buildList {
+            for (entry in entries) {
+                add(entry)
+                if (entry is LibraryEntry.Group &&
+                    entry.collection.key in expandedCollections
+                ) {
+                    entry.collection.items.forEach { add(LibraryEntry.Single(it)) }
+                }
+            }
         }
     }
 
@@ -547,6 +590,23 @@ fun LibraryScreen(
                         Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
                 }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.card)
+                        .clickable { showListExport = true }
+                        .testTag("library-list-export"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.list_export_button),
+                        modifier = Modifier.size(20.dp),
+                        tint = p.text
+                    )
+                }
             }
 
             // Tag filter, only when at least one tag exists
@@ -555,7 +615,7 @@ fun LibraryScreen(
                 // composed every chip up front, however far off-screen.
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().selectableGroup()
                 ) {
                     item(key = "all-tags") {
                         FilterChip(
@@ -580,7 +640,7 @@ fun LibraryScreen(
             if (availableLists.isNotEmpty()) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().selectableGroup()
                 ) {
                     item(key = "all-lists") {
                         FilterChip(
@@ -599,6 +659,45 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
+
+            // Collection view toggle (issue #430): group franchise titles
+            // into one expandable card. Persisted; off keeps plain cards.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = collectionView,
+                        role = Role.Switch
+                    ) { onSetCollectionView(it) }
+                    .padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Collections,
+                    contentDescription = null,
+                    tint = p.text,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.collection_view),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(R.string.collection_view_hint),
+                        fontSize = 11.sp,
+                        color = p.muted
+                    )
+                }
+                Switch(
+                    checked = collectionView,
+                    onCheckedChange = null
+                )
             }
 
             // Vetro P3a: rating & release-year range sliders.
@@ -767,7 +866,31 @@ fun LibraryScreen(
                     // One content type for every card: the card structure is
                     // the same whatever the status, so a single reuse pool
                     // recycles compositions instead of partitioning by status.
-                    items(filtered, key = { it.id }, contentType = { "grid" }) { item ->
+                    items(
+                        rows,
+                        key = { row ->
+                            when (row) {
+                                is LibraryEntry.Single -> "item-${row.item.id}"
+                                is LibraryEntry.Group -> "collection-${row.collection.key}"
+                            }
+                        },
+                        contentType = { row ->
+                            if (row is LibraryEntry.Group) "collection" else "grid"
+                        }
+                    ) { row ->
+                        if (row is LibraryEntry.Group) {
+                            CollectionGridCard(
+                                collection = row.collection,
+                                expanded = row.collection.key in expandedCollections,
+                                onToggle = { toggleCollection(row.collection.key) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                    fadeOutSpec = null
+                                )
+                            )
+                        } else {
+                        val item = (row as LibraryEntry.Single).item
                         GridItem(
                             item = item,
                             now = now,
@@ -785,6 +908,7 @@ fun LibraryScreen(
                                 fadeOutSpec = null
                             )
                         )
+                        }
                     }
                 }
                 else -> LazyColumn(
@@ -793,7 +917,31 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(filtered, key = { it.id }, contentType = { "list" }) { item ->
+                    items(
+                        rows,
+                        key = { row ->
+                            when (row) {
+                                is LibraryEntry.Single -> "item-${row.item.id}"
+                                is LibraryEntry.Group -> "collection-${row.collection.key}"
+                            }
+                        },
+                        contentType = { row ->
+                            if (row is LibraryEntry.Group) "collection" else "list"
+                        }
+                    ) { row ->
+                        if (row is LibraryEntry.Group) {
+                            CollectionListCard(
+                                collection = row.collection,
+                                expanded = row.collection.key in expandedCollections,
+                                onToggle = { toggleCollection(row.collection.key) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                                    fadeOutSpec = null
+                                )
+                            )
+                        } else {
+                        val item = (row as LibraryEntry.Single).item
                         ListItem(
                             item = item,
                             now = now,
@@ -807,6 +955,7 @@ fun LibraryScreen(
                                 fadeOutSpec = null
                             )
                         )
+                        }
                     }
                 }
             }
@@ -867,6 +1016,10 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showListExport) {
+        ListPosterExportDialog(items = list, onDismiss = { showListExport = false })
     }
 
     // Vetro P3c: in-place rating dialog opened from a card's score badge.
@@ -1623,5 +1776,183 @@ private fun ListItem(
         }
         QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
         }
+    }
+}
+
+/**
+ * Collection card (issue #430): stacked member posters, franchise name,
+ * title count and aggregate progress. Tap expands/collapses the members
+ * inline in the grid/list.
+ */
+@Composable
+private fun CollectionGridCard(
+    collection: TitleCollection,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 18.dp)
+    val toggleLabel = stringResource(
+        if (expanded) R.string.collection_collapse else R.string.collection_expand,
+        collection.name
+    )
+    Column(modifier) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .background(p.card)
+                .clickable(role = Role.Button) { onToggle() }
+                .semantics { contentDescription = toggleLabel }
+        ) {
+            // Stacked posters: up to three members, fanned with offsets.
+            val posters = collection.items.take(3)
+            posters.forEachIndexed { index, member ->
+                Poster(
+                    member.poster,
+                    Modifier
+                        .fillMaxSize()
+                        .padding(start = (index * 10).dp, top = (index * 6).dp)
+                        .graphicsLayer { alpha = 1f - index * 0.18f },
+                    shape
+                )
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(p.primary)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    stringResource(R.string.collection_titles_count, collection.items.size),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.onPrimary
+                )
+            }
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = p.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(p.primary)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            collection.name,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            stringResource(
+                R.string.collection_progress,
+                collection.watchedEpisodes,
+                collection.totalEpisodes,
+                collection.percent
+            ),
+            fontSize = 11.sp,
+            color = p.muted
+        )
+        CollectionProgressBar(collection.fraction)
+    }
+}
+
+@Composable
+private fun CollectionListCard(
+    collection: TitleCollection,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp)
+    val toggleLabel = stringResource(
+        if (expanded) R.string.collection_collapse else R.string.collection_expand,
+        collection.name
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(p.card)
+            .clickable(role = Role.Button) { onToggle() }
+            .semantics { contentDescription = toggleLabel }
+            .padding(10.dp)
+    ) {
+        Box(Modifier.size(width = 64.dp, height = 72.dp)) {
+            collection.items.take(3).forEachIndexed { index, member ->
+                Poster(
+                    member.poster,
+                    Modifier
+                        .size(width = 48.dp, height = 72.dp)
+                        .padding(start = (index * 8).dp)
+                        .graphicsLayer { alpha = 1f - index * 0.18f },
+                    RoundedCornerShape(8.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                collection.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(R.string.collection_titles_count, collection.items.size) +
+                    " · " + stringResource(
+                        R.string.collection_progress,
+                        collection.watchedEpisodes,
+                        collection.totalEpisodes,
+                        collection.percent
+                    ),
+                fontSize = 12.sp,
+                color = p.muted
+            )
+            Spacer(Modifier.height(6.dp))
+            CollectionProgressBar(collection.fraction)
+        }
+        Icon(
+            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = null,
+            tint = p.muted,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun CollectionProgressBar(fraction: Float) {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(RoundedCornerShape(50.dp))
+            .background(p.surface)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(5.dp)
+                .clip(RoundedCornerShape(50.dp))
+                .background(p.primary)
+        )
     }
 }
