@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -20,6 +21,36 @@ class FileImportParsersTest {
             }
         }
         return out.toByteArray()
+    }
+
+    @Test
+    fun letterboxdZipRejectsEntryOverPerEntryCap() {
+        // A repetitive 33MB entry compresses tiny but expands past the
+        // 32MB per-entry cap: it must be refused, not silently skipped.
+        val bytes = zipOf("watched.csv" to "a".repeat(33 * 1024 * 1024))
+        assertThrows(IllegalArgumentException::class.java) {
+            FileImportParsers.parseLetterboxd(bytes, "letterboxd-export.zip")
+        }
+    }
+
+    @Test
+    fun letterboxdZipRejectsTotalDecompressedOverBudget() {
+        // Three individually-legal 22MB entries blow the total budget.
+        val chunk = "a".repeat(22 * 1024 * 1024)
+        val bytes = zipOf("a.csv" to chunk, "b.csv" to chunk, "c.csv" to chunk)
+        assertThrows(IllegalArgumentException::class.java) {
+            FileImportParsers.parseLetterboxd(bytes, "letterboxd-export.zip")
+        }
+    }
+
+    @Test
+    fun imdbTvMovieIsAMovieNotASeries() {
+        val csv = """
+            Const,Your Rating,Date Rated,Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Genres,Num Votes,Release Date,Directors
+            tt0000001,5,2024-01-01,Some Film,https://www.imdb.com/title/tt0000001/,tvMovie,7.0,90,2020,Drama,100,2020-01-01,Dir
+        """.trimIndent()
+        val items = FileImportParsers.parseImdb(csv.toByteArray(Charsets.UTF_8))
+        assertEquals(MediaType.Movie, items.single().type)
     }
 
     @Test

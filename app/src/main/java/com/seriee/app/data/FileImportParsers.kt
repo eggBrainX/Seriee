@@ -29,6 +29,13 @@ object FileImportParsers {
      *  bounded by the caller's read cap). */
     private const val MAX_ZIP_ENTRY_BYTES = 32L * 1024 * 1024
     private const val MAX_ZIP_ENTRIES = 64
+
+    /**
+     * Total decompressed budget across all zip entries: without it, a
+     * small crafted archive of repetitive CSVs expands past the outer
+     * file cap into gigabytes of retained strings (zip bomb).
+     */
+    private const val MAX_TOTAL_DECOMPRESSED_BYTES = 64L * 1024 * 1024
     private const val MAX_FIELD_CHARS = 4_000
 
     // ------------------------------------------------------------------ CSV
@@ -127,13 +134,24 @@ object FileImportParsers {
         if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
                 var count = 0
+                var totalBytes = 0L
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (++count > MAX_ZIP_ENTRIES) break
+                    // Oversized archives are refused outright (callers map
+                    // this to an invalid-file error) instead of silently
+                    // importing a partial subset as if it were complete.
+                    if (++count > MAX_ZIP_ENTRIES) {
+                        throw IllegalArgumentException("Too many entries in archive")
+                    }
                     val name = entry.name.substringAfterLast('/').lowercase()
                     if (!entry.isDirectory && name.endsWith(".csv")) {
                         val data = zip.readBounded(MAX_ZIP_ENTRY_BYTES)
-                        if (data != null) csvs[name] = data.toString(Charsets.UTF_8)
+                            ?: throw IllegalArgumentException("Archive entry too large: $name")
+                        totalBytes += data.size
+                        if (totalBytes > MAX_TOTAL_DECOMPRESSED_BYTES) {
+                            throw IllegalArgumentException("Archive decompressed size exceeds limit")
+                        }
+                        csvs[name] = data.toString(Charsets.UTF_8)
                     }
                     zip.closeEntry()
                 }
@@ -250,8 +268,9 @@ object FileImportParsers {
             if (title.isBlank()) continue
             val typeRaw = row.at(typeCol).lowercase()
             if (typeRaw.contains("episode")) continue
-            val series = typeRaw.contains("tv") || typeRaw.contains("series") ||
-                typeRaw.contains("mini")
+            // IMDb Title Types: tvSeries/tvMiniSeries are series; tvMovie
+            // is a movie despite containing "tv".
+            val series = typeRaw.contains("series")
             val yourRating = row.at(ratingCol).toDoubleOrNull() ?: 0.0
             val completed = yourRating > 0 || !isWatchlist
             val constId = row.at(constCol)

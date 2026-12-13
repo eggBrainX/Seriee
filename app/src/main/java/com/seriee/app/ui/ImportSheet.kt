@@ -105,7 +105,10 @@ fun ImportSheet(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null && !loading) {
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "import"
+            // Real display name (lastPathSegment is a numeric doc id on
+            // many providers, which hides e.g. Letterboxd "watchlist").
+            val name = displayName(context, uri)
+                ?: uri.lastPathSegment?.substringAfterLast('/') ?: "import"
             localErrorRes = null
             vm.loadImportFile(context, uri, name)
         }
