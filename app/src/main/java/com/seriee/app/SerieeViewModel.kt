@@ -815,10 +815,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (uri.scheme != "content") return false
         val resolver = getApplication<Application>().contentResolver
-        val granted = resolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission
-        }
-        if (!granted) return false
+        // No equality check against persistedUriPermissions: episode
+        // files picked via a folder grant are descendants of a persisted
+        // TREE uri and never equal it, yet they open fine. A successful
+        // open is itself proof of access; SecurityException (grant gone)
+        // and FileNotFound (document deleted) are the definitive negatives.
         return try {
             resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
         } catch (_: java.io.FileNotFoundException) {
@@ -855,9 +856,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
             else -> {
                 val item = items.firstOrNull { it.id == issue.primaryId } ?: return
-                val repaired = repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
-                if (repaired != item) {
-                    commit(items.map { if (it.id == item.id) repaired else it })
+                // The broken-file repair re-opens every episode file —
+                // binder I/O that must not run on the click (main) thread.
+                viewModelScope.launch {
+                    val repaired = withContext(Dispatchers.IO) {
+                        repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                    }
+                    if (repaired != item) {
+                        commit(items.map { if (it.id == item.id) repaired else it })
+                    }
                 }
             }
         }
@@ -883,9 +890,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     it.source.equals(item.source, ignoreCase = true) &&
                     it.sourceId == item.sourceId
             } ?: results.firstOrNull {
+                // Exact title (or a known alternate title) + type only:
+                // a same-type first hit is usually the wrong poster.
                 it.posterUrl.isNotBlank() && it.type == item.type &&
-                    it.title.equals(item.title, ignoreCase = true)
-            } ?: results.firstOrNull { it.posterUrl.isNotBlank() && it.type == item.type }
+                    (it.title.equals(item.title, ignoreCase = true) ||
+                        item.altTitles.any { alt -> alt.equals(it.title, ignoreCase = true) })
+            }
             if (match == null) {
                 onResult(false)
                 return@launch

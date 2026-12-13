@@ -51,6 +51,7 @@ fun LibraryHealthDialog(
     val context = LocalContext.current
     var issues by remember { mutableStateOf<List<HealthIssue>?>(null) }
     var pendingFix by remember { mutableStateOf<HealthIssue?>(null) }
+    var pendingClear by remember { mutableStateOf<HealthIssue?>(null) }
     var refetchingId by remember { mutableStateOf<String?>(null) }
     // Bump to rescan after a fix lands.
     var scanTick by remember { mutableStateOf(0) }
@@ -76,16 +77,37 @@ fun LibraryHealthDialog(
                 )
             },
             text = {
-                Text(
-                    stringResource(
-                        R.string.health_confirm_desc,
-                        fixLabel,
-                        item?.title.orEmpty()
-                    ),
-                    color = p.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
+                Column {
+                    Text(
+                        stringResource(
+                            R.string.health_confirm_desc,
+                            fixLabel,
+                            item?.title.orEmpty()
+                        ),
+                        color = p.muted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                    if (issue.kind == HealthIssueKind.DuplicateTitle) {
+                        // Enumerate every copy: merging deletes all but
+                        // the survivor, and same-title entries can be
+                        // intentional remakes the user keeps separately.
+                        Spacer(Modifier.height(8.dp))
+                        issue.itemIds.forEach { copyId ->
+                            val copy = vm.items.firstOrNull { it.id == copyId }
+                            if (copy != null) {
+                                val marker = if (copyId == issue.primaryId) "✓ " else "• "
+                                Text(
+                                    "$marker${copy.title} — " +
+                                        "${copy.watchedEpisodes}/${copy.totalEpisodes}",
+                                    color = p.text,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp
+                                )
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -128,6 +150,55 @@ fun LibraryHealthDialog(
             },
             dismissButton = {
                 TextButton(onClick = { pendingFix = null }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
+
+    // Clearing a poster discards the stored reference — it goes through
+    // the same confirmation as every other fix (health_desc promises
+    // "Nothing changes until you confirm a fix").
+    pendingClear?.let { issue ->
+        val item = vm.items.firstOrNull { it.id == issue.primaryId }
+        AlertDialog(
+            onDismissRequest = { pendingClear = null },
+            containerColor = p.surface,
+            title = {
+                Text(
+                    stringResource(R.string.health_confirm_title),
+                    fontWeight = FontWeight.Bold,
+                    color = p.text
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.health_confirm_desc,
+                        stringResource(R.string.health_fix_clear_poster),
+                        item?.title.orEmpty()
+                    ),
+                    color = p.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingClear = null
+                    vm.applyHealthFix(issue.copy(kind = HealthIssueKind.BrokenPoster))
+                    Toast.makeText(
+                        context,
+                        fixedToast.format(item?.title.orEmpty()),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    scanTick++
+                }) {
+                    Text(stringResource(R.string.health_apply), color = p.primaryForeground)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClear = null }) {
                     Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
@@ -204,12 +275,7 @@ fun LibraryHealthDialog(
                                     issue = issue,
                                     refetching = refetchingId == issue.primaryId,
                                     onFix = { pendingFix = issue },
-                                    onClearPoster = {
-                                        vm.applyHealthFix(
-                                            issue.copy(kind = HealthIssueKind.BrokenPoster)
-                                        )
-                                        scanTick++
-                                    },
+                                    onClearPoster = { pendingClear = issue },
                                     onOpen = { onOpenTitle(issue.primaryId) }
                                 )
                             }
