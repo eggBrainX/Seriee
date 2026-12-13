@@ -95,14 +95,24 @@ fun InsightsScreen(
     // Insights list (issue #187).
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    var showJournal by rememberSaveable { mutableStateOf(false) }
     // Hoisted above the history/list switch: both scroll positions
     // survive toggling, rotation and pager disposal (issue #187).
     val insightsListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
 
     BackHandler(enabled = isCurrentTab && showAllHistory) { showAllHistory = false }
+    BackHandler(enabled = isCurrentTab && showJournal) { showJournal = false }
 
-    if (showAllHistory) {
+    if (showJournal) {
+        WatchJournalView(
+            items = list,
+            history = history,
+            padding = padding,
+            onBack = { showJournal = false },
+            onOpen = onOpen
+        )
+    } else if (showAllHistory) {
         WatchHistoryView(
             listState = historyListState,
             history = history,
@@ -140,11 +150,16 @@ fun InsightsScreen(
                 )
                 // F8: share the stats as an image card. Hidden while the
                 // library is empty - there is nothing to share (#362).
-                if (list.isNotEmpty()) {
-                    val shareContext = LocalContext.current
-                    val shareScope = rememberCoroutineScope()
-                    TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
-                        Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (list.isNotEmpty()) {
+                        val shareContext = LocalContext.current
+                        val shareScope = rememberCoroutineScope()
+                        TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
+                            Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                        }
+                    }
+                    TextButton(onClick = { showJournal = true }) {
+                        Text(stringResource(R.string.journal_open), fontSize = 13.sp)
                     }
                 }
             }

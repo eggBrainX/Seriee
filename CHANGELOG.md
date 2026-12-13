@@ -6,6 +6,14 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Watch journal**: a diary timeline in Insights merging episode
+  notes, episode/season ratings and watch events, grouped by day with
+  search, kind filters (notes/ratings/watched), tap-to-open titles and
+  Markdown/text export of the filtered journal.
+
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

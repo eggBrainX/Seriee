@@ -816,6 +816,25 @@
     <string name="insights_recent_empty">Your watch history starts with the next episode</string>
     <string name="insights_history_title">Watch history</string>
     <string name="insights_history_see_all">See all</string>
+    <string name="journal_title">Watch journal</string>
+    <string name="journal_open">Open journal</string>
+    <string name="journal_search_placeholder">Search title or note...</string>
+    <string name="journal_filter_all">All</string>
+    <string name="journal_filter_notes">Notes</string>
+    <string name="journal_filter_ratings">Ratings</string>
+    <string name="journal_filter_watched">Watched</string>
+    <string name="journal_export">Export journal</string>
+    <string name="journal_empty">Notes, ratings and watched episodes will gather here as your diary</string>
+    <string name="journal_no_results">Nothing matches this search or filter</string>
+    <string name="journal_season">Season %1$d</string>
+    <plurals name="journal_entry_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <plurals name="journal_watched_count">
+        <item quantity="one">Watched %1$d episode</item>
+        <item quantity="other">Watched %1$d episodes</item>
+    </plurals>
     <string name="insights_history_today">Today</string>
     <string name="insights_watch_time_note">Series time is estimated at 24 minutes per episode when unknown. Movie time uses runtime when known, otherwise 90 minutes.</string>
     <string name="insights_clear_history">Clear history</string>

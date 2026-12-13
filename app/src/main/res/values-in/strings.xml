@@ -790,6 +790,25 @@
     <string name="insights_recent_empty">Riwayat tontonan dimulai dari episode berikutnya</string>
     <string name="insights_history_title">Riwayat tontonan</string>
     <string name="insights_history_see_all">Lihat semua</string>
+    <string name="journal_title">Jurnal tontonan</string>
+    <string name="journal_open">Buka jurnal</string>
+    <string name="journal_search_placeholder">Cari judul atau catatan...</string>
+    <string name="journal_filter_all">Semua</string>
+    <string name="journal_filter_notes">Catatan</string>
+    <string name="journal_filter_ratings">Rating</string>
+    <string name="journal_filter_watched">Ditonton</string>
+    <string name="journal_export">Ekspor jurnal</string>
+    <string name="journal_empty">Catatan, rating, dan episode yang ditonton akan berkumpul di sini sebagai diary kamu</string>
+    <string name="journal_no_results">Tidak ada yang cocok dengan pencarian atau filter ini</string>
+    <string name="journal_season">Season %1$d</string>
+    <plurals name="journal_entry_count">
+        <item quantity="one">%1$d entri</item>
+        <item quantity="other">%1$d entri</item>
+    </plurals>
+    <plurals name="journal_watched_count">
+        <item quantity="one">Menonton %1$d episode</item>
+        <item quantity="other">Menonton %1$d episode</item>
+    </plurals>
     <string name="insights_history_today">Hari ini</string>
     <string name="insights_watch_time_note">Waktu series diperkirakan 24 menit per episode jika durasi tidak diketahui. Waktu film memakai durasi jika diketahui, jika tidak 90 menit.</string>
     <string name="insights_clear_history">Hapus riwayat</string>
