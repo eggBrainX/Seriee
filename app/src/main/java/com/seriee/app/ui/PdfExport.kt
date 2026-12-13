@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
 import coil.imageLoader
@@ -70,7 +71,7 @@ private val ACCENT = Color.rgb(59, 91, 219)
 private val TRACK = Color.rgb(227, 230, 235)
 private val TILE = Color.rgb(232, 234, 238)
 
-private fun paint(size: Float, color: Int = INK, bold: Boolean = false) = Paint().apply {
+private fun paint(size: Float, color: Int = INK, bold: Boolean = false) = TextPaint().apply {
     textSize = size
     this.color = color
     isAntiAlias = true
