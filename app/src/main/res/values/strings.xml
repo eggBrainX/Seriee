@@ -1291,4 +1291,24 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+
+    <!-- Offline episode folder scan -->
+    <string name="folder_scan_title">Scan episode folder</string>
+    <string name="folder_scan_desc">Pick your download folder once. Seriee scans it for video files, matches S01E05 / 1x02 / EP07 names to your library, and lets you confirm before anything is assigned as available offline. No storage permission needed.</string>
+    <string name="folder_scan_pick">Pick folder</string>
+    <string name="folder_scan_rescan">Rescan folder</string>
+    <string name="folder_scan_change">Change folder</string>
+    <string name="folder_scan_scanning">Scanning…</string>
+    <string name="folder_scan_summary">%1$d matched • %2$d unmatched</string>
+    <string name="folder_scan_truncated">Folder is very large; only the first part was scanned.</string>
+    <string name="folder_scan_state_new">New offline file • %1$d%% match</string>
+    <string name="folder_scan_state_assigned">Already assigned • %1$d%% match</string>
+    <string name="folder_scan_state_conflict">Replaces existing file • %1$d%% match</string>
+    <string name="folder_scan_unmatched">Unmatched files</string>
+    <string name="folder_scan_reason_no_episode">No episode number in the name</string>
+    <string name="folder_scan_reason_no_title">No library title matches</string>
+    <string name="folder_scan_reason_ambiguous">Matches more than one title</string>
+    <string name="folder_scan_apply">Assign %1$d</string>
+    <string name="folder_scan_applied">%1$d episode file(s) assigned as available offline</string>
+    <string name="folder_scan_failed">Could not read that folder. Pick it again.</string>
 </resources>

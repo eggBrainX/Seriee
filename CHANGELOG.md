@@ -86,6 +86,12 @@ dialog is generated from the `changelog_*` strings in
   exact match when found. A title already in the library opens its
   detail instead of creating a duplicate, and shared links wait
   behind the app lock until unlock.
+- **Scan episode folder**: pick a download folder once (no storage
+  permission) and Seriee recursively matches `S01E05` / `1x02` / `EP07`
+  video files to your library titles, shows a confirmation list with
+  conflicts unchecked and an unmatched list with reasons, then assigns
+  the confirmed files as available offline. The folder is remembered
+  for rescans.
 
 ### Fixed
 

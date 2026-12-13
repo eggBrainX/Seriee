@@ -878,6 +878,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Persisted SAF tree for the offline episode folder scan (#408). */
+    val episodeScanFolderUri: String get() = repo.loadEpisodeScanFolderUri()
+
+    fun setEpisodeScanFolderUri(uri: String) = repo.saveEpisodeScanFolderUri(uri)
+
+    /**
+     * Applies user-confirmed folder-scan matches: assigns the episode
+     * files (Seriee's offline-available marker) in one commit.
+     * Returns how many episode files were assigned.
+     */
+    fun applyScannedEpisodeFiles(
+        proposals: List<com.seriee.app.data.EpisodeFolderMatcher.Proposal>
+    ): Int {
+        if (proposals.isEmpty()) return 0
+        val (updated, changed) =
+            com.seriee.app.data.EpisodeFolderMatcher.apply(items, proposals)
+        if (changed > 0) commit(updated)
+        return changed
+    }
+
     fun delete(id: String) {
         com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
         // No immediate poster delete: another item may share the same

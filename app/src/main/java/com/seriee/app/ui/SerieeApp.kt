@@ -289,6 +289,7 @@ fun SerieeApp(
     }
 
     val context = LocalContext.current
+    var showFolderScan by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
@@ -323,6 +324,7 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            showFolderScan = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -822,6 +824,7 @@ fun SerieeApp(
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
+                onOpenFolderScan = { showFolderScan = true },
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
@@ -1132,6 +1135,13 @@ fun SerieeApp(
         ApiKeysDialog(
             vm = vm,
             onDismiss = { shell.showApiKeys = false }
+        )
+    }
+
+    if (showFolderScan && !appLocked) {
+        EpisodeFolderScanDialog(
+            vm = vm,
+            onDismiss = { showFolderScan = false }
         )
     }
 
@@ -1651,6 +1661,7 @@ private fun SerieeTopBar(
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenFolderScan: () -> Unit,
     onSchedule: () -> Unit
 ) {
     val p = LocalPalette.current
@@ -1815,6 +1826,7 @@ private fun SerieeTopBar(
                     onBackupRestore = onOpenBackupRestore,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates
