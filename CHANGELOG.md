@@ -30,6 +30,13 @@ dialog is generated from the `changelog_*` strings in
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on
   the right season even after you move on to a later one.
+- **Quarantine recovery screen**: damaged library/history data kept
+  aside after a load problem is now listed entry by entry — title,
+  date, size and whether it is recoverable, repairable or raw-only.
+  Each entry can be restored on its own (repairable titles are fixed
+  up with safe defaults), exported or shared as raw JSON, or discarded
+  after confirmation, without touching the other quarantined entries.
+  The whole-payload restore/export/discard actions remain available.
 
 ## [0.7.0] — 2026-12-12
 

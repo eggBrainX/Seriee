@@ -522,6 +522,22 @@
     <string name="library_recovery_discard">Discard copy</string>
     <string name="library_recovery_discard_confirm_title">Discard the saved copy?</string>
     <string name="library_recovery_discard_confirm_desc">This permanently deletes the kept-aside copy of your damaged library data. This can\'t be undone.</string>
+    <string name="library_recovery_entries">Quarantined entries (%1$d)</string>
+    <string name="library_recovery_untitled">Untitled entry</string>
+    <string name="library_recovery_slot_library">Library</string>
+    <string name="library_recovery_slot_history">Watch history</string>
+    <string name="library_recovery_state_recoverable">Recoverable</string>
+    <string name="library_recovery_state_repairable">Repairable</string>
+    <string name="library_recovery_state_raw">Raw only</string>
+    <string name="library_recovery_size">%1$d B</string>
+    <string name="library_recovery_entry_restore">Restore</string>
+    <string name="library_recovery_entry_export">Export</string>
+    <string name="library_recovery_entry_share">Share</string>
+    <string name="library_recovery_entry_share_subject">Seriee quarantine entry</string>
+    <string name="library_recovery_entry_share_failed">Could not share this entry.</string>
+    <string name="library_recovery_entry_restored">Entry restored</string>
+    <string name="library_recovery_discard_entry_title">Discard this entry?</string>
+    <string name="library_recovery_discard_entry_desc">This permanently deletes the quarantined copy of \"%1$s\". Other quarantined entries are kept. This can\'t be undone.</string>
 
     <!-- Crash handling / debug overlay -->
     <string name="crash_dialog_title">Something went wrong</string>

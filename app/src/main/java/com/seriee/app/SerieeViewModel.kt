@@ -481,10 +481,97 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Quarantined entries for the recovery screen (issue #385). */
+    fun quarantineEntries(): List<com.seriee.app.data.QuarantineEntry> =
+        repo.quarantineEntries()
+
+    /**
+     * Restores one quarantined entry (issue #385): a library entry is
+     * lenient-decoded (repairing invalid fields) and merged back unless
+     * the title already exists; a history entry rejoins the watch
+     * history. The entry leaves quarantine only after the save lands,
+     * mirroring [restoreFromQuarantine]'s ordering. [onResult] receives
+     * whether the entry was resolved.
+     */
+    fun restoreQuarantineEntry(
+        entry: com.seriee.app.data.QuarantineEntry,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                when (entry.slot) {
+                    com.seriee.app.data.QuarantineSlot.Library -> {
+                        val item = repo.recoverQuarantineItem(entry)
+                            ?: return@withContext false
+                        if (items.none { it.id == item.id }) {
+                            val base = items
+                            val localMerged = items + item
+                            val (saved, savedVersion) = repo.updateItems { remote ->
+                                LibraryMerge.mergeItems(base, localMerged, remote)
+                            }
+                            knownItemsVersion = savedVersion
+                            withContext(Dispatchers.Main) { items = saved }
+                        }
+                        repo.removeQuarantineEntry(entry)
+                    }
+                    com.seriee.app.data.QuarantineSlot.History -> {
+                        val event = repo.recoverQuarantineEvent(entry)
+                            ?: return@withContext false
+                        if (event !in history) {
+                            // Atomic merge like every other history write
+                            // (#169): a concurrent append (widget +1) that
+                            // landed while the dialog was open must survive.
+                            val base = history
+                            val localMerged = (history + event)
+                                .sortedByDescending { it.watchedAt }
+                            val (saved, savedVersion) = repo.updateHistory { remote ->
+                                com.seriee.app.data.LibraryMerge.mergeHistory(
+                                    base, localMerged, remote,
+                                )
+                            }
+                            knownHistoryVersion = savedVersion
+                            withContext(Dispatchers.Main) { history = saved }
+                        }
+                        repo.removeQuarantineEntry(entry)
+                    }
+                }
+            }
+            if (resolved) {
+                _libraryLoadIssue.value = repo.loadIssue()
+                scheduleMaintenance(prunePosters = true, refreshWidgets = true)
+            }
+            onResult(resolved)
+        }
+    }
+
+    /** Discards one quarantined entry; the UI confirms first (issue #385). */
+    suspend fun discardQuarantineEntry(entry: com.seriee.app.data.QuarantineEntry): Boolean =
+        withContext(Dispatchers.IO) {
+            val removed = repo.removeQuarantineEntry(entry)
+            if (removed) _libraryLoadIssue.value = repo.loadIssue()
+            removed
+        }
+
+    /** Writes one entry's raw payload to [uri] (issue #385). */
+    suspend fun exportQuarantineEntry(
+        context: Context,
+        uri: Uri,
+        entry: com.seriee.app.data.QuarantineEntry
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(entry.raw.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
     /** Throws the quarantined payload away; the UI asks for confirmation first. */
     fun discardQuarantinedData() {
-        repo.discardQuarantinedData()
-        _libraryLoadIssue.value = repo.loadIssue()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.discardQuarantinedData() }
+            _libraryLoadIssue.value = repo.loadIssue()
+        }
     }
 
     /** Writes the raw quarantined payload to [uri] so the user keeps a copy. */

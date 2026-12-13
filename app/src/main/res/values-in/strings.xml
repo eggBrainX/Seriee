@@ -515,6 +515,22 @@
     <string name="library_recovery_discard">Buang salinan</string>
     <string name="library_recovery_discard_confirm_title">Buang salinan tersimpan?</string>
     <string name="library_recovery_discard_confirm_desc">Ini akan menghapus secara permanen salinan data pustaka rusak yang disimpan terpisah. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="library_recovery_entries">Entri terkarantina (%1$d)</string>
+    <string name="library_recovery_untitled">Entri tanpa judul</string>
+    <string name="library_recovery_slot_library">Pustaka</string>
+    <string name="library_recovery_slot_history">Riwayat tontonan</string>
+    <string name="library_recovery_state_recoverable">Dapat dipulihkan</string>
+    <string name="library_recovery_state_repairable">Dapat diperbaiki</string>
+    <string name="library_recovery_state_raw">Mentah saja</string>
+    <string name="library_recovery_size">%1$d B</string>
+    <string name="library_recovery_entry_restore">Pulihkan</string>
+    <string name="library_recovery_entry_export">Ekspor</string>
+    <string name="library_recovery_entry_share">Bagikan</string>
+    <string name="library_recovery_entry_share_subject">Entri karantina Seriee</string>
+    <string name="library_recovery_entry_share_failed">Tidak dapat membagikan entri ini.</string>
+    <string name="library_recovery_entry_restored">Entri dipulihkan</string>
+    <string name="library_recovery_discard_entry_title">Buang entri ini?</string>
+    <string name="library_recovery_discard_entry_desc">Ini akan menghapus secara permanen salinan terkarantina \"%1$s\". Entri terkarantina lain tetap disimpan. Tindakan ini tidak dapat dibatalkan.</string>
 
     <!-- Penanganan crash / overlay debug -->
     <string name="crash_dialog_title">Terjadi Kesalahan</string>
