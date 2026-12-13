@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **New share templates**: Insights gains **Just finished** and
+  **Top 5 this month** cards next to Share stats. Just finished celebrates
+  the most recently completed title (poster, rating, episodes, finish
+  date); Top 5 ranks this month's most-watched titles from watch history.
+  Both cards render in the active theme's colours and share as image +
+  caption, in English or Indonesian following the app language.
+
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup
