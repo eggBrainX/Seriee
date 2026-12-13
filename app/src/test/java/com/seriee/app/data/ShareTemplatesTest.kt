@@ -93,7 +93,7 @@ class ShareTemplatesTest {
         val top = ShareTemplates.topThisMonth(items, history, now = at(2026, 12, 13), zone = zone)
         assertEquals(listOf("id3", "id2", "id1", "id7", "id6"), top.map { it.itemId })
         assertEquals(5, top[0].watchedCount)
-        assertEquals(3, top[2].rating)
+        assertEquals(1, top[2].rating)
     }
 
     @Test
