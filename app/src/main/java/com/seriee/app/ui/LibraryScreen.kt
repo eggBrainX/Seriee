@@ -76,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -298,7 +299,7 @@ fun LibraryScreen(
             ratingMin, ratingMax, yearMin, yearMax
         )
     }
-    var filtered by remember {
+    var filteredAsync by remember {
         mutableStateOf(
             filterLibraryItems(
                 list, query, typeFilter, statusFilter, tagFilter, listFilter,
@@ -310,11 +311,31 @@ fun LibraryScreen(
         list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
         sortBy, ratingMin, ratingMax, yearMin, yearMax
     ) {
-        filtered = withContext(Dispatchers.Default) {
-            filterLibraryItems(
-                list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-                sortBy, ratingMin, ratingMax, yearMin, yearMax
-            )
+        // MANUAL order is computed synchronously below (derivedStateOf):
+        // the async path left a frame where a dropped card snapped back
+        // to its old slot before the recompute landed.
+        if (sortBy != LibrarySort.MANUAL) {
+            filteredAsync = withContext(Dispatchers.Default) {
+                filterLibraryItems(
+                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                )
+            }
+        }
+    }
+    val filtered by remember(
+        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+        sortBy, ratingMin, ratingMax, yearMin, yearMax
+    ) {
+        derivedStateOf {
+            if (sortBy == LibrarySort.MANUAL) {
+                filterLibraryItems(
+                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                )
+            } else {
+                filteredAsync
+            }
         }
     }
 
