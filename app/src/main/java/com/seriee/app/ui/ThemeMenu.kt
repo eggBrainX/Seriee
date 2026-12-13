@@ -523,7 +523,7 @@ fun SerieeOverflowMenu(
                         onBackupRestore()
                     }
                     SettingRow(
-                        icon = Icons.Filled.HealthAndSafety,
+                        icon = Icons.Filled.CheckCircle,
                         title = stringResource(R.string.health_title)
                     ) {
                         onDismiss()
