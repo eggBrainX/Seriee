@@ -2113,6 +2113,22 @@ class SerieeRepository(context: Context) {
             next
         }
 
+    /**
+     * The title pinned to the Countdown widget, or null for automatic
+     * (soonest upcoming). Device-local: which title sits on this phone's
+     * home screen is not library data, so it stays out of backups and a
+     * restore on another phone does not resurrect a stale pin.
+     */
+    fun loadCountdownWidgetItemId(): String? =
+        deviceLocalPrefs.safeGetString(KEY_COUNTDOWN_WIDGET_ITEM, null)?.takeIf { it.isNotBlank() }
+
+    fun saveCountdownWidgetItemId(itemId: String?) {
+        deviceLocalPrefs.edit().apply {
+            if (itemId.isNullOrBlank()) remove(KEY_COUNTDOWN_WIDGET_ITEM)
+            else putString(KEY_COUNTDOWN_WIDGET_ITEM, itemId)
+        }.apply()
+    }
+
     /** Weekly episode goal shown by the Weekly Goal widget and the Progress screen. */
     fun loadWeeklyGoal(): Int = prefs.safeGetInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)
 
@@ -2926,6 +2942,7 @@ class SerieeRepository(context: Context) {
         const val KEY_PENDING_BACKUP_PROMPT = "pending_backup_prompt"
         const val KEY_BACKUP_PROMPTED_AT_COUNT = "backup_prompted_at_count"
         const val KEY_WEEKLY_GOAL = "weekly_goal_episodes"
+        const val KEY_COUNTDOWN_WIDGET_ITEM = "countdown_widget_item_id"
         const val DEFAULT_WEEKLY_GOAL = 12
         const val KEY_STREAK_DAYS = "streak_days"
         const val KEY_BEST_STREAK = "best_streak"

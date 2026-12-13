@@ -255,6 +255,105 @@ class WidgetDataTest {
         assertNull(WidgetData.countdown(emptyList(), now, zone))
     }
 
+    @Test
+    fun countdown_pinnedTitleWinsOverSoonest() {
+        val soonest = item(
+            "soon", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 5)),
+        )
+        // A Plan to Watch film is not an automatic candidate, but pinning it
+        // is exactly the picker use case.
+        val pinnedFilm = item(
+            "film", status = WatchStatus.PlanToWatch, type = MediaType.Movie,
+            releaseDate = ts(LocalDate.of(2026, 12, 25), 18),
+        )
+        val result = WidgetData.countdown(listOf(soonest, pinnedFilm), now, zone, pinnedId = "film")
+        assertEquals("film", result?.item?.id)
+        assertEquals(true, result?.pinned)
+        assertEquals(23L, result?.daysLeft)
+        assertEquals(6L, result?.hoursLeft)
+    }
+
+    @Test
+    fun countdown_stalePinFallsBackToSoonest() {
+        val soonest = item(
+            "soon", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 5)),
+        )
+        val releasedPin = item(
+            "old", status = WatchStatus.PlanToWatch, type = MediaType.Movie,
+            releaseDate = ts(LocalDate.of(2026, 11, 20)),
+        )
+        val released = WidgetData.countdown(listOf(soonest, releasedPin), now, zone, pinnedId = "old")
+        assertEquals("soon", released?.item?.id)
+        assertEquals(false, released?.pinned)
+        val deleted = WidgetData.countdown(listOf(soonest), now, zone, pinnedId = "gone")
+        assertEquals("soon", deleted?.item?.id)
+    }
+
+    @Test
+    fun countdown_hoursLeftUnderADay() {
+        val tonight = item(
+            "a", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 2), 17),
+        )
+        val result = WidgetData.countdown(listOf(tonight), now, zone)
+        assertEquals(0L, result?.daysLeft)
+        assertEquals(5L, result?.hoursLeft)
+    }
+
+    @Test
+    fun countdown_hoursDecomposeAcrossMidnight() {
+        // 23:00 -> tomorrow 01:00 is 2 hours away, not "1 day, 0 hours":
+        // calendar-day diffs mixed with 24h remainders clamped to 0.
+        val tonight = item(
+            "a", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 3), 1),
+        )
+        val lateNow = ts(LocalDate.of(2026, 12, 2), 23)
+        val result = WidgetData.countdown(listOf(tonight), lateNow, zone)
+        assertEquals(0L, result?.daysLeft)
+        assertEquals(2L, result?.hoursLeft)
+    }
+
+    @Test
+    fun countdown_completedPinFallsBackToSoonest() {
+        val soonest = item(
+            "soon", status = WatchStatus.ComingSoon,
+            releaseDate = ts(LocalDate.of(2026, 12, 5)),
+        )
+        val donePin = item(
+            "done", status = WatchStatus.Completed,
+            nextAirAt = ts(LocalDate.of(2026, 12, 4), 20),
+        )
+        val result = WidgetData.countdown(listOf(soonest, donePin), now, zone, pinnedId = "done")
+        assertEquals("soon", result?.item?.id)
+        assertEquals(false, result?.pinned)
+    }
+
+    @Test
+    fun countdownCandidates_wideNetSortedSoonestFirst() {
+        val film = item(
+            "film", status = WatchStatus.PlanToWatch, type = MediaType.Movie,
+            releaseDate = ts(LocalDate.of(2026, 12, 25)),
+        )
+        val nextSeason = item(
+            "show", status = WatchStatus.Watching,
+            nextAirAt = ts(LocalDate.of(2027, 1, 10)), nextEpisodeSeason = 2,
+        )
+        val done = item(
+            "done", status = WatchStatus.Completed,
+            releaseDate = ts(LocalDate.of(2026, 12, 10)),
+        )
+        val dropped = item(
+            "drop", status = WatchStatus.Dropped,
+            releaseDate = ts(LocalDate.of(2026, 12, 9)),
+        )
+        val noDate = item("none", status = WatchStatus.PlanToWatch)
+        val result = WidgetData.countdownCandidates(listOf(nextSeason, done, film, dropped, noDate), now)
+        assertEquals(listOf("film", "show"), result.map { it.item.id })
+    }
+
     // ---------------------------------------------------------------
     // Weekly stats + streak
     // ---------------------------------------------------------------
