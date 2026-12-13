@@ -247,21 +247,48 @@ fun ImportSheet(
                     }
                 }
 
-                SegmentedTabs(
-                    labels = listOf(
-                        stringResource(R.string.import_source_anilist),
-                        stringResource(R.string.import_source_mal)
-                    ),
-                    selected = if (state.source == ImportSource.AniList) 0 else 1,
-                    modifier = Modifier.alpha(if (loading) 0.5f else 1f),
-                    onSelect = {
-                        if (loading) return@SegmentedTabs
-                        localErrorRes = null
-                        vm.setImportSource(
-                            if (it == 0) ImportSource.AniList else ImportSource.MyAnimeList
-                        )
-                    }
-                )
+                // Two rows of two: four labels in one segmented row
+                // would clip "MyAnimeList" at larger display sizes.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SegmentedTabs(
+                        labels = listOf(
+                            stringResource(R.string.import_source_anilist),
+                            stringResource(R.string.import_source_mal)
+                        ),
+                        selected = when (state.source) {
+                            ImportSource.AniList -> 0
+                            ImportSource.MyAnimeList -> 1
+                            else -> -1
+                        },
+                        modifier = Modifier.alpha(if (loading) 0.5f else 1f),
+                        onSelect = {
+                            if (loading) return@SegmentedTabs
+                            localErrorRes = null
+                            vm.setImportSource(
+                                if (it == 0) ImportSource.AniList else ImportSource.MyAnimeList
+                            )
+                        }
+                    )
+                    SegmentedTabs(
+                        labels = listOf(
+                            stringResource(R.string.import_source_trakt),
+                            stringResource(R.string.import_source_simkl)
+                        ),
+                        selected = when (state.source) {
+                            ImportSource.Trakt -> 0
+                            ImportSource.Simkl -> 1
+                            else -> -1
+                        },
+                        modifier = Modifier.alpha(if (loading) 0.5f else 1f),
+                        onSelect = {
+                            if (loading) return@SegmentedTabs
+                            localErrorRes = null
+                            vm.setImportSource(
+                                if (it == 0) ImportSource.Trakt else ImportSource.Simkl
+                            )
+                        }
+                    )
+                }
 
                 // Merge / replace
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,10 +317,16 @@ fun ImportSheet(
                     ImportPhase.Done -> ResultBlock(vm, onViewLibrary, { close() })
 
                     else -> {
-                        if (state.source == ImportSource.AniList) {
+                        if (state.source == ImportSource.AniList || state.source == ImportSource.Trakt) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    stringResource(R.string.import_anilist_username),
+                                    stringResource(
+                                        if (state.source == ImportSource.Trakt) {
+                                            R.string.import_trakt_username
+                                        } else {
+                                            R.string.import_anilist_username
+                                        }
+                                    ),
                                     fontSize = 11.sp,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = FontWeight.Bold,
@@ -306,12 +339,35 @@ fun ImportSheet(
                                         localErrorRes = null
                                     },
                                     placeholder = stringResource(R.string.import_anilist_hint),
-                                    label = stringResource(R.string.import_anilist_username),
+                                    label = stringResource(
+                                        if (state.source == ImportSource.Trakt) {
+                                            R.string.import_trakt_username
+                                        } else {
+                                            R.string.import_anilist_username
+                                        }
+                                    ),
                                     enabled = !loading,
                                     autoCorrect = false
                                 )
                                 Text(
-                                    stringResource(R.string.import_anilist_privacy),
+                                    stringResource(
+                                        if (state.source == ImportSource.Trakt) {
+                                            R.string.import_trakt_privacy
+                                        } else {
+                                            R.string.import_anilist_privacy
+                                        }
+                                    ),
+                                    fontSize = 10.sp,
+                                    color = p.muted,
+                                    lineHeight = 14.sp
+                                )
+                            }
+                        } else if (state.source == ImportSource.Simkl) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Filled.Info, null, tint = p.muted, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    stringResource(R.string.import_simkl_help),
                                     fontSize = 10.sp,
                                     color = p.muted,
                                     lineHeight = 14.sp
@@ -486,24 +542,29 @@ fun ImportSheet(
 
                             SecondaryButton(
                                 text = stringResource(
-                                    if (state.source == ImportSource.AniList) {
-                                        R.string.import_fetch_again
-                                    } else {
+                                    if (state.source == ImportSource.MyAnimeList) {
                                         R.string.import_mal_pick_another
+                                    } else {
+                                        R.string.import_fetch_again
                                     }
                                 ),
                                 onClick = {
                                     when (state.source) {
-                                        ImportSource.AniList -> {
+                                        ImportSource.AniList, ImportSource.Trakt -> {
                                             val name = normalizeImportUsername(username)
                                             if (name.isEmpty()) {
                                                 localErrorRes = R.string.import_username_required
                                             } else {
                                                 localErrorRes = null
                                                 username = name
-                                                vm.fetchAniList(name)
+                                                if (state.source == ImportSource.Trakt) {
+                                                    vm.fetchTrakt(name)
+                                                } else {
+                                                    vm.fetchAniList(name)
+                                                }
                                             }
                                         }
+                                        ImportSource.Simkl -> vm.fetchSimkl()
                                         ImportSource.MyAnimeList ->
                                             filePicker.launch(arrayOf("*/*"))
                                     }
@@ -527,15 +588,23 @@ fun ImportSheet(
                         } else {
                             val action = {
                                 when (state.source) {
-                                    ImportSource.AniList -> {
+                                    ImportSource.AniList, ImportSource.Trakt -> {
                                         val name = normalizeImportUsername(username)
                                         if (name.isEmpty()) {
                                             localErrorRes = R.string.import_username_required
                                         } else {
                                             localErrorRes = null
                                             username = name
-                                            vm.fetchAniList(name)
+                                            if (state.source == ImportSource.Trakt) {
+                                                vm.fetchTrakt(name)
+                                            } else {
+                                                vm.fetchAniList(name)
+                                            }
                                         }
+                                    }
+                                    ImportSource.Simkl -> {
+                                        localErrorRes = null
+                                        vm.fetchSimkl()
                                     }
                                     ImportSource.MyAnimeList -> {
                                         localErrorRes = null
@@ -545,10 +614,10 @@ fun ImportSheet(
                                 Unit
                             }
                             PrimaryButton(
-                                text = if (state.source == ImportSource.AniList) {
-                                    stringResource(R.string.import_fetch)
-                                } else {
+                                text = if (state.source == ImportSource.MyAnimeList) {
                                     stringResource(R.string.import_mal_pick)
+                                } else {
+                                    stringResource(R.string.import_fetch)
                                 },
                                 enabled = state.phase != ImportPhase.Loading,
                                 onClick = action

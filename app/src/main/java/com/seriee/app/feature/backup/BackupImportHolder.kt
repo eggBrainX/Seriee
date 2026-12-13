@@ -25,6 +25,8 @@ import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.SimklImportClient
+import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.SerieeRepository
@@ -67,6 +69,8 @@ internal class BackupImportHolder(
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
 ) {
     private val aniListClient = AniListListClient()
+    private val traktClient = TraktImportClient()
+    private val simklClient = SimklImportClient()
 
     var showBackupReminder by mutableStateOf(repo.loadPendingBackupPrompt())
         internal set
@@ -175,6 +179,60 @@ internal class BackupImportHolder(
                     preview = ImportMapper.preview(
                         mapped, itemsProvider(), truncated = fetched.truncated
                     )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
+    fun fetchTrakt(username: String) {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = traktClient.fetch(username, repo.loadTraktClientId())
+                val mapped = ImportMapper.fromTrakt(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
+            } catch (e: Exception) {
+                _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
+            }
+        }
+    }
+
+    fun fetchSimkl() {
+        importJob?.cancel()
+        _importState.value = _importState.value.copy(
+            phase = ImportPhase.Loading,
+            preview = null,
+            result = null,
+            error = null
+        )
+        importJob = scope.launch {
+            try {
+                val entries = simklClient.fetch(repo.loadSimklClientId(), repo.loadSimklToken())
+                val mapped = ImportMapper.fromSimkl(entries)
+                if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Preview,
+                    preview = ImportMapper.preview(mapped, itemsProvider())
                 )
             } catch (e: CancellationException) {
                 throw e

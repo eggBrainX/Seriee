@@ -306,6 +306,21 @@
     <string name="anilist_token_save">Simpan token</string>
     <string name="anilist_token_saved">Token AniList disimpan</string>
     <string name="anilist_token_cleared">Token AniList dihapus</string>
+    <string name="trakt_client_id_title">Client ID Trakt (untuk impor)</string>
+    <string name="trakt_client_id_hint">Client ID aplikasi milikmu dari trakt.tv/oauth/applications — untuk mengimpor profil publik Trakt. Seriee tidak membawa key bersama.</string>
+    <string name="trakt_client_id_save">Simpan Client ID</string>
+    <string name="trakt_client_id_saved">Client ID Trakt disimpan</string>
+    <string name="trakt_client_id_cleared">Client ID Trakt dihapus</string>
+    <string name="simkl_client_id_title">Client ID Simkl (untuk impor)</string>
+    <string name="simkl_client_id_hint">Client ID aplikasi milikmu dari simkl.com/settings/developer — bersama access token di bawah untuk mengaktifkan impor Simkl.</string>
+    <string name="simkl_client_id_save">Simpan Client ID</string>
+    <string name="simkl_client_id_saved">Client ID Simkl disimpan</string>
+    <string name="simkl_client_id_cleared">Client ID Simkl dihapus</string>
+    <string name="simkl_token_title">Access Token Simkl (untuk impor)</string>
+    <string name="simkl_token_hint">Access token akun Simkl-mu, hanya dipakai membaca library saat impor. Disimpan terenkripsi, tidak ikut backup.</string>
+    <string name="simkl_token_save">Simpan token</string>
+    <string name="simkl_token_saved">Token Simkl disimpan</string>
+    <string name="simkl_token_cleared">Token Simkl dihapus</string>
     <string name="omdb_api_key_hint">Kunci gratis di omdbapi.com — tambah film &amp; serial berbasis IMDb</string>
     <string name="omdb_api_key_save">Simpan kunci OMDb</string>
     <string name="omdb_api_key_saved">Kunci OMDb disimpan</string>
@@ -835,7 +850,7 @@
     <!-- Collection import -->
     <string name="import_collection">Impor koleksi</string>
     <string name="import_title">Impor koleksi</string>
-    <string name="import_subtitle">Bawa daftar animemu ke Seriee</string>
+    <string name="import_subtitle">Bawa daftarmu ke Seriee</string>
     <string name="import_source_anilist">AniList</string>
     <string name="import_source_mal">MyAnimeList</string>
     <string name="import_mode_merge">Gabungkan dengan pustaka saat ini</string>
@@ -876,6 +891,13 @@
     <string name="import_error_cancelled">Impor dibatalkan</string>
     <string name="import_error_unknown">Impor gagal. Coba lagi.</string>
     <string name="import_no_entries">Tidak ada entri di daftar itu</string>
+    <string name="import_source_trakt">Trakt</string>
+    <string name="import_source_simkl">Simkl</string>
+    <string name="import_trakt_username">Username Trakt</string>
+    <string name="import_trakt_privacy">Hanya profil publik. Butuh Client ID Trakt milikmu di Pengaturan → API Keys (gratis di trakt.tv/oauth/applications). Username dikirim ke api.trakt.tv dan tidak disimpan.</string>
+    <string name="import_simkl_help">Simkl tidak punya daftar publik per username, jadi impor memakai Client ID dan access token Simkl milikmu dari Pengaturan → API Keys. Tidak ada yang disinkronkan balik.</string>
+    <string name="import_error_missing_credentials">Tambahkan Client ID / token yang dibutuhkan di Pengaturan → API Keys dulu</string>
+    <string name="import_error_invalid_credentials">Client ID / token itu ditolak, atau profilnya privat</string>
 
     <!-- Welcome / onboarding -->
     <string name="welcome_skip">Lewati</string>

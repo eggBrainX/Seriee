@@ -13,6 +13,8 @@ object ImportMapper {
 
     const val SOURCE_ANILIST = "AniList"
     const val SOURCE_MAL = "MyAnimeList"
+    const val SOURCE_TRAKT = "Trakt"
+    const val SOURCE_SIMKL = "Simkl"
 
     // ---------------------------------------------------------------- mapping
 
@@ -74,6 +76,76 @@ object ImportMapper {
                 sourceId = row.id
             )
         }
+
+    fun fromTrakt(entries: List<TraktEntry>): List<MediaItem> =
+        entries.mapNotNull { row ->
+            val title = row.title.trim().ifBlank { return@mapNotNull null }
+            val status = traktStatus(row.status)
+            val progress = if (row.movie) {
+                if (row.progress > 0) 1 else 0
+            } else {
+                row.progress.coerceAtLeast(0)
+            }
+            val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
+            MediaItem(
+                id = stableId(SOURCE_TRAKT, row.id.toString(), title),
+                title = title,
+                type = if (row.movie) MediaType.Movie else MediaType.Series,
+                status = status,
+                poster = "",
+                season = 1,
+                currentEp = if (row.movie) progress else progress.coerceAtMost(total),
+                totalEp = total,
+                tags = row.genres.cleanTags(),
+                rating = (row.score10 / 2.0).roundToInt().coerceIn(0, 5),
+                updatedAt = System.currentTimeMillis(),
+                description = stripHtml(row.description),
+                source = SOURCE_TRAKT,
+                sourceId = row.id.toString(),
+                rewatchCount = row.rewatchCount.coerceAtLeast(0)
+            )
+        }
+
+    fun fromSimkl(entries: List<SimklEntry>): List<MediaItem> =
+        entries.mapNotNull { row ->
+            val title = row.title.trim().ifBlank { return@mapNotNull null }
+            val status = simklStatus(row.status)
+            val progress = if (row.movie) {
+                if (row.progress > 0) 1 else 0
+            } else {
+                row.progress.coerceAtLeast(0)
+            }
+            val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
+            MediaItem(
+                id = stableId(SOURCE_SIMKL, row.id.toString(), title),
+                title = title,
+                type = if (row.movie) MediaType.Movie else MediaType.Series,
+                status = status,
+                poster = row.poster.trim(),
+                season = if (row.movie) 1 else (parseSeasonNumberFromText(title) ?: 1),
+                currentEp = if (row.movie) progress else progress.coerceAtMost(total),
+                totalEp = total,
+                rating = (row.score10 / 2.0).roundToInt().coerceIn(0, 5),
+                updatedAt = System.currentTimeMillis(),
+                source = SOURCE_SIMKL,
+                sourceId = row.id.toString()
+            )
+        }
+
+    fun traktStatus(raw: String?): WatchStatus = when (raw?.trim()?.lowercase()) {
+        "watching" -> WatchStatus.Watching
+        "completed" -> WatchStatus.Completed
+        else -> WatchStatus.PlanToWatch
+    }
+
+    fun simklStatus(raw: String?): WatchStatus = when (raw?.trim()?.lowercase()) {
+        "watching" -> WatchStatus.Watching
+        "completed" -> WatchStatus.Completed
+        "hold" -> WatchStatus.OnHold
+        // Older Simkl client IDs see "notinteresting" for dropped.
+        "dropped", "notinteresting" -> WatchStatus.Dropped
+        else -> WatchStatus.PlanToWatch
+    }
 
     fun anilistStatus(raw: String?): WatchStatus = when (raw?.trim()?.uppercase()) {
         "CURRENT", "REPEATING" -> WatchStatus.Watching

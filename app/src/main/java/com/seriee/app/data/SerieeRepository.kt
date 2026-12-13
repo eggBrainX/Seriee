@@ -140,7 +140,7 @@ class SerieeRepository(context: Context) {
     private val secretPrefs: SharedPreferences by lazy {
         SecretStore.prefs(
             appContext,
-            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN, KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN)
         )
     }
 
@@ -231,7 +231,7 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
+        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN, KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -1694,6 +1694,24 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
     }
 
+    // Trakt/Simkl import credentials (user-supplied, issue #402). Stored
+    // with the other API secrets: encrypted at rest, excluded from
+    // backups, never hardcoded in the app.
+    fun loadTraktClientId(): String = secretPrefs.safeGetString(KEY_TRAKT_CLIENT_ID, "") ?: ""
+    fun saveTraktClientId(key: String) {
+        secretPrefs.edit().putString(KEY_TRAKT_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklClientId(): String = secretPrefs.safeGetString(KEY_SIMKL_CLIENT_ID, "") ?: ""
+    fun saveSimklClientId(key: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklToken(): String = secretPrefs.safeGetString(KEY_SIMKL_TOKEN, "") ?: ""
+    fun saveSimklToken(token: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
+    }
+
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
     fun secretStorePlaintextFallback(): Boolean {
         // Resolve the store first: the fallback outcome is only recorded
@@ -2536,6 +2554,9 @@ class SerieeRepository(context: Context) {
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+        const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
+        const val KEY_SIMKL_TOKEN = "simkl_access_token"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"

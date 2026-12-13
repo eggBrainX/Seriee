@@ -6,6 +6,17 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Import from Trakt and Simkl**: the import sheet gains Trakt and
+  Simkl sources next to AniList and MyAnimeList, reusing the same
+  preview / merge / replace flow. Trakt reads a public profile
+  (watched, watchlist, ratings) with your own free Client ID; Simkl
+  reads your library with your own Client ID and access token, since
+  Simkl has no public-username list. Credentials live in
+  Settings → API Keys, encrypted at rest and excluded from backups —
+  Seriee ships no shared key.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed
