@@ -182,8 +182,8 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(stringResource(R.string.shared_list_tab_share), tab == 0) { tab = 0 }
-                FilterChip(stringResource(R.string.shared_list_tab_import), tab == 1) { tab = 1 }
+                FilterChip(stringResource(R.string.shared_list_tab_share), tab == 0, onClick = { tab = 0 })
+                FilterChip(stringResource(R.string.shared_list_tab_import), tab == 1, onClick = { tab = 1 })
             }
             Spacer(Modifier.height(16.dp))
 
@@ -194,10 +194,10 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     FieldLabel(stringResource(R.string.shared_list_pick))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listNames.forEach { name ->
-                            FilterChip(name, selectedList == name) {
+                            FilterChip(name, selectedList == name, onClick = {
                                 selectedList = name
                                 chunkIndex = 0
-                            }
+                            })
                         }
                     }
                     Spacer(Modifier.height(14.dp))
