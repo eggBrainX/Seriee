@@ -81,7 +81,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.launch
 
 /** Saveable [SpinFilters] (status names, tag, type, duration cap, recent flag). */
-private val SpinFiltersSaver = mapSaver<SpinFilters, Any>(
+private val SpinFiltersSaver = mapSaver<SpinFilters>(
     save = { filter ->
         mapOf<String, Any?>(
             "statuses" to filter.statuses.joinToString(",") { status -> status.name },
