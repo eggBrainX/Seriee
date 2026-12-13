@@ -1401,7 +1401,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // manual check is an explicit user action and always runs.
         if (!manual && !DataSaverPolicy.backgroundRefreshAllowed(
                 settings.dataSaver,
-                context.applicationContext.isUnmeteredNetwork()
+                UnmeteredNetwork.unmetered.value
             )
         ) return
         val now = System.currentTimeMillis()
