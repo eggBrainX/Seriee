@@ -1154,6 +1154,7 @@
     <string name="list_export_capped">Gambar menampilkan %1$d pertama; teks mencakup semua.</string>
     <string name="list_export_empty">Tidak ada judul yang cocok.</string>
     <string name="list_export_share_image">Bagikan gambar</string>
+    <string name="list_export_image_failed">Tidak dapat membuat gambar poster.</string>
     <string name="list_export_share_text">Bagikan teks</string>
     <string name="list_export_footer">via Seriee</string>
 </resources>

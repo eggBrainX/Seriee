@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -54,6 +55,7 @@ import com.seriee.app.data.listPosterColumns
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -186,9 +188,18 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
                         val title = heading
                         val total = selected.size
                         scope.launch {
-                            shareListPosterImage(context, title, total, grid, p, footer, chooserTitle)
-                            busy = false
-                            onDismiss()
+                            try {
+                                shareListPosterImage(context, title, total, grid, p, footer, chooserTitle)
+                                onDismiss()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context, R.string.list_export_image_failed, Toast.LENGTH_LONG,
+                                ).show()
+                            } finally {
+                                busy = false
+                            }
                         }
                     }
                 ) { Text(stringResource(R.string.list_export_share_image)) }
@@ -277,7 +288,7 @@ private suspend fun renderListPosterFile(
         val top = gridTop + row * (cellH + gap)
         val dest = RectF(left, top, left + cellW, top + cellH)
         canvas.drawRoundRect(dest, 24f, 24f, placeholder)
-        val poster = loadListPosterBitmap(context, item.poster)
+        val (poster, recyclePoster) = loadListPosterBitmap(context, item.poster)
         if (poster != null) {
             // Centre-crop the poster into the cell.
             val scale = maxOf(cellW / poster.width, cellH / poster.height)
@@ -303,12 +314,18 @@ private suspend fun renderListPosterFile(
                 initialPaint
             )
         }
+        // File-decoded bitmaps are caller-owned (Coil-cached ones are not):
+        // free each before the next decode so peak memory stays at one poster.
+        if (recyclePoster) poster?.recycle()
     }
     canvas.drawText(ellipsize(footer, mutedPaint, width - 144f), 72f, height - 48f, mutedPaint)
 
     val file = ShareFiles.uniqueFile(File(context.cacheDir, "shared"), "seriee-list", "png")
-    FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-    bitmap.recycle()
+    try {
+        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+    } finally {
+        bitmap.recycle()
+    }
     return file
 }
 
@@ -319,17 +336,24 @@ private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
     return text.take(end) + "…"
 }
 
-/** Same guarded poster source as the per-title share card (#334/#355). */
-private suspend fun loadListPosterBitmap(context: Context, poster: String): Bitmap? {
+/**
+ * Same guarded poster source as the per-title share card (#334/#355).
+ * Returns the bitmap plus whether the caller owns it (file decodes are
+ * caller-owned and must be recycled; Coil-cached ones must not be).
+ * Local files are sampled down to the cell size class first: legacy /
+ * restored posters can be multi-megapixel and a full decode would dwarf
+ * the 360x540 Coil path.
+ */
+private suspend fun loadListPosterBitmap(context: Context, poster: String): Pair<Bitmap?, Boolean> {
     val source = sharePosterSource(
         poster,
         if (PosterStore.isLocalPath(poster)) PosterStore.fileFor(context, poster) else null
-    ) ?: return null
+    ) ?: return null to false
     if (source is File) {
-        val fromFile = runCatching { BitmapFactory.decodeFile(source.absolutePath) }.getOrNull()
-        if (fromFile != null) return fromFile
+        val fromFile = runCatching { decodeSampledFile(source) }.getOrNull()
+        if (fromFile != null) return fromFile to true
     }
-    return runCatching {
+    val fromCoil = runCatching {
         val request = ImageRequest.Builder(context)
             .data(source)
             .allowHardware(false)
@@ -337,4 +361,18 @@ private suspend fun loadListPosterBitmap(context: Context, poster: String): Bitm
             .build()
         (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
     }.getOrNull()
+    return fromCoil to false
+}
+
+/** Bounds-first sampled decode sized for a 360x540 cell (2x headroom). */
+private fun decodeSampledFile(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 360 && bounds.outHeight / (sample * 2) >= 270) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(file.absolutePath, opts)
 }

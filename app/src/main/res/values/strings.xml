@@ -1187,6 +1187,7 @@
     <string name="list_export_capped">The image shows the first %1$d; text includes all.</string>
     <string name="list_export_empty">No titles match this selection.</string>
     <string name="list_export_share_image">Share image</string>
+    <string name="list_export_image_failed">Could not create the poster image.</string>
     <string name="list_export_share_text">Share text</string>
     <string name="list_export_footer">via Seriee</string>
 </resources>
