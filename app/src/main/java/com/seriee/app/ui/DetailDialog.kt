@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -283,6 +288,11 @@ fun DetailDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
+                    // Landscape punch-hole: keep content clear of the
+                    // cutout instead of the fixed 20dp alone (#386).
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp)
             ) {
@@ -1559,7 +1569,8 @@ fun DetailDialog(
                 Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
             },
             text = {
-                Column {
+                // Scrolls on short landscape screens (#386).
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (onEpisodeRating != null) {
                         Text(
                             stringResource(R.string.detail_episode_your_rating),
@@ -1675,7 +1686,7 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.vetro_section_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = shareCommentDraft,
                         onValueChange = { if (it.length <= 52) shareCommentDraft = it },
