@@ -60,7 +60,8 @@ class SerieeViewModelLoadIssueTest {
         assertTrue(issue.quarantinePresent)
 
         vm.discardQuarantinedData()
-        assertNull(vm.libraryLoadIssue)
+        // Discard now runs on IO; the cleared issue is published after it lands.
+        awaitCondition("discard clears the issue") { vm.libraryLoadIssue == null }
         assertNull(prefs.getString("seriee_data_corrupt_backup", null))
     }
 
@@ -76,7 +77,7 @@ class SerieeViewModelLoadIssueTest {
         assertEquals(1, vm.libraryLoadIssue?.skippedEntries)
 
         vm.discardQuarantinedData()
-        assertNull(vm.libraryLoadIssue)
+        awaitCondition("discard clears the issue") { vm.libraryLoadIssue == null }
 
         // A fresh ViewModel (process restart) sees a clean library, no issue.
         val restarted = SerieeViewModel(app)

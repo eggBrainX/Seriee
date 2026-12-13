@@ -1,5 +1,8 @@
 package com.seriee.app.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,27 +12,45 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.WatchStatus
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,6 +88,18 @@ fun CalendarScreen(
         DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
     }
 
+    // .ics export (issue #396): upcoming titles the user can include or
+    // exclude per title, then save/share as one calendar file.
+    val exportCandidates = remember(list, now) { upcomingCalendarEvents(list, now) }
+    var showExport by rememberSaveable { mutableStateOf(false) }
+    if (showExport) {
+        CalendarExportDialog(
+            candidates = exportCandidates,
+            zone = zone,
+            onDismiss = { showExport = false }
+        )
+    }
+
     LazyColumn(
         // Saveable holder: scroll survives rotation/pager disposal (#187).
         state = rememberLazyListState(),
@@ -75,13 +108,36 @@ fun CalendarScreen(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         item {
-            Text(
-                stringResource(R.string.calendar_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = p.text,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.calendar_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    modifier = Modifier.weight(1f)
+                )
+                if (exportCandidates.isNotEmpty()) {
+                    TextButton(onClick = { showExport = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.IosShare,
+                            contentDescription = null,
+                            tint = p.primaryForeground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.calendar_export_button),
+                            color = p.primaryForeground,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
         if (grouped.isEmpty()) {
             item {
@@ -209,4 +265,263 @@ internal fun groupCalendarEntries(
     }
         .sortedWith(compareBy({ it.date }, { it.at }))
     return entries.groupBy { it.date }
+}
+
+/**
+ * Export picker for the .ics airing calendar (issue #396): every upcoming
+ * title starts included; unchecking excludes it from the file. Save goes
+ * through SAF, Share through the share sheet, and each row can also add
+ * just that episode to the calendar app via intent — none of the three
+ * routes needs a calendar permission.
+ */
+@Composable
+private fun CalendarExportDialog(
+    candidates: List<CalendarEventCandidate>,
+    zone: ZoneId,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var excludedIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var includeReminder by rememberSaveable { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+
+    val statusLabels = WatchStatus.entries.associateWith { stringResource(it.labelRes) }
+    // Captured via stringResource (configuration-aware) for toast use in
+    // callbacks; LocalContext.getString here would trip lint.
+    val successTemplate = stringResource(R.string.calendar_export_success)
+    val failedTemplate = stringResource(R.string.calendar_export_failed)
+    val noAppText = stringResource(R.string.calendar_export_no_app)
+    val labels = IcsLabels(
+        calendarName = stringResource(R.string.calendar_export_name),
+        episodeTemplate = stringResource(R.string.calendar_episode_label),
+        seasonSuffixTemplate = stringResource(R.string.calendar_season_suffix),
+        releaseLabel = stringResource(R.string.calendar_export_release),
+        descriptionTemplate = stringResource(R.string.calendar_export_description),
+        statusLabel = { statusLabels[it] ?: it.name }
+    )
+    val selected = candidates.filter { it.item.id !in excludedIds }
+    val rowFmt = remember {
+        DateTimeFormatter.ofPattern("EEE, d MMM • HH:mm", Locale.getDefault())
+    }
+    val checkboxColors = CheckboxDefaults.colors(
+        checkedColor = p.primary,
+        checkmarkColor = p.onPrimary,
+        uncheckedColor = p.muted
+    )
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/calendar")
+    ) { uri ->
+        if (uri == null) {
+            busy = false
+        } else {
+            scope.launch {
+                try {
+                    writeAiringIcs(context, uri, selected, includeReminder, labels)
+                        .onSuccess { count ->
+                            Toast.makeText(
+                                context,
+                                String.format(Locale.getDefault(), successTemplate, count),
+                                Toast.LENGTH_LONG
+                            ).show()
+                            onDismiss()
+                        }
+                        .onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                String.format(
+                                    Locale.getDefault(), failedTemplate,
+                                    err.localizedMessage ?: ""
+                                ),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = {
+            Text(stringResource(R.string.calendar_export_title), color = p.text)
+        },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.calendar_export_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.muted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = { excludedIds = emptyList() },
+                        enabled = excludedIds.isNotEmpty()
+                    ) {
+                        Text(
+                            stringResource(R.string.calendar_export_select_all),
+                            color = p.primaryForeground
+                        )
+                    }
+                    TextButton(
+                        onClick = { excludedIds = candidates.map { it.item.id } },
+                        enabled = selected.isNotEmpty()
+                    ) {
+                        Text(
+                            stringResource(R.string.calendar_export_select_none),
+                            color = p.primaryForeground
+                        )
+                    }
+                }
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    items(candidates, key = { it.item.id }, contentType = { "export-row" }) { candidate ->
+                        val included = candidate.item.id !in excludedIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = included,
+                                    role = Role.Checkbox
+                                ) { checked ->
+                                    excludedIds = if (checked) {
+                                        excludedIds - candidate.item.id
+                                    } else {
+                                        excludedIds + candidate.item.id
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = included,
+                                onCheckedChange = null,
+                                colors = checkboxColors
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    candidate.item.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = p.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    Instant.ofEpochMilli(candidate.at).atZone(zone).format(rowFmt) +
+                                        " • " + icsSummary(candidate, labels)
+                                            .substringAfter(" • ", ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (!addEventToCalendar(context, candidate, labels)) {
+                                        Toast.makeText(
+                                            context,
+noAppText,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Event,
+                                    contentDescription = stringResource(
+                                        R.string.calendar_export_add_one,
+                                        candidate.item.title
+                                    ),
+                                    tint = p.muted
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = includeReminder,
+                            role = Role.Checkbox
+                        ) { includeReminder = it }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = includeReminder,
+                        onCheckedChange = null,
+                        colors = checkboxColors
+                    )
+                    Text(
+                        stringResource(R.string.calendar_export_reminder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.text
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(
+                    onClick = {
+                        if (!busy && selected.isNotEmpty()) {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    shareAiringIcs(context, selected, includeReminder, labels)
+                                        .onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                String.format(
+                                                    Locale.getDefault(), failedTemplate,
+                                                    err.localizedMessage ?: ""
+                                                ),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !busy && selected.isNotEmpty()
+                ) {
+                    Text(
+                        stringResource(R.string.calendar_export_share),
+                        color = p.primaryForeground
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        if (!busy && selected.isNotEmpty()) {
+                            busy = true
+                            saveLauncher.launch("seriee-airing-calendar.ics")
+                        }
+                    },
+                    enabled = !busy && selected.isNotEmpty()
+                ) {
+                    Text(
+                        stringResource(R.string.calendar_export_save),
+                        color = p.primaryForeground,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel), color = p.muted)
+            }
+        }
+    )
 }
