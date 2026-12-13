@@ -19,6 +19,12 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Poster language preference**: choose Original, English, Japanese or
+  Indonesian posters globally (overflow menu → Poster language) and
+  override it per title from the title detail. TMDB titles fetch the
+  localized poster variant; sources with a single cover (AniList,
+  TVMaze, OMDb) keep theirs. The detail's poster chip also has a
+  "Refetch poster" action for existing titles.
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

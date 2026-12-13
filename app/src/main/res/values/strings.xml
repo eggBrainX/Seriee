@@ -777,6 +777,15 @@
     <string name="language_system">System default</string>
     <string name="language_english">English</string>
     <string name="language_indonesian">Bahasa Indonesia</string>
+    <string name="poster_language">Poster language</string>
+    <string name="poster_language_original">Original</string>
+    <string name="poster_language_japanese">Japanese</string>
+    <string name="poster_language_follow_global">Follow global (%1$s)</string>
+    <string name="poster_language_chip">Poster: %1$s</string>
+    <string name="poster_language_change">Change poster language</string>
+    <string name="poster_refetch">Refetch poster</string>
+    <string name="poster_refetch_done">Poster updated</string>
+    <string name="poster_refetch_none">No poster variant found; keeping the current poster</string>
     <string name="new_badge">New</string>
     <string name="back">Back</string>
 

@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -123,6 +124,7 @@ import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
@@ -130,7 +132,7 @@ import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, Experiments, StartTab }
+private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -502,6 +504,11 @@ fun SerieeOverflowMenu(
                         value = stringResource(vm.language.labelRes)
                     ) { page = MenuPage.Language }
                     SettingRow(
+                        icon = Icons.Filled.Image,
+                        title = stringResource(R.string.poster_language),
+                        value = stringResource(vm.posterLanguage.labelRes)
+                    ) { page = MenuPage.PosterLanguage }
+                    SettingRow(
                         icon = Icons.Filled.Tab,
                         title = stringResource(R.string.start_tab_title),
                         value = stringResource(vm.startTab.labelRes)
@@ -690,6 +697,12 @@ fun SerieeOverflowMenu(
                     selected = vm.startTab,
                     onBack = { page = MenuPage.Root },
                     onSelect = vm::setStartTab
+                )
+                MenuPage.PosterLanguage -> PosterLanguagePage(
+                    maxHeight = maxHeight,
+                    selected = vm.posterLanguage,
+                    onBack = { page = MenuPage.Root },
+                    onSelect = vm::setPosterLanguage
                 )
                 MenuPage.Language -> LanguagePage(
                     maxHeight = maxHeight,
@@ -2198,6 +2211,68 @@ private fun LanguagePage(
                         selected = isSelected,
                         role = Role.RadioButton
                     ) { onLanguage(option) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(option.labelRes),
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                        else -> p.text
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterLanguagePage(
+    maxHeight: Dp,
+    selected: PosterLanguage,
+    onBack: () -> Unit,
+    onSelect: (PosterLanguage) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        MenuHeader(stringResource(R.string.poster_language), onBack)
+        PosterLanguage.entries.forEach { option ->
+            val isSelected = option == selected
+            val rowBg by animateColorAsState(
+                targetValue = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                    isSelected -> p.accentSoft
+                    else -> Color.Transparent
+                },
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+                label = "posterLangBg_${option.name}"
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .background(rowBg)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton
+                    ) { onSelect(option) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

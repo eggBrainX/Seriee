@@ -92,6 +92,12 @@ internal data class AniListPageResponseDto(val data: AniListDataDto? = null)
 internal data class AniListDataDto(val Page: AniListPageDto? = null)
 
 @Serializable
+internal data class AniListMediaResponseDto(val data: AniListMediaDataDto? = null)
+
+@Serializable
+internal data class AniListMediaDataDto(val Media: AniListMediaDto? = null)
+
+@Serializable
 internal data class AniListPageDto(
     @Serializable(with = LenientListSerializer::class)
     val media: List<AniListMediaDto> = emptyList()
@@ -128,7 +134,7 @@ internal data class AniListTitleDto(
 )
 
 @Serializable
-internal data class AniListCoverDto(val large: String? = null)
+internal data class AniListCoverDto(val large: String? = null, val extraLarge: String? = null)
 
 @Serializable
 internal data class AniListDateDto(
@@ -504,6 +510,37 @@ internal data class TmdbSeasonDto(
 )
 
 @Serializable
+internal data class TmdbImagesDto(
+    @Serializable(with = LenientListSerializer::class)
+    val posters: List<TmdbPosterDto> = emptyList()
+)
+
+@Serializable
+internal data class TmdbPosterDto(
+    val file_path: String? = null,
+    val iso_639_1: String? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val vote_count: Int? = null,
+    val vote_average: Double? = null,
+)
+
+/**
+ * Picks the TMDB poster for [language] (issue #439): highest-voted poster
+ * tagged with that language, else a textless (`iso_639_1 == null`) poster,
+ * else null so the caller keeps the primary/search poster. [Original]
+ * never overrides.
+ */
+internal fun selectTmdbPosterPath(posters: List<TmdbPosterDto>, language: PosterLanguage): String? {
+    val code = language.tmdbCode ?: return null
+    val usable = posters.filter { !it.file_path.isNullOrBlank() }
+    fun best(candidates: List<TmdbPosterDto>): String? = candidates
+        .maxWithOrNull(compareBy({ it.vote_count ?: 0 }, { it.vote_average ?: 0.0 }))
+        ?.file_path
+    return best(usable.filter { it.iso_639_1.equals(code, ignoreCase = true) })
+        ?: best(usable.filter { it.iso_639_1.isNullOrBlank() })
+}
+
+@Serializable
 internal data class TmdbProvidersDto(val results: Map<String, TmdbRegionDto> = emptyMap())
 
 @Serializable
@@ -672,7 +709,8 @@ class MetadataRepository {
         query: String,
         tmdbKey: String? = null,
         omdbKey: String? = null,
-        region: String = systemRegion()
+        region: String = systemRegion(),
+        posterLanguage: PosterLanguage = PosterLanguage.Original
     ): Result<List<MetadataResult>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
@@ -688,7 +726,7 @@ class MetadataRepository {
             )
             if (!tmdbKey.isNullOrBlank()) {
                 val key = tmdbKey.trim()
-                sources += { searchTmdb(trimmed, key, region) }
+                sources += { searchTmdb(trimmed, key, region, posterLanguage) }
             }
             if (!omdbKey.isNullOrBlank()) {
                 val key = omdbKey.trim()
@@ -830,7 +868,7 @@ class MetadataRepository {
         )
     }
 
-    private suspend fun searchTmdb(query: String, key: String, region: String): List<MetadataResult> =
+    private suspend fun searchTmdb(query: String, key: String, region: String, posterLanguage: PosterLanguage = PosterLanguage.Original): List<MetadataResult> =
         coroutineScope {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val encodedKey = URLEncoder.encode(key, "UTF-8")
@@ -842,7 +880,8 @@ class MetadataRepository {
                     val id = item.id?.toString().orEmpty()
                     val title = item.title.orEmpty().ifBlank { item.original_title.orEmpty() }
                     val posterPath = item.poster_path.orEmpty()
-                    val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                    val poster = tmdbPosterUrl(key, "movie", id, posterLanguage)
+                        ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
                     // TMDB search does not include genre names, only ids — skip tags.
                     val releaseAt = parseIsoDateMillis(item.release_date)
                     val altTitles = mutableListOf<String>()
@@ -871,7 +910,8 @@ class MetadataRepository {
                     val id = item.id?.toString().orEmpty()
                     val title = item.name.orEmpty().ifBlank { item.original_name.orEmpty() }
                     val posterPath = item.poster_path.orEmpty()
-                    val poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
+                    val poster = tmdbPosterUrl(key, "tv", id, posterLanguage)
+                        ?: if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else ""
                     val firstAir = item.first_air_date.orEmpty()
                     val releaseAt = parseIsoDateMillis(firstAir)
                     // Episode count requires a detail call — keep (season_number, episode_count).
@@ -990,6 +1030,84 @@ class MetadataRepository {
                 java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
             ).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }.getOrNull()
+    }
+
+    /**
+     * Localized TMDB poster via the images endpoint (issue #439), or null
+     * when the preference is Original, the key/id is unusable, or TMDB has
+     * no poster in that language (caller falls back to the primary poster).
+     */
+    private fun tmdbPosterUrl(key: String, type: String, id: String, language: PosterLanguage): String? {
+        val code = language.tmdbCode ?: return null
+        if (id.isBlank() || key.isBlank()) return null
+        return try {
+            val images = getJson<TmdbImagesDto>(
+                "https://api.themoviedb.org/3/$type/${URLEncoder.encode(id, "UTF-8")}/images" +
+                    "?api_key=${URLEncoder.encode(key, "UTF-8")}&include_image_language=$code,null"
+            )
+            selectTmdbPosterPath(images.posters, language)
+                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Refetches one title's poster from its source in [language]
+     * (issue #439). Returns null when the source has no usable variant —
+     * the caller keeps the current poster. AniList/TVMaze/OMDb publish a
+     * single cover, so they return that cover regardless of language.
+     */
+    suspend fun fetchPoster(
+        source: String,
+        sourceId: String,
+        type: MediaType,
+        language: PosterLanguage,
+        tmdbKey: String? = null,
+        omdbKey: String? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        val id = sourceId.trim()
+        if (id.isBlank()) return@withContext null
+        try {
+            when {
+                source.equals("TMDB", ignoreCase = true) -> {
+                    val key = tmdbKey?.trim().orEmpty()
+                    if (key.isBlank()) null
+                    else tmdbPosterUrl(key, if (type == MediaType.Movie) "movie" else "tv", id, language)
+                }
+                source.equals("AniList", ignoreCase = true) -> {
+                    val numericId = id.toIntOrNull()?.takeIf { it > 0 } ?: return@withContext null
+                    val body = NetworkJson.instance.encodeToString(
+                        AniListQueryOnlyDto.serializer(),
+                        AniListQueryOnlyDto(
+                            "query { Media(id: $numericId, type: ANIME) { coverImage { extraLarge large } } }"
+                        ),
+                    )
+                    val media = decodeNetworkJson<AniListMediaResponseDto>(postJsonText("https://graphql.anilist.co", body))
+                        .data?.Media
+                    media?.coverImage?.extraLarge?.takeIf { it.isNotBlank() }
+                        ?: media?.coverImage?.large?.takeIf { it.isNotBlank() }
+                }
+                source.equals("TVMaze", ignoreCase = true) -> {
+                    val safeId = validTvmazeShowId(id) ?: return@withContext null
+                    val show = getJson<TvmazeShowDto>("https://api.tvmaze.com/shows/$safeId")
+                    tvmazePosterUrl(show.image).takeIf { it.isNotBlank() }
+                }
+                source.equals("OMDb", ignoreCase = true) -> {
+                    val key = omdbKey?.trim().orEmpty()
+                    if (key.isBlank()) null else {
+                        val detail = getJson<OmdbDetailDto>(
+                            "https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}" +
+                                "&i=${URLEncoder.encode(id, "UTF-8")}"
+                        )
+                        detail.Poster?.takeUnless { it.isBlank() || it.equals("N/A", ignoreCase = true) }
+                    }
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** (season_number, episode_count) pairs, e.g. (4, 19) for Season 4. */

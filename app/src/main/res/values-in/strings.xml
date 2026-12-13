@@ -751,6 +751,15 @@
     <string name="language_system">Ikuti sistem</string>
     <string name="language_english">English</string>
     <string name="language_indonesian">Bahasa Indonesia</string>
+    <string name="poster_language">Bahasa poster</string>
+    <string name="poster_language_original">Asli</string>
+    <string name="poster_language_japanese">Jepang</string>
+    <string name="poster_language_follow_global">Ikuti global (%1$s)</string>
+    <string name="poster_language_chip">Poster: %1$s</string>
+    <string name="poster_language_change">Ganti bahasa poster</string>
+    <string name="poster_refetch">Ambil ulang poster</string>
+    <string name="poster_refetch_done">Poster diperbarui</string>
+    <string name="poster_refetch_none">Varian poster tidak ditemukan; poster saat ini dipertahankan</string>
     <string name="new_badge">Baru</string>
     <string name="back">Kembali</string>
 
