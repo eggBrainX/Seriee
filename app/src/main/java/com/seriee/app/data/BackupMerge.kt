@@ -75,7 +75,9 @@ internal fun mergeBackupItem(local: MediaItem, imported: MediaItem): MediaItem {
         // Identical linkage confirmed in-app keeps its trust; anything
         // arriving only from the backup stays untrusted (#173).
         sourceTrusted = if (sameLinkage) local.sourceTrusted else linkageSide.sourceTrusted,
-        linkedSeason = linkageSide.linkedSeason ?: older.linkedSeason,
+        // Identical linkage: the newer side's value (including an
+        // explicit clear) wins; otherwise follow the linkage side.
+        linkedSeason = if (sameLinkage) newer.linkedSeason else linkageSide.linkedSeason,
         altTitles = unionStrings(local.altTitles, imported.altTitles),
         airing = airingSide.airing,
         airingStarted = airingSide.airingStarted,

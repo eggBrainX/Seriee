@@ -72,8 +72,11 @@ internal class DetailHolder(
 
     /** Set/clear which season the linked AniList entry represents (#388). */
     fun setLinkedSeason(id: String, season: Int?) {
-        val value = season?.takeIf { it >= 1 }
+        val requested = season?.takeIf { it >= 1 }
         commitItems(itemsProvider().map { m ->
+            // A season the item no longer tracks can never be the
+            // linked entry's season; treat it as cleared.
+            val value = requested?.takeIf { n -> m.effectiveSeasons.any { it.number == n } }
             if (m.id != id || m.linkedSeason == value) m
             else m.copy(linkedSeason = value, updatedAt = System.currentTimeMillis())
         })

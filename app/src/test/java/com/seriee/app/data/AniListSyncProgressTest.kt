@@ -65,6 +65,17 @@ class AniListSyncProgressTest {
     }
 
     @Test
+    fun `stale linked season derives no status`() {
+        // Season 9 is no longer tracked and the active season (2) is
+        // complete: deriving from it would push COMPLETED to the
+        // AniList entry that represented season 9. Item status wins.
+        val stale = item(
+            seasons = listOf(Season(1, 12, 12), Season(2, 24, 24)),
+        ).copy(linkedSeason = 9, status = WatchStatus.Watching)
+        assertEquals(WatchStatus.Watching, AniListSyncClient.statusForItem(stale))
+    }
+
+    @Test
     fun `single season and movie keep their progress`() {
         val single = item(season = 1, currentEp = 7, totalEp = 12, seasons = listOf(Season(1, 7, 12)))
         assertEquals(7, AniListSyncClient.progressFor(single))

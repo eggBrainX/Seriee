@@ -56,11 +56,16 @@ object AniListSyncClient {
      * without a stored linked season keep the item status.
      */
     fun statusForItem(item: MediaItem): WatchStatus {
-        if (item.type == MediaType.Movie || item.linkedSeason == null) return item.status
+        val linked = item.linkedSeason
+        if (item.type == MediaType.Movie || linked == null) return item.status
         if (item.status == WatchStatus.Dropped || item.status == WatchStatus.OnHold) {
             return item.status
         }
-        val season = linkedSeasonOf(item) ?: return item.status
+        // Derive only from the stored season itself: a stale value
+        // (season deleted since) must not fall through to the active
+        // season, whose completion would be pushed to the wrong entry.
+        val season = item.effectiveSeasons.firstOrNull { it.number == linked }
+            ?: return item.status
         return when {
             season.totalEp > 0 && season.currentEp >= season.totalEp -> WatchStatus.Completed
             season.currentEp > 0 -> WatchStatus.Watching

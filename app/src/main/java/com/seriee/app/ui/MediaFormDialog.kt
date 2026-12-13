@@ -803,7 +803,8 @@ fun MediaFormDialog(
                         sourceId = sourceId,
                         linkedSeason = linkedSeason.takeIf {
                             it >= 1 && source.equals("AniList", ignoreCase = true) &&
-                                type == MediaType.Series
+                                type == MediaType.Series &&
+                                builtSeasons.any { season -> season.number == it }
                         },
                         season = builtSeasons.firstOrNull()?.number
                             ?: base.season,
