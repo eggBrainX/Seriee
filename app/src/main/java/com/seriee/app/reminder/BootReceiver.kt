@@ -35,7 +35,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                val repo = SerieeRepository(appContext)
+                val repo = SerieeRepository.shared(appContext)
                 val items = repo.loadItems()
                 items.forEach { item ->
                     if (item.reminderEnabled) {
@@ -45,7 +45,11 @@ class BootReceiver : BroadcastReceiver() {
                 // Stale continue-watching alarms (#432) do not survive
                 // reboot/update either; re-arm from stored history.
                 StaleWatchingReminderScheduler.scheduleAll(
-                    appContext, items, repo.loadHistory()
+                    appContext, items, repo.loadHistory(),
+                    enabled = repo.loadStaleWatchingReminderEnabled(),
+                    days = repo.loadStaleWatchingReminderDays(),
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
                 )
                 // Re-arms the shared daily refresh alarm and re-renders any
                 // placed widgets with current data.

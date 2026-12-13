@@ -135,26 +135,31 @@ object StaleWatchingReminderScheduler {
      * and history. Safe to call on every app open / commit: unchanged
      * alarms are skipped when their PendingIntent still exists (the
      * existence check keeps this honest after a force-stop).
+     *
+     * Settings and sent markers are supplied by the caller, which
+     * already owns a repository: constructing one here on every commit
+     * would re-open the settings DataStore from a background sweep.
      */
     fun scheduleAll(
         context: Context,
         items: List<MediaItem>,
         history: List<WatchEvent>,
+        enabled: Boolean,
+        days: Int,
+        sent: Map<String, Long>,
+        saveSent: (Map<String, Long>) -> Unit,
         now: Long = System.currentTimeMillis(),
     ) {
-        val repo = SerieeRepository(context)
-        if (!repo.loadStaleWatchingReminderEnabled()) {
+        if (!enabled) {
             items.forEach { cancel(context, it.id) }
             return
         }
-        val days = repo.loadStaleWatchingReminderDays()
-        val sent = repo.loadStaleWatchingReminderSent()
         // Drop markers for titles that no longer exist so the device-local
         // map cannot grow without bound across deletes/restores.
         val liveIds = items.mapTo(HashSet()) { it.id }
         val prunedSent = sent.filterKeys { it in liveIds }
         if (prunedSent.size != sent.size) {
-            repo.saveStaleWatchingReminderSent(prunedSent)
+            saveSent(prunedSent)
         }
 
         var overdueIndex = 0
@@ -287,7 +292,7 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
     }
 
     private fun handle(context: Context, id: String) {
-        val repo = SerieeRepository(context)
+        val repo = SerieeRepository.shared(context)
         val item = repo.loadItem(id)
         if (item == null || !repo.loadStaleWatchingReminderEnabled()) {
             StaleWatchingReminderScheduler.cancel(context, id)
@@ -301,7 +306,11 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             // Not (or no longer) due — e.g. watched from a widget after
             // this alarm was armed. Reconcile so the next period is armed
             // from the new activity baseline.
-            StaleWatchingReminderScheduler.scheduleAll(context, repo.loadItems(), history, now)
+            StaleWatchingReminderScheduler.scheduleAll(
+                context, repo.loadItems(), history,
+                enabled = true, days = days, sent = sent,
+                saveSent = repo::saveStaleWatchingReminderSent, now = now,
+            )
             return
         }
         val activity = StaleWatchingReminderRules.lastActivityAt(item, history, now) ?: return

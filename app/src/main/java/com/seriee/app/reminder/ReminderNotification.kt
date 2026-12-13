@@ -47,4 +47,4 @@ internal fun reminderNotificationContent(
  * lock setting cannot be read, redact rather than risk leaking a title.
  */
 internal fun reminderRedactionRequired(context: Context): Boolean =
-    runCatching { SerieeRepository(context).loadAppLock() }.getOrDefault(true)
+    runCatching { SerieeRepository.shared(context).loadAppLock() }.getOrDefault(true)

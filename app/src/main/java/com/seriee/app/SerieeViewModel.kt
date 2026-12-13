@@ -327,8 +327,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         staleReminderJob = viewModelScope.launch(Dispatchers.IO) {
             delay(300)
-            com.seriee.app.reminder.StaleWatchingReminderScheduler
-                .scheduleAll(app, items, history)
+            // A failed sweep must never crash the app or leak into the
+            // next test; the next commit/open reconciles again.
+            runCatching {
+                com.seriee.app.reminder.StaleWatchingReminderScheduler.scheduleAll(
+                    app, items, history,
+                    enabled = settings.staleWatchingReminderEnabled,
+                    days = settings.staleWatchingReminderDays,
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
+                )
+            }
         }
     }
 
@@ -629,8 +638,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
                 }
             }
-            com.seriee.app.reminder.StaleWatchingReminderScheduler
-                .scheduleAll(app, loaded, history)
+            runCatching {
+                com.seriee.app.reminder.StaleWatchingReminderScheduler.scheduleAll(
+                    app, loaded, history,
+                    enabled = settings.staleWatchingReminderEnabled,
+                    days = settings.staleWatchingReminderDays,
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
+                )
+            }
         }
         startAiringRefresh()
         downscaleOldPostersOnce(app)

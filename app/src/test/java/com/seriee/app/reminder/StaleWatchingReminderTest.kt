@@ -71,6 +71,17 @@ class StaleWatchingReminderTest {
         watchedAt = watchedAt,
     )
 
+    private fun schedule(items: List<MediaItem>) {
+        StaleWatchingReminderScheduler.scheduleAll(
+            context, items, emptyList(),
+            enabled = repo.loadStaleWatchingReminderEnabled(),
+            days = repo.loadStaleWatchingReminderDays(),
+            sent = repo.loadStaleWatchingReminderSent(),
+            saveSent = repo::saveStaleWatchingReminderSent,
+            now = now,
+        )
+    }
+
     private fun scheduledCount(): Int =
         Shadows.shadowOf(alarmManager).scheduledAlarms.size
 
@@ -153,8 +164,8 @@ class StaleWatchingReminderTest {
     fun `scheduleAll arms a future alarm and skips unchanged sweeps`() {
         val title = item("arm", updatedAt = now - 10 * day)
 
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
+        schedule(listOf(title))
+        schedule(listOf(title))
 
         assertEquals(1, scheduledCount())
         assertEquals(
@@ -166,18 +177,16 @@ class StaleWatchingReminderTest {
     @Test
     fun `global off and per-title mute cancel the alarm`() {
         val title = item("cancel", updatedAt = now - 10 * day)
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
+        schedule(listOf(title))
         assertEquals(1, scheduledCount())
 
-        StaleWatchingReminderScheduler.scheduleAll(
-            context, listOf(title.copy(notificationsMuted = true)), emptyList(), now
-        )
+        schedule(listOf(title.copy(notificationsMuted = true)))
         assertTrue(Shadows.shadowOf(alarmManager).scheduledAlarms.isEmpty())
 
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
+        schedule(listOf(title))
         assertEquals(1, scheduledCount())
         repo.saveStaleWatchingReminderEnabled(false)
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
+        schedule(listOf(title))
         assertTrue(Shadows.shadowOf(alarmManager).scheduledAlarms.isEmpty())
     }
 
@@ -186,9 +195,7 @@ class StaleWatchingReminderTest {
         val first = item("overdue-a", updatedAt = now - 30 * day)
         val second = item("overdue-b", updatedAt = now - 20 * day)
 
-        StaleWatchingReminderScheduler.scheduleAll(
-            context, listOf(second, first), emptyList(), now
-        )
+        schedule(listOf(second, first))
 
         val triggers = Shadows.shadowOf(alarmManager).scheduledAlarms
             .map { it.triggerAtMs }
@@ -201,7 +208,7 @@ class StaleWatchingReminderTest {
         val title = item("posted", updatedAt = now - 20 * day)
         repo.saveStaleWatchingReminderSent(mapOf("posted" to now - 20 * day))
 
-        StaleWatchingReminderScheduler.scheduleAll(context, listOf(title), emptyList(), now)
+        schedule(listOf(title))
 
         assertTrue(Shadows.shadowOf(alarmManager).scheduledAlarms.isEmpty())
         // The marker round-trips through device-local storage.
