@@ -777,6 +777,7 @@ fun SerieeApp(
                     vm.beginImport()
                     shell.showImport = true
                 },
+                onOpenSharedList = { shell.showSharedList = true },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
@@ -1077,6 +1078,13 @@ fun SerieeApp(
         )
     }
 
+    if (shell.showSharedList && !appLocked) {
+        SharedListDialog(
+            vm = vm,
+            onDismiss = { shell.showSharedList = false }
+        )
+    }
+
     if (shell.showImport && !appLocked) {
         ImportSheet(
             vm = vm,
@@ -1366,6 +1374,7 @@ private fun SerieeTopBar(
     onOpenBackupRestore: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenSharedList: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -1534,6 +1543,7 @@ private fun SerieeTopBar(
                     onBackupRestore = onOpenBackupRestore,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onSharedList = onOpenSharedList,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates

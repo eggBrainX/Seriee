@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
@@ -398,6 +399,7 @@ fun SerieeOverflowMenu(
     onBackupRestore: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
+    onSharedList: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit
@@ -513,6 +515,13 @@ fun SerieeOverflowMenu(
                     ) {
                         onDismiss()
                         onImport()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.QrCode2,
+                        title = stringResource(R.string.shared_list_title)
+                    ) {
+                        onDismiss()
+                        onSharedList()
                     }
                     SettingRow(
                         icon = Icons.Filled.Storage,

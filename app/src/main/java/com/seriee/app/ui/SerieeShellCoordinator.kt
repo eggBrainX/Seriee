@@ -38,6 +38,7 @@ internal class SerieeShellCoordinator(
     var showAbout by mutableStateOf(false)
     var showThemeStudio by mutableStateOf(false)
     var showImport by mutableStateOf(false)
+    var showSharedList by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
