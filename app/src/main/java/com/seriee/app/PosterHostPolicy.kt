@@ -51,6 +51,8 @@ internal object PosterHostPolicy {
         "cdn.myanimelist.net",
         "myanimelist.cdn-dena.com",
         "m.media-amazon.com",
+        // Simkl import posters are built on simkl.in (issue #402).
+        "simkl.in",
     )
 
     /** Hosts approved by the user entering a poster URL in the form. */
