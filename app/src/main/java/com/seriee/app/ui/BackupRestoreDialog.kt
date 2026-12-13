@@ -272,7 +272,7 @@ fun BackupRestoreDialog(
             exportBusy = false
             Toast.makeText(
                 context,
-                context.getString(R.string.backup_password_retry),
+                resources.getString(R.string.backup_password_retry),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -998,7 +998,7 @@ fun BackupRestoreDialog(
                                 vm.setAutoBackupPassword(null)
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.auto_backup_password_removed),
+                                    resources.getString(R.string.auto_backup_password_removed),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -1429,7 +1429,7 @@ fun BackupRestoreDialog(
                         showAutoPasswordDialog = false
                         Toast.makeText(
                             context,
-                            context.getString(R.string.auto_backup_password_saved),
+                            resources.getString(R.string.auto_backup_password_saved),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
