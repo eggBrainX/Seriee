@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Theme gallery and QR sharing**: Theme Studio now has a curated
+  gallery of ready-made custom themes with live previews, can share
+  your theme as a QR code image (with the code text attached), and can
+  import a theme by scanning a QR code, picking a QR image, or pasting
+  a code — always with a preview and confirmation before anything is
+  applied. The camera permission is requested only when you tap Scan.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed
