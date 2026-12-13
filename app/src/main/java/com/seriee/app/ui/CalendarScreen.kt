@@ -288,6 +288,11 @@ private fun CalendarExportDialog(
     var busy by remember { mutableStateOf(false) }
 
     val statusLabels = WatchStatus.entries.associateWith { stringResource(it.labelRes) }
+    // Captured via stringResource (configuration-aware) for toast use in
+    // callbacks; LocalContext.getString here would trip lint.
+    val successTemplate = stringResource(R.string.calendar_export_success)
+    val failedTemplate = stringResource(R.string.calendar_export_failed)
+    val noAppText = stringResource(R.string.calendar_export_no_app)
     val labels = IcsLabels(
         calendarName = stringResource(R.string.calendar_export_name),
         episodeTemplate = stringResource(R.string.calendar_episode_label),
@@ -318,7 +323,7 @@ private fun CalendarExportDialog(
                         .onSuccess { count ->
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.calendar_export_success, count),
+                                String.format(Locale.getDefault(), successTemplate, count),
                                 Toast.LENGTH_LONG
                             ).show()
                             onDismiss()
@@ -326,8 +331,8 @@ private fun CalendarExportDialog(
                         .onFailure { err ->
                             Toast.makeText(
                                 context,
-                                context.getString(
-                                    R.string.calendar_export_failed,
+                                String.format(
+                                    Locale.getDefault(), failedTemplate,
                                     err.localizedMessage ?: ""
                                 ),
                                 Toast.LENGTH_LONG
@@ -423,9 +428,7 @@ private fun CalendarExportDialog(
                                     if (!addEventToCalendar(context, candidate, labels)) {
                                         Toast.makeText(
                                             context,
-                                            context.getString(
-                                                R.string.calendar_export_no_app
-                                            ),
+noAppText,
                                             Toast.LENGTH_LONG
                                         ).show()
                                     }
@@ -478,8 +481,8 @@ private fun CalendarExportDialog(
                                         .onFailure { err ->
                                             Toast.makeText(
                                                 context,
-                                                context.getString(
-                                                    R.string.calendar_export_failed,
+                                                String.format(
+                                                    Locale.getDefault(), failedTemplate,
                                                     err.localizedMessage ?: ""
                                                 ),
                                                 Toast.LENGTH_LONG
