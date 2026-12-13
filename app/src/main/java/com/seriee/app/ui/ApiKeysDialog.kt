@@ -75,6 +75,14 @@ fun ApiKeysDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    // Captured in composition for the Toast callbacks below
+    // (LocalContextGetResourceValueCall).
+    val traktSavedToast = stringResource(R.string.trakt_client_id_saved)
+    val traktClearedToast = stringResource(R.string.trakt_client_id_cleared)
+    val simklClientSavedToast = stringResource(R.string.simkl_client_id_saved)
+    val simklClientClearedToast = stringResource(R.string.simkl_client_id_cleared)
+    val simklTokenSavedToast = stringResource(R.string.simkl_token_saved)
+    val simklTokenClearedToast = stringResource(R.string.simkl_token_cleared)
     var dirtySections by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDiscard by remember { mutableStateOf(false) }
     fun requestDismiss() {
@@ -304,11 +312,11 @@ fun ApiKeysDialog(
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setTraktClientId(it)
-                        Toast.makeText(context, context.getString(R.string.trakt_client_id_saved), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, traktSavedToast, Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setTraktClientId("")
-                        Toast.makeText(context, context.getString(R.string.trakt_client_id_cleared), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, traktClearedToast, Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -323,11 +331,11 @@ fun ApiKeysDialog(
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setSimklClientId(it)
-                        Toast.makeText(context, context.getString(R.string.simkl_client_id_saved), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, simklClientSavedToast, Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setSimklClientId("")
-                        Toast.makeText(context, context.getString(R.string.simkl_client_id_cleared), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, simklClientClearedToast, Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -342,11 +350,11 @@ fun ApiKeysDialog(
                     placeholder = stringResource(R.string.api_key_placeholder),
                     onSave = {
                         vm.setSimklToken(it)
-                        Toast.makeText(context, context.getString(R.string.simkl_token_saved), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, simklTokenSavedToast, Toast.LENGTH_SHORT).show()
                     },
                     onClear = {
                         vm.setSimklToken("")
-                        Toast.makeText(context, context.getString(R.string.simkl_token_cleared), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, simklTokenClearedToast, Toast.LENGTH_SHORT).show()
                     }
                 )
             }
