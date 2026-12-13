@@ -572,7 +572,12 @@ object ImportMapper {
     }
 
     private fun stableId(source: String, sourceId: String, title: String): String {
-        val prefix = if (source == SOURCE_ANILIST) "anilist" else "mal"
+        val prefix = when (source) {
+            SOURCE_ANILIST -> "anilist"
+            SOURCE_TRAKT -> "trakt"
+            SOURCE_SIMKL -> "simkl"
+            else -> "mal"
+        }
         // abs(Int.MIN_VALUE) is still negative, so widen before taking the
         // absolute value; otherwise one title would yield a "-" id.
         val key = sourceId.trim().ifBlank { abs(title.lowercase().hashCode().toLong()).toString() }
