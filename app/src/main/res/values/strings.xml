@@ -1099,7 +1099,7 @@
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval). JSON only: local poster and theme background images are not included — use the full .zip backup above to keep images.</string>
+    <string name="auto_backup_desc">When the app opens, a full .zip backup — including local poster and theme background images — is written to your chosen folder (at most once per chosen interval). The newest 7 are kept.</string>
     <string name="auto_backup_interval_title">Backup interval</string>
     <string name="auto_backup_daily">Daily</string>
     <string name="auto_backup_weekly">Weekly</string>
