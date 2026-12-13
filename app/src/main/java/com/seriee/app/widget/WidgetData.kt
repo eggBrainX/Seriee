@@ -73,34 +73,158 @@ object WidgetData {
     }
 
     // ------------------------------------------------------------------
+    // Tonight
+    // ------------------------------------------------------------------
+
+    /** One row of the Tonight widget. */
+    data class TonightRow(
+        val item: MediaItem,
+        val season: Int,
+        val episode: Int,
+        val airAt: Long,
+        /** True once the episode's air time has passed: watchable now. */
+        val aired: Boolean,
+        /**
+         * True when the row may offer the one-tap +1: the episode has
+         * aired and progress can still advance. Upcoming episodes never
+         * offer it — there is nothing to mark watched yet.
+         */
+        val canMarkWatched: Boolean,
+    )
+
+    /**
+     * Tonight's unwatched episodes: the [airingToday] set plus episodes
+     * that aired today but whose next airing has already rolled over to
+     * a future episode (see [airedEpisodeOf]), ordered for an evening
+     * watch session — already-aired episodes first (oldest first, they
+     * have waited longest), then upcoming ones by air time. Only
+     * Watching titles offer the one-tap +1, matching the shared widget
+     * increment receiver.
+     */
+    fun tonight(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<TonightRow> {
+        val fromSchedule = airingToday(items, now, zone).map { row ->
+            val aired = row.airAt <= now
+            TonightRow(
+                item = row.item,
+                season = row.season,
+                episode = row.episode,
+                airAt = row.airAt,
+                aired = aired,
+                canMarkWatched = aired && canOfferIncrement(row.item),
+            )
+        }
+        val scheduledIds = fromSchedule.mapTo(HashSet()) { it.item.id }
+        val today = dateOf(now, zone)
+        val refreshed = items
+            .filter { it.id !in scheduledIds }
+            .filter {
+                it.status == WatchStatus.Watching ||
+                    it.status == WatchStatus.OnHold ||
+                    it.status == WatchStatus.ComingSoon
+            }
+            .mapNotNull { item -> airedEpisodeOf(item, now)?.let { item to it } }
+            .filter { (_, aired) -> dateOf(aired.airAt, zone) == today }
+            .filter { (item, aired) ->
+                val watchedInSeason = item.effectiveSeasons
+                    .firstOrNull { it.number == aired.season }?.currentEp ?: item.currentEp
+                watchedInSeason < aired.episode
+            }
+            .map { (item, aired) ->
+                TonightRow(
+                    item = item,
+                    season = aired.season,
+                    episode = aired.episode,
+                    airAt = aired.airAt,
+                    aired = true,
+                    canMarkWatched = canOfferIncrement(item),
+                )
+            }
+        return (fromSchedule + refreshed)
+            .sortedWith(compareBy({ !it.aired }, { it.airAt }))
+    }
+
+    /** The shared widget +1 only advances Watching titles. */
+    private fun canOfferIncrement(item: MediaItem): Boolean =
+        item.status == WatchStatus.Watching && EpisodeProgressRules.canIncrement(item)
+
+    // ------------------------------------------------------------------
     // 2. Countdown
     // ------------------------------------------------------------------
 
     data class Countdown(
         val item: MediaItem,
         val targetAt: Long,
-        /** Whole days between today and the target day (0 = later today). */
+        /** Whole 24h periods remaining (0 = later today). */
         val daysLeft: Long,
+        /** Whole hours remaining after [daysLeft] whole days (0..23). */
+        val hoursLeft: Long = 0,
+        /** True when this is the title the user pinned in the picker. */
+        val pinned: Boolean = false,
     )
 
-    /**
-     * The soonest upcoming release: an [AiringRules.isComingSoon] item (or a
-     * title the user filed under [WatchStatus.ComingSoon]) with a future
-     * [MediaItem.releaseDate] or [MediaItem.nextAirAt]. The earlier of the two
-     * future dates is the countdown target.
-     */
-    fun countdown(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Countdown? {
-        val today = dateOf(now, zone)
-        return items.asSequence()
-            .filter { AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon }
-            .mapNotNull { item ->
-                val target = listOfNotNull(item.releaseDate, item.nextAirAt)
-                    .filter { it > now }
-                    .minOrNull() ?: return@mapNotNull null
-                Countdown(item, target, ChronoUnit.DAYS.between(today, dateOf(target, zone)))
-            }
-            .minByOrNull { it.targetAt }
+    /** The earlier future release/air date of [item], or null when none. */
+    private fun countdownTarget(item: MediaItem, now: Long): Long? =
+        listOfNotNull(item.releaseDate, item.nextAirAt).filter { it > now }.minOrNull()
+
+    private fun countdownOf(item: MediaItem, target: Long, now: Long, zone: ZoneId, pinned: Boolean): Countdown {
+        // Decompose the actual elapsed span: mixing calendar-date diffs
+        // with 24h-period remainders clamped hours to 0 whenever the
+        // target's time-of-day was earlier than now's (e.g. 23:00 -> 01:00).
+        val span = java.time.Duration.ofMillis((target - now).coerceAtLeast(0L))
+        val days = span.toDays()
+        // toHoursPart is API 31+; derive from total hours instead.
+        val hours = span.toHours() - days * 24
+        return Countdown(item, target, days, hours, pinned)
     }
+
+    /**
+     * The countdown the widget shows. When [pinnedId] names a title that
+     * still exists with a future release/air date, that title wins whatever
+     * its status — pinning is the user saying "this is the one I am waiting
+     * for" (a Plan to Watch film counts). A deleted or already-released pin
+     * falls back to the soonest upcoming release: an [AiringRules.isComingSoon]
+     * item (or one filed under [WatchStatus.ComingSoon]) with a future
+     * [MediaItem.releaseDate] or [MediaItem.nextAirAt], earlier date first.
+     */
+    fun countdown(
+        items: List<MediaItem>,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        pinnedId: String? = null,
+    ): Countdown? {
+        if (pinnedId != null) {
+            val pinned = items.firstOrNull { it.id == pinnedId }
+            // Same exclusion as the picker: a pin since completed/dropped
+            // falls back to the automatic pick instead of counting down a
+            // finished title (its stored nextAirAt can outlive the status).
+            val target = pinned?.takeIf {
+                it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped
+            }?.let { countdownTarget(it, now) }
+            if (pinned != null && target != null) return countdownOf(pinned, target, now, zone, pinned = true)
+        }
+        return items.asSequence()
+            .filter {
+                it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped &&
+                    (AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon)
+            }
+            .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
+            .minByOrNull { it.second }
+            ?.let { (item, target) -> countdownOf(item, target, now, zone, pinned = false) }
+    }
+
+    /**
+     * Titles the in-app picker offers to pin: anything not finished/dropped
+     * with a future release/air date, soonest first. Wider than the automatic
+     * pick on purpose — a Watching title's next season and a Plan to Watch
+     * film are both things people count down to.
+     */
+    fun countdownCandidates(items: List<MediaItem>, now: Long): List<Countdown> =
+        items.asSequence()
+            .filter { it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped }
+            .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
+            .sortedBy { it.second }
+            .map { (item, target) -> countdownOf(item, target, now, ZoneId.systemDefault(), pinned = false) }
+            .toList()
 
     // ------------------------------------------------------------------
     // 3. Weekly stats

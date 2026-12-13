@@ -67,6 +67,20 @@ TV metadata and episode schedules are provided by the TVmaze API.
 Optional movie and TV metadata is provided by OMDb, based on IMDb data.
 <https://www.omdbapi.com>
 
+### Trakt
+
+One-time collection import reads public Trakt profiles (watched,
+watchlist, and ratings) with your own Trakt Client ID. Trakt data,
+including poster images served by Trakt, remains the property of its
+respective rights holders. <https://trakt.tv>
+
+### Simkl
+
+One-time collection import reads your Simkl lists with your own Simkl
+Client ID and access token; Simkl poster images are served from
+simkl.in. Simkl data remains the property of its respective rights
+holders. <https://simkl.in>
+
 ## Images and metadata
 
 Posters, titles, descriptions, and other metadata displayed in the app remain

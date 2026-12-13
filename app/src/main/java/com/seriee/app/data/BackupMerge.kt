@@ -164,7 +164,7 @@ private class ConflictCounter {
     var ambiguousKept = 0
 }
 
-private fun mergeBackupItem(local: MediaItem, imported: MediaItem): BackupMergeOutcome {
+internal fun mergeBackupItem(local: MediaItem, imported: MediaItem): BackupMergeOutcome {
     val counter = ConflictCounter()
     // Newer copy provides scalar fields; ties keep local so restoring the
     // same backup twice is a no-op instead of a flip-flop.

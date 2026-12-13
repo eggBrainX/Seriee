@@ -1308,6 +1308,7 @@ fun SerieeTheme(
     customExtras: CustomThemeExtras = CustomThemeExtras(),
     reduceTransparency: Boolean = false,
     reduceMotion: Boolean = false,
+    dataSaver: Boolean = false,
     batterySaverAmoled: Boolean = false,
     /**
      * Poster-following accent (#458): when non-null (opt-in toggle on and
@@ -1447,6 +1448,7 @@ fun SerieeTheme(
     val materialScheme = remember(p) { schemeFor(p) }
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
+        LocalDataSaver provides dataSaver,
         LocalPalette provides p,
         LocalThemeBackdrop provides effective.backdrop,
         LocalNeoBrutalistColors provides neoScheme

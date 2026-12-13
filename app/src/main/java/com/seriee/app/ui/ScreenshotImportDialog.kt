@@ -1,0 +1,326 @@
+package com.seriee.app.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ExifInterface
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.seriee.app.R
+import com.seriee.app.SerieeViewModel
+import com.seriee.app.data.ScreenshotTitles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+private data class ScreenshotRow(val title: String, val checked: Boolean = true)
+
+private enum class ScreenshotPhase { Pick, Recognizing, Confirm, Matching, Done }
+
+/**
+ * Import titles from a screenshot of another app's list (issue #446).
+ *
+ * Privacy shape: the image is picked through the system photo picker
+ * (no storage permission) or the system camera app (no camera
+ * permission), decoded in memory, and OCR runs fully on-device with
+ * the bundled ML Kit recognizer — the image never leaves the device
+ * and is never written to disk. Only the candidate titles the user
+ * confirms are sent to the usual metadata sources for matching.
+ */
+@Composable
+fun ScreenshotImportDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var phase by remember { mutableStateOf(ScreenshotPhase.Pick) }
+    var errorRes by remember { mutableStateOf<Int?>(null) }
+    val rows = remember { mutableStateListOf<ScreenshotRow>() }
+    var summary by remember { mutableStateOf("") }
+    val addedLabel = stringResource(R.string.screenshot_import_added)
+    val skippedLabel = stringResource(R.string.screenshot_import_skipped)
+    val unmatchedLabel = stringResource(R.string.screenshot_import_unmatched)
+
+    fun recognize(bitmap: Bitmap, rotationDegrees: Int = 0) {
+        phase = ScreenshotPhase.Recognizing
+        errorRes = null
+        scope.launch {
+            runCatching {
+                val text = recognizeText(bitmap, rotationDegrees)
+                ScreenshotTitles.extract(text.lines())
+            }.onSuccess { candidates ->
+                rows.clear()
+                rows.addAll(candidates.map { ScreenshotRow(it) })
+                phase = ScreenshotPhase.Confirm
+                if (candidates.isEmpty()) errorRes = R.string.screenshot_import_no_titles
+            }.onFailure {
+                phase = ScreenshotPhase.Pick
+                errorRes = R.string.screenshot_import_failed
+            }
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    runCatching { decodeBounded(context, uri) }.getOrNull()
+                }
+                if (decoded == null) {
+                    errorRes = R.string.screenshot_import_failed
+                } else {
+                    recognize(decoded.first, decoded.second)
+                }
+            }
+        }
+    }
+    // System camera app: no CAMERA permission is requested or needed.
+    val camera = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) recognize(bitmap)
+    }
+
+    fun matchAndAdd() {
+        val selected = rows.filter { it.checked }.map { it.title.trim() }.filter { it.isNotEmpty() }
+        if (selected.isEmpty()) return
+        phase = ScreenshotPhase.Matching
+        scope.launch {
+            val existingKeys = vm.items.map { it.source to it.sourceId }.toSet()
+            val existingTitles = vm.items.map { ScreenshotTitles.normalize(it.title) }.toSet()
+            var added = 0
+            var skipped = 0
+            val unmatched = mutableListOf<String>()
+            for (candidate in selected) {
+                if (ScreenshotTitles.normalize(candidate) in existingTitles) {
+                    skipped++
+                    continue
+                }
+                val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
+                val best = hits.maxByOrNull { hit ->
+                    (listOf(hit.title) + hit.altTitles).maxOf {
+                        ScreenshotTitles.similarity(candidate, it)
+                    }
+                }
+                val bestScore = best?.let { hit ->
+                    (listOf(hit.title) + hit.altTitles).maxOf {
+                        ScreenshotTitles.similarity(candidate, it)
+                    }
+                } ?: 0.0
+                when {
+                    best == null || bestScore < ScreenshotTitles.MATCH_THRESHOLD ->
+                        unmatched += candidate
+                    (best.source to best.sourceId) in existingKeys -> skipped++
+                    else -> {
+                        vm.addFromMetadata(best)
+                        added++
+                    }
+                }
+            }
+            summary = buildString {
+                append("$addedLabel: $added")
+                if (skipped > 0) append("\n$skippedLabel: $skipped")
+                if (unmatched.isNotEmpty()) {
+                    append("\n$unmatchedLabel: ${unmatched.joinToString(", ")}")
+                }
+            }
+            phase = ScreenshotPhase.Done
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (phase != ScreenshotPhase.Matching) onDismiss() },
+        containerColor = p.surface,
+        title = {
+            Text(
+                stringResource(R.string.screenshot_import_title),
+                color = p.text,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(R.string.screenshot_import_privacy),
+                    color = p.muted,
+                    fontSize = 12.sp,
+                )
+                errorRes?.let {
+                    Text(stringResource(it), color = p.dangerForeground, fontSize = 12.sp)
+                }
+                when (phase) {
+                    ScreenshotPhase.Pick -> {
+                        TextButton(onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }) { Text(stringResource(R.string.screenshot_import_pick)) }
+                        TextButton(onClick = { camera.launch(null) }) {
+                            Text(stringResource(R.string.screenshot_import_camera))
+                        }
+                    }
+                    ScreenshotPhase.Recognizing, ScreenshotPhase.Matching -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(color = p.accentForeground)
+                            Text(
+                                stringResource(
+                                    if (phase == ScreenshotPhase.Recognizing) {
+                                        R.string.screenshot_import_recognizing
+                                    } else {
+                                        R.string.screenshot_import_matching
+                                    }
+                                ),
+                                color = p.text,
+                            )
+                        }
+                    }
+                    ScreenshotPhase.Confirm -> {
+                        Text(
+                            stringResource(R.string.screenshot_import_confirm),
+                            color = p.text,
+                            fontSize = 13.sp,
+                        )
+                        rows.forEachIndexed { index, row ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = row.checked,
+                                    onCheckedChange = { checked ->
+                                        rows[index] = row.copy(checked = checked)
+                                    },
+                                )
+                                OutlinedTextField(
+                                    value = row.title,
+                                    onValueChange = { rows[index] = row.copy(title = it) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    ScreenshotPhase.Done -> Text(summary, color = p.text, fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            when (phase) {
+                ScreenshotPhase.Confirm -> TextButton(
+                    onClick = { matchAndAdd() },
+                    enabled = rows.any { it.checked && it.title.isNotBlank() },
+                ) { Text(stringResource(R.string.screenshot_import_add)) }
+                ScreenshotPhase.Done -> TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.close))
+                }
+                else -> Unit
+            }
+        },
+        dismissButton = {
+            if (phase != ScreenshotPhase.Done && phase != ScreenshotPhase.Matching) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
+}
+
+/** Bundled ML Kit recognizer: offline, no Play services download. */
+private suspend fun recognizeText(bitmap: Bitmap, rotationDegrees: Int = 0): String =
+    suspendCancellableCoroutine { cont ->
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees))
+            .addOnSuccessListener { result ->
+                recognizer.close()
+                if (cont.isActive) cont.resume(result.text)
+            }
+            .addOnFailureListener { e ->
+                recognizer.close()
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+        cont.invokeOnCancellation { recognizer.close() }
+    }
+
+/**
+ * Decodes a picked image bounds-sampled to at most ~2048px per side,
+ * paired with its EXIF rotation (degrees) for ML Kit. Picked JPEG photos
+ * are stored sideways with an orientation tag (screenshots/PNGs are 0);
+ * feeding the raw bitmap at rotation 0 made OCR find no titles.
+ */
+private fun decodeBounded(
+    context: android.content.Context,
+    uri: Uri
+): Pair<Bitmap, Int>? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, bounds)
+    } ?: return null
+    val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { input ->
+        runCatching {
+            when (
+                ExifInterface(input).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            ) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+        }.getOrDefault(0)
+    } ?: 0
+    var sample = 1
+    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, options)
+    } ?: return null
+    return bitmap to rotationDegrees
+}

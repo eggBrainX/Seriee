@@ -144,6 +144,20 @@ internal class DetailHolder(
         })
     }
 
+    /** Manual franchise/collection assignment (issue #430); blank clears. */
+    fun setCollection(id: String, name: String) {
+        val trimmed = name.trim().take(80)
+        commitItems(itemsProvider().map { m ->
+            if (m.id != id || m.collection == trimmed) m
+            else m.copy(collection = trimmed, updatedAt = System.currentTimeMillis())
+        })
+    }
+
+    /** Every manual collection name in use, sorted. */
+    fun collectionNames(): List<String> =
+        itemsProvider().map { it.collection.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
     /** F6: every custom list name in use, sorted. */
     fun customListNames(): List<String> =
         itemsProvider().flatMap { it.lists }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }

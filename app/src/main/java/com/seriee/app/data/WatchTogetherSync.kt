@@ -1,0 +1,368 @@
+package com.seriee.app.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * Watch-together sync packets (issue #448): two Seriee phones exchange
+ * progress for shared titles by QR code, pasted text or file — no
+ * account and no server. A packet is deliberately narrow: identity
+ * (local id + source/sourceId), title/type, status, per-season
+ * progress, ratings, rewatch count and timestamps. It never carries
+ * posters, notes, episode files, reminders or credentials, and
+ * importing one can only move progress forward and apply the latest
+ * rating — every other local field is untouched.
+ */
+object WatchTogetherSync {
+
+    const val PACKET_KIND = "seriee-watch-together"
+    const val PACKET_VERSION = 1
+
+    /** Hard caps for untrusted packets. */
+    const val MAX_PACKET_CHARS = 512 * 1024
+    const val MAX_TITLES = 200
+    const val MAX_SEASONS_PER_TITLE = 100
+    const val MAX_RATING_ENTRIES = 2_000
+
+    data class SeasonProgress(val number: Int, val currentEp: Int, val totalEp: Int)
+
+    data class TitleSync(
+        val id: String,
+        val source: String,
+        val sourceId: String,
+        val title: String,
+        val type: MediaType,
+        val status: WatchStatus,
+        val rating: Int,
+        val rewatchCount: Int,
+        val updatedAt: Long,
+        val seasons: List<SeasonProgress>,
+        val episodeRatings: Map<String, Int>,
+        val seasonRatings: Map<String, Int>
+    ) {
+        val watchedEpisodes: Int get() = seasons.sumOf { it.currentEp }
+    }
+
+    data class Packet(val exportedAt: Long, val titles: List<TitleSync>)
+
+    /** One preview row: what applying [incoming] would do to [local]. */
+    data class PreviewRow(
+        val incoming: TitleSync,
+        val local: MediaItem?,
+        /** Human-readable change keys, e.g. "progress", "rating", "status". */
+        val changes: List<String>
+    ) {
+        val matched: Boolean get() = local != null
+        val hasChanges: Boolean get() = changes.isNotEmpty()
+    }
+
+    data class Preview(val packet: Packet, val rows: List<PreviewRow>) {
+        val matchedCount: Int get() = rows.count { it.matched }
+        val changedCount: Int get() = rows.count { it.hasChanges }
+        val unmatchedCount: Int get() = rows.count { !it.matched }
+    }
+
+    fun packetFrom(items: List<MediaItem>, exportedAt: Long): Packet = Packet(
+        exportedAt = exportedAt,
+        titles = items.take(MAX_TITLES).map { item ->
+            TitleSync(
+                id = item.id,
+                source = item.source,
+                sourceId = item.sourceId,
+                title = item.title,
+                type = item.type,
+                status = item.status,
+                rating = item.rating.coerceIn(0, 5),
+                rewatchCount = item.rewatchCount.coerceAtLeast(0),
+                updatedAt = item.updatedAt,
+                seasons = item.effectiveSeasons.map {
+                    SeasonProgress(it.number, it.currentEp, it.totalEp)
+                },
+                episodeRatings = item.episodeRatings,
+                seasonRatings = item.seasonRatings
+            )
+        }
+    )
+
+    fun encode(packet: Packet): String {
+        val root = buildJsonObject {
+            put("kind", PACKET_KIND)
+            put("version", PACKET_VERSION)
+            put("exportedAt", packet.exportedAt)
+            putJsonArray("titles") {
+                packet.titles.forEach { t ->
+                    add(buildJsonObject {
+                        put("id", t.id)
+                        put("source", t.source)
+                        put("sourceId", t.sourceId)
+                        put("title", t.title)
+                        put("type", t.type.name)
+                        put("status", t.status.name)
+                        put("rating", t.rating)
+                        put("rewatchCount", t.rewatchCount)
+                        put("updatedAt", t.updatedAt)
+                        putJsonArray("seasons") {
+                            t.seasons.forEach { s ->
+                                add(buildJsonObject {
+                                    put("number", s.number)
+                                    put("currentEp", s.currentEp)
+                                    put("totalEp", s.totalEp)
+                                })
+                            }
+                        }
+                        putJsonObject("episodeRatings") {
+                            t.episodeRatings.forEach { (k, v) -> put(k, v) }
+                        }
+                        putJsonObject("seasonRatings") {
+                            t.seasonRatings.forEach { (k, v) -> put(k, v) }
+                        }
+                    })
+                }
+            }
+        }
+        return NetworkJson.instance.encodeToString(JsonObject.serializer(), root)
+    }
+
+    /** Parses an untrusted packet; null when it is not a valid packet. */
+    fun decode(text: String): Packet? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_PACKET_CHARS) return null
+        // Accept a packet embedded in shared text (e.g. a chat message).
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val json = trimmed.substring(start, end + 1)
+        return runCatching {
+            requireJsonDepthWithinCap(json)
+            val root = NetworkJson.instance.parseToJsonElement(json).jsonObject
+            if (root.string("kind") != PACKET_KIND) return null
+            val version = root.int("version") ?: return null
+            if (version != PACKET_VERSION) return null
+            // Future stamps are clamped (7-day skew precedent): an
+            // unbounded exportedAt would make the packet win every
+            // conflict and then poison the item's updatedAt forever.
+            val exportedAt = clampStamp(root.long("exportedAt") ?: 0L)
+            val titles = root["titles"]?.jsonArray ?: return null
+            if (titles.size > MAX_TITLES) return null
+            Packet(exportedAt, titles.mapNotNull { decodeTitle(it) })
+        }.getOrNull()
+    }
+
+    private fun decodeTitle(element: JsonElement): TitleSync? {
+        val obj = runCatching { element.jsonObject }.getOrNull() ?: return null
+        val title = obj.string("title")?.trim()?.take(300).orEmpty()
+        if (title.isEmpty()) return null
+        val seasons = (obj["seasons"] as? JsonArray).orEmpty()
+            .take(MAX_SEASONS_PER_TITLE)
+            .mapNotNull { entry ->
+                val s = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val number = (s.int("number") ?: return@mapNotNull null).coerceIn(1, 10_000)
+                val total = (s.int("totalEp") ?: 1).coerceIn(0, 100_000)
+                val current = (s.int("currentEp") ?: 0).coerceIn(0, 100_000)
+                    .let { if (total > 0) it.coerceAtMost(total) else it }
+                SeasonProgress(number, current, total)
+            }
+            .distinctBy { it.number }
+            .sortedBy { it.number }
+        return TitleSync(
+            id = obj.string("id")?.take(128).orEmpty(),
+            source = obj.string("source")?.trim()?.take(64).orEmpty(),
+            sourceId = obj.string("sourceId")?.trim()?.take(128).orEmpty(),
+            title = title,
+            type = MediaType.entries.firstOrNull { it.name == obj.string("type") }
+                ?: MediaType.Series,
+            status = WatchStatus.entries.firstOrNull { it.name == obj.string("status") }
+                ?: WatchStatus.Watching,
+            rating = (obj.int("rating") ?: 0).coerceIn(0, 5),
+            rewatchCount = (obj.int("rewatchCount") ?: 0).coerceIn(0, 10_000),
+            updatedAt = clampStamp(obj.long("updatedAt") ?: 0L),
+            seasons = seasons,
+            episodeRatings = decodeRatings(obj["episodeRatings"], episode = true),
+            seasonRatings = decodeRatings(obj["seasonRatings"], episode = false)
+        )
+    }
+
+    private fun decodeRatings(element: JsonElement?, episode: Boolean): Map<String, Int> {
+        val obj = (element as? JsonObject) ?: return emptyMap()
+        return obj.entries.take(MAX_RATING_ENTRIES).mapNotNull { (key, value) ->
+            val canonical = if (episode) {
+                parseEpisodeKey(key)?.let { (s, e) -> episodeKey(s, e) }
+            } else {
+                parseSeasonKey(key)?.let { seasonKey(it) }
+            } ?: return@mapNotNull null
+            val rating = (value as? JsonPrimitive)?.intOrNull?.coerceIn(1, 5)
+                ?: return@mapNotNull null
+            canonical to rating
+        }.toMap()
+    }
+
+    /**
+     * Finds the local title an incoming sync entry refers to: exact
+     * source+sourceId first (the cross-device identity), then the
+     * local id (same-library packets), then a unique normalised
+     * title+type match. Ambiguous title matches never guess.
+     */
+    fun match(local: List<MediaItem>, incoming: TitleSync): MediaItem? {
+        if (incoming.source.isNotBlank() && incoming.sourceId.isNotBlank()) {
+            local.firstOrNull {
+                it.source.equals(incoming.source, ignoreCase = true) &&
+                    it.sourceId == incoming.sourceId
+            }?.let { return it }
+        }
+        if (incoming.id.isNotBlank()) {
+            local.firstOrNull { it.id == incoming.id }?.let { return it }
+        }
+        val needle = normalizeTitle(incoming.title)
+        val byTitle = local.filter {
+            it.type == incoming.type && normalizeTitle(it.title) == needle
+        }
+        return byTitle.singleOrNull()
+    }
+
+    private fun normalizeTitle(title: String): String =
+        title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    fun preview(local: List<MediaItem>, packet: Packet): Preview {
+        val rows = packet.titles.map { incoming ->
+            val match = match(local, incoming)
+            val changes = if (match == null) emptyList() else changeKeys(match, incoming, packet.exportedAt)
+            PreviewRow(incoming, match, changes)
+        }
+        return Preview(packet, rows)
+    }
+
+    private fun changeKeys(local: MediaItem, incoming: TitleSync, exportedAt: Long): List<String> {
+        val merged = merge(local, incoming, exportedAt)
+        if (merged == local) return emptyList()
+        val changes = mutableListOf<String>()
+        if (merged.watchedEpisodes != local.watchedEpisodes ||
+            merged.effectiveSeasons.map { it.currentEp } != local.effectiveSeasons.map { it.currentEp }
+        ) changes += "progress"
+        if (merged.rating != local.rating ||
+            merged.episodeRatings != local.episodeRatings ||
+            merged.seasonRatings != local.seasonRatings
+        ) changes += "rating"
+        if (merged.status != local.status) changes += "status"
+        if (merged.rewatchCount != local.rewatchCount) changes += "rewatch"
+        return changes
+    }
+
+    /**
+     * Conflict rules: furthest progress per season wins; ratings come
+     * from whichever copy was edited most recently (packet export time
+     * vs the local item's updatedAt, falling back to the incoming
+     * item's own timestamp); status follows the merged progress, with
+     * an explicit Dropped/OnHold on either side respected when it is
+     * the newer edit. Nothing else about the local title changes.
+     */
+    fun merge(local: MediaItem, incoming: TitleSync, exportedAt: Long): MediaItem {
+        val incomingStamp = maxOf(incoming.updatedAt, exportedAt)
+        val incomingNewer = incomingStamp >= local.updatedAt
+
+        val localSeasons = local.effectiveSeasons
+        // Only locally-known seasons merge, and a known local total is
+        // authoritative: a packet cannot invent seasons or balloon
+        // totals (which would regress Completed and collapse percent).
+        val mergedSeasons = localSeasons.map { l ->
+            val r = incoming.seasons.firstOrNull { it.number == l.number }
+            val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
+            val current = maxOf(l.currentEp, r?.currentEp ?: 0)
+                .let { if (total > 0) it.coerceAtMost(total) else it }
+            Season(
+                number = l.number,
+                currentEp = current,
+                totalEp = total,
+                episodes = l.episodes
+            )
+        }
+        val activeSeason = mergedSeasons.firstOrNull { it.currentEp < it.totalEp }
+            ?: mergedSeasons.lastOrNull()
+
+        val rating = if (incomingNewer && incoming.rating > 0) incoming.rating else local.rating
+        val episodeRatings = if (incomingNewer) {
+            local.episodeRatings + incoming.episodeRatings
+        } else {
+            incoming.episodeRatings + local.episodeRatings
+        }
+        val seasonRatings = if (incomingNewer) {
+            local.seasonRatings + incoming.seasonRatings
+        } else {
+            incoming.seasonRatings + local.seasonRatings
+        }
+
+        val watched = mergedSeasons.sumOf { it.currentEp }
+        val total = mergedSeasons.sumOf { it.totalEp.coerceAtLeast(1) }
+        val status = when {
+            // An explicit pause/drop from the newer edit sticks.
+            incomingNewer && incoming.status in PAUSED -> incoming.status
+            !incomingNewer && local.status in PAUSED -> local.status
+            total > 0 && watched >= total -> WatchStatus.Completed
+            watched > 0 -> WatchStatus.Watching
+            incomingNewer -> incoming.status
+            else -> local.status
+        }
+
+        val merged = local.copy(
+            seasons = mergedSeasons,
+            // Flat fields follow the app-wide convention (active season
+            // number, summed watched/total), not the first season's.
+            season = activeSeason?.number ?: local.season,
+            currentEp = watched,
+            totalEp = total.coerceAtLeast(1),
+            rating = rating,
+            episodeRatings = episodeRatings,
+            seasonRatings = seasonRatings,
+            rewatchCount = maxOf(local.rewatchCount, incoming.rewatchCount),
+            status = status
+        ).pruneEpisodeData()
+        return if (merged == local) local else merged.copy(
+            updatedAt = maxOf(local.updatedAt, incomingStamp)
+        )
+    }
+
+    private val PAUSED = setOf(WatchStatus.Dropped, WatchStatus.OnHold)
+
+    /** Applies a previewed packet; unmatched titles are skipped. */
+    fun apply(local: List<MediaItem>, packet: Packet): List<MediaItem> {
+        var result = local
+        for (incoming in packet.titles) {
+            val match = match(result, incoming) ?: continue
+            val merged = merge(match, incoming, packet.exportedAt)
+            if (merged != match) {
+                result = result.map { if (it.id == match.id) merged else it }
+            }
+        }
+        return result
+    }
+
+    /** Clamps an untrusted packet stamp to [0, now + 7d skew]. */
+    private fun clampStamp(value: Long): Long =
+        value.coerceIn(
+            0L,
+            System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS,
+        )
+
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.int(key: String): Int? =
+        (this[key] as? JsonPrimitive)?.let { it.intOrNull ?: it.contentOrNull?.toIntOrNull() }
+
+    private fun JsonObject.long(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
+
+    private fun JsonArray?.orEmpty(): JsonArray = this ?: JsonArray(emptyList())
+}

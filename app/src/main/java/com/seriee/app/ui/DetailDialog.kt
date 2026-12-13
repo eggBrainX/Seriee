@@ -21,11 +21,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -96,6 +103,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.toggleable
@@ -115,6 +124,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.seriee.app.R
 import com.seriee.app.data.AiringRules
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.episodeKey
@@ -142,12 +152,18 @@ fun DetailDialog(
     onAddRewatch: (() -> Unit)? = null,
     onRemoveRewatch: (() -> Unit)? = null,
     onToggleList: ((String) -> Unit)? = null,
+    onSetCollection: ((String) -> Unit)? = null,
+    allCollectionNames: List<String> = emptyList(),
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
     onUpdateStatus: ((WatchStatus) -> Unit)? = null,
-    onUpdateLinkedSeason: ((Int?) -> Unit)? = null
+    onUpdateLinkedSeason: ((Int?) -> Unit)? = null,
+    animatedPoster: Boolean = true,
+    globalPosterLanguage: PosterLanguage = PosterLanguage.Original,
+    onUpdatePosterLanguage: ((PosterLanguage?) -> Unit)? = null,
+    onRefetchPoster: (() -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -200,9 +216,18 @@ fun DetailDialog(
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    // Poster on-screen gate (#453): the sheet scrolls, and an off-screen
+    // poster must not keep its infinite transition invalidating frames.
+    var posterVisible by remember(item.id) { mutableStateOf(true) }
+    val posterWindowHeightPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
+    var posterLanguageMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
     var showWatchedPrompt by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -226,12 +251,19 @@ fun DetailDialog(
         }
     }
     var resumeTick by remember { mutableIntStateOf(0) }
+    // Poster motion (#451) only runs in the foreground; the lifecycle
+    // observer below flips this on pause/resume.
+    var appResumed by remember { mutableStateOf(true) }
 
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                appResumed = false
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                appResumed = true
                 resumeTick++
                 if (launchedExternalPlayer && pendingWatchedEpisode != null) {
                     launchedExternalPlayer = false
@@ -285,6 +317,11 @@ fun DetailDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
+                    // Landscape punch-hole: keep content clear of the
+                    // cutout instead of the fixed 20dp alone (#386).
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp)
             ) {
@@ -346,12 +383,37 @@ fun DetailDialog(
                     // preview, and the title's rating lives underneath it
                     // so the title column stays compact.
                     Column(Modifier.width(112.dp)) {
-                        Poster(
-                            item.poster,
+                        // Animated poster (#451): slow ken-burns zoom +
+                        // parallax drift inside a clipped frame. Gated
+                        // by the Look & Feel toggle, Reduce Motion,
+                        // foreground state, and the large preview
+                        // (which stays static for inspection).
+                        Box(
                             Modifier
                                 .size(width = 112.dp, height = 144.dp)
+                                .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 12.dp))
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    posterVisible =
+                                        rect.bottom > 0f && rect.top < posterWindowHeightPx
+                                }
                                 .clickable { posterPreviewOpen = true }
-                        )
+                        ) {
+                            Poster(
+                                item.poster,
+                                Modifier
+                                    .fillMaxSize()
+                                    .animatedPoster(
+                                        PosterMotion.shouldAnimate(
+                                            enabled = animatedPoster,
+                                            reduceMotion = reduceMotion,
+                                            resumed = appResumed,
+                                            previewOpen = posterPreviewOpen,
+                                            visible = posterVisible
+                                        )
+                                    )
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         PosterRatingStars(
                             rating = item.rating,
@@ -558,6 +620,104 @@ fun DetailDialog(
                                                     )
                                                 }
                                             } else null
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        // Poster language (#439): per-title override or
+                        // follow the global preference; changing it (or
+                        // the refetch action) re-asks the source.
+                        if (item.source.isNotBlank() && item.sourceId.isNotBlank() &&
+                            onUpdatePosterLanguage != null
+                        ) {
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(p.accentSoft)
+                                        .clickable(role = Role.Button) {
+                                            posterLanguageMenuOpen = true
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.poster_language_chip,
+                                            stringResource(
+                                                (item.posterLanguage ?: globalPosterLanguage).labelRes
+                                            )
+                                        ),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentForeground
+                                    )
+                                    Icon(
+                                        Icons.Filled.ArrowDropDown,
+                                        contentDescription = stringResource(
+                                            R.string.poster_language_change
+                                        ),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = posterLanguageMenuOpen,
+                                    onDismissRequest = { posterLanguageMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.poster_language_follow_global,
+                                                    stringResource(globalPosterLanguage.labelRes)
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            onUpdatePosterLanguage(null)
+                                            posterLanguageMenuOpen = false
+                                        },
+                                        leadingIcon = if (item.posterLanguage == null) {
+                                            {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else null
+                                    )
+                                    PosterLanguage.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(option.labelRes)) },
+                                            onClick = {
+                                                onUpdatePosterLanguage(option)
+                                                posterLanguageMenuOpen = false
+                                            },
+                                            leadingIcon = if (item.posterLanguage == option) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                    if (onRefetchPoster != null) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(R.string.poster_refetch))
+                                            },
+                                            onClick = {
+                                                onRefetchPoster()
+                                                posterLanguageMenuOpen = false
+                                            }
                                         )
                                     }
                                 }
@@ -1178,6 +1338,24 @@ fun DetailDialog(
                     )
                 }
 
+                // Manual franchise/collection assignment (issue #430).
+                // Blank keeps automatic grouping; a name pins this title
+                // into that collection in the Library collection view.
+                if (onSetCollection != null) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailHeaderChip(
+                        text = stringResource(R.string.detail_collection) + ": " +
+                            item.collection.ifBlank {
+                                stringResource(R.string.detail_collection_none)
+                            },
+                        icon = Icons.Filled.Collections,
+                        onClick = {
+                            collectionDraft = item.collection
+                            collectionPopupOpen = true
+                        }
+                    )
+                }
+
                 // F1: rewatch counter for completed titles, with a
                 // decrement so an accidental tap can be corrected
                 // instead of staying on the Receipt share (issue #353).
@@ -1665,7 +1843,8 @@ fun DetailDialog(
                 Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
             },
             text = {
-                Column {
+                // Scrolls on short landscape screens (#386).
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (onEpisodeRating != null) {
                         Text(
                             stringResource(R.string.detail_episode_your_rating),
@@ -1781,7 +1960,7 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.vetro_section_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = shareCommentDraft,
                         onValueChange = { if (it.length <= 52) shareCommentDraft = it },
@@ -2357,6 +2536,97 @@ fun DetailDialog(
             dismissButton = {
                 TextButton(onClick = { listPopupOpen = false }) {
                     Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
+    // Manual collection assignment (issue #430): pick an existing
+    // collection, type a new franchise name, or clear back to automatic.
+    if (collectionPopupOpen && onSetCollection != null) {
+        AlertDialog(
+            onDismissRequest = { collectionPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.detail_collection)) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = collectionDraft,
+                        onValueChange = { collectionDraft = it },
+                        label = { Text(stringResource(R.string.detail_collection_hint)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
+                    )
+                    (allCollectionNames + item.collection)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() }
+                        .forEach { name ->
+                            val isCurrent = item.collection.equals(name, ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        onSetCollection.invoke(name)
+                                        collectionPopupOpen = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    name,
+                                    fontSize = 13.sp,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isCurrent) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = p.primaryForeground,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    if (item.collection.isNotBlank()) {
+                        TextButton(onClick = {
+                            onSetCollection.invoke("")
+                            collectionPopupOpen = false
+                        }) {
+                            Text(
+                                stringResource(R.string.detail_collection_clear),
+                                color = p.primaryForeground
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = collectionDraft.isNotBlank(),
+                    onClick = {
+                        onSetCollection.invoke(collectionDraft)
+                        collectionPopupOpen = false
+                    }
+                ) { Text(stringResource(R.string.save), color = p.primaryForeground) }
+            },
+            dismissButton = {
+                TextButton(onClick = { collectionPopupOpen = false }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
         )

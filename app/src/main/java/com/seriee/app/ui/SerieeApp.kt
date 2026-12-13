@@ -77,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -143,6 +144,8 @@ import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.QuarantineEntry
 import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
+import com.seriee.app.data.ShareQuickAdd
+import com.seriee.app.data.ShareQuickAddRequest
 import java.text.DateFormat
 import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
@@ -246,13 +249,35 @@ internal fun progressPillSemanticsHidden(
     pillSearchOpen: Boolean
 ): Boolean = !(controlsScrolledAway && !searchExpanded && !pillSearchOpen)
 
+/**
+ * Random-shortcut pick (issue #420): a random title that still has
+ * something to watch — Watching / On Hold / Plan to Watch with unwatched
+ * episodes (or an unwatched movie). Pure with an injectable [random] so
+ * eligibility is unit-testable.
+ */
+internal fun randomShortcutPick(
+    items: List<com.seriee.app.data.MediaItem>,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): com.seriee.app.data.MediaItem? {
+    val eligible = items.filter { item ->
+        item.status in setOf(
+            com.seriee.app.data.WatchStatus.Watching,
+            com.seriee.app.data.WatchStatus.OnHold,
+            com.seriee.app.data.WatchStatus.PlanToWatch,
+        ) && item.watchedEpisodes < item.totalEpisodes
+    }
+    return eligible.randomOrNull(random)
+}
+
 @Composable
 fun SerieeApp(
     vm: SerieeViewModel,
     openItemId: String? = null,
     onOpenItemHandled: () -> Unit = {},
     widgetDest: String? = null,
-    onWidgetDestHandled: () -> Unit = {}
+    onWidgetDestHandled: () -> Unit = {},
+    quickAdd: ShareQuickAddRequest? = null,
+    onQuickAddHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -284,6 +309,7 @@ fun SerieeApp(
     }
 
     val context = LocalContext.current
+    var showFolderScan by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
@@ -316,8 +342,13 @@ fun SerieeApp(
             shell.showAbout = false
             shell.showThemeStudio = false
             shell.showImport = false
+            shell.showWatchTogether = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showAutomation = false
+            shell.showSpinWheel = false
+            shell.showLibraryHealth = false
+            showFolderScan = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -440,11 +471,14 @@ fun SerieeApp(
 
     // Quick Actions widget destinations: search lands on the Library shell.tab
     // (which hosts the library search field), stats is the Insights shell.tab.
-    LaunchedEffect(widgetDest, appLocked) {
+    LaunchedEffect(widgetDest, appLocked, vm.isLoaded) {
         // Defer Quick Actions destinations until after unlock (issue #172):
         // consuming "add" while locked would arm the form behind the gate.
         if (appLocked) return@LaunchedEffect
         val dest = widgetDest ?: return@LaunchedEffect
+        // "random" picks from the library, so on a cold start it must wait
+        // for the load instead of consuming against an empty list (#420).
+        if (dest == "random" && !vm.isLoaded) return@LaunchedEffect
         when (dest) {
             "search" -> {
                 goToTab(1)
@@ -459,8 +493,38 @@ fun SerieeApp(
             }
             "stats" -> goToTab(2)
             "calendar" -> goToTab(3)
+            // Tonight shortcut (#420): the Calendar tab is the airing
+            // surface; it opens on today.
+            "tonight" -> goToTab(3)
+            // Random shortcut (#420): open a random title that still has
+            // something to watch; an empty pick just lands on Progress.
+            "random" -> {
+                val pick = randomShortcutPick(vm.items)
+                if (pick != null) shell.detailId = pick.id else goToTab(0)
+            }
         }
         onWidgetDestHandled()
+    }
+
+    // Quick add from a share intent (issue #404): deferred while locked
+    // and until the library has loaded, like widget destinations. An
+    // exact source-id match opens the existing title instead of
+    // creating a duplicate; anything else opens the add form prefilled.
+    var quickAddPrefill by remember { mutableStateOf<ShareQuickAddRequest?>(null) }
+    val quickAddDuplicateMsg = stringResource(R.string.quick_add_already_in_library)
+    LaunchedEffect(quickAdd, appLocked, vm.isLoaded) {
+        if (appLocked || !vm.isLoaded) return@LaunchedEffect
+        val request = quickAdd ?: return@LaunchedEffect
+        val duplicate = ShareQuickAdd.findDuplicate(request, vm.items)
+        if (duplicate != null) {
+            shell.detailId = duplicate.id
+            Toast.makeText(context, quickAddDuplicateMsg, Toast.LENGTH_SHORT).show()
+        } else {
+            quickAddPrefill = request
+            shell.editingId = null
+            shell.showForm = true
+        }
+        onQuickAddHandled()
     }
 
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
@@ -573,8 +637,9 @@ fun SerieeApp(
     // does not set a dialog flag, so previews keep animating too.
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
-        shell.showThemeStudio || shell.showImport || shell.showNotifications ||
-        shell.showLibraryRecovery
+        shell.showThemeStudio || shell.showImport || shell.showWatchTogether ||
+        shell.showNotifications ||
+        shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
     // after this one, so they close transient UI first; this handler then
@@ -668,6 +733,8 @@ fun SerieeApp(
                                 onDecrement = vm::decrementEpisode,
                                 progressLocked = vm.progressLocked,
                                 onToggleProgressLock = vm::setProgressLocked,
+                                smartOrder = vm.smartOrder,
+                                onToggleSmartOrder = vm::setSmartOrder,
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
@@ -676,6 +743,11 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
+                                onReorder = vm::reorderVisible,
+                                marathonPlan = vm.marathonPlan,
+                                onStartMarathon = vm::startMarathon,
+                                onMarathonPaceChange = vm::setMarathonPace,
+                                onEndMarathon = vm::endMarathon,
                                 isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
@@ -691,7 +763,10 @@ fun SerieeApp(
                                 onQuickStatus = { item, status ->
                                     vm.updateStatus(item.id, status)
                                 },
+                                onReorder = vm::reorderVisible,
                                 isCurrentTab = shell.tab == 1,
+                                collectionView = vm.collectionView,
+                                onSetCollectionView = vm::setCollectionView,
                                 searchTick = shell.librarySearchTick,
                                 onSearchHandled = { shell.librarySearchTick = 0 },
                                 onAdd = {
@@ -733,7 +808,15 @@ fun SerieeApp(
                                 failed = vm.discoverFailed,
                                 onLoad = { vm.loadDiscover() },
                                 onRefresh = { vm.loadDiscover(force = true) },
-                                listState = vm.discoverListState(vm.discoverMode)
+                                listState = vm.discoverListState(vm.discoverMode),
+                                chartSelection = vm.chartSelection,
+                                chartSort = vm.chartSort,
+                                chartResults = vm.chartDisplayResults(),
+                                chartLoading = vm.chartLoading,
+                                chartFailed = vm.chartFailed,
+                                onChartSeason = vm::selectChartSeason,
+                                onChartYearShift = vm::shiftChartYear,
+                                onChartSort = vm::selectChartSort
                             )
                         }
                       }
@@ -785,19 +868,25 @@ fun SerieeApp(
                 vm = vm,
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
+                onOpenLibraryHealth = { shell.showLibraryHealth = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
                     vm.beginImport()
                     shell.showImport = true
                 },
+                onOpenWatchTogether = { shell.showWatchTogether = true },
+                onOpenSharedList = { shell.showSharedList = true },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
+                onOpenAutomation = { shell.showAutomation = true },
+                onOpenFolderScan = { showFolderScan = true },
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
-                onSchedule = { goToTab(3) }
+                onSchedule = { goToTab(3) },
+                onOpenSpinWheel = { shell.showSpinWheel = true }
             )
         }
 
@@ -899,8 +988,11 @@ fun SerieeApp(
             }
         }
 
+        // Reserve the FAB slot only while the FAB is actually on screen:
+        // scroll-hiding it used to leave a dead 72dp gap beside the bar
+        // (#386). Insights (tab 2) never shows the FAB.
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (shell.tab != 2) 72.dp else 0.dp,
+            targetValue = if (shell.tab != 2 && shell.fabVisible) 72.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -971,6 +1063,7 @@ fun SerieeApp(
                         },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        quickAddPrefill = null
                         shell.editingId = null
                         shell.showForm = true
                     }
@@ -999,15 +1092,28 @@ fun SerieeApp(
     }
 
     if (shell.showForm && !appLocked) {
-        MediaFormDialog(
-            initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
-            existing = vm.items,
-            onDismiss = { shell.showForm = false },
-            onSave = {
-                vm.upsert(it)
-                shell.showForm = false
-            }
-        )
+        // Keyed on the opened identity: a share arriving while the form
+        // is already open must start a fresh prefilled form, not fall
+        // into stale rememberSaveable fields from the previous opening.
+        key(
+            shell.editingId,
+            quickAddPrefill?.let { "${it.source}:${it.sourceId}:${it.titleHint}:${it.url.hashCode()}" },
+        ) {
+            MediaFormDialog(
+                initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
+                existing = vm.items,
+                prefill = if (shell.editingId == null) quickAddPrefill else null,
+                onDismiss = {
+                    shell.showForm = false
+                    quickAddPrefill = null
+                },
+                onSave = {
+                    vm.upsert(it)
+                    shell.showForm = false
+                    quickAddPrefill = null
+                }
+            )
+        }
     }
 
     // Poster-following accent (#458): report the open detail's poster to
@@ -1059,6 +1165,8 @@ fun SerieeApp(
                 onAddRewatch = { vm.addRewatch(item.id) },
                 onRemoveRewatch = { vm.removeRewatch(item.id) },
                 onToggleList = { name -> vm.toggleCustomList(item.id, name) },
+                onSetCollection = { name -> vm.setCollection(item.id, name) },
+                allCollectionNames = vm.collectionNames(),
                 allListNames = vm.customListNames(),
                 onToggleNotificationsMuted = { vm.toggleNotificationsMuted(item.id) },
                 onSeasonRating = { seasonNo, rating ->
@@ -1066,7 +1174,11 @@ fun SerieeApp(
                 },
                 onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
                 onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
-                onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) }
+                onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) },
+                animatedPoster = vm.animatedPoster,
+                globalPosterLanguage = vm.posterLanguage,
+                onUpdatePosterLanguage = { language -> vm.setItemPosterLanguage(item.id, language) },
+                onRefetchPoster = { vm.refetchPoster(item.id) }
             )
         }
     }
@@ -1097,10 +1209,42 @@ fun SerieeApp(
         )
     }
 
+    if (shell.showAutomation && !appLocked) {
+        AutomationRulesDialog(
+            vm = vm,
+            onDismiss = { shell.showAutomation = false }
+        )
+    }
+
+    if (shell.showLibraryHealth && !appLocked) {
+        LibraryHealthDialog(
+            vm = vm,
+            onDismiss = { shell.showLibraryHealth = false },
+            onOpenTitle = { id ->
+                shell.showLibraryHealth = false
+                shell.detailId = id
+            }
+        )
+    }
+
     if (shell.showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
             onDismiss = { shell.showApiKeys = false }
+        )
+    }
+
+    if (shell.showSharedList && !appLocked) {
+        SharedListDialog(
+            vm = vm,
+            onDismiss = { shell.showSharedList = false }
+        )
+    }
+
+    if (showFolderScan && !appLocked) {
+        EpisodeFolderScanDialog(
+            vm = vm,
+            onDismiss = { showFolderScan = false }
         )
     }
 
@@ -1112,6 +1256,13 @@ fun SerieeApp(
                 shell.showImport = false
                 goToTab(1)
             }
+        )
+    }
+
+    if (shell.showWatchTogether && !appLocked) {
+        WatchTogetherDialog(
+            vm = vm,
+            onDismiss = { shell.showWatchTogether = false }
         )
     }
 
@@ -1127,6 +1278,17 @@ fun SerieeApp(
             vm = vm,
             artworkPoster = vm.items.firstOrNull { !it.poster.isNullOrBlank() }?.poster,
             onDismiss = { shell.showThemeStudio = false }
+        )
+    }
+
+    if (shell.showSpinWheel && !appLocked) {
+        SpinWheelDialog(
+            items = vm.items,
+            onDismiss = { shell.showSpinWheel = false },
+            onOpen = { id ->
+                shell.showSpinWheel = false
+                shell.detailId = id
+            }
         )
     }
 
@@ -1221,7 +1383,7 @@ private fun LibraryIssueBanner(
         }
         Button(
             onClick = onRecover,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
@@ -1614,13 +1776,19 @@ private fun SerieeTopBar(
     vm: SerieeViewModel,
     onOpenNotifications: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenWatchTogether: () -> Unit,
+    onOpenSharedList: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
-    onSchedule: () -> Unit
+    onOpenAutomation: () -> Unit,
+    onOpenFolderScan: () -> Unit,
+    onSchedule: () -> Unit,
+    onOpenSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     var optionsMenu by remember { mutableStateOf(false) }
@@ -1782,11 +1950,17 @@ private fun SerieeTopBar(
                     expanded = optionsMenu,
                     onDismiss = { optionsMenu = false },
                     onBackupRestore = onOpenBackupRestore,
+                    onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onWatchTogether = onOpenWatchTogether,
+                    onSharedList = onOpenSharedList,
+                    onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
-                    onCheckUpdates = onCheckUpdates
+                    onCheckUpdates = onCheckUpdates,
+                    onAutomation = onOpenAutomation,
+                    onSpinWheel = onOpenSpinWheel
                 )
             }
         }
@@ -1898,6 +2072,11 @@ private fun SerieeNavBar(
         Icons.Filled.Explore to stringResource(R.string.nav_discover)
     )
     val maxPosition = (items.size - 1).toFloat()
+    // Cap the active label's effective size past font scale 1.3: at font
+    // 2.0 / 125% display size the revealed label hard-clipped inside its
+    // slot instead of fitting (#386).
+    val navFontScale = LocalDensity.current.fontScale
+    val navLabelScale = cappedLabelScale(navFontScale)
     val activeIndex by remember(items.size) {
         derivedStateOf {
             pagerPositionProvider().roundToInt().coerceIn(0, items.lastIndex)
@@ -2115,7 +2294,7 @@ private fun SerieeNavBar(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist || p.isCyber) 11.sp else 12.sp,
+                                    fontSize = ((if (p.isNeoBrutalist || p.isCyber) 11f else 12f) * navLabelScale).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )

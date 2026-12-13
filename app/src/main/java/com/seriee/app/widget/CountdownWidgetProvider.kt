@@ -24,7 +24,10 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         )
         views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
 
-        val data = WidgetData.countdown(snapshot.items, System.currentTimeMillis())
+        val data = WidgetData.countdown(snapshot.items, System.currentTimeMillis(), pinnedId = snapshot.countdownItemId)
+        // Let the shared refresh arm at the countdown target when it
+        // lands before midnight (see SerieeWidgetProvider.scheduleRefresh).
+        SerieeWidgetProvider.noteCountdownTarget(data?.targetAt ?: 0L)
         setEmpty(views, data == null, R.id.widget_empty, R.id.countdown_content)
         if (data == null) {
             views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
@@ -51,11 +54,26 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
             },
         )
         val days = data.daysLeft.toInt()
-        views.setTextViewText(R.id.countdown_days, days.toString())
-        views.setTextViewText(
-            R.id.countdown_days_label,
-            context.resources.getQuantityString(R.plurals.widget_days_left, days, days),
-        )
+        val hours = data.hoursLeft.toInt()
+        if (days >= 1) {
+            views.setTextViewText(R.id.countdown_days, days.toString())
+            val daysLabel = context.resources.getQuantityString(R.plurals.widget_days_left, days, days)
+            views.setTextViewText(
+                R.id.countdown_days_label,
+                if (hours > 0) {
+                    daysLabel + " · " + context.resources.getQuantityString(R.plurals.widget_hours_left, hours, hours)
+                } else {
+                    daysLabel
+                },
+            )
+        } else {
+            // Under a day the widget counts hours; the big number switches unit.
+            views.setTextViewText(R.id.countdown_days, hours.toString())
+            views.setTextViewText(
+                R.id.countdown_days_label,
+                context.resources.getQuantityString(R.plurals.widget_hours_left, hours, hours),
+            )
+        }
         views.setOnClickPendingIntent(R.id.countdown_content, detailPendingIntent(context, item.id))
         return views
     }

@@ -181,8 +181,23 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         @Volatile
         private var scheduledRefreshTarget: Long = 0L
 
+        /**
+         * Next countdown-widget target noted by rendering (0 = none).
+         * When it falls before midnight the shared refresh arms there
+         * instead, so the hours readout flips when the release passes.
+         */
+        @Volatile
+        internal var nextCountdownTargetAt: Long = 0L
+
+        internal fun noteCountdownTarget(atMillis: Long) {
+            nextCountdownTargetAt = atMillis
+        }
+
         fun scheduleRefresh(context: Context) {
-            val target = WidgetRefreshSchedule.nextMidnightMillis(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val midnight = WidgetRefreshSchedule.nextMidnightMillis(now)
+            val countdownAt = nextCountdownTargetAt
+            val target = if (countdownAt > now && countdownAt < midnight) countdownAt else midnight
             if (target == scheduledRefreshTarget) return
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching {
@@ -199,6 +214,7 @@ class SerieeWidgetProvider : AppWidgetProvider() {
 
         fun cancelRefresh(context: Context) {
             scheduledRefreshTarget = 0L
+            nextCountdownTargetAt = 0L
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching { alarmManager.cancel(refreshPendingIntent(context)) }
         }
