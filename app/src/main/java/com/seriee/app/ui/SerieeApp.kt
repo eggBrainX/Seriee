@@ -1230,6 +1230,13 @@ private fun LibraryRecoveryDialog(
 ) {
     val context = LocalContext.current
     val p = LocalPalette.current
+    // Captured via stringResource so callbacks stay configuration-aware
+    // (LocalContextGetResourceValueCall lint).
+    val exportedMsg = stringResource(R.string.library_recovery_exported)
+    val exportFailedMsg = stringResource(R.string.library_recovery_export_failed)
+    val entryRestoredMsg = stringResource(R.string.library_recovery_entry_restored)
+    val restoreFailedMsg = stringResource(R.string.library_recovery_restore_failed)
+    val shareTitle = stringResource(R.string.library_recovery_entry_share)
     var confirmDiscard by remember { mutableStateOf(false) }
     var discardEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
@@ -1244,8 +1251,8 @@ private fun LibraryRecoveryDialog(
         if (uri != null && entry != null) {
             exportScope.launch {
                 val msg = vm.exportQuarantineEntry(context, uri, entry).fold(
-                    onSuccess = { context.getString(R.string.library_recovery_exported) },
-                    onFailure = { context.getString(R.string.library_recovery_export_failed) }
+                    onSuccess = { exportedMsg },
+                    onFailure = { exportFailedMsg }
                 )
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
@@ -1382,13 +1389,9 @@ private fun LibraryRecoveryDialog(
                                     TextButton(onClick = {
                                         vm.restoreQuarantineEntry(entry) { ok ->
                                             val msg = if (ok) {
-                                                context.getString(
-                                                    R.string.library_recovery_entry_restored
-                                                )
+                                                entryRestoredMsg
                                             } else {
-                                                context.getString(
-                                                    R.string.library_recovery_restore_failed
-                                                )
+                                                restoreFailedMsg
                                             }
                                             Toast.makeText(
                                                 context, msg, Toast.LENGTH_LONG
@@ -1423,12 +1426,7 @@ private fun LibraryRecoveryDialog(
                                     }
                                     runCatching {
                                         context.startActivity(
-                                            Intent.createChooser(
-                                                send,
-                                                context.getString(
-                                                    R.string.library_recovery_entry_share
-                                                )
-                                            )
+                                            Intent.createChooser(send, shareTitle)
                                         )
                                     }
                                 }) {
