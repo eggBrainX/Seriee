@@ -228,7 +228,7 @@ fun mergeDuplicateGroup(items: List<MediaItem>, groupIds: List<String>): List<Me
     val group = groupIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
     if (group.size < 2) return items
     val survivor = group.drop(1).fold(group.first()) { acc, other ->
-        mergeBackupItem(acc, other).copy(id = acc.id)
+        mergeBackupItem(acc, other).items.single().copy(id = acc.id)
     }
     val removed = group.drop(1).map { it.id }.toSet()
     return items.mapNotNull { item ->
