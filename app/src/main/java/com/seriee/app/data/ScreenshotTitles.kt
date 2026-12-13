@@ -35,7 +35,11 @@ object ScreenshotTitles {
         """(?i)[\s\-–—|·•]*(?:s\d{1,2}\s*e\d{1,3}|ep(?:isode)?\.?\s*\d{1,4}|\d{1,4}\s*/\s*\d{1,4})\s*$"""
     )
     private val TRAILING_YEAR = Regex("""[\s\-–—|·•]*\((?:19|20)\d{2}\)\s*$""")
-    private val TRAILING_RATING = Regex("""[\s\-–—|·•]*[★☆]?\s*\d(?:[.,]\d)?\s*(?:/\s*(?:5|10))?\s*$""")
+    // Only a starred, decimal, or x/5|x/10 tail counts as a rating — a
+    // bare trailing number is part of titles like "Kaiju No. 8".
+    private val TRAILING_RATING = Regex(
+        """[\s\-–—|·•]*(?:[★☆]\s*\d(?:[.,]\d)?|\d[.,]\d|\d(?:[.,]\d)?\s*/\s*(?:5|10))\s*$"""
+    )
     private val TIME_OR_PERCENT = Regex("""^\d{1,2}[:.]\d{2}(?:\s*[ap]m)?$|^\d{1,3}\s*%$""", RegexOption.IGNORE_CASE)
     private val URL = Regex("""(?i)(https?://|www\.)\S+""")
 
