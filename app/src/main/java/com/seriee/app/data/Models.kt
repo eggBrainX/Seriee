@@ -290,7 +290,15 @@ data class MediaItem(
     /** Vetro: when true, this title is excluded from reminders and the notification centre. */
     val notificationsMuted: Boolean = false,
     /** Vetro: per-season star ratings, keyed by seasonKey(season). Values 1..5. */
-    val seasonRatings: Map<String, Int> = emptyMap()
+    val seasonRatings: Map<String, Int> = emptyMap(),
+    /**
+     * Which local season the linked AniList entry represents (AniList
+     * entries are per-season). Set on AniList list import and in-app
+     * metadata fetch, changeable in the title detail; null = unset, and
+     * the progress push falls back to the active season (pre-#388
+     * libraries). Only meaningful when [source] is AniList.
+     */
+    val linkedSeason: Int? = null
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

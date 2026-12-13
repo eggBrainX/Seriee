@@ -19,7 +19,8 @@ class ImportMergeTest {
         status: WatchStatus = WatchStatus.PlanToWatch,
         rating: Int = 0,
         tags: List<String> = emptyList(),
-        pinned: Boolean = false
+        pinned: Boolean = false,
+        linkedSeason: Int? = null
     ) = MediaItem(
         id = id,
         title = title,
@@ -33,9 +34,30 @@ class ImportMergeTest {
         pinned = pinned,
         tags = tags,
         rating = rating,
+        linkedSeason = linkedSeason,
         source = source,
         sourceId = sourceId
     )
+
+    @Test
+    fun `AniList row confirming linkage restates the linked season`() {
+        val local = item("anilist-1", sourceId = "42", linkedSeason = 1)
+        val imported = item("anilist-1", sourceId = "42", linkedSeason = 2)
+        val (merged, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(2, merged.single().linkedSeason)
+    }
+
+    @Test
+    fun `MAL row preserves the AniList linked season`() {
+        // A MAL row never touches the AniList linked season, even when
+        // it matches the same local title.
+        val local = item("anilist-1", sourceId = "42", linkedSeason = 1)
+        val malRow = item(
+            "anilist-1", source = "MyAnimeList", sourceId = "42", linkedSeason = 2,
+        )
+        val (merged, _) = ImportMapper.merge(listOf(malRow), listOf(local))
+        assertEquals(1, merged.single().linkedSeason)
+    }
 
     @Test
     fun `new titles are inserted`() {

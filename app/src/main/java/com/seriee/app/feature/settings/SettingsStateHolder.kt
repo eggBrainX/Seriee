@@ -235,7 +235,7 @@ internal class SettingsStateHolder(
         if (!item.sourceTrusted) return
         val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return
         val progress = com.seriee.app.data.AniListSyncClient.progressFor(item)
-        val status = item.status
+        val status = com.seriee.app.data.AniListSyncClient.statusForItem(item)
         val score = item.rating
         scope.launch {
             withContext(Dispatchers.IO) {

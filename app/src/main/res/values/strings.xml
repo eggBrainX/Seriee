@@ -664,6 +664,9 @@
     <string name="status_on_hold">On Hold</string>
     <string name="status_dropped">Dropped</string>
     <string name="change_status">Change status</string>
+    <string name="anilist_linked_season">AniList: Season %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: season not set</string>
+    <string name="anilist_linked_season_change">Change AniList linked season</string>
     <string name="filter_on_hold">On Hold</string>
     <string name="filter_dropped">Dropped</string>
 
