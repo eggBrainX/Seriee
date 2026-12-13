@@ -1178,7 +1178,7 @@
     <!-- Spin Wheel random pick -->
     <string name="spin_title">Spin to watch</string>
     <string name="spin_menu">Spin to watch</string>
-    <string name="spin_subtitle">Can't decide? Let the wheel pick from your library.</string>
+    <string name="spin_subtitle">Can\'t decide? Let the wheel pick from your library.</string>
     <string name="spin_button">Spin</string>
     <string name="spin_spinning">Spinning…</string>
     <string name="spin_again">Spin again</string>
