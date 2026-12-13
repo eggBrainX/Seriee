@@ -34,8 +34,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SnapshotStateList
+import androidx.compose.runtime.listSaver
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,37 @@ import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.launch
 
+/** Saveable [SpinFilters] (status names, tag, type, duration cap, recent flag). */
+private val SpinFiltersSaver = listSaver<SpinFilters, Any>(
+    save = {
+        listOf(
+            it.statuses.joinToString(",") { status -> status.name },
+            it.tag,
+            it.type?.name,
+            it.maxDurationMin,
+            it.excludeRecent,
+        )
+    },
+    restore = { saved ->
+        SpinFilters(
+            statuses = (saved[0] as String).split(',')
+                .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }
+                .toSet(),
+            tag = saved[1] as String?,
+            type = (saved[2] as String?)?.let {
+                runCatching { MediaType.valueOf(it) }.getOrNull()
+            },
+            maxDurationMin = saved[3] as Int?,
+            excludeRecent = saved[4] as Boolean,
+        )
+    },
+)
+
+private val RecentIdsSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { it.toList() },
+    restore = { mutableStateListOf<String>().apply { addAll(it) } },
+)
+
 /**
  * Spin Wheel random pick (issue #418): filter the library, tap Spin, the
  * wheel decelerates onto one title to watch. Selection and landing-angle
@@ -95,21 +129,60 @@ fun SpinWheelDialog(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    var filters by remember { mutableStateOf(SpinFilters()) }
-    val recentIds = remember { mutableStateListOf<String>() }
+    // Survive rotation/process death: the shell flag that shows this
+    // dialog is saveable, so plain remember state reopened with default
+    // filters and lost a mid-spin winner (the spin coroutine is cancelled
+    // by recreation). Filters, recent picks, locked segments and the
+    // pending winner/target (set when a spin starts) are all saveable;
+    // the winner/target let the restore effect below land a spin that
+    // was interrupted mid-animation.
+    var filters by rememberSaveable(stateSaver = SpinFiltersSaver) {
+        mutableStateOf(SpinFilters())
+    }
+    val recentIds = rememberSaveable(stateSaver = RecentIdsSaver) {
+        mutableStateListOf<String>()
+    }
     val candidates = remember(items, filters, recentIds.toList()) {
         spinCandidates(items, filters, recentIds)
     }
-    var segments by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var segmentIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val segments = segmentIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
     var spinning by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<MediaItem?>(null) }
+    var resultId by rememberSaveable { mutableStateOf<String?>(null) }
+    val result = resultId?.let { rid -> items.firstOrNull { it.id == rid } }
+    var pendingWinnerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingTarget by rememberSaveable { mutableStateOf(0f) }
     val rotation = remember { Animatable(0f) }
 
-    // Preview wheel follows the filters until a spin locks its segments in.
-    LaunchedEffect(filters, items) {
+    // Mid-spin recreation cancelled the animation: land on the winner
+    // that was already picked when the spin started.
+    LaunchedEffect(Unit) {
+        val pending = pendingWinnerId
+        if (pending != null && resultId == null) {
+            rotation.snapTo(pendingTarget)
+            resultId = pending
+            pendingWinnerId = null
+            items.firstOrNull { it.id == pending }?.let { winner ->
+                recentIds.remove(winner.id)
+                recentIds.add(0, winner.id)
+                while (recentIds.size > 10) recentIds.removeAt(recentIds.lastIndex)
+            }
+        }
+    }
+
+    // Preview wheel follows the filters until a spin locks its segments
+    // in. A completed result is NOT reset by background library writes
+    // (airing refresh etc.) — only a filter change starts over.
+    LaunchedEffect(filters) {
         if (!spinning) {
-            segments = spinCandidates(items, filters, recentIds).take(12)
-            result = null
+            segmentIds = spinCandidates(items, filters, recentIds).take(12).map { it.id }
+            resultId = null
+            pendingWinnerId = null
+        }
+    }
+    LaunchedEffect(items) {
+        if (!spinning && resultId == null) {
+            segmentIds = spinCandidates(items, filters, recentIds).take(12).map { it.id }
         }
     }
 
@@ -128,8 +201,8 @@ fun SpinWheelDialog(
         val pool = candidates
         val winnerIndex = pickSpinWinnerIndex(pool.size, Random.Default)
         val (wheel, winnerSegment) = spinWheelSegments(pool, winnerIndex, Random.Default)
-        segments = wheel
-        result = null
+        segmentIds = wheel.map { it.id }
+        resultId = null
         spinning = true
         val target = spinTargetRotation(
             currentRotation = rotation.value,
@@ -138,6 +211,11 @@ fun SpinWheelDialog(
             extraTurns = 5,
             jitterFraction = Random.Default.nextFloat() * 0.6f - 0.3f
         )
+        // Persist the picked winner + landing angle up front: if this
+        // composition is recreated mid-animation, the restore effect can
+        // still land on exactly this result.
+        pendingWinnerId = pool[winnerIndex].id
+        pendingTarget = target
         scope.launch {
             if (reduceMotion) {
                 rotation.snapTo(target)
@@ -151,7 +229,8 @@ fun SpinWheelDialog(
                 )
             }
             val winner = pool[winnerIndex]
-            result = winner
+            resultId = winner.id
+            pendingWinnerId = null
             recentIds.remove(winner.id)
             recentIds.add(0, winner.id)
             while (recentIds.size > 10) recentIds.removeAt(recentIds.lastIndex)
