@@ -26,6 +26,8 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
+        // Data saver (#18): start observing connectivity once, process-wide.
+        com.seriee.app.data.UnmeteredNetwork.ensureRegistered(this)
         // Accent/host seeding runs from the first repository construction
         // (see SerieeRepository.ensureSeeded), whoever performs it.
         SerieeRepository.onFirstRepository = { repo ->

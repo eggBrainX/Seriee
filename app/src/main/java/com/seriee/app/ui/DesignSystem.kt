@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -931,15 +934,33 @@ fun SectionHeader(
     }
 }
 
+/**
+ * Visible keyboard/D-pad focus ring for custom controls whose indication is
+ * null (#386). Touch users never see it; focus navigation gets a 2dp ring in
+ * the given colour/shape.
+ */
+/** Scale factor capping a label's effective size past font scale 1.3 (#386). */
+internal fun cappedLabelScale(fontScale: Float): Float =
+    if (fontScale > 1.3f) 1.3f / fontScale else 1f
+
+fun Modifier.focusRing(color: Color, shape: Shape): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    this
+        .onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(2.dp, color, shape) else Modifier)
+}
+
 @Composable
 fun IconPillButton(
     icon: ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
     tint: Color? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val p = LocalPalette.current
+    val disabledAlpha = if (enabled) 1f else 0.45f
     // 48dp hit area around the unchanged visual face (#186), following the
     // GoalStepButton precedent: the face keeps its size, taps land on the
     // surrounding box.
@@ -947,7 +968,9 @@ fun IconPillButton(
       Box(
         modifier = modifier
             .size(48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .graphicsLayer { alpha = disabledAlpha }
+            .focusRing(p.accentForeground, CircleShape)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .semantics { contentDescription?.let { this.contentDescription = it } },
         contentAlignment = Alignment.Center
       ) {
@@ -981,10 +1004,13 @@ fun IconPillButton(
         Box(
             modifier = modifier
                 .size(48.dp)
+                .graphicsLayer { alpha = disabledAlpha }
+                .focusRing(p.accentForeground, TrueCircleShape)
                 .clickable(
                     interactionSource = metroInteraction,
                     indication = null,
                     role = Role.Button,
+                    enabled = enabled,
                     onClick = onClick
                 )
                 .semantics { contentDescription?.let { this.contentDescription = it } },
@@ -1019,10 +1045,13 @@ fun IconPillButton(
     Box(
         modifier = modifier
             .size(48.dp)
+            .graphicsLayer { alpha = disabledAlpha }
+            .focusRing(p.accentForeground, CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
+                enabled = enabled,
                 onClick = onClick
             )
             .semantics { contentDescription?.let { this.contentDescription = it } },
@@ -1061,6 +1090,7 @@ fun SettingRow(
     value: String? = null,
     showChevron: Boolean = true,
     tint: Color? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
@@ -1068,7 +1098,8 @@ fun SettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .focusRing(p.accentForeground, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1078,7 +1109,7 @@ fun SettingRow(
             title,
             fontSize = 14.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-            color = p.text,
+            color = if (enabled) p.text else p.muted,
             modifier = Modifier.weight(1f)
         )
         if (value != null) {
@@ -1203,6 +1234,10 @@ fun SegmentedTabs(
         animationSpec = motionSpec(SerieeMotion.SleekSpring),
         label = "segmentedTabIndex"
     )
+    // Cap the effective label size past font scale 1.3 so long labels
+    // ellipsize instead of hard-clipping at font 2.0 (#386).
+    val fontScale = LocalDensity.current.fontScale
+    val labelScale = cappedLabelScale(fontScale)
 
     if (p.isNeoBrutalist) {
         val neoContainerModifier = modifier
@@ -1226,6 +1261,9 @@ fun SegmentedTabs(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
+                        // selected may be -1 when the active tab lives in
+                        // another row (import sheet source picker).
+                        if (selected !in labels.indices) return@drawBehind
                         val tabWidth = size.width / labels.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
@@ -1247,7 +1285,7 @@ fun SegmentedTabs(
                         )
                     }
             )
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
                 labels.forEachIndexed { index, label ->
                     val active = index == selected
                     Box(
@@ -1255,16 +1293,19 @@ fun SegmentedTabs(
                             .weight(1f)
                             .height(48.dp)
                             .clip(pillShape)
+                            .focusRing(NeoBrutalistColors.Black, pillShape)
                             .selectable(selected = active, role = Role.Tab) { onSelect(index) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             label,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = (11f * labelScale).sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (active) NeoBrutalistColors.Black else p.text,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
                 }
@@ -1289,6 +1330,7 @@ fun SegmentedTabs(
             modifier = Modifier
                 .matchParentSize()
                 .drawBehind {
+                    if (selected !in labels.indices) return@drawBehind
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
                     // Face stays 36dp tall inside the 48dp hit row (#186).
@@ -1312,7 +1354,7 @@ fun SegmentedTabs(
                     }
                 }
         )
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 val textColor by animateColorAsState(
@@ -1325,6 +1367,7 @@ fun SegmentedTabs(
                         .weight(1f)
                         .height(48.dp)
                         .clip(SerieeShape.pill)
+                        .focusRing(p.accentForeground, SerieeShape.pill)
                         .selectable(
                             selected = active,
                             role = Role.Tab,
@@ -1335,10 +1378,12 @@ fun SegmentedTabs(
                 ) {
                     Text(
                         label,
-                        fontSize = 12.sp,
+                        fontSize = (12f * labelScale).sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = textColor,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
@@ -1348,6 +1393,9 @@ fun SegmentedTabs(
 
 /** True when the user turned on Reduce motion (Look & Feel settings). */
 val LocalReduceMotion = compositionLocalOf { false }
+
+/** Data saver (#18): low-res posters + deferred Discover image fetches. */
+val LocalDataSaver = compositionLocalOf { false }
 
 /**
  * False while the content is not actually visible — a non-active pager
@@ -1485,7 +1533,7 @@ fun SegmentedIconTabs(
                     }
                 }
         )
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             icons.forEachIndexed { index, icon ->
                 val active = index == selected
                 val iconTint by animateColorAsState(
@@ -1498,6 +1546,7 @@ fun SegmentedIconTabs(
                         .weight(1f)
                         .height(48.dp)
                         .clip(SerieeShape.pill)
+                        .focusRing(p.accentForeground, SerieeShape.pill)
                         .selectable(
                             selected = active,
                             role = Role.Tab,
@@ -1600,6 +1649,7 @@ fun PrimaryButton(
                     )
                 } else Modifier
             )
+            .focusRing(p.accentForeground, SerieeShape.pill)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -1626,7 +1676,8 @@ fun PrimaryButton(
 fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
@@ -1635,6 +1686,7 @@ fun SecondaryButton(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
             onClick = onClick,
+            enabled = enabled,
             role = Role.Button,
             backgroundColor = p.surface,
             borderColor = p.border,
@@ -1650,7 +1702,7 @@ fun SecondaryButton(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = p.text
+                color = if (enabled) p.text else p.muted
             )
         }
         return
@@ -1658,7 +1710,7 @@ fun SecondaryButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed && enabled) 0.97f else 1f,
         animationSpec = motionSpec(SerieeMotion.SnappySpring),
         label = "secondaryBtnScale"
     )
@@ -1682,9 +1734,11 @@ fun SecondaryButton(
                 chromaticAberration = false,
                 lens = true
             )
+            .focusRing(p.accentForeground, SerieeShape.pill)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                enabled = enabled,
                 role = Role.Button,
                 onClick = onClick
             )
@@ -1696,7 +1750,7 @@ fun SecondaryButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = if (p.isCyber) 1.2.sp else TextUnit.Unspecified,
-            color = p.text
+            color = if (enabled) p.text else p.muted
         )
     }
 }
