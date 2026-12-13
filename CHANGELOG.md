@@ -6,6 +6,17 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

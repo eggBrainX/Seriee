@@ -320,6 +320,8 @@ internal class BackupImportHolder(
         // library even if the user edits while the write is in flight.
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
+        val snapshotExtras = settings.customExtras
+        val snapshotThemeCode = settings.themeCode()
         val folderUri = autoBackupFolderUri
         scope.launch {
             try {
@@ -331,13 +333,44 @@ internal class BackupImportHolder(
                         .format(java.util.Date(nowMs))
                     val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
                         .toByteArray(Charsets.UTF_8)
-                    // Never leave behind an auto-backup restore would reject.
-                    validatePlainBackupExportSize(jsonBytes.size.toLong())
-                    val file = parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
-                        ?: error("file")
+                    val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                    // Full archive (posters + theme) like the manual .zip
+                    // backup (issue #384), planned against the restore
+                    // limits before the destination file exists so an
+                    // unrestorable archive is never left behind. When the
+                    // archive cannot fit those limits (e.g. a huge poster
+                    // library), fall back to the JSON-only backup for this
+                    // run instead of losing periodic protection entirely;
+                    // a too-large backup.json still fails via the plain
+                    // size validation below.
+                    val planned = try {
+                        planFullBackupExport(
+                            app.filesDir,
+                            jsonBytes.size.toLong(),
+                            extrasJson.size.toLong()
+                        )
+                    } catch (error: BackupExportException) {
+                        null
+                    }
+                    val file = if (planned != null) {
+                        parentDoc.createFile("application/zip", "seriee_autobackup_$stamp.zip")
+                    } else {
+                        validatePlainBackupExportSize(jsonBytes.size.toLong())
+                        parentDoc.createFile("application/json", "seriee_autobackup_$stamp.json")
+                    } ?: error("file")
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
-                            out.write(jsonBytes)
+                            if (planned != null) {
+                                writeFullBackupArchive(
+                                    out,
+                                    jsonBytes,
+                                    extrasJson,
+                                    snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                    planned
+                                )
+                            } else {
+                                out.write(jsonBytes)
+                            }
                         } ?: error("stream")
                     } catch (e: Exception) {
                         // Don't leave a corrupt partial file behind to
