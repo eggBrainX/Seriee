@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **New share templates**: Insights gains **Just finished** and
+  **Top 5 this month** cards next to Share stats. Just finished celebrates
+  the most recently completed title (poster, rating, episodes, finish
+  date); Top 5 ranks this month's most-watched titles from watch history.
+  Both cards render in the active theme's colours and share as image +
+  caption, in English or Indonesian following the app language.
+
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup
@@ -16,9 +26,202 @@ dialog is generated from the `changelog_*` strings in
   are pruned together with the new archives), and if the archive would
   exceed restore size limits the run falls back to a JSON-only backup
   rather than failing. Existing JSON backups still restore as before.
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
 
 ### Added
 
+- **Manual drag reorder**: long-press and drag cards in Progress to
+  arrange them your way, and pick the new **Manual** sort in Library
+  to do the same there (list view; grid view offers Move up / Move
+  down accessibility actions). The order is saved, reordering inside a
+  search/filter keeps hidden titles in place, and TalkBack users get
+  Move up / Move down actions on each card.
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+- **Quarantine recovery screen**: damaged library/history data kept
+  aside after a load problem is now listed entry by entry — title,
+  date, size and whether it is recoverable, repairable or raw-only.
+  Each entry can be restored on its own (repairable titles are fixed
+  up with safe defaults), exported or shared as raw JSON, or discarded
+  after confirmation, without touching the other quarantined entries.
+  The whole-payload restore/export/discard actions remain available.
+- **Smart Continue Watching order** (opt-in): the sparkle toggle on
+  Progress ranks titles by newly aired unwatched episodes, last watched
+  recency, streak relevance, pinned state and almost-finished titles,
+  each card labelled with the reason it ranked there. Off by default;
+  the manual order is unchanged while it is off.
+- **Export the airing calendar as .ics**: the Calendar tab can now save or
+  share an iCalendar file with the next episode of each selected title
+  (per-title include/exclude, optional 15-minute reminder), ready to import
+  into Google Calendar or another calendar app. Times are stored in UTC so
+  they land correctly in any timezone, and stable event IDs mean
+  re-exporting updates the same events instead of duplicating them. Each
+  title can also be added on its own via the calendar app. No calendar
+  permission is requested.
+- **Yearly Wrapped in Insights**: pick a year and see your recap —
+  episodes and movies watched, estimated watch time, longest streak,
+  busiest month and day, titles completed, average rating, and your top
+  titles and genres — then share it as a theme-coloured image card or
+  plain text. The recap is built from retained watch history (up to 500
+  events / 365 days), so older years may be partial; the card says so.
+- **Tonight widget**: a new home-screen widget listing today's unwatched
+  episodes — already-aired ones first, then upcoming by air time — with
+  poster, season/episode and air time per row. Aired rows get a one-tap
+  **+1 EP** button; tapping a row opens the title. It mirrors the app
+  theme (including Custom extras), respects the app lock, and refreshes
+  with the other widgets.
+- **Import from Trakt and Simkl**: the import sheet gains Trakt and
+  Simkl sources next to AniList and MyAnimeList, reusing the same
+  preview / merge / replace flow. Trakt reads a public profile
+  (watched, watchlist, ratings) with your own free Client ID; Simkl
+  reads your library with your own Client ID and access token, since
+  Simkl has no public-username list. Credentials live in
+  Settings → API Keys, encrypted at rest and excluded from backups —
+  Seriee ships no shared key.
+- **Import from Letterboxd, IMDb and MyDramaList** (#406): the import
+  sheet gains three file-based sources next to AniList/MyAnimeList.
+  Letterboxd takes the official export `.zip` (watched, ratings,
+  watchlist and diary merged, rewatch count included) or a single CSV;
+  IMDb takes the ratings or watchlist CSV export; MyDramaList — which
+  has no official export — takes a CSV with title/status/progress/rating
+  columns or a saved dramalist HTML page (best-effort, stated in the
+  help text). Everything is parsed on-device with the same size and
+  entry caps as the other imports; no account or login is involved.
+- **Quick add from share intent**: Seriee now appears in the Android
+  share sheet. Sharing an AniList, TMDB, TVMaze, MyAnimeList,
+  MyDramaList, IMDb or YouTube trailer link opens the add form
+  prefilled and runs the metadata fetch automatically, applying the
+  exact match when found. A title already in the library opens its
+  detail instead of creating a duplicate, and shared links wait
+  behind the app lock until unlock.
+- **Scan episode folder**: pick a download folder once (no storage
+  permission) and Seriee recursively matches `S01E05` / `1x02` / `EP07`
+  video files to your library titles, shows a confirmation list with
+  conflicts unchecked and an unmatched list with reasons, then assigns
+  the confirmed files as available offline. The folder is remembered
+  for rescans.
+- **Library health check**: a new overflow-menu screen scans every
+  title for duplicates, missing or broken posters, progress beyond
+  the season total, untrusted source links, dead episode files,
+  empty/duplicate seasons, stale airing data, unrated completions,
+  status mismatches and orphan ratings/notes — each with a confirmed
+  one-tap fix (merge duplicates, refetch poster, clamp, unlink,
+  remove dead references, repair seasons, clear stale airing).
+- **Optional password-encrypted backups**: JSON, full ZIP and automatic
+  backups can be protected with a password you choose (AES-256-GCM,
+  PBKDF2-HmacSHA256 with 600,000 iterations), producing `.enc` files
+  that are safe to keep in any cloud folder. Leaving the password off
+  keeps today's plain backup files unchanged. Restoring an encrypted
+  backup asks for its password; a wrong password restores nothing. A
+  manual export password is never stored; the automatic-backup
+  password is kept only on-device in the encrypted secret store.
+- **Watch journal**: a diary timeline in Insights merging episode
+  notes, episode/season ratings and watch events, grouped by day with
+  search, kind filters (notes/ratings/watched), tap-to-open titles and
+  Markdown/text export of the filtered journal.
+- **Monthly challenges and badges**: Insights now shows seven
+  challenges that reset every calendar month (finish a season, watch
+  a new genre, 7-day streak, rate 5 titles watched this month, movie
+  night, 30 episodes, watch on 10 different days) with progress
+  bars, a badge collection derived from retained watch history, and
+  a shareable badge card. Badges older than the retained history
+  (latest 500 events, up to a year) can disappear when history
+  trims; the card says so.
+- **Spin to watch**: a Spin Wheel random pick in the overflow menu. Filter
+  by status (Plan to Watch / Watching / On Hold), genre/tag, type and max
+  episode duration, optionally exclude recently spun titles, then tap Spin
+  and the wheel decelerates onto one title from your library, with its
+  poster and a shortcut to its detail. Reduce Motion shows the result
+  instantly.
+- **App shortcuts and a Quick Settings tile**: long-pressing the Seriee
+  icon now offers Add title, Search, Tonight and Random pick, and a
+  Quick Settings tile marks the next episode of your most recently
+  watched title as watched in one tap. Both respect the app lock:
+  shortcuts land after unlock, and the tile shows no title and opens
+  Seriee instead of changing progress while locked.
+- **Theme gallery and QR sharing**: Theme Studio now has a curated
+  gallery of ready-made custom themes with live previews, can share
+  your theme as a QR code image (with the code text attached), and can
+  import a theme by scanning a QR code, picking a QR image, or pasting
+  a code — always with a preview and confirmation before anything is
+  applied. The camera permission is requested only when you tap Scan.
+- **Seasonal Chart in Discover**: a poster grid of one AniList season
+  (current season by default) with a Winter/Spring/Summer/Fall picker,
+  year stepper for past and next seasons, and sorting by popularity,
+  AniList score, or next airing time. Tapping a title adds it to the
+  library; titles already in the library are marked. Each season/year
+  is cached under the usual Discover freshness window, so flipping
+  between seasons does not refetch.
+- **Automation rules with on/off toggles**: a master switch plus one
+  toggle per rule (overflow menu → Automation rules), all persisted and
+  off by default. Rules: stale finale moves to On Hold, 5-star titles
+  join Favorites, Completed titles leave the Watchlist list, titles with
+  a new unwatched episode get pinned, and Coming Soon titles that
+  started airing move to Plan to Watch. A preview shows exactly what
+  the enabled rules would change, Run now applies them immediately, and
+  a short run log records what changed. Nothing runs while the master
+  switch is off, and no rule deletes anything.
+- **Export any list as a poster grid**: from Library, pick a custom list,
+  a status, or a tag and share it as a theme-coloured poster-grid image
+  (best-rated first, up to 24 posters) or as a numbered text list.
+- **Marathon focus mode**: pick a title and a daily pace from the new
+  Marathon card on the Progress tab, and Seriee counts down the
+  remaining episodes — days left, estimated finish date, today's
+  target, and whether you are on pace, ahead, or behind. Adjust the
+  pace or end the marathon any time; finishing the title flips the
+  card to a completion state. The plan is stored on the device only
+  and is not part of backups.
+- **Collection view in Library**: an optional toggle in the Library
+  filter block groups same-franchise titles (Season 1 / Season 2 / movie
+  entries) into one expandable card with stacked posters and aggregate
+  progress. Grouping is automatic from titles, and any title can be
+  pinned to a named collection from its detail sheet. Off by default;
+  with it off the Library is unchanged.
+- **Continue-watching reminder**: a Watching title left untouched for
+  14 days (configurable to 7/14/21/30, with a global on/off switch in
+  the overflow menu) now gets one gentle notification inviting you to
+  pick it back up — once per stale period, never repeatedly. Titles
+  muted per-title are skipped, tapping the notification opens the
+  title, and while the app lock is on the notification stays generic
+  with no title on the lockscreen. The feature never re-asks for the
+  notification permission; if notifications are off, the setting links
+  to the system notification settings instead.
+- **Data saver mode**: a new settings toggle for limited mobile data.
+  Posters load at a smaller CDN size, background airing/metadata
+  refresh and the automatic update check wait for an unmetered
+  (Wi-Fi) network, and Discover posters on mobile data are served
+  from cache only instead of being downloaded. Explicit actions —
+  search, pull-to-refresh, manual update check — still work on
+  mobile data, and existing poster caches are kept.
+- **Poster language preference**: choose Original, English, Japanese or
+  Indonesian posters globally (overflow menu → Poster language) and
+  override it per title from the title detail. TMDB titles fetch the
+  localized poster variant; sources with a single cover (AniList,
+  TVMaze, OMDb) keep theirs. The detail's poster chip also has a
+  "Refetch poster" action for existing titles.
+- **Shared watchlist via QR/file**: share a custom list with a friend
+  without any server — as QR code(s) (numbered chunks when a list is
+  too big for one code), a shareable file, or a copyable code. The
+  importer previews the list first; titles already in their library
+  just join the list, new ones are added as Plan to Watch.
+- **Import from a screenshot**: pick a screenshot of a watch list from
+  another app (or take a photo) and Seriee reads the titles with
+  on-device OCR, lets you confirm/edit the list, then matches and adds
+  them. The image never leaves the device and no storage or camera
+  permission is requested.
+- **Watch-together sync**: keep shared titles in sync with another
+  Seriee phone by exchanging a small packet via QR code, pasted text
+  or file — no account, no server. Importing previews every change
+  first; furthest progress and the latest rating win, and nothing
+  else about your titles is touched.
 - **Catch-up prediction**: Watching series that are behind the latest
   aired episode now show an estimated catch-up date on the Progress
   card, derived from your recent watch pace for that title and the
@@ -26,10 +229,16 @@ dialog is generated from the `changelog_*` strings in
   outrun weekly releases. Titles with too little watch history show
   no estimate.
 
-- **AniList linked season**: Seriee now remembers which season a linked
-  AniList entry represents (set on AniList import and metadata fetch,
-  changeable from the title detail), so progress/status pushes stay on
-  the right season even after you move on to a later one.
+### Fixed
+
+- **Clipping and touch-target polish**: nav and segmented labels no longer
+  hard-clip at large font sizes, theme style names wrap to two lines, the
+  episode-editor and share dialogs scroll on short screens, Detail/Form
+  sheets clear the landscape punch-hole, the nav bar no longer keeps a dead
+  gap when the add button is scroll-hidden, filled Insights gains an Add
+  action, and the recovery banner, menu back, and lock-timeout chips reach
+  48dp targets. Shared controls gained `enabled`/`isError` states and a
+  visible keyboard/D-pad focus ring.
 
 ## [0.7.0] — 2026-12-12
 

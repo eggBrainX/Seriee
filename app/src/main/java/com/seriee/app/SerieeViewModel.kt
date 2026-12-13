@@ -18,12 +18,19 @@ import androidx.lifecycle.viewModelScope
 import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
+import com.seriee.app.data.DataSaverPolicy
 import com.seriee.app.data.RefreshPolicy
+import com.seriee.app.data.UnmeteredNetwork
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
+import com.seriee.app.data.AutomationAction
+import com.seriee.app.data.AutomationConfig
+import com.seriee.app.data.AutomationLogEntry
+import com.seriee.app.data.AutomationRule
+import com.seriee.app.data.AutomationRules
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
@@ -38,6 +45,7 @@ import com.seriee.app.data.ImportMode
 import com.seriee.app.data.ImportPhase
 import com.seriee.app.data.ImportSource
 import com.seriee.app.data.ImportUiState
+import com.seriee.app.data.WatchTogetherSync
 import com.seriee.app.data.BackupArchiveException
 import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
@@ -46,9 +54,15 @@ import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.validatePlainBackupExportSize
 import com.seriee.app.data.writeFullBackupArchive
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.HealthIssue
+import com.seriee.app.data.HealthIssueKind
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.analyzeLibraryHealth
+import com.seriee.app.data.mergeDuplicateGroup
+import com.seriee.app.data.repairHealthIssue
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
+import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.normalizeSeasons
 import com.seriee.app.data.episodeKey
@@ -204,17 +218,77 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val lensProbeVerdict: Int get() = settings.lensProbeVerdict
     val lensProbeKey: String get() = settings.lensProbeKey
     val notificationPermissionAsked: Boolean get() = settings.notificationPermissionAsked
+    val staleWatchingReminderEnabled: Boolean
+        get() = settings.staleWatchingReminderEnabled
+    val staleWatchingReminderDays: Int get() = settings.staleWatchingReminderDays
     val appLockEnabled: Boolean get() = settings.appLockEnabled
     val appLockTimeout: AppLockTimeout get() = settings.appLockTimeout
     val progressLocked: Boolean get() = progressHolder.progressLocked
+    val smartOrder: Boolean get() = progressHolder.smartOrder
     val experimental120Hz: Boolean get() = settings.experimental120Hz
+
+    // Automation rules (#426): master switch + per-rule toggles, persisted
+    // in the repository. Loaded lazily on first read so construction stays
+    // off the settings files until the UI (or the load-time run) asks.
+    private val _automationConfig = mutableStateOf<AutomationConfig?>(null)
+    val automationConfig: AutomationConfig
+        get() = _automationConfig.value
+            ?: repo.loadAutomationConfig().also { _automationConfig.value = it }
+    private val _automationLog = mutableStateOf<List<AutomationLogEntry>?>(null)
+    val automationLog: List<AutomationLogEntry>
+        get() = _automationLog.value
+            ?: repo.loadAutomationLog().also { _automationLog.value = it }
+
+    fun setAutomationMasterEnabled(enabled: Boolean) {
+        val updated = automationConfig.copy(masterEnabled = enabled)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
+        val current = automationConfig
+        val rules = if (enabled) current.enabledRules + rule
+        else current.enabledRules - rule
+        val updated = current.copy(enabledRules = rules)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    /** What the enabled rules would change right now, without changing it. */
+    fun previewAutomation(): List<AutomationAction> =
+        AutomationRules.preview(items, automationConfig, System.currentTimeMillis())
+
+    /**
+     * Runs the enabled rules once, commits any changes through the normal
+     * commit path, and records the run in the log. Returns how many
+     * titles changed. A no-op (master off / nothing to do) still logs
+     * only when it actually changed something, so the log stays meaningful.
+     */
+    fun runAutomationNow(): Int {
+        val now = System.currentTimeMillis()
+        val (updated, actions) = AutomationRules.apply(items, automationConfig, now)
+        if (actions.isEmpty()) return 0
+        commit(updated)
+        val entry = AutomationLogEntry(
+            atMillis = now,
+            actionCount = actions.size,
+            perRule = actions.groupingBy { it.rule }.eachCount(),
+        )
+        val log = (listOf(entry) + automationLog)
+            .take(AutomationLogEntry.MAX_LOG_ENTRIES)
+        _automationLog.value = log
+        repo.saveAutomationLog(log)
+        return actions.size
+    }
 
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
+    val collectionView: Boolean get() = settings.collectionView
     val startTab: StartTab get() = settings.startTab
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion
+    val dataSaver: Boolean get() = settings.dataSaver
     fun setAppUnlocked(value: Boolean) = settings.setAppUnlocked(value)
     fun markAppBackgrounded() = settings.markAppBackgrounded()
     fun shouldRelockOnResume(): Boolean = settings.shouldRelockOnResume()
@@ -225,11 +299,95 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setFabStyle(value: FabStyle) = settings.setFabStyle(value)
     fun setHapticsEnabled(value: Boolean) = settings.setHapticsEnabled(value)
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
+    fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language
+    val posterLanguage: com.seriee.app.data.PosterLanguage get() = settings.posterLanguage
+    fun setPosterLanguage(value: com.seriee.app.data.PosterLanguage) = settings.setPosterLanguage(value)
+
+    /** Per-title poster language override (issue #439); refetches the poster in the new effective language. */
+    fun setItemPosterLanguage(id: String, language: com.seriee.app.data.PosterLanguage?) {
+        val item = items.find { it.id == id } ?: return
+        if (item.posterLanguage == language) return
+        upsert(item.copy(posterLanguage = language))
+        refetchPoster(id)
+    }
+
+    /**
+     * Refetches the title's poster from its source in the effective
+     * language (per-title override, else global). Keeps the current
+     * poster when the source has no variant.
+     */
+    // Per-title refetch generations (main-thread accessed): a slower
+    // earlier fetch must never overwrite a later language choice.
+    private val posterRefetchGenerations = HashMap<String, Int>()
+
+    fun refetchPoster(id: String) {
+        val item = items.find { it.id == id } ?: return
+        if (item.source.isBlank() || item.sourceId.isBlank()) return
+        val language = item.posterLanguage ?: settings.posterLanguage
+        val generation = (posterRefetchGenerations[id] ?: 0) + 1
+        posterRefetchGenerations[id] = generation
+        viewModelScope.launch {
+            val url = metadataRepo.fetchPoster(
+                source = item.source,
+                sourceId = item.sourceId,
+                type = item.type,
+                language = language,
+                tmdbKey = settings.tmdbKey,
+                omdbKey = settings.omdbKey,
+            )
+            if (posterRefetchGenerations[id] != generation) return@launch
+            val context = getApplication<Application>()
+            val current = items.find { it.id == id }
+            // The language may have changed while the fetch was in flight.
+            if (current != null &&
+                (current.posterLanguage ?: settings.posterLanguage) != language
+            ) {
+                return@launch
+            }
+            if (url.isNullOrBlank() || current == null) {
+                Toast.makeText(context, context.getString(R.string.poster_refetch_none), Toast.LENGTH_SHORT).show()
+            } else {
+                if (url != current.poster) upsert(current.copy(poster = url))
+                Toast.makeText(context, context.getString(R.string.poster_refetch_done), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val uiScalePercent: Int get() = settings.uiScalePercent
     val tmdbKey: String get() = settings.tmdbKey
     val omdbKey: String get() = settings.omdbKey
     val secretStorePlaintextFallback: Boolean get() = settings.secretStorePlaintextFallback
+    // Marathon focus mode (issue #431): one active plan, persisted as a
+    // device-local preference. Starting a new marathon replaces the old.
+    private val _marathonPlan = mutableStateOf(repo.loadMarathonPlan())
+    val marathonPlan: MarathonPlan? get() = _marathonPlan.value
+
+    fun startMarathon(item: MediaItem, pacePerDay: Int) {
+        val plan = MarathonPlan(
+            itemId = item.id,
+            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE),
+            startedOn = java.time.LocalDate.now().toString(),
+            startWatched = item.watchedEpisodes
+        )
+        _marathonPlan.value = plan
+        repo.saveMarathonPlan(plan)
+    }
+
+    /** Pace changes keep the original start snapshot and date. */
+    fun setMarathonPace(pacePerDay: Int) {
+        val current = _marathonPlan.value ?: return
+        val plan = current.copy(
+            pacePerDay = pacePerDay.coerceIn(MarathonPlan.MIN_PACE, MarathonPlan.MAX_PACE)
+        )
+        _marathonPlan.value = plan
+        repo.saveMarathonPlan(plan)
+    }
+
+    fun endMarathon() {
+        _marathonPlan.value = null
+        repo.saveMarathonPlan(null)
+    }
+
     private val _streakDays = mutableStateOf(repo.loadStreakDays())
     val streakDays: Int get() = _streakDays.value
     private val _bestStreak = mutableStateOf(repo.loadBestStreak())
@@ -259,7 +417,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set(value) { backupHolder.showBackupReminder = value }
 
     private val metadataRepo = MetadataRepository()
-    private val discoverHolder = DiscoverStateHolder(metadataRepo, viewModelScope)
+    private val discoverHolder = DiscoverStateHolder(metadataRepo, viewModelScope) {
+        // Data saver (#18): automatic Discover loads wait for Wi-Fi;
+        // pull-to-refresh (force) is an explicit user action and runs.
+        DataSaverPolicy.backgroundRefreshAllowed(
+            settings.dataSaver,
+            UnmeteredNetwork.unmetered.value
+        )
+    }
 
     val discoverMode: Int get() = discoverHolder.discoverMode
     val discoverTrending: List<MetadataResult> get() = discoverHolder.discoverTrending
@@ -274,6 +439,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun selectDiscoverMode(mode: Int) = discoverHolder.selectDiscoverMode(mode)
 
     fun loadDiscover(force: Boolean = false) = discoverHolder.loadDiscover(force)
+
+    // Seasonal chart (issue #425)
+    val chartSelection get() = discoverHolder.chartSelection
+    val chartSort get() = discoverHolder.chartSort
+    val chartLoading: Boolean get() = discoverHolder.chartLoading
+    val chartFailed: Boolean get() = discoverHolder.chartFailed
+    fun chartDisplayResults() = discoverHolder.chartDisplayResults()
+    fun selectChartSeason(season: com.seriee.app.data.AnimeSeason) = discoverHolder.selectChartSeason(season)
+    fun shiftChartYear(delta: Int) = discoverHolder.shiftChartYear(delta)
+    fun selectChartSort(sort: com.seriee.app.data.SeasonalSort) = discoverHolder.selectChartSort(sort)
     private val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
 
     @Volatile
@@ -310,7 +485,33 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var pendingWidgetRefresh = false
     private var maintenanceJob: Job? = null
+    private var staleReminderJob: Job? = null
     private var widgetThemeJob: Job? = null
+
+    /**
+     * Reconciles stale continue-watching alarms (#432) off the main
+     * thread, debounced so an edit burst (import, mark-all) sweeps once
+     * with the newest items/history instead of once per commit. The
+     * scheduler itself skips unchanged alarms.
+     */
+    private fun scheduleStaleWatchingReminders() {
+        staleReminderJob?.cancel()
+        val app = getApplication<Application>()
+        staleReminderJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(300)
+            // A failed sweep must never crash the app or leak into the
+            // next test; the next commit/open reconciles again.
+            runCatching {
+                com.seriee.app.reminder.StaleWatchingReminderScheduler.scheduleAll(
+                    app, items, history,
+                    enabled = settings.staleWatchingReminderEnabled,
+                    days = settings.staleWatchingReminderDays,
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
+                )
+            }
+        }
+    }
 
     private fun commit(newItems: List<MediaItem>) {
         val base = items
@@ -320,11 +521,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // so a widget save cannot slip between them. On mismatch the widget
         // changed storage underneath us: merge our edit onto the newest
         // stored list so its increment survives (#169).
-        val fastVersion = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
+        val fastSave = repo.saveItemsAsyncIfVersion(knownItemsVersion, local)
         val uniqueItems: List<MediaItem>
-        if (fastVersion != null) {
-            uniqueItems = local
-            knownItemsVersion = fastVersion
+        if (fastSave != null) {
+            // Show the repository-stamped snapshot (deletion tombstones
+            // included), not the unstamped local edit: exports read this
+            // state, and an unstamped copy would lose the deletions (#387).
+            uniqueItems = fastSave.second
+            knownItemsVersion = fastSave.first
         } else {
             val (merged, version) = repo.updateItemsAsync { remote ->
                 LibraryMerge.mergeItems(base, local, remote)
@@ -345,6 +549,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 prunePosters = posters != lastPrunedPosters,
                 refreshWidgets = true,
             )
+            scheduleStaleWatchingReminders()
         }
     }
 
@@ -381,6 +586,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         _streakDays.value = repo.loadStreakDays()
         _bestStreak.value = repo.loadBestStreak()
         _watchDays.value = repo.loadWatchDays()
+        scheduleStaleWatchingReminders()
     }
 
     private fun scheduleMaintenance(prunePosters: Boolean, refreshWidgets: Boolean) {
@@ -478,10 +684,97 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Quarantined entries for the recovery screen (issue #385). */
+    fun quarantineEntries(): List<com.seriee.app.data.QuarantineEntry> =
+        repo.quarantineEntries()
+
+    /**
+     * Restores one quarantined entry (issue #385): a library entry is
+     * lenient-decoded (repairing invalid fields) and merged back unless
+     * the title already exists; a history entry rejoins the watch
+     * history. The entry leaves quarantine only after the save lands,
+     * mirroring [restoreFromQuarantine]'s ordering. [onResult] receives
+     * whether the entry was resolved.
+     */
+    fun restoreQuarantineEntry(
+        entry: com.seriee.app.data.QuarantineEntry,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                when (entry.slot) {
+                    com.seriee.app.data.QuarantineSlot.Library -> {
+                        val item = repo.recoverQuarantineItem(entry)
+                            ?: return@withContext false
+                        if (items.none { it.id == item.id }) {
+                            val base = items
+                            val localMerged = items + item
+                            val (saved, savedVersion) = repo.updateItems { remote ->
+                                LibraryMerge.mergeItems(base, localMerged, remote)
+                            }
+                            knownItemsVersion = savedVersion
+                            withContext(Dispatchers.Main) { items = saved }
+                        }
+                        repo.removeQuarantineEntry(entry)
+                    }
+                    com.seriee.app.data.QuarantineSlot.History -> {
+                        val event = repo.recoverQuarantineEvent(entry)
+                            ?: return@withContext false
+                        if (event !in history) {
+                            // Atomic merge like every other history write
+                            // (#169): a concurrent append (widget +1) that
+                            // landed while the dialog was open must survive.
+                            val base = history
+                            val localMerged = (history + event)
+                                .sortedByDescending { it.watchedAt }
+                            val (saved, savedVersion) = repo.updateHistory { remote ->
+                                com.seriee.app.data.LibraryMerge.mergeHistory(
+                                    base, localMerged, remote,
+                                )
+                            }
+                            knownHistoryVersion = savedVersion
+                            withContext(Dispatchers.Main) { history = saved }
+                        }
+                        repo.removeQuarantineEntry(entry)
+                    }
+                }
+            }
+            if (resolved) {
+                _libraryLoadIssue.value = repo.loadIssue()
+                scheduleMaintenance(prunePosters = true, refreshWidgets = true)
+            }
+            onResult(resolved)
+        }
+    }
+
+    /** Discards one quarantined entry; the UI confirms first (issue #385). */
+    suspend fun discardQuarantineEntry(entry: com.seriee.app.data.QuarantineEntry): Boolean =
+        withContext(Dispatchers.IO) {
+            val removed = repo.removeQuarantineEntry(entry)
+            if (removed) _libraryLoadIssue.value = repo.loadIssue()
+            removed
+        }
+
+    /** Writes one entry's raw payload to [uri] (issue #385). */
+    suspend fun exportQuarantineEntry(
+        context: Context,
+        uri: Uri,
+        entry: com.seriee.app.data.QuarantineEntry
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(entry.raw.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error(getApplication<Application>().getString(R.string.error_open_output))
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
     /** Throws the quarantined payload away; the UI asks for confirmation first. */
     fun discardQuarantinedData() {
-        repo.discardQuarantinedData()
-        _libraryLoadIssue.value = repo.loadIssue()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.discardQuarantinedData() }
+            _libraryLoadIssue.value = repo.loadIssue()
+        }
     }
 
     /** Writes the raw quarantined payload to [uri] so the user keeps a copy. */
@@ -534,6 +827,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (snapshot.streakDays != _streakDays.value) _streakDays.value = snapshot.streakDays
             if (snapshot.bestStreak != _bestStreak.value) _bestStreak.value = snapshot.bestStreak
             if (snapshot.watchDays != _watchDays.value) _watchDays.value = snapshot.watchDays
+            // A widget increment may have moved a title's activity
+            // baseline; re-arm its stale reminder from the new one.
+            scheduleStaleWatchingReminders()
         }
     }
 
@@ -560,10 +856,32 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupFolderUri get() = backupHolder.autoBackupFolderUri
     val autoBackupInterval get() = backupHolder.autoBackupInterval
     val autoBackupFailureCount get() = backupHolder.autoBackupFailureCount
+    val autoBackupPasswordSet get() = backupHolder.autoBackupPasswordSet
+
+    fun refreshAutoBackupPasswordState() = backupHolder.refreshAutoBackupPasswordState()
+
+    fun setAutoBackupPassword(password: String?) =
+        backupHolder.setAutoBackupPassword(password)
     val restoreReplaceMode get() = backupHolder.restoreReplaceMode
 
     init {
         com.seriee.app.reminder.ReminderScheduler.createNotificationChannel(app)
+        // Data saver (#18): when unmetered connectivity is regained,
+        // re-run the background work deferred while metered. Airing
+        // refresh left its started flag unset in that case, so the same
+        // entry point runs it now; the update check and Discover auto
+        // load self-gate on their usual intervals/policies.
+        viewModelScope.launch {
+            var wasUnmetered = UnmeteredNetwork.unmetered.value
+            UnmeteredNetwork.unmetered.collect { nowUnmetered ->
+                if (nowUnmetered && !wasUnmetered && isLoaded && settings.dataSaver) {
+                    startAiringRefresh()
+                    checkForUpdates(app, manual = false)
+                    discoverHolder.loadDiscover(force = false)
+                }
+                wasUnmetered = nowUnmetered
+            }
+        }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 repo.loadItemsWithVersion() to repo.loadHistoryWithVersion()
@@ -604,8 +922,21 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                     com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
                 }
             }
+            runCatching {
+                com.seriee.app.reminder.StaleWatchingReminderScheduler.scheduleAll(
+                    app, loaded, history,
+                    enabled = settings.staleWatchingReminderEnabled,
+                    days = settings.staleWatchingReminderDays,
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
+                )
+            }
         }
         startAiringRefresh()
+        // Automation rules (#426) run once per cold start AFTER the
+        // airing refresh settles (chained in startAiringRefresh): rules
+        // read airing fields, and firing them on the pre-refresh snapshot
+        // could act on episodes that aired while the app was closed.
         downscaleOldPostersOnce(app)
         // Auto-backup runs only once the library is actually in memory
         // (#154): firing at first composition raced this async load and
@@ -633,10 +964,30 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * `id_in`, TVmaze on stale items). Merges updates onto the latest list;
      * repaired items get their pending alarms cancelled.
      */
+    private var automationRanThisStart = false
+
+    /** Runs automation once per cold start, after the airing refresh settles. */
+    private fun runAutomationOnceAfterRefresh() {
+        if (automationRanThisStart) return
+        automationRanThisStart = true
+        runAutomationNow()
+    }
+
     private fun startAiringRefresh() {
         if (airingRefreshStarted) return
+        // Data saver (#18): background airing refresh waits for an
+        // unmetered network. Not marked started and no backoff stamp
+        // is consumed, so a later app open on Wi-Fi still refreshes.
+        if (!DataSaverPolicy.backgroundRefreshAllowed(
+                settings.dataSaver,
+                UnmeteredNetwork.unmetered.value
+            )
+        ) return
         airingRefreshStarted = true
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            runAutomationOnceAfterRefresh()
+            return
+        }
         // Backoff across app opens: AniList/TVmaze are rate-limited, and
         // reopening the app every few minutes must not re-hit every item.
         // An overdue or never-checked title still refreshes promptly.
@@ -646,7 +997,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 it.source.equals("TVMaze", ignoreCase = true)) &&
                 (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
         }
-        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
+        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) {
+            // Data is fresh enough by policy; automation need not wait.
+            runAutomationOnceAfterRefresh()
+            return
+        }
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { refresher.refresh(items) }.getOrNull()
@@ -657,17 +1012,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 if (result != null && result.updates.isNotEmpty()) now
                 else RefreshPolicy.airingFailureStamp(now)
             )
-            if (result == null) return@launch
+            if (result == null) {
+                withContext(Dispatchers.Main) { runAutomationOnceAfterRefresh() }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 val applied = AiringApply.apply(items, result)
-                if (!applied.changed) return@withContext
-                commit(applied.items)
-                applied.items.forEach { item ->
-                    if (item.reminderEnabled && result.updates.containsKey(item.id)) {
-                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                if (applied.changed) {
+                    commit(applied.items)
+                    applied.items.forEach { item ->
+                        if (item.reminderEnabled && result.updates.containsKey(item.id)) {
+                            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                        }
                     }
+                    applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
                 }
-                applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
+                runAutomationOnceAfterRefresh()
             }
         }
     }
@@ -700,12 +1060,20 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             knownHistoryVersion = version
             history = merged
         }
+        scheduleStaleWatchingReminders()
     }
 
 
     fun togglePin(id: String) = libraryHolder.togglePin(id)
 
+    fun reorderVisible(visibleOrderedIds: List<String>) =
+        libraryHolder.reorderVisible(visibleOrderedIds)
+
     fun addFromMetadata(r: com.seriee.app.data.MetadataResult) = libraryHolder.addFromMetadata(r)
+
+    /** Metadata search for the screenshot import matcher (issue #446). */
+    suspend fun searchMetadata(query: String) =
+        metadataRepo.search(query, tmdbKey, omdbKey)
 
     fun setEpisodeRating(id: String, season: Int, episode: Int, rating: Int) =
         detailHolder.setEpisodeRating(id, season, episode, rating)
@@ -732,6 +1100,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun customListNames(): List<String> = detailHolder.customListNames()
 
+    /** Applies a friend's shared list (issue #441): matched titles join
+     *  the list, new titles are added as Plan to Watch. */
+    fun importSharedList(payload: com.seriee.app.data.SharedList.Payload) {
+        commit(com.seriee.app.data.SharedList.apply(payload, items))
+    }
+
     /** Applies streak fields plus the local-change version bump (called by ProgressHolder). */
     private fun applyStreak(streakDays: Int, bestStreak: Int, watchDays: Set<String>) {
         _streakDays.value = streakDays
@@ -746,6 +1120,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun clearHistory() {
         history = emptyList()
         knownHistoryVersion = repo.clearHistory()
+        scheduleStaleWatchingReminders()
     }
 
     fun toggleReminder(id: String) = detailHolder.toggleReminder(id)
@@ -787,6 +1162,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Persisted SAF tree for the offline episode folder scan (#408). */
+    val episodeScanFolderUri: String get() = repo.loadEpisodeScanFolderUri()
+
+    fun setEpisodeScanFolderUri(uri: String) = repo.saveEpisodeScanFolderUri(uri)
+
+    /**
+     * Applies user-confirmed folder-scan matches: assigns the episode
+     * files (Seriee's offline-available marker) in one commit.
+     * Returns how many episode files were assigned.
+     */
+    fun applyScannedEpisodeFiles(
+        proposals: List<com.seriee.app.data.EpisodeFolderMatcher.Proposal>
+    ): Int {
+        if (proposals.isEmpty()) return 0
+        val (updated, changed) =
+            com.seriee.app.data.EpisodeFolderMatcher.apply(items, proposals)
+        if (changed > 0) commit(updated)
+        return changed
+    }
+
     fun delete(id: String) {
         com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
         // No immediate poster delete: another item may share the same
@@ -797,11 +1192,131 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         commit(items.filterNot { it.id == id })
     }
 
+    // --- Library health check (issue #407) -------------------------------
+    // Detection is pure (data/LibraryHealth.kt); the file predicates live
+    // here because they need the app context / content resolver. A SAF
+    // URI is only reported broken when the grant is gone or the provider
+    // definitively says the document is missing — transient provider
+    // errors return null (unknown) and are never flagged.
+
+    private fun episodeFileReadable(uriString: String): Boolean? {
+        val uri = try {
+            Uri.parse(uriString)
+        } catch (_: Exception) {
+            return false
+        }
+        if (uri.scheme != "content") return false
+        val resolver = getApplication<Application>().contentResolver
+        // No equality check against persistedUriPermissions: episode
+        // files picked via a folder grant are descendants of a persisted
+        // TREE uri and never equal it, yet they open fine. A successful
+        // open is itself proof of access; SecurityException (grant gone)
+        // and FileNotFound (document deleted) are the definitive negatives.
+        return try {
+            resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (_: java.io.FileNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun libraryHealthIssues(): List<HealthIssue> {
+        val snapshot = items
+        val app = getApplication<Application>()
+        return withContext(Dispatchers.IO) {
+            analyzeLibraryHealth(
+                items = snapshot,
+                localPosterExists = { PosterStore.fileFor(app, it) != null },
+                episodeFileReadable = { episodeFileReadable(it) }
+            )
+        }
+    }
+
+    /** Applies the confirmed one-tap repair for [issue]. */
+    fun applyHealthFix(issue: HealthIssue) {
+        when (issue.kind) {
+            HealthIssueKind.DuplicateTitle -> {
+                val removed = issue.itemIds.drop(1)
+                removed.forEach {
+                    com.seriee.app.reminder.ReminderScheduler
+                        .cancelReminder(getApplication(), it)
+                }
+                commit(mergeDuplicateGroup(items, issue.itemIds))
+            }
+            else -> {
+                val item = items.firstOrNull { it.id == issue.primaryId } ?: return
+                // The broken-file repair re-opens every episode file —
+                // binder I/O that must not run on the click (main) thread.
+                viewModelScope.launch {
+                    val repaired = withContext(Dispatchers.IO) {
+                        repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                    }
+                    if (repaired != item) {
+                        commit(items.map { if (it.id == item.id) repaired else it })
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Refetches a missing/broken poster from the metadata sources.
+     * Prefers an exact source+id match, then same title + type; only a
+     * result with a poster URL is applied. [onResult] runs on the main
+     * thread with true when a poster was set.
+     */
+    fun refetchPoster(id: String, onResult: (Boolean) -> Unit) {
+        val item = items.firstOrNull { it.id == id } ?: run {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val results = metadataRepo.search(item.title, tmdbKey, omdbKey)
+                .getOrNull().orEmpty()
+            val match = results.firstOrNull {
+                it.posterUrl.isNotBlank() &&
+                    item.sourceId.isNotBlank() &&
+                    it.source.equals(item.source, ignoreCase = true) &&
+                    it.sourceId == item.sourceId
+            } ?: results.firstOrNull {
+                // Exact title (or a known alternate title) + type only:
+                // a same-type first hit is usually the wrong poster.
+                it.posterUrl.isNotBlank() && it.type == item.type &&
+                    (it.title.equals(item.title, ignoreCase = true) ||
+                        item.altTitles.any { alt -> alt.equals(it.title, ignoreCase = true) })
+            }
+            if (match == null) {
+                onResult(false)
+                return@launch
+            }
+            val current = items.firstOrNull { it.id == id } ?: run {
+                onResult(false)
+                return@launch
+            }
+            commit(items.map {
+                if (it.id == id) current.copy(poster = match.posterUrl) else it
+            })
+            onResult(true)
+        }
+    }
+
     val anilistToken: String get() = settings.anilistToken
     fun setAniListToken(value: String) = settings.setAniListToken(value)
     fun pushProgressToAniList(item: MediaItem) = settings.pushProgressToAniList(item)
     fun setTmdbKey(value: String) = settings.setTmdbKey(value)
     fun setOmdbKey(value: String) = settings.setOmdbKey(value)
+
+    val traktClientId: String get() = settings.traktClientId
+    fun setTraktClientId(value: String) = settings.setTraktClientId(value)
+
+    val simklClientId: String get() = settings.simklClientId
+    fun setSimklClientId(value: String) = settings.setSimklClientId(value)
+
+    val simklToken: String get() = settings.simklToken
+    fun setSimklToken(value: String) = settings.setSimklToken(value)
 
     /** Closes the welcome slides (finished or skipped) and never shows them again. */
     fun finishWelcome() {
@@ -846,16 +1361,29 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setHideStatusBar(value: Boolean) = settings.setHideStatusBar(value)
     fun setLensProbe(pass: Boolean, key: String) = settings.setLensProbe(pass, key)
     fun markNotificationPermissionAsked() = settings.markNotificationPermissionAsked()
+    fun setStaleWatchingReminderEnabled(value: Boolean) {
+        settings.setStaleWatchingReminderEnabled(value)
+        scheduleStaleWatchingReminders()
+    }
+
+    fun setStaleWatchingReminderDays(days: Int) {
+        settings.setStaleWatchingReminderDays(days)
+        scheduleStaleWatchingReminders()
+    }
     fun setHideNavigationBar(value: Boolean) = settings.setHideNavigationBar(value)
     fun setKeepScreenOn(value: Boolean) = settings.setKeepScreenOn(value)
     fun setAppLockEnabled(value: Boolean) = settings.setAppLockEnabled(value)
     fun setAppLockTimeout(value: AppLockTimeout) = settings.setAppLockTimeout(value)
     fun setProgressLocked(value: Boolean) = progressHolder.setProgressLocked(value)
+    fun setSmartOrder(value: Boolean) = progressHolder.setSmartOrder(value)
 
     fun setExperimental120Hz(value: Boolean) = settings.setExperimental120Hz(value)
     fun themeCode(): String = settings.themeCode()
     fun applyThemeCode(raw: String?): Boolean = settings.applyThemeCode(raw)
     fun setGridView(value: Boolean) = settings.setGridView(value)
+    fun setCollectionView(value: Boolean) = settings.setCollectionView(value)
+    fun setCollection(id: String, name: String) = detailHolder.setCollection(id, name)
+    fun collectionNames(): List<String> = detailHolder.collectionNames()
     fun setUiScalePercent(value: Int) = settings.setUiScalePercent(value)
     fun setLanguage(value: AppLanguage) = settings.setLanguage(value)
 
@@ -869,10 +1397,28 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun fetchAniList(username: String) = backupHolder.fetchAniList(username)
 
+    fun fetchTrakt(username: String) = backupHolder.fetchTrakt(username)
+
+    fun fetchSimkl() = backupHolder.fetchSimkl()
+
     fun loadMalFile(context: Context, uri: Uri, displayName: String) =
         backupHolder.loadMalFile(context, uri, displayName)
 
+    fun loadImportFile(context: Context, uri: Uri, displayName: String) =
+        backupHolder.loadImportFile(context, uri, displayName)
+
     fun applyImport() = backupHolder.applyImport()
+
+    /**
+     * Applies a previewed watch-together sync packet (issue #448).
+     * Returns how many titles actually changed.
+     */
+    fun applyWatchTogether(packet: WatchTogetherSync.Packet): Int {
+        val merged = WatchTogetherSync.apply(items, packet)
+        val changed = merged.zip(items).count { (new, old) -> new != old }
+        if (changed > 0) commit(merged)
+        return changed
+    }
 
     fun dismissImport() = backupHolder.dismissImport()
 
@@ -886,26 +1432,39 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetRestoreMode() = backupHolder.resetRestoreMode()
 
-    suspend fun previewBackupTitleCount(context: Context, uri: Uri): Result<Int> =
-        backupHolder.previewBackupTitleCount(context, uri)
+    suspend fun previewBackupTitleCount(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.previewBackupTitleCount(context, uri, password)
+
+    suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean =
+        backupHolder.isEncryptedBackup(context, uri)
 
     fun updateAutoBackupInterval(value: AutoBackupInterval) =
         backupHolder.updateAutoBackupInterval(value)
 
     fun maybeAutoBackup(context: Context) = backupHolder.maybeAutoBackup(context)
 
-    suspend fun exportBackup(context: Context, uri: Uri): Result<Int> =
-        backupHolder.exportBackup(context, uri)
+    suspend fun exportBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.exportBackup(context, uri, password)
 
-    suspend fun exportFullBackup(context: Context, uri: Uri): Result<Int> =
-        backupHolder.exportFullBackup(context, uri)
+    suspend fun exportFullBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password)
 
     fun importBackup(
         context: Context,
         uri: Uri,
         replace: Boolean,
+        password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
-    ) = backupHolder.importBackup(context, uri, replace, onResult)
+    ) = backupHolder.importBackup(context, uri, replace, password, onResult)
 
     /**
      * Asks GitHub Releases whether a newer Seriee version exists. Automatic
@@ -915,6 +1474,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun checkForUpdates(context: Context, manual: Boolean) {
         if (updateCheckRunning) return
+        // Data saver (#18): the automatic check waits for Wi-Fi; a
+        // manual check is an explicit user action and always runs.
+        if (!manual && !DataSaverPolicy.backgroundRefreshAllowed(
+                settings.dataSaver,
+                UnmeteredNetwork.unmetered.value
+            )
+        ) return
         val now = System.currentTimeMillis()
         if (!manual && now - repo.loadLastUpdateCheckAt() < 24L * 60 * 60 * 1000) return
         updateCheckRunning = true
@@ -953,7 +1519,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 data class BackupImportResult(
     val restoredCount: Int,
     val skippedMalformed: Int,
-    val skippedDuplicates: Int
+    val skippedDuplicates: Int,
+    /** Merge-restore conflicts (#387): deletions a tombstone kept deleted. */
+    val deletionsKept: Int = 0,
+    /** Values kept from a backup too old to prove they were deleted. */
+    val ambiguousKept: Int = 0
 ) {
     val skippedTotal: Int get() = skippedMalformed + skippedDuplicates
 }

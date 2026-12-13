@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -103,9 +104,12 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.CatchupPrediction
 import com.seriee.app.data.EpisodeProgressRules
+import com.seriee.app.data.MarathonPlan
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.SmartContinueWatching
+import com.seriee.app.data.SmartReason
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
@@ -124,11 +128,19 @@ fun ProgressScreen(
     onDecrement: (String) -> Unit = {},
     progressLocked: Boolean = false,
     onToggleProgressLock: (Boolean) -> Unit = {},
+    smartOrder: Boolean = false,
+    onToggleSmartOrder: (Boolean) -> Unit = {},
     streakDays: Int = 0,
     bestStreak: Int = 0,
     watchDays: Set<String> = emptySet(),
     history: List<WatchEvent> = emptyList(),
     onAdd: () -> Unit = {},
+    // Manual drag reorder (#440): receives the new visible id order.
+    onReorder: (List<String>) -> Unit = {},
+    marathonPlan: MarathonPlan? = null,
+    onStartMarathon: (MediaItem, Int) -> Unit = { _, _ -> },
+    onMarathonPaceChange: (Int) -> Unit = {},
+    onEndMarathon: () -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false
@@ -222,6 +234,56 @@ fun ProgressScreen(
             list.filter { it.title.contains(query.trim(), ignoreCase = true) }
                 .filter { filter.matches(it) }
         }
+    }
+    // Long-press drag reorder (#440): Progress order is the stored
+    // manual order, so dragging is always available here. While a
+    // drag runs, the live order renders; dropping commits it (hidden
+    // titles keep their slots via applyVisibleOrder in the holder).
+    val dragState = rememberDragReorderState()
+    val moveUpLabel = stringResource(R.string.reorder_move_up)
+    val moveDownLabel = stringResource(R.string.reorder_move_down)
+    val reorderSpacingPx = with(LocalDensity.current) { 12.dp.toPx() }
+
+    // Smart Continue Watching order (issue #394), opt-in only: when off
+    // the stored/manual order above is shown untouched. Scoring is pure
+    // (SmartContinueWatching); here we only feed it history + streak state.
+    val smartRanked = remember(filtered, history, smartOrder, streakDays, now / 3_600_000L) {
+        if (!smartOrder) {
+            emptyList()
+        } else {
+            val lastWatchedAt = HashMap<String, Long>()
+            var watchedToday = false
+            val today = java.time.Instant.ofEpochMilli(now)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            for (event in history) {
+                // A future-dated event (clock skew) must not poison the
+                // recency map: the scorer would discard the title's real
+                // last-watch time along with it.
+                if (event.watchedAt > now) continue
+                val previous = lastWatchedAt[event.itemId]
+                if (previous == null || event.watchedAt > previous) {
+                    lastWatchedAt[event.itemId] = event.watchedAt
+                }
+                if (!watchedToday && event.watchedAt <= now &&
+                    java.time.Instant.ofEpochMilli(event.watchedAt)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate() == today
+                ) {
+                    watchedToday = true
+                }
+            }
+            SmartContinueWatching.rank(
+                items = filtered,
+                lastWatchedAt = lastWatchedAt,
+                streakAtRisk = streakDays > 0 && !watchedToday,
+                now = now
+            )
+        }
+    }
+    val baseDisplayed = if (smartOrder) smartRanked.map { it.item } else filtered
+    // Drag order applies on top of whichever base order is showing.
+    val displayed = baseDisplayed.inDragOrder(dragState.order)
+    val smartReasons = remember(smartRanked) {
+        smartRanked.associate { it.item.id to it.reason }
     }
 
     // Catch-up estimates (issue #450): derived once per list/history/day,
@@ -344,6 +406,16 @@ fun ProgressScreen(
                     bestStreak = bestStreak,
                     watchDays = watchDays,
                     history = history,
+                    now = now
+                )
+
+                MarathonModeCard(
+                    items = list,
+                    plan = marathonPlan,
+                    onStart = onStartMarathon,
+                    onPaceChange = onMarathonPaceChange,
+                    onEnd = onEndMarathon,
+                    onOpen = onOpen,
                     now = now
                 )
             }
@@ -518,6 +590,32 @@ fun ProgressScreen(
                                 .weight(1.3f)
                                 .testTag("progress-filter-status")
                         )
+                        val smartDescription = stringResource(
+                            if (smartOrder) R.string.smart_order_off else R.string.smart_order_on
+                        )
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clickable(role = Role.Button) { onToggleSmartOrder(!smartOrder) }
+                                .semantics { contentDescription = smartDescription }
+                                .testTag("progress-smart-order"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (smartOrder) p.primary else p.chip),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (smartOrder) p.onPrimary else p.muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                         val lockDescription = stringResource(
                             if (progressLocked) R.string.unlock_progress else R.string.lock_progress
                         )
@@ -548,7 +646,7 @@ fun ProgressScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (displayed.isEmpty()) {
             item(key = "progress-empty", contentType = "empty") {
                 if (query.isBlank() && list.isEmpty()) {
                     EmptyState(
@@ -588,7 +686,7 @@ fun ProgressScreen(
             // same whatever the media type, so a single reuse pool
             // recycles compositions instead of partitioning by type
             // (same as Library, PR #247).
-            items(filtered, key = { it.id }, contentType = { "progress" }) { item ->
+            items(displayed, key = { it.id }, contentType = { "progress" }) { item ->
                 ProgressCard(
                     item = item,
                     now = now,
@@ -597,6 +695,11 @@ fun ProgressScreen(
                     onDecrement = { onStep(item, false) },
                     progressLocked = progressLocked,
                     catchup = catchupPredictions[item.id],
+                    smartReason = if (smartOrder) {
+                        smartReasons[item.id] ?: SmartReason.None
+                    } else {
+                        SmartReason.None
+                    },
                     // Placement only, matching Library (#247): a fade spec
                     // runs for every card a fling composes, putting an
                     // alpha layer animation on each entering row.
@@ -606,6 +709,17 @@ fun ProgressScreen(
                         fadeInSpec = null,
                         placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                         fadeOutSpec = null
+                    ).dragReorderItem(
+                        state = dragState,
+                        id = item.id,
+                        dragEnabled = true,
+                        actionsEnabled = true,
+                        listState = listState,
+                        spacingPx = reorderSpacingPx,
+                        moveUpLabel = moveUpLabel,
+                        moveDownLabel = moveDownLabel,
+                        currentOrder = { displayed.map { it.id } },
+                        onCommit = onReorder
                     )
                 )
             }
@@ -767,6 +881,16 @@ fun ProgressScreen(
                         }
                     }
                 }
+                IconButton(onClick = { onToggleSmartOrder(!smartOrder) }) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = stringResource(
+                            if (smartOrder) R.string.smart_order_off else R.string.smart_order_on
+                        ),
+                        tint = if (smartOrder) p.primaryForeground else p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
                     Icon(
                         imageVector = if (progressLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
@@ -798,6 +922,7 @@ private fun ProgressCard(
     onDecrement: () -> Unit,
     progressLocked: Boolean = false,
     catchup: CatchupPrediction.Prediction? = null,
+    smartReason: SmartReason = SmartReason.None,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -939,6 +1064,37 @@ private fun ProgressCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (smartReason != SmartReason.None) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (p.isNeoBrutalist) p.text else p.primaryForeground,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(
+                                when (smartReason) {
+                                    SmartReason.NewEpisode -> R.string.smart_reason_new_episode
+                                    SmartReason.WatchedToday -> R.string.smart_reason_watched_today
+                                    SmartReason.WatchedYesterday -> R.string.smart_reason_watched_yesterday
+                                    SmartReason.KeepStreak -> R.string.smart_reason_keep_streak
+                                    SmartReason.Pinned -> R.string.smart_reason_pinned
+                                    SmartReason.AlmostDone -> R.string.smart_reason_almost_done
+                                    SmartReason.RecentlyWatched -> R.string.smart_reason_recently_watched
+                                    SmartReason.None -> R.string.smart_reason_recently_watched
+                                }
+                            ),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (p.isNeoBrutalist) p.text else p.primaryForeground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (item.tags.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Row(

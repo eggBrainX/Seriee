@@ -149,6 +149,13 @@ object ThemePresetCodec {
 
     private const val PREFIX = "seriee-theme:1"
 
+    /**
+     * Hard input cap for [decode]: real codes are well under 1,000 chars,
+     * and the paste path runs on the main thread — an unbounded payload
+     * would stall it before validation could reject it.
+     */
+    const val MAX_CODE_LENGTH = 4096
+
     fun encode(preset: ThemePreset): String {
         val fields = linkedMapOf(
             "mode" to preset.mode.name,
@@ -180,6 +187,7 @@ object ThemePresetCodec {
     /** Returns null when the text is not a valid Seriee theme code. */
     fun decode(raw: String?): ThemePreset? {
         val text = raw?.trim().orEmpty()
+        if (text.length > MAX_CODE_LENGTH) return null
         if (!text.startsWith("seriee-theme:")) return null
         val head = text.substringBefore(';')
         if (head != PREFIX) return null
