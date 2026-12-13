@@ -308,7 +308,7 @@ internal class BackupImportHolder(
                             FileImportParsers.parseImdb(bytes)
                         ImportSource.MyDramaList ->
                             FileImportParsers.parseMyDramaList(bytes, displayName)
-                        ImportSource.AniList ->
+                        ImportSource.AniList, ImportSource.Trakt, ImportSource.Simkl ->
                             throw ImportException(ImportError.FileInvalid)
                     }
                 }

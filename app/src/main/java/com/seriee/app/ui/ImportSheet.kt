@@ -678,7 +678,6 @@ fun ImportSheet(
                                         stringResource(R.string.import_mdl_pick)
                                     else ->
                                         stringResource(R.string.import_fetch)
-                                }
                                 },
                                 enabled = state.phase != ImportPhase.Loading,
                                 onClick = action
