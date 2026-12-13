@@ -17,6 +17,8 @@
         <exclude domain="file" path="logs/" />
         <!-- Restore staging is transient extraction scratch, never user data. -->
         <exclude domain="file" path=".restore-staging/" />
+    <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
+    <exclude domain="file" path=".decrypted-backup/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="seriee_secrets.xml" />
@@ -26,5 +28,7 @@
         <exclude domain="sharedpref" path="seriee_debug_logs.xml" />
         <exclude domain="file" path="logs/" />
         <exclude domain="file" path=".restore-staging/" />
+    <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
+    <exclude domain="file" path=".decrypted-backup/" />
     </device-transfer>
 </data-extraction-rules>

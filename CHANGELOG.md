@@ -6,6 +6,17 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Optional password-encrypted backups**: JSON, full ZIP and automatic
+  backups can be protected with a password you choose (AES-256-GCM,
+  PBKDF2-HmacSHA256 with 600,000 iterations), producing `.enc` files
+  that are safe to keep in any cloud folder. Leaving the password off
+  keeps today's plain backup files unchanged. Restoring an encrypted
+  backup asks for its password; a wrong password restores nothing. A
+  manual export password is never stored; the automatic-backup
+  password is kept only on-device in the encrypted secret store.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

@@ -103,7 +103,13 @@ class AutoBackupRulesTest {
         assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000 (1).json"))
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_backup.json"))
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210.json"))
-        assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip"))
+        // Full-archive and password-encrypted auto-backups (#405).
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip"))
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.json.enc"))
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.zip.enc"))
+        assertTrue(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000 (1).json.enc"))
+        assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.enc"))
+        assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000.json.enc.bak"))
         // #339: user files that merely share the prefix are not ours
         // and must never be pruned.
         assertFalse(AutoBackupRules.isAutoBackupFileName("seriee_autobackup_20261210_213000-notes.json"))

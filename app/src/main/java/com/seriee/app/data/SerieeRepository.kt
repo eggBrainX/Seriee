@@ -140,7 +140,7 @@ class SerieeRepository(context: Context) {
     private val secretPrefs: SharedPreferences by lazy {
         SecretStore.prefs(
             appContext,
-            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN, KEY_AUTO_BACKUP_PASSWORD)
         )
     }
 
@@ -231,7 +231,7 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
+        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN, KEY_AUTO_BACKUP_PASSWORD).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -1684,6 +1684,25 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
     }
 
+    /**
+     * Password for encrypted automatic backups (issue #405), or "" when
+     * auto-backups are written plain. Unlike a manual export password —
+     * which is never stored — unattended auto-backup runs need this on
+     * device, so it lives in the SecretStore with the API keys:
+     * Keystore-encrypted at rest and excluded from Android Auto Backup
+     * and device transfer. It is never written into a backup file.
+     */
+    fun loadAutoBackupPassword(): String =
+        secretPrefs.safeGetString(KEY_AUTO_BACKUP_PASSWORD, "") ?: ""
+
+    fun saveAutoBackupPassword(password: String) {
+        if (password.isEmpty()) {
+            secretPrefs.edit().remove(KEY_AUTO_BACKUP_PASSWORD).apply()
+        } else {
+            secretPrefs.edit().putString(KEY_AUTO_BACKUP_PASSWORD, password).apply()
+        }
+    }
+
     fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
@@ -2536,6 +2555,7 @@ class SerieeRepository(context: Context) {
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_AUTO_BACKUP_PASSWORD = "auto_backup_password"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"

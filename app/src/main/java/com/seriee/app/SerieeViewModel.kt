@@ -560,6 +560,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupFolderUri get() = backupHolder.autoBackupFolderUri
     val autoBackupInterval get() = backupHolder.autoBackupInterval
     val autoBackupFailureCount get() = backupHolder.autoBackupFailureCount
+    val autoBackupPasswordSet get() = backupHolder.autoBackupPasswordSet
+
+    fun refreshAutoBackupPasswordState() = backupHolder.refreshAutoBackupPasswordState()
+
+    fun setAutoBackupPassword(password: String?) =
+        backupHolder.setAutoBackupPassword(password)
     val restoreReplaceMode get() = backupHolder.restoreReplaceMode
 
     init {
@@ -884,26 +890,39 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetRestoreMode() = backupHolder.resetRestoreMode()
 
-    suspend fun previewBackupTitleCount(context: Context, uri: Uri): Result<Int> =
-        backupHolder.previewBackupTitleCount(context, uri)
+    suspend fun previewBackupTitleCount(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.previewBackupTitleCount(context, uri, password)
+
+    suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean =
+        backupHolder.isEncryptedBackup(context, uri)
 
     fun updateAutoBackupInterval(value: AutoBackupInterval) =
         backupHolder.updateAutoBackupInterval(value)
 
     fun maybeAutoBackup(context: Context) = backupHolder.maybeAutoBackup(context)
 
-    suspend fun exportBackup(context: Context, uri: Uri): Result<Int> =
-        backupHolder.exportBackup(context, uri)
+    suspend fun exportBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.exportBackup(context, uri, password)
 
-    suspend fun exportFullBackup(context: Context, uri: Uri): Result<Int> =
-        backupHolder.exportFullBackup(context, uri)
+    suspend fun exportFullBackup(
+        context: Context,
+        uri: Uri,
+        password: CharArray? = null
+    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password)
 
     fun importBackup(
         context: Context,
         uri: Uri,
         replace: Boolean,
+        password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
-    ) = backupHolder.importBackup(context, uri, replace, onResult)
+    ) = backupHolder.importBackup(context, uri, replace, password, onResult)
 
     /**
      * Asks GitHub Releases whether a newer Seriee version exists. Automatic

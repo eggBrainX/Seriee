@@ -17,8 +17,10 @@ object AutoBackupRules {
     // Exact generated shape only (#339): the old `.*` tail also matched
     // user files that merely started with the auto-backup prefix, and
     // pruning could delete them. SAF clash copies append " (n)".
+    // `.enc` suffix = password-encrypted container (issue #405); the
+    // inner extension stays visible so the payload kind is obvious.
     private val FILE_NAME =
-        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.json""")
+        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.(json|zip)(\.enc)?""")
 
     /**
      * True only when an auto-backup may run right now. The load guards are
