@@ -8,6 +8,14 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
 - **Merge-restore respects deliberate deletions**: clearing a rating,
   removing a tag/list, or deleting an episode note is now remembered
   (a per-field deletion tombstone), so merge-restoring an older backup
@@ -15,6 +23,13 @@ dialog is generated from the `changelog_*` strings in
   deletion still win, backups from before this change merge as before,
   and the restore result reports how many deletions were honoured and
   how many older-backup values were kept. Replace-restore is unchanged.
+
+### Added
+
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
 
 ## [0.7.0] — 2026-12-12
 

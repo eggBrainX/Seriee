@@ -20,14 +20,39 @@ class BackupMergeTest {
         source: String = "",
         sourceId: String = "",
         sourceTrusted: Boolean = true,
-        episodeNotes: Map<String, String> = emptyMap()
+        episodeNotes: Map<String, String> = emptyMap(),
+        linkedSeason: Int? = null
     ) = MediaItem(
         id = id, title = "T$id", type = MediaType.Series, status = status,
         poster = poster, currentEp = ep, totalEp = 20, rating = rating,
         tags = tags, updatedAt = updatedAt, seasons = seasons,
         source = source, sourceId = sourceId, sourceTrusted = sourceTrusted,
-        episodeNotes = episodeNotes
+        episodeNotes = episodeNotes, linkedSeason = linkedSeason
     )
+
+    @Test
+    fun `cleared linked season stays cleared under identical linkage`() {
+        // Newer local copy deliberately cleared the linked season;
+        // the older backup's value must not resurrect it.
+        val local = item(
+            updatedAt = 5_000, source = "AniList", sourceId = "42", linkedSeason = null,
+        )
+        val imported = item(
+            updatedAt = 1_000, source = "AniList", sourceId = "42", linkedSeason = 2,
+        )
+        val merged = mergeBackupItems(listOf(local), listOf(imported)).single()
+        assertEquals(null, merged.linkedSeason)
+    }
+
+    @Test
+    fun `linked season arrives with a backup-only linkage`() {
+        val local = item(updatedAt = 5_000)
+        val imported = item(
+            updatedAt = 1_000, source = "AniList", sourceId = "42", linkedSeason = 2,
+        )
+        val merged = mergeBackupItems(listOf(local), listOf(imported)).single()
+        assertEquals(2, merged.linkedSeason)
+    }
 
     @Test
     fun `older backup does not regress newer local progress rating or poster`() {

@@ -298,7 +298,15 @@ data class MediaItem(
      * resurrecting the deleted rating/tag/note. Absent in backups from
      * before this field existed; those merge as before.
      */
-    val deletedFields: Map<String, Long> = emptyMap()
+    val deletedFields: Map<String, Long> = emptyMap(),
+    /**
+     * Which local season the linked AniList entry represents (AniList
+     * entries are per-season). Set on AniList list import and in-app
+     * metadata fetch, changeable in the title detail; null = unset, and
+     * the progress push falls back to the active season (pre-#388
+     * libraries). Only meaningful when [source] is AniList.
+     */
+    val linkedSeason: Int? = null
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

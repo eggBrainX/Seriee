@@ -639,6 +639,9 @@
     <string name="status_on_hold">Ditunda</string>
     <string name="status_dropped">Dihentikan</string>
     <string name="change_status">Ubah status</string>
+    <string name="anilist_linked_season">AniList: Musim %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: musim belum diatur</string>
+    <string name="anilist_linked_season_change">Ubah musim AniList yang terhubung</string>
     <string name="filter_on_hold">Ditunda</string>
     <string name="filter_dropped">Dihentikan</string>
 
@@ -1064,7 +1067,7 @@
 
     <string name="auto_backup_enabled_toast">Backup otomatis aktif</string>
     <string name="auto_backup_title">Backup Otomatis</string>
-    <string name="auto_backup_desc">Saat aplikasi dibuka, backup JSON ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Hanya JSON: gambar poster lokal dan latar tema tidak ikut — gunakan backup lengkap .zip di atas untuk menyimpan gambar.</string>
+    <string name="auto_backup_desc">Saat aplikasi dibuka, backup lengkap .zip — termasuk gambar poster lokal dan latar tema — ditulis otomatis ke folder pilihanmu (maksimal 1x per interval pilihan). Tujuh yang terbaru disimpan.</string>
     <string name="auto_backup_interval_title">Interval backup</string>
     <string name="auto_backup_daily">Harian</string>
     <string name="auto_backup_weekly">Mingguan</string>

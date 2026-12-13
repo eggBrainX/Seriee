@@ -240,6 +240,9 @@ private fun mergeBackupItem(local: MediaItem, imported: MediaItem): BackupMergeO
         // Identical linkage confirmed in-app keeps its trust; anything
         // arriving only from the backup stays untrusted (#173).
         sourceTrusted = if (sameLinkage) local.sourceTrusted else linkageSide.sourceTrusted,
+        // Identical linkage: the newer side's value (including an
+        // explicit clear) wins; otherwise follow the linkage side.
+        linkedSeason = if (sameLinkage) newer.linkedSeason else linkageSide.linkedSeason,
         altTitles = mergeValues(local, imported, { it.altTitles }, DeletedField::altTitle, counter),
         airing = airingSide.airing,
         airingStarted = airingSide.airingStarted,
