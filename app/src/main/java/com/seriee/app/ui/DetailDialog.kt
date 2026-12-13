@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -142,11 +148,14 @@ fun DetailDialog(
     onAddRewatch: (() -> Unit)? = null,
     onRemoveRewatch: (() -> Unit)? = null,
     onToggleList: ((String) -> Unit)? = null,
+    onSetCollection: ((String) -> Unit)? = null,
+    allCollectionNames: List<String> = emptyList(),
     allListNames: List<String> = emptyList(),
     onToggleNotificationsMuted: (() -> Unit)? = null,
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
-    onUpdateStatus: ((WatchStatus) -> Unit)? = null
+    onUpdateStatus: ((WatchStatus) -> Unit)? = null,
+    onUpdateLinkedSeason: ((Int?) -> Unit)? = null
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -200,7 +209,10 @@ fun DetailDialog(
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
+    var linkedSeasonMenuOpen by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     var launchedExternalPlayer by rememberSaveable(item.id) { mutableStateOf(false) }
     var showWatchedPrompt by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -283,6 +295,11 @@ fun DetailDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
+                    // Landscape punch-hole: keep content clear of the
+                    // cutout instead of the fixed 20dp alone (#386).
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp)
             ) {
@@ -457,6 +474,110 @@ fun DetailDialog(
                                     )
                                 }
                             }
+                        }
+                        // AniList linked season (#388): which local season
+                        // the per-season AniList entry represents. Shown
+                        // for AniList-linked series; tap to change/clear.
+                        if (item.type == MediaType.Series &&
+                            item.source.equals("AniList", ignoreCase = true) &&
+                            item.sourceId.isNotBlank()
+                        ) {
+                            Box {
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(p.accentSoft)
+                                        .then(
+                                            if (onUpdateLinkedSeason != null) {
+                                                Modifier.clickable(role = Role.Button) {
+                                                    linkedSeasonMenuOpen = true
+                                                }
+                                            } else Modifier
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        if (item.linkedSeason != null) {
+                                            stringResource(
+                                                R.string.anilist_linked_season,
+                                                item.linkedSeason
+                                            )
+                                        } else {
+                                            stringResource(R.string.anilist_linked_season_unset)
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentForeground
+                                    )
+                                    if (onUpdateLinkedSeason != null) {
+                                        Icon(
+                                            Icons.Filled.ArrowDropDown,
+                                            contentDescription = stringResource(
+                                                R.string.anilist_linked_season_change
+                                            ),
+                                            tint = p.muted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (onUpdateLinkedSeason != null) {
+                                    DropdownMenu(
+                                        expanded = linkedSeasonMenuOpen,
+                                        onDismissRequest = { linkedSeasonMenuOpen = false }
+                                    ) {
+                                        item.effectiveSeasons.forEach { s ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            R.string.anilist_linked_season,
+                                                            s.number
+                                                        )
+                                                    )
+                                                },
+                                                onClick = {
+                                                    onUpdateLinkedSeason(s.number)
+                                                    linkedSeasonMenuOpen = false
+                                                },
+                                                leadingIcon = if (s.number == item.linkedSeason) {
+                                                    {
+                                                        Icon(
+                                                            Icons.Filled.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                } else null
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.anilist_linked_season_unset
+                                                    )
+                                                )
+                                            },
+                                            onClick = {
+                                                onUpdateLinkedSeason(null)
+                                                linkedSeasonMenuOpen = false
+                                            },
+                                            leadingIcon = if (item.linkedSeason == null) {
+                                                {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
                         }
                         Spacer(Modifier.height(10.dp))
                         // The alarm pill is 180dp wide while the title
@@ -1072,6 +1193,24 @@ fun DetailDialog(
                     )
                 }
 
+                // Manual franchise/collection assignment (issue #430).
+                // Blank keeps automatic grouping; a name pins this title
+                // into that collection in the Library collection view.
+                if (onSetCollection != null) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailHeaderChip(
+                        text = stringResource(R.string.detail_collection) + ": " +
+                            item.collection.ifBlank {
+                                stringResource(R.string.detail_collection_none)
+                            },
+                        icon = Icons.Filled.Collections,
+                        onClick = {
+                            collectionDraft = item.collection
+                            collectionPopupOpen = true
+                        }
+                    )
+                }
+
                 // F1: rewatch counter for completed titles, with a
                 // decrement so an accidental tap can be corrected
                 // instead of staying on the Receipt share (issue #353).
@@ -1559,7 +1698,8 @@ fun DetailDialog(
                 Text(stringResource(R.string.detail_episode_editor_title, seasonNo, epNo))
             },
             text = {
-                Column {
+                // Scrolls on short landscape screens (#386).
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (onEpisodeRating != null) {
                         Text(
                             stringResource(R.string.detail_episode_your_rating),
@@ -1675,7 +1815,7 @@ fun DetailDialog(
             textContentColor = p.muted,
             title = { Text(stringResource(R.string.vetro_section_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = shareCommentDraft,
                         onValueChange = { if (it.length <= 52) shareCommentDraft = it },
@@ -2251,6 +2391,97 @@ fun DetailDialog(
             dismissButton = {
                 TextButton(onClick = { listPopupOpen = false }) {
                     Text(stringResource(R.string.close))
+                }
+            }
+        )
+    }
+
+    // Manual collection assignment (issue #430): pick an existing
+    // collection, type a new franchise name, or clear back to automatic.
+    if (collectionPopupOpen && onSetCollection != null) {
+        AlertDialog(
+            onDismissRequest = { collectionPopupOpen = false },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.detail_collection)) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = collectionDraft,
+                        onValueChange = { collectionDraft = it },
+                        label = { Text(stringResource(R.string.detail_collection_hint)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.primary,
+                            unfocusedBorderColor = p.muted.copy(alpha = 0.5f),
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text
+                        )
+                    )
+                    (allCollectionNames + item.collection)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() }
+                        .forEach { name ->
+                            val isCurrent = item.collection.equals(name, ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        onSetCollection.invoke(name)
+                                        collectionPopupOpen = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    name,
+                                    fontSize = 13.sp,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isCurrent) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = p.primaryForeground,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    if (item.collection.isNotBlank()) {
+                        TextButton(onClick = {
+                            onSetCollection.invoke("")
+                            collectionPopupOpen = false
+                        }) {
+                            Text(
+                                stringResource(R.string.detail_collection_clear),
+                                color = p.primaryForeground
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = collectionDraft.isNotBlank(),
+                    onClick = {
+                        onSetCollection.invoke(collectionDraft)
+                        collectionPopupOpen = false
+                    }
+                ) { Text(stringResource(R.string.save), color = p.primaryForeground) }
+            },
+            dismissButton = {
+                TextButton(onClick = { collectionPopupOpen = false }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
         )

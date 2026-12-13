@@ -1,0 +1,75 @@
+package com.seriee.app.data
+
+import java.time.LocalDate
+
+/**
+ * Pure seasonal-chart logic (issue #425): which AniList season a date
+ * falls in, moving between seasons, and ordering chart results.
+ * Kept free of Android/Compose so the boundaries are unit-testable.
+ */
+
+/** AniList release seasons, in calendar order within a season year. */
+enum class AnimeSeason {
+    WINTER, SPRING, SUMMER, FALL;
+
+    /** The season [steps] seasons after this one (negative = before). */
+    fun shifted(steps: Int): AnimeSeason =
+        entries[Math.floorMod(ordinal + steps, entries.size)]
+}
+
+/** One cell of the chart: a season of a season year. */
+data class SeasonalSelection(val season: AnimeSeason, val year: Int) {
+
+    /** Cache identity for this selection. */
+    val cacheKey: String get() = "${season.name}-$year"
+
+    /**
+     * The selection [steps] seasons away. AniList counts December as
+     * next year's WINTER, so WINTER 2027 follows FALL 2026.
+     */
+    fun shifted(steps: Int): SeasonalSelection {
+        val total = year * AnimeSeason.entries.size + season.ordinal + steps
+        return SeasonalSelection(
+            season = AnimeSeason.entries[Math.floorMod(total, AnimeSeason.entries.size)],
+            year = Math.floorDiv(total, AnimeSeason.entries.size),
+        )
+    }
+
+    companion object {
+        /**
+         * The season containing [date]. December already belongs to
+         * next year's WINTER on AniList (the winter season starts in
+         * late December / January), matching discoverSeasonal().
+         */
+        fun current(date: LocalDate = LocalDate.now()): SeasonalSelection = when (date.monthValue) {
+            12 -> SeasonalSelection(AnimeSeason.WINTER, date.year + 1)
+            1, 2 -> SeasonalSelection(AnimeSeason.WINTER, date.year)
+            3, 4, 5 -> SeasonalSelection(AnimeSeason.SPRING, date.year)
+            6, 7, 8 -> SeasonalSelection(AnimeSeason.SUMMER, date.year)
+            else -> SeasonalSelection(AnimeSeason.FALL, date.year)
+        }
+    }
+}
+
+/** How the chart grid is ordered. */
+enum class SeasonalSort {
+    POPULARITY, SCORE, AIRING;
+
+    /**
+     * Orders [results] for display. Unknown values (popularity/score 0,
+     * no known air time) always sink to the bottom instead of floating
+     * to the top of an ascending airing sort; ties keep AniList's
+     * popularity order (the fetch order), so the grid is stable.
+     */
+    fun sorted(results: List<MetadataResult>): List<MetadataResult> = when (this) {
+        POPULARITY -> results.sortedByDescending { it.popularity }
+        SCORE -> results.sortedWith(
+            compareByDescending<MetadataResult> { it.averageScore }
+                .thenByDescending { it.popularity }
+        )
+        AIRING -> results.sortedWith(
+            compareBy<MetadataResult> { it.nextAirAt ?: it.releaseAt ?: Long.MAX_VALUE }
+                .thenByDescending { it.popularity }
+        )
+    }
+}
