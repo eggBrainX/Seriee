@@ -26,6 +26,15 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **PDF collection catalog**: Export PDF / Share PDF now ask what the
+  catalog covers — the whole library, one status, or one custom list —
+  and render a clean multi-page, print-friendly catalog instead of a
+  plain text list: cover header with scope, title count and date, one
+  section per status, and a row per title with poster thumbnail, type,
+  year, tags, localized status, star rating, episode progress and a
+  progress bar, plus page numbers. Titles without a usable poster get
+  an initials tile.
+
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

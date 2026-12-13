@@ -1026,7 +1026,7 @@
     <string name="insights_episodes_unit">episodes</string>
     <string name="insights_monthly_title">Episodes per month</string>
     <string name="rating_edit_title">Change rating</string>
-    <string name="export_pdf_desc">Save the whole collection as a printable PDF list (title, status, progress, rating).</string>
+    <string name="export_pdf_desc">Save a printable PDF catalog with poster thumbnails — the whole library, one status, or one custom list.</string>
     <string name="export_pdf_button">Export PDF</string>
     <string name="share_pdf_button">Share PDF</string>
     <string name="pdf_export_success">PDF saved: %1$d titles</string>
@@ -1158,6 +1158,15 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">My Seriee collection</string>
+    <string name="pdf_scope_title">PDF catalog</string>
+    <string name="pdf_scope_all">Whole library</string>
+    <string name="pdf_generated_on">Generated %1$s</string>
+    <string name="pdf_page_of">Page %1$d of %2$d</string>
+    <string name="pdf_continued">(continued)</string>
+    <plurals name="pdf_seasons">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
     <string name="csv_share_text">My Seriee collection (CSV)</string>
     <string name="app_lock_title">Biometric lock</string>
     <string name="app_lock_desc">Require fingerprint, face, or device PIN when opening Seriee</string>

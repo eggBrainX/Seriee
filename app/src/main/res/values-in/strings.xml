@@ -993,7 +993,7 @@
     <string name="insights_episodes_unit">episode</string>
     <string name="insights_monthly_title">Episode per bulan</string>
     <string name="rating_edit_title">Ubah rating</string>
-    <string name="export_pdf_desc">Simpan seluruh koleksi sebagai daftar PDF yang bisa dicetak (judul, status, progres, rating).</string>
+    <string name="export_pdf_desc">Simpan katalog PDF yang bisa dicetak dengan thumbnail poster — seluruh library, satu status, atau satu daftar kustom.</string>
     <string name="export_pdf_button">Ekspor PDF</string>
     <string name="share_pdf_button">Bagikan PDF</string>
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
@@ -1125,6 +1125,14 @@
     <string name="pdf_rating">★ %1$d/5</string>
     <string name="pdf_rating_none">★ -</string>
     <string name="pdf_share_text">Koleksi Seriee saya</string>
+    <string name="pdf_scope_title">Katalog PDF</string>
+    <string name="pdf_scope_all">Seluruh library</string>
+    <string name="pdf_generated_on">Dibuat %1$s</string>
+    <string name="pdf_page_of">Halaman %1$d dari %2$d</string>
+    <string name="pdf_continued">(lanjutan)</string>
+    <plurals name="pdf_seasons">
+        <item quantity="other">%1$d season</item>
+    </plurals>
     <string name="csv_share_text">Koleksi Seriee saya (CSV)</string>
     <string name="app_lock_title">Kunci biometrik</string>
     <string name="app_lock_desc">Minta sidik jari, wajah, atau PIN perangkat saat membuka Seriee</string>

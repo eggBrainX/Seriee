@@ -2,104 +2,333 @@ package com.seriee.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.text.TextUtils
 import androidx.core.content.FileProvider
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.MediaType
+import com.seriee.app.data.PdfCatalogElement
+import com.seriee.app.data.PdfCatalogScope
+import com.seriee.app.data.PosterStore
+import com.seriee.app.data.pdfCatalogItems
+import com.seriee.app.data.pdfCatalogSections
+import com.seriee.app.data.planPdfCatalogPages
 import java.io.File
 import java.io.FileOutputStream
+import java.text.DateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Vetro P3d: export the whole collection as a simple printable PDF list —
- * one line per title with its status, progress and rating. Written either to
- * a user-picked document ([writeCollectionPdf]) or to the cache for sharing
- * ([shareCollectionPdf]).
+ * PDF collection catalog (issue #454): a clean multi-page, print-friendly
+ * catalog of the whole library, one status, or one custom list. Each row
+ * carries a poster thumbnail, title, type/year/tags, localized status,
+ * star rating and episode progress with a progress bar, grouped under
+ * status section bands with a page footer.
+ *
+ * The layout is deliberately light (white page, dark text) whatever the
+ * app theme is, so it prints and archives well. Scoping, grouping and
+ * pagination are pure logic in `data/PdfCatalog.kt`; this file only draws
+ * the planned pages. Written either to a user-picked document
+ * ([writeCollectionPdf]) or to the cache for sharing ([shareCollectionPdf]).
  */
 private const val PAGE_WIDTH = 595 // A4 at 72 dpi
 private const val PAGE_HEIGHT = 842
 private const val MARGIN = 40f
-private const val LINE_HEIGHT = 22f
+private const val CONTENT_RIGHT = PAGE_WIDTH - MARGIN
+private const val COVER_HEIGHT = 66
+private const val HEADER_COST = 28
+private const val ROW_COST = 64
+private const val POSTER_WIDTH = 38f
+private const val POSTER_HEIGHT = 57f
+private const val TEXT_X = MARGIN + POSTER_WIDTH + 10f
+private const val SIDE_X = 428f
+private const val SIDE_WIDTH = CONTENT_RIGHT - SIDE_X
+private const val FOOTER_Y = PAGE_HEIGHT - 24f
+private const val CONTENT_BOTTOM = PAGE_HEIGHT - 40
 
-private fun buildCollectionPdf(context: Context, items: List<MediaItem>): PdfDocument {
-    val document = PdfDocument()
-    val titlePaint = Paint().apply {
-        textSize = 20f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        isAntiAlias = true
-    }
-    val bodyPaint = Paint().apply {
-        textSize = 11.5f
-        isAntiAlias = true
-    }
-    val mutedPaint = Paint().apply {
-        textSize = 10f
-        color = android.graphics.Color.rgb(110, 110, 110)
-        isAntiAlias = true
-    }
+private val INK = Color.rgb(26, 26, 30)
+private val MUTED = Color.rgb(102, 106, 114)
+private val BAND = Color.rgb(238, 240, 244)
+private val ACCENT = Color.rgb(59, 91, 219)
+private val TRACK = Color.rgb(227, 230, 235)
+private val TILE = Color.rgb(232, 234, 238)
 
-    val sorted = items.sortedWith(
-        compareBy<MediaItem> { it.status.ordinal }.thenBy { it.title.lowercase() }
-    )
-    var pageNumber = 1
-    var page = document.startPage(
-        PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
-    )
-    var canvas = page.canvas
-    var y = MARGIN + 10f
+private fun paint(size: Float, color: Int = INK, bold: Boolean = false) = Paint().apply {
+    textSize = size
+    this.color = color
+    isAntiAlias = true
+    if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+}
 
-    fun newPage() {
-        document.finishPage(page)
-        pageNumber++
-        page = document.startPage(
-            PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
-        )
-        canvas = page.canvas
-        y = MARGIN
-    }
+/** Human-readable name of [scope] for the cover header. */
+private fun scopeName(context: Context, scope: PdfCatalogScope): String = when (scope) {
+    PdfCatalogScope.All -> context.getString(R.string.pdf_scope_all)
+    is PdfCatalogScope.Status -> context.getString(scope.status.labelRes)
+    is PdfCatalogScope.CustomList -> scope.name
+}
 
-    canvas.drawText(context.getString(R.string.pdf_title), MARGIN, y, titlePaint)
-    y += LINE_HEIGHT
-    canvas.drawText(context.getString(R.string.pdf_item_count, items.size), MARGIN, y, mutedPaint)
-    y += LINE_HEIGHT + 6f
-
-    sorted.forEach { item ->
-        if (y > PAGE_HEIGHT - MARGIN) newPage()
-        val progress = if (item.type == com.seriee.app.data.MediaType.Movie) {
-            context.getString(
-                if (item.watchedEpisodes > 0) R.string.pdf_watched else R.string.pdf_not_watched
-            )
+/**
+ * Best-effort small poster decode through the same guarded
+ * [sharePosterSource] trust rules as share cards (issue #347): local
+ * posters resolve via [PosterStore], remote ones load through Coil, and
+ * raw absolute/content values are never handed to a decoder. Decoded at
+ * thumbnail size so a large catalog stays light; null draws an initials
+ * tile instead. Coil may return a cached bitmap, so callers must not
+ * recycle the result.
+ */
+private suspend fun loadPosterThumb(context: Context, item: MediaItem): Bitmap? {
+    val source = sharePosterSource(
+        item.poster,
+        if (PosterStore.isLocalPath(item.poster)) {
+            PosterStore.fileFor(context, item.poster)
         } else {
-            context.getString(R.string.pdf_series_progress, item.watchedEpisodes, item.totalEpisodes, item.percent)
+            null
         }
-        val rating = if (item.rating > 0) context.getString(R.string.pdf_rating, item.rating)
-            else context.getString(R.string.pdf_rating_none)
-        val line = "${item.title} — ${item.status.name} • $progress • $rating"
-        // Truncate defensively so a long title never runs off the page.
-        val maxChars = 95
-        canvas.drawText(line.take(maxChars), MARGIN, y, bodyPaint)
-        y += LINE_HEIGHT
+    ) ?: return null
+    return runCatching {
+        val request = ImageRequest.Builder(context)
+            .data(source)
+            .size(114, 171)
+            .allowHardware(false)
+            .build()
+        (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+    }.getOrNull()
+}
+
+private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String =
+    TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
+
+private fun releaseYear(item: MediaItem): String =
+    item.releaseDate?.takeIf { it > 0 }?.let {
+        runCatching {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).year
+                .takeIf { year -> year in 1..9999 }?.toString() ?: ""
+        }.getOrDefault("")
+    } ?: ""
+
+private fun drawCover(
+    context: Context,
+    canvas: Canvas,
+    scope: PdfCatalogScope,
+    itemCount: Int
+) {
+    var y = MARGIN + 16f
+    canvas.drawText(context.getString(R.string.pdf_title), MARGIN, y, paint(20f, bold = true))
+    y += 20f
+    val generated = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date())
+    val subtitle = listOf(
+        scopeName(context, scope),
+        context.getString(R.string.pdf_item_count, itemCount),
+        context.getString(R.string.pdf_generated_on, generated)
+    ).joinToString("  •  ")
+    val subtitlePaint = paint(10.5f, MUTED)
+    canvas.drawText(
+        ellipsize(subtitle, subtitlePaint, CONTENT_RIGHT - MARGIN), MARGIN, y, subtitlePaint
+    )
+    y += 12f
+    canvas.drawRect(MARGIN, y, CONTENT_RIGHT, y + 1.5f, Paint().apply { color = ACCENT })
+}
+
+private fun drawSectionHeader(
+    context: Context,
+    canvas: Canvas,
+    header: PdfCatalogElement.SectionHeader,
+    top: Float
+) {
+    val band = RectF(MARGIN, top + 4f, CONTENT_RIGHT, top + HEADER_COST - 4f)
+    canvas.drawRoundRect(band, 5f, 5f, Paint().apply { color = BAND; isAntiAlias = true })
+    val label = buildString {
+        append(context.getString(header.status.labelRes))
+        if (header.continued) append(" ").append(context.getString(R.string.pdf_continued))
+    }
+    val baseline = top + HEADER_COST / 2f + 4f
+    canvas.drawText(label, MARGIN + 10f, baseline, paint(11f, bold = true))
+    val count = context.getString(R.string.pdf_item_count, header.itemCount)
+    val countPaint = paint(10f, MUTED)
+    canvas.drawText(count, CONTENT_RIGHT - 10f - countPaint.measureText(count), baseline, countPaint)
+}
+
+private fun drawRow(
+    context: Context,
+    canvas: Canvas,
+    item: MediaItem,
+    poster: Bitmap?,
+    top: Float
+) {
+    val posterRect = RectF(MARGIN, top + 3f, MARGIN + POSTER_WIDTH, top + 3f + POSTER_HEIGHT)
+    if (poster != null) {
+        // Centre-crop the thumbnail into the poster frame.
+        val scale = maxOf(
+            POSTER_WIDTH / poster.width.coerceAtLeast(1),
+            POSTER_HEIGHT / poster.height.coerceAtLeast(1)
+        )
+        val drawnWidth = poster.width * scale
+        val drawnHeight = poster.height * scale
+        canvas.save()
+        canvas.clipRect(posterRect)
+        canvas.drawBitmap(
+            poster,
+            null,
+            RectF(
+                posterRect.left + (POSTER_WIDTH - drawnWidth) / 2f,
+                posterRect.top + (POSTER_HEIGHT - drawnHeight) / 2f,
+                posterRect.left + (POSTER_WIDTH + drawnWidth) / 2f,
+                posterRect.top + (POSTER_HEIGHT + drawnHeight) / 2f
+            ),
+            Paint().apply { isFilterBitmap = true; isAntiAlias = true }
+        )
+        canvas.restore()
+    } else {
+        canvas.drawRoundRect(posterRect, 4f, 4f, Paint().apply { color = TILE; isAntiAlias = true })
+        val initials = item.title.trim().split(Regex("\\s+"))
+            .take(2).mapNotNull { it.firstOrNull()?.uppercase() }.joinToString("")
+        val initialsPaint = paint(13f, MUTED, bold = true)
+        canvas.drawText(
+            initials,
+            posterRect.centerX() - initialsPaint.measureText(initials) / 2f,
+            posterRect.centerY() + 4.5f,
+            initialsPaint
+        )
     }
 
-    document.finishPage(page)
+    val textWidth = SIDE_X - TEXT_X - 12f
+    val titlePaint = paint(12.5f, bold = true)
+    canvas.drawText(ellipsize(item.title, titlePaint, textWidth), TEXT_X, top + 20f, titlePaint)
+    val meta = listOf(
+        context.getString(item.type.labelRes),
+        releaseYear(item),
+        if (item.type == MediaType.Movie) "" else {
+            context.resources.getQuantityString(
+                R.plurals.pdf_seasons, item.effectiveSeasons.size, item.effectiveSeasons.size
+            )
+        }
+    ).filter { it.isNotBlank() }.joinToString("  •  ")
+    val metaPaint = paint(10f, MUTED)
+    canvas.drawText(ellipsize(meta, metaPaint, textWidth), TEXT_X, top + 37f, metaPaint)
+    if (item.tags.isNotEmpty()) {
+        canvas.drawText(
+            ellipsize(item.tags.joinToString(", "), metaPaint, textWidth),
+            TEXT_X, top + 52f, metaPaint
+        )
+    }
+
+    val statusPaint = paint(10.5f, bold = true)
+    val status = ellipsize(context.getString(item.status.labelRes), statusPaint, SIDE_WIDTH)
+    canvas.drawText(status, CONTENT_RIGHT - statusPaint.measureText(status), top + 20f, statusPaint)
+    val rating = if (item.rating > 0) {
+        context.getString(R.string.pdf_rating, item.rating)
+    } else {
+        context.getString(R.string.pdf_rating_none)
+    }
+    val progress = if (item.type == MediaType.Movie) {
+        context.getString(
+            if (item.watchedEpisodes > 0) R.string.pdf_watched else R.string.pdf_not_watched
+        )
+    } else {
+        context.getString(
+            R.string.pdf_series_progress, item.watchedEpisodes, item.totalEpisodes, item.percent
+        )
+    }
+    val sidePaint = paint(10f, MUTED)
+    val sideLine = ellipsize("$rating  •  $progress", sidePaint, SIDE_WIDTH)
+    canvas.drawText(sideLine, CONTENT_RIGHT - sidePaint.measureText(sideLine), top + 37f, sidePaint)
+    // Progress bar, right-aligned under the status block.
+    val barTop = top + 46f
+    val bar = RectF(CONTENT_RIGHT - SIDE_WIDTH, barTop, CONTENT_RIGHT, barTop + 5f)
+    canvas.drawRoundRect(bar, 2.5f, 2.5f, Paint().apply { color = TRACK; isAntiAlias = true })
+    if (item.fraction > 0f) {
+        val fill = RectF(bar.left, barTop, bar.left + SIDE_WIDTH * item.fraction, barTop + 5f)
+        canvas.drawRoundRect(fill, 2.5f, 2.5f, Paint().apply { color = ACCENT; isAntiAlias = true })
+    }
+}
+
+private suspend fun buildCatalogPdf(
+    context: Context,
+    items: List<MediaItem>,
+    scope: PdfCatalogScope
+): PdfDocument {
+    val scoped = pdfCatalogItems(items, scope)
+    val pages = planPdfCatalogPages(
+        sections = pdfCatalogSections(items, scope),
+        firstPageCapacity = CONTENT_BOTTOM - MARGIN.toInt() - COVER_HEIGHT,
+        pageCapacity = CONTENT_BOTTOM - MARGIN.toInt(),
+        headerCost = HEADER_COST,
+        rowCost = ROW_COST
+    )
+    val document = PdfDocument()
+    pages.forEachIndexed { pageIndex, elements ->
+        // Load this page's thumbnails only, so memory stays bounded
+        // however large the catalog is.
+        val thumbs = mutableMapOf<String, Bitmap?>()
+        elements.filterIsInstance<PdfCatalogElement.Row>().forEach { row ->
+            thumbs[row.item.id] = loadPosterThumb(context, row.item)
+        }
+        val page = document.startPage(
+            PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
+        )
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+        var y = MARGIN
+        if (pageIndex == 0) {
+            drawCover(context, canvas, scope, scoped.size)
+            y += COVER_HEIGHT
+        }
+        elements.forEach { element ->
+            when (element) {
+                is PdfCatalogElement.SectionHeader -> {
+                    drawSectionHeader(context, canvas, element, y)
+                    y += HEADER_COST
+                }
+                is PdfCatalogElement.Row -> {
+                    drawRow(context, canvas, element.item, thumbs[element.item.id], y)
+                    y += ROW_COST
+                }
+            }
+        }
+        val footer = context.getString(R.string.pdf_page_of, pageIndex + 1, pages.size)
+        val footerPaint = paint(9.5f, MUTED)
+        canvas.drawText(
+            footer,
+            (PAGE_WIDTH - footerPaint.measureText(footer)) / 2f,
+            FOOTER_Y,
+            footerPaint
+        )
+        document.finishPage(page)
+    }
     return document
 }
 
 /**
- * Writes the collection PDF into [uri] (e.g. from a CreateDocument picker) on
- * IO, so rendering and slow SAF providers never block the main thread
- * (issue #194). The document is built, written and closed on that one thread.
+ * Writes the catalog PDF for [scope] into [uri] (e.g. from a CreateDocument
+ * picker) on IO, so rendering, poster loads and slow SAF providers never
+ * block the main thread (issue #194). Returns the exported title count.
  */
-suspend fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
+suspend fun writeCollectionPdf(
+    context: Context,
+    uri: Uri,
+    items: List<MediaItem>,
+    scope: PdfCatalogScope = PdfCatalogScope.All
+): Result<Int> =
     withContext(Dispatchers.IO) {
         runCatching {
-            val document = buildCollectionPdf(context, items)
+            val document = buildCatalogPdf(context, items, scope)
             try {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     document.writeTo(out)
@@ -107,33 +336,39 @@ suspend fun writeCollectionPdf(context: Context, uri: Uri, items: List<MediaItem
             } finally {
                 document.close()
             }
-            items.size
+            pdfCatalogItems(items, scope).size
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-/** Renders the collection PDF into the cache on IO, then opens the share sheet. */
-suspend fun shareCollectionPdf(context: Context, items: List<MediaItem>): Result<Unit> =
+/** Renders the catalog PDF for [scope] into the cache on IO, then opens the share sheet. */
+suspend fun shareCollectionPdf(
+    context: Context,
+    items: List<MediaItem>,
+    scope: PdfCatalogScope = PdfCatalogScope.All
+): Result<Unit> =
     runCatching {
-    val file = withContext(Dispatchers.IO) {
-        val document = buildCollectionPdf(context, items)
-        try {
-            val target = ShareFiles.uniqueFile(
-                File(context.cacheDir, "shared"), "seriee-collection", "pdf"
-            )
-            FileOutputStream(target).use { out -> document.writeTo(out) }
-            target
-        } finally {
-            document.close()
+        val file = withContext(Dispatchers.IO) {
+            val document = buildCatalogPdf(context, items, scope)
+            try {
+                val target = ShareFiles.uniqueFile(
+                    File(context.cacheDir, "shared"), "seriee-collection", "pdf"
+                )
+                FileOutputStream(target).use { out -> document.writeTo(out) }
+                target
+            } finally {
+                document.close()
+            }
         }
-    }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "application/pdf"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.pdf_share_text))
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    withContext(Dispatchers.Main) {
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_pdf_button)))
-    }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.pdf_share_text))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        withContext(Dispatchers.Main) {
+            context.startActivity(
+                Intent.createChooser(intent, context.getString(R.string.share_pdf_button))
+            )
+        }
     }.onFailure { if (it is CancellationException) throw it }
