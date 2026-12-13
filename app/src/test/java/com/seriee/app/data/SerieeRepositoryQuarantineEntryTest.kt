@@ -84,6 +84,35 @@ class SerieeRepositoryQuarantineEntryTest {
     }
 
     @Test
+    fun `discarding a raw-only entry first does not resurrect it after restart`() {
+        dao.upsertItems(
+            listOf(
+                row(
+                    "bad1",
+                    """{"id":"bad1","title":"Broken One","type":"Banana"}""",
+                    position = 0
+                ),
+                row("bad2", "{not json", position = 1),
+            )
+        )
+        val repo = SerieeRepository(context)
+        repo.loadItems()
+
+        val rawOnly = repo.quarantineEntries()
+            .first { it.state == QuarantineEntryState.RawOnly }
+        assertTrue(repo.removeQuarantineEntry(rawOnly))
+        // The protected row must go even though no id parses from "{not json".
+        assertEquals(listOf("bad1"), dao.items().map { it.id })
+
+        // Restart: the load scan must not re-quarantine the discarded text.
+        val fresh = SerieeRepository(context)
+        fresh.loadItems()
+        val remaining = fresh.quarantineEntries()
+        assertEquals(1, remaining.size)
+        assertEquals("Broken One", remaining.single().title)
+    }
+
+    @Test
     fun `stale entry removal touches nothing`() {
         dao.upsertItems(listOf(row("bad", "{not json", position = 0)))
         val repo = SerieeRepository(context)

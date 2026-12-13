@@ -532,6 +532,8 @@
     <string name="library_recovery_entry_restore">Restore</string>
     <string name="library_recovery_entry_export">Export</string>
     <string name="library_recovery_entry_share">Share</string>
+    <string name="library_recovery_entry_share_subject">Seriee quarantine entry</string>
+    <string name="library_recovery_entry_share_failed">Could not share this entry.</string>
     <string name="library_recovery_entry_restored">Entry restored</string>
     <string name="library_recovery_discard_entry_title">Discard this entry?</string>
     <string name="library_recovery_discard_entry_desc">This permanently deletes the quarantined copy of \"%1$s\". Other quarantined entries are kept. This can\'t be undone.</string>

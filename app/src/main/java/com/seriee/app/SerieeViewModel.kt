@@ -515,10 +515,19 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         val event = repo.recoverQuarantineEvent(entry)
                             ?: return@withContext false
                         if (event !in history) {
-                            val merged = (history + event)
+                            // Atomic merge like every other history write
+                            // (#169): a concurrent append (widget +1) that
+                            // landed while the dialog was open must survive.
+                            val base = history
+                            val localMerged = (history + event)
                                 .sortedByDescending { it.watchedAt }
-                            knownHistoryVersion = repo.saveHistory(merged)
-                            withContext(Dispatchers.Main) { history = merged }
+                            val (saved, savedVersion) = repo.updateHistory { remote ->
+                                com.seriee.app.data.LibraryMerge.mergeHistory(
+                                    base, localMerged, remote,
+                                )
+                            }
+                            knownHistoryVersion = savedVersion
+                            withContext(Dispatchers.Main) { history = saved }
                         }
                         repo.removeQuarantineEntry(entry)
                     }
@@ -533,11 +542,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Discards one quarantined entry; the UI confirms first (issue #385). */
-    fun discardQuarantineEntry(entry: com.seriee.app.data.QuarantineEntry): Boolean {
-        val removed = repo.removeQuarantineEntry(entry)
-        if (removed) _libraryLoadIssue.value = repo.loadIssue()
-        return removed
-    }
+    suspend fun discardQuarantineEntry(entry: com.seriee.app.data.QuarantineEntry): Boolean =
+        withContext(Dispatchers.IO) {
+            val removed = repo.removeQuarantineEntry(entry)
+            if (removed) _libraryLoadIssue.value = repo.loadIssue()
+            removed
+        }
 
     /** Writes one entry's raw payload to [uri] (issue #385). */
     suspend fun exportQuarantineEntry(
@@ -555,8 +565,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Throws the quarantined payload away; the UI asks for confirmation first. */
     fun discardQuarantinedData() {
-        repo.discardQuarantinedData()
-        _libraryLoadIssue.value = repo.loadIssue()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.discardQuarantinedData() }
+            _libraryLoadIssue.value = repo.loadIssue()
+        }
     }
 
     /** Writes the raw quarantined payload to [uri] so the user keeps a copy. */

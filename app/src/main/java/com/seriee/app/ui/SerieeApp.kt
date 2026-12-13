@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -133,8 +135,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.QuarantineEntry
 import com.seriee.app.data.QuarantineEntryState
@@ -149,7 +153,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -1237,10 +1244,17 @@ private fun LibraryRecoveryDialog(
     val entryRestoredMsg = stringResource(R.string.library_recovery_entry_restored)
     val restoreFailedMsg = stringResource(R.string.library_recovery_restore_failed)
     val shareTitle = stringResource(R.string.library_recovery_entry_share)
+    val shareSubject = stringResource(R.string.library_recovery_entry_share_subject)
+    val shareFailedMsg = stringResource(R.string.library_recovery_entry_share_failed)
     var confirmDiscard by remember { mutableStateOf(false) }
     var discardEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    val entries = remember(refreshTick, vm.libraryLoadIssue) { vm.quarantineEntries() }
+    // Parsing every quarantined payload runs strict+lenient decoders per
+    // entry — IO work, loaded into state instead of during composition.
+    var entries by remember { mutableStateOf(emptyList<QuarantineEntry>()) }
+    LaunchedEffect(refreshTick, vm.libraryLoadIssue) {
+        entries = withContext(Dispatchers.IO) { vm.quarantineEntries() }
+    }
     val exportScope = rememberCoroutineScope()
     var exportEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
     val entryExportLauncher = rememberLauncherForActivityResult(
@@ -1273,10 +1287,12 @@ private fun LibraryRecoveryDialog(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.discardQuarantineEntry(entry)
-                    discardEntry = null
-                    refreshTick++
-                    if (vm.libraryLoadIssue == null) onDismiss()
+                    exportScope.launch {
+                        vm.discardQuarantineEntry(entry)
+                        discardEntry = null
+                        refreshTick++
+                        if (vm.libraryLoadIssue == null) onDismiss()
+                    }
                 }) { Text(stringResource(R.string.discard)) }
             },
             dismissButton = {
@@ -1313,25 +1329,25 @@ private fun LibraryRecoveryDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.library_recovery_title)) },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    libraryIssueDescription(vm.libraryLoadIssue),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                if (entries.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
+            LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
+                item {
                     Text(
-                        stringResource(R.string.library_recovery_entries, entries.size),
+                        libraryIssueDescription(vm.libraryLoadIssue),
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = p.text
+                        lineHeight = 19.sp
                     )
-                    entries.forEach { entry ->
+                }
+                if (entries.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            stringResource(R.string.library_recovery_entries, entries.size),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text
+                        )
+                    }
+                    items(entries, key = { it.key }) { entry ->
                         Spacer(Modifier.height(8.dp))
                         Column(
                             modifier = Modifier
@@ -1416,18 +1432,45 @@ private fun LibraryRecoveryDialog(
                                     Text(stringResource(R.string.library_recovery_entry_export))
                                 }
                                 TextButton(onClick = {
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, entry.raw)
-                                        putExtra(
-                                            Intent.EXTRA_SUBJECT,
-                                            entry.title ?: "Seriee quarantine entry"
-                                        )
-                                    }
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(send, shareTitle)
-                                        )
+                                    // Share a file, not EXTRA_TEXT: whole-slot
+                                    // payloads can exceed the Binder limit and
+                                    // the chooser would fail silently.
+                                    exportScope.launch {
+                                        val file = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                ShareFiles.uniqueFile(
+                                                    File(context.cacheDir, "shared"),
+                                                    "seriee-quarantine-entry",
+                                                    "json",
+                                                ).apply { writeText(entry.raw) }
+                                            }.getOrNull()
+                                        }
+                                        if (file == null) {
+                                            Toast.makeText(
+                                                context, shareFailedMsg, Toast.LENGTH_LONG,
+                                            ).show()
+                                        } else {
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file,
+                                            )
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/json"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, shareSubject)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent.createChooser(send, shareTitle)
+                                                )
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context, shareFailedMsg, Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
                                     }
                                 }) {
                                     Text(stringResource(R.string.library_recovery_entry_share))
@@ -1440,13 +1483,17 @@ private fun LibraryRecoveryDialog(
                     }
                 }
                 if (vm.libraryLoadIssue?.quarantinePresent == true) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onExport) {
-                        Text(stringResource(R.string.library_recovery_export))
+                    item {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onExport) {
+                            Text(stringResource(R.string.library_recovery_export))
+                        }
                     }
                 }
-                TextButton(onClick = { confirmDiscard = true }) {
-                    Text(stringResource(R.string.library_recovery_discard))
+                item {
+                    TextButton(onClick = { confirmDiscard = true }) {
+                        Text(stringResource(R.string.library_recovery_discard))
+                    }
                 }
             }
         },

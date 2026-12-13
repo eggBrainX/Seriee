@@ -525,6 +525,8 @@
     <string name="library_recovery_entry_restore">Pulihkan</string>
     <string name="library_recovery_entry_export">Ekspor</string>
     <string name="library_recovery_entry_share">Bagikan</string>
+    <string name="library_recovery_entry_share_subject">Entri karantina Seriee</string>
+    <string name="library_recovery_entry_share_failed">Tidak dapat membagikan entri ini.</string>
     <string name="library_recovery_entry_restored">Entri dipulihkan</string>
     <string name="library_recovery_discard_entry_title">Buang entri ini?</string>
     <string name="library_recovery_discard_entry_desc">Ini akan menghapus secara permanen salinan terkarantina \"%1$s\". Entri terkarantina lain tetap disimpan. Tindakan ini tidak dapat dibatalkan.</string>

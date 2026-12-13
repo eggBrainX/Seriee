@@ -763,6 +763,14 @@ class SerieeRepository(context: Context) {
      * still carries the original text. The rows themselves also stay in
      * Room, protected from deletion, until the user resolves the issue.
      */
+    /** Payload equality for quarantine matching: verbatim, or parsed-object equality. */
+    private fun sameQuarantinePayload(stored: String, shown: String): Boolean {
+        if (stored == shown) return true
+        val a = runCatching { JSONObject(stored) }.getOrNull() ?: return false
+        val b = runCatching { JSONObject(shown) }.getOrNull() ?: return false
+        return a.toString() == b.toString()
+    }
+
     private fun quarantineCorruptRows(rows: List<MediaItemRow>) {
         if (rows.isEmpty()) return
         val arr = JSONArray()
@@ -878,12 +886,21 @@ class SerieeRepository(context: Context) {
             } catch (e: ClassCastException) {
                 null
             } ?: return false
+            if (current.isBlank()) return false
             val updated = QuarantineRecovery.removeEntry(current, entry)
             if (updated == current) return false
-            if (entry.slot == QuarantineSlot.Library && entry.idHint != null) {
+            if (entry.slot == QuarantineSlot.Library) {
                 val protectedIds = ensureProtectedItemIds()
-                if (protectedIds.remove(entry.idHint)) {
-                    db.runInTransaction { deleteItemsChunked(listOf(entry.idHint)) }
+                // Resolve the protected row by parsed id when possible,
+                // else by payload match: raw-only entries (non-JSON
+                // payloads) carry no id, and leaving their row behind
+                // would re-quarantine the discarded text on the next load.
+                val rowId = entry.idHint?.takeIf { it in protectedIds }
+                    ?: dao.items().firstOrNull { row ->
+                        row.id in protectedIds && sameQuarantinePayload(row.payload, entry.raw)
+                    }?.id
+                if (rowId != null && protectedIds.remove(rowId)) {
+                    db.runInTransaction { deleteItemsChunked(listOf(rowId)) }
                 }
             }
             if (updated == null) {
