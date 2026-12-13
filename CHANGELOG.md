@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Yearly Wrapped in Insights**: pick a year and see your recap —
+  episodes and movies watched, estimated watch time, longest streak,
+  busiest month and day, titles completed, average rating, and your top
+  titles and genres — then share it as a theme-coloured image card or
+  plain text. The recap is built from retained watch history (up to 500
+  events / 365 days), so older years may be partial; the card says so.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed
