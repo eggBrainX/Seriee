@@ -42,6 +42,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.data.ShareQuickAdd
+import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.safeGetString
 import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.LocalReduceMotion
@@ -65,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     /** Destination a Quick Actions widget asked us to open, consumed once by [SerieeApp]. */
     private val pendingWidgetDest = mutableStateOf<String?>(null)
 
+    /** Title link shared to Seriee (issue #404), consumed once by [SerieeApp]. */
+    private val pendingQuickAdd = mutableStateOf<ShareQuickAddRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val savedTag = com.seriee.app.data.SettingsStore.get(this).prefs.safeGetString("seriee_lang", "") ?: ""
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
@@ -74,6 +79,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pendingWidgetItem.value = widgetItemFrom(intent)
         pendingWidgetDest.value = widgetDestFrom(intent)
+        // Launcher shortcuts carry the launch token, so they are
+        // (re)published from here where the token is available (#420).
+        runCatching { com.seriee.app.shortcut.AppShortcuts.publish(this) }
+        pendingQuickAdd.value = quickAddFrom(intent)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
         runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
@@ -163,6 +172,7 @@ class MainActivity : AppCompatActivity() {
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
                 reduceMotion = vm.reduceMotion,
+                dataSaver = vm.dataSaver,
                 batterySaverAmoled = vm.batterySaverAmoled,
                 // No snapshot cross-fade before the library loads or while
                 // the app lock gate is up: a frozen frame must never show
@@ -299,6 +309,8 @@ class MainActivity : AppCompatActivity() {
                                     onOpenItemHandled = { pendingWidgetItem.value = null },
                                     widgetDest = pendingWidgetDest.value,
                                     onWidgetDestHandled = { pendingWidgetDest.value = null },
+                                    quickAdd = pendingQuickAdd.value,
+                                    onQuickAddHandled = { pendingQuickAdd.value = null },
                                 )
                             }
                         }
@@ -324,6 +336,7 @@ class MainActivity : AppCompatActivity() {
         // values that are actually present (consumption clears them).
         widgetItemFrom(intent)?.let { pendingWidgetItem.value = it }
         widgetDestFrom(intent)?.let { pendingWidgetDest.value = it }
+        quickAddFrom(intent)?.let { pendingQuickAdd.value = it }
     }
 
     /**
@@ -351,6 +364,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return intent?.getStringExtra(EXTRA_OPEN_MEDIA_ID)?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Reads a quick-add request from a share intent (ACTION_SEND
+     * text/plain) or a `seriee://quick-add?url=…` deep link (issue
+     * #404). The payload is untrusted — any app can send it — so it is
+     * only parsed into a metadata hint for the add form. It can never
+     * navigate to an existing title or bypass the app lock: SerieeApp
+     * defers it until unlocked, exactly like widget destinations.
+     */
+    private fun quickAddFrom(intent: Intent?): ShareQuickAddRequest? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") != true) return null
+                ShareQuickAdd.parse(
+                    intent.getStringExtra(Intent.EXTRA_TEXT),
+                    intent.getStringExtra(Intent.EXTRA_SUBJECT),
+                )
+            }
+            Intent.ACTION_VIEW -> {
+                val data = intent.data ?: return null
+                if (data.scheme != "seriee" || data.host != "quick-add") return null
+                val url = data.getQueryParameter("url") ?: return null
+                ShareQuickAdd.parse(url, data.getQueryParameter("title"))
+            }
+            else -> null
+        }
     }
 
     /** Reads a Quick Actions destination, allowlisted, from a trusted widget intent. */
@@ -407,7 +448,7 @@ class MainActivity : AppCompatActivity() {
         /** Per-install token proving a widget intent is ours (#336). */
         const val EXTRA_LAUNCH_TOKEN = "seriee_launch_token"
 
-        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats")
+        private val WIDGET_DESTINATIONS = setOf("search", "add", "calendar", "stats", "tonight", "random")
 
         /** Intent extra carrying the title a reminder notification tap opens. */
         const val EXTRA_OPEN_MEDIA_ID = "open_media_id"

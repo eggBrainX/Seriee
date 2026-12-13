@@ -141,7 +141,11 @@ class SerieeRepository(context: Context) {
     private val secretPrefs: SharedPreferences by lazy {
         SecretStore.prefs(
             appContext,
-            listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN)
+            listOf(
+                KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
+                KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
+                KEY_AUTO_BACKUP_PASSWORD,
+            )
         )
     }
 
@@ -232,7 +236,11 @@ class SerieeRepository(context: Context) {
      * If the secret commit fails, the legacy entries stay for a later retry.
      */
     private fun migrateLegacyKeys() {
-        val pending = listOf(KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN).mapNotNull { key ->
+        val pending = listOf(
+            KEY_TMDB, KEY_OMDB, KEY_ANILIST_TOKEN,
+            KEY_TRAKT_CLIENT_ID, KEY_SIMKL_CLIENT_ID, KEY_SIMKL_TOKEN,
+            KEY_AUTO_BACKUP_PASSWORD,
+        ).mapNotNull { key ->
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
@@ -1601,6 +1609,30 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
+    /** Automation rules (#426): master switch + per-rule toggles. Off by default. */
+    fun loadAutomationConfig(): AutomationConfig = AutomationConfig(
+        masterEnabled = prefs.safeGetBoolean(KEY_AUTOMATION_MASTER, false),
+        enabledRules = AutomationConfig.decodeRules(
+            prefs.safeGetString(KEY_AUTOMATION_RULES, null)
+        ),
+    )
+
+    fun saveAutomationConfig(config: AutomationConfig) {
+        prefs.edit()
+            .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
+            .putString(KEY_AUTOMATION_RULES, config.encodeRules())
+            .apply()
+    }
+
+    fun loadAutomationLog(): List<AutomationLogEntry> =
+        AutomationLogEntry.decodeAll(prefs.safeGetString(KEY_AUTOMATION_LOG, null))
+
+    fun saveAutomationLog(entries: List<AutomationLogEntry>) {
+        prefs.edit()
+            .putString(KEY_AUTOMATION_LOG, AutomationLogEntry.encodeAll(entries))
+            .apply()
+    }
+
     /**
      * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
      * returned a black backdrop (lens broken on this device), 1 = passed.
@@ -1631,6 +1663,60 @@ class SerieeRepository(context: Context) {
 
     fun saveNotificationPermissionAsked() {
         prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
+    }
+
+    /**
+     * Gentle continue-watching reminder (issue #432): global switch and
+     * stale threshold in days. On by default at 14 days; the per-title
+     * opt-out is the existing notifications mute on the title itself.
+     */
+    fun loadStaleWatchingReminderEnabled(): Boolean =
+        prefs.safeGetBoolean(KEY_STALE_REMINDER_ENABLED, true)
+
+    fun saveStaleWatchingReminderEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_STALE_REMINDER_ENABLED, value).apply()
+    }
+
+    fun loadStaleWatchingReminderDays(): Int =
+        prefs.safeGetInt(KEY_STALE_REMINDER_DAYS, 14).coerceIn(1, 90)
+
+    fun saveStaleWatchingReminderDays(days: Int) {
+        prefs.edit().putInt(KEY_STALE_REMINDER_DAYS, days.coerceIn(1, 90)).apply()
+    }
+
+    /**
+     * Activity baselines already reminded about, per title id (issue
+     * #432). Device-local: whether this phone already nudged about a
+     * stale period must not travel through backup/transfer and suppress
+     * (or duplicate) the reminder on another device. A corrupt value
+     * degrades to "nothing sent yet" instead of crashing the receiver.
+     */
+    fun loadStaleWatchingReminderSent(): Map<String, Long> {
+        val raw = deviceLocalPrefs.safeGetString(KEY_STALE_REMINDER_SENT, null)
+            ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val activityAt = json.optLong(id, 0L)
+                    if (id.isNotBlank() && activityAt > 0L) put(id, activityAt)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveStaleWatchingReminderSent(sent: Map<String, Long>) {
+        val json = JSONObject()
+        sent.forEach { (id, activityAt) ->
+            if (id.isNotBlank() && activityAt > 0L) json.put(id, activityAt)
+        }
+        // Commit: the marker is what stops a second reminder for the
+        // same stale period, so it must survive an immediate swipe-kill.
+        deviceLocalPrefs.edit()
+            .putString(KEY_STALE_REMINDER_SENT, json.toString())
+            .commit()
     }
 
     /** Full immersive: also hide the system navigation bar (off by default). */
@@ -1723,11 +1809,32 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
+    /** Smart Continue Watching order on Progress (issue #394). Opt-in. */
+    fun loadSmartOrder(): Boolean = prefs.safeGetBoolean(KEY_SMART_ORDER, false)
+
+    fun saveSmartOrder(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_ORDER, value).apply()
+    }
+
     /** Experimental: request 120 Hz refresh rate when the display supports it. */
     fun loadExperimental120Hz(): Boolean = prefs.safeGetBoolean(KEY_EXPERIMENTAL_120HZ, true)
 
     fun saveExperimental120Hz(value: Boolean) {
         prefs.edit().putBoolean(KEY_EXPERIMENTAL_120HZ, value).apply()
+    }
+
+    /**
+     * Marathon focus mode plan (issue #431): a device-local preference,
+     * deliberately not part of library data or backups.
+     */
+    fun loadMarathonPlan(): MarathonPlan? =
+        MarathonPlan.decode(prefs.safeGetString(KEY_MARATHON_PLAN, null))
+
+    fun saveMarathonPlan(plan: MarathonPlan?) {
+        val editor = prefs.edit()
+        if (plan == null) editor.remove(KEY_MARATHON_PLAN)
+        else editor.putString(KEY_MARATHON_PLAN, plan.encode())
+        editor.apply()
     }
 
     fun loadGridView(): Boolean = prefs.safeGetBoolean(KEY_GRID, true)
@@ -1736,11 +1843,26 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
+    /** Franchise/collection grouping in Library (issue #430); off by default. */
+    fun loadCollectionView(): Boolean = prefs.safeGetBoolean(KEY_COLLECTION_VIEW, false)
+
+    fun saveCollectionView(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COLLECTION_VIEW, enabled).apply()
+    }
+
     fun loadLanguage(): AppLanguage =
         AppLanguage.fromTag(prefs.safeGetString(KEY_LANG, ""))
 
     fun saveLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANG, language.tag).apply()
+    }
+
+    /** Global poster language preference (issue #439); Original = source default. */
+    fun loadPosterLanguage(): PosterLanguage =
+        PosterLanguage.fromName(prefs.safeGetString(KEY_POSTER_LANGUAGE, ""))
+
+    fun savePosterLanguage(language: PosterLanguage) {
+        prefs.edit().putString(KEY_POSTER_LANGUAGE, language.name).apply()
     }
 
     /**
@@ -1796,6 +1918,20 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
     }
 
+    /** Subtle ken-burns/parallax motion on the detail poster (#451). */
+    fun loadAnimatedPoster(): Boolean = prefs.safeGetBoolean(KEY_ANIMATED_POSTER, true)
+
+    fun saveAnimatedPoster(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ANIMATED_POSTER, value).apply()
+    }
+
+    /** Data saver (#18): low-res posters, Wi-Fi-only background refresh. */
+    fun loadDataSaver(): Boolean = prefs.safeGetBoolean(KEY_DATA_SAVER, false)
+
+    fun saveDataSaver(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
+    }
+
     // F2: automatic daily backup to a user-picked folder (SAF tree URI).
     fun loadAutoBackupEnabled(): Boolean = prefs.safeGetBoolean(KEY_AUTO_BACKUP_ENABLED, false)
 
@@ -1807,6 +1943,16 @@ class SerieeRepository(context: Context) {
     }
     fun saveAutoBackupEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
+    }
+
+    // Episode folder scan (issue #408): the picked SAF tree URI is only
+    // meaningful on this device, so it lives in the device-local file
+    // that Auto Backup / device transfer exclude.
+    fun loadEpisodeScanFolderUri(): String =
+        deviceLocalPrefs.safeGetString(KEY_EPISODE_SCAN_URI, "") ?: ""
+
+    fun saveEpisodeScanFolderUri(uri: String) {
+        deviceLocalPrefs.edit().putString(KEY_EPISODE_SCAN_URI, uri).apply()
     }
 
     fun loadAutoBackupFolderUri(): String = prefs.safeGetString(KEY_AUTO_BACKUP_URI, "") ?: ""
@@ -1833,6 +1979,25 @@ class SerieeRepository(context: Context) {
         secretPrefs.edit().putString(KEY_ANILIST_TOKEN, token.trim()).apply()
     }
 
+    /**
+     * Password for encrypted automatic backups (issue #405), or "" when
+     * auto-backups are written plain. Unlike a manual export password —
+     * which is never stored — unattended auto-backup runs need this on
+     * device, so it lives in the SecretStore with the API keys:
+     * Keystore-encrypted at rest and excluded from Android Auto Backup
+     * and device transfer. It is never written into a backup file.
+     */
+    fun loadAutoBackupPassword(): String =
+        secretPrefs.safeGetString(KEY_AUTO_BACKUP_PASSWORD, "") ?: ""
+
+    fun saveAutoBackupPassword(password: String) {
+        if (password.isEmpty()) {
+            secretPrefs.edit().remove(KEY_AUTO_BACKUP_PASSWORD).apply()
+        } else {
+            secretPrefs.edit().putString(KEY_AUTO_BACKUP_PASSWORD, password).apply()
+        }
+    }
+
     fun loadTmdbKey(): String = secretPrefs.safeGetString(KEY_TMDB, "") ?: ""
     fun saveTmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_TMDB, key.trim()).apply()
@@ -1841,6 +2006,24 @@ class SerieeRepository(context: Context) {
     fun loadOmdbKey(): String = secretPrefs.safeGetString(KEY_OMDB, "") ?: ""
     fun saveOmdbKey(key: String) {
         secretPrefs.edit().putString(KEY_OMDB, key.trim()).apply()
+    }
+
+    // Trakt/Simkl import credentials (user-supplied, issue #402). Stored
+    // with the other API secrets: encrypted at rest, excluded from
+    // backups, never hardcoded in the app.
+    fun loadTraktClientId(): String = secretPrefs.safeGetString(KEY_TRAKT_CLIENT_ID, "") ?: ""
+    fun saveTraktClientId(key: String) {
+        secretPrefs.edit().putString(KEY_TRAKT_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklClientId(): String = secretPrefs.safeGetString(KEY_SIMKL_CLIENT_ID, "") ?: ""
+    fun saveSimklClientId(key: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_CLIENT_ID, key.trim()).apply()
+    }
+
+    fun loadSimklToken(): String = secretPrefs.safeGetString(KEY_SIMKL_TOKEN, "") ?: ""
+    fun saveSimklToken(token: String) {
+        secretPrefs.edit().putString(KEY_SIMKL_TOKEN, token.trim()).apply()
     }
 
     /** True when secrets are stored unencrypted (encrypted store unavailable). */
@@ -2093,6 +2276,8 @@ class SerieeRepository(context: Context) {
         put("sourceId", m.sourceId)
         put("sourceTrusted", m.sourceTrusted)
         put("linkedSeason", m.linkedSeason ?: -1)
+        put("posterLanguage", m.posterLanguage?.name ?: "")
+        put("collection", m.collection)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -2328,6 +2513,8 @@ class SerieeRepository(context: Context) {
             sourceTrusted = o.optBoolean("sourceTrusted", true),
             linkedSeason = o.optInt("linkedSeason", -1)
                 .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            posterLanguage = PosterLanguage.fromNameOrNull(o.optString("posterLanguage")),
+            collection = o.optString("collection").trim().take(80),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),
@@ -2689,6 +2876,7 @@ class SerieeRepository(context: Context) {
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"
+        const val KEY_EPISODE_SCAN_URI = "episode_scan_folder_uri"
         const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
         const val KEY_AUTO_BACKUP_FAILURES = "auto_backup_failure_count"
         const val KEY_THEME = "seriee_theme"
@@ -2709,15 +2897,25 @@ class SerieeRepository(context: Context) {
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_SMART_ORDER = "seriee_smart_order"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
+        const val KEY_AUTOMATION_MASTER = "seriee_automation_master"
+        const val KEY_AUTOMATION_RULES = "seriee_automation_rules"
+        const val KEY_AUTOMATION_LOG = "seriee_automation_log"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"
         const val KEY_LENS_PROBE_VERDICT = "seriee_lens_probe_verdict"
         const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
+        const val KEY_STALE_REMINDER_ENABLED = "seriee_stale_reminder_enabled"
+        const val KEY_STALE_REMINDER_DAYS = "seriee_stale_reminder_days"
+        const val KEY_STALE_REMINDER_SENT = "seriee_stale_reminder_sent"
         const val KEY_GRID = "seriee_grid"
+        const val KEY_COLLECTION_VIEW = "seriee_collection_view"
+        const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
         const val KEY_LANG = "seriee_lang"
+        const val KEY_POSTER_LANGUAGE = "seriee_poster_language"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"
         const val KEY_START_TAB = "seriee_start_tab"
@@ -2725,9 +2923,15 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_TAB = "seriee_last_tab"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
+        const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
+        const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
+        const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+        const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
+        const val KEY_SIMKL_TOKEN = "simkl_access_token"
+        const val KEY_AUTO_BACKUP_PASSWORD = "auto_backup_password"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_POSTERS_DOWNSCALED = "posters_downscaled_v2"

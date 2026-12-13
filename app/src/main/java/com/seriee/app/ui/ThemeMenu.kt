@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,22 +50,28 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -124,15 +131,17 @@ import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AppLanguage
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
+import com.seriee.app.reminder.ReminderScheduler
 import com.seriee.app.widget.WidgetData
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, Experiments, StartTab, CountdownWidget }
+private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab, CountdownWidget }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -398,11 +407,17 @@ fun SerieeOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onBackupRestore: () -> Unit,
+    onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
+    onWatchTogether: () -> Unit,
+    onSharedList: () -> Unit,
+    onFolderScan: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onAutomation: () -> Unit,
+    onSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -504,6 +519,11 @@ fun SerieeOverflowMenu(
                         value = stringResource(vm.language.labelRes)
                     ) { page = MenuPage.Language }
                     SettingRow(
+                        icon = Icons.Filled.Image,
+                        title = stringResource(R.string.poster_language),
+                        value = stringResource(vm.posterLanguage.labelRes)
+                    ) { page = MenuPage.PosterLanguage }
+                    SettingRow(
                         icon = Icons.Filled.Tab,
                         title = stringResource(R.string.start_tab_title),
                         value = stringResource(vm.startTab.labelRes)
@@ -516,6 +536,13 @@ fun SerieeOverflowMenu(
                     ) { page = MenuPage.CountdownWidget }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     SettingRow(
+                        icon = Icons.Filled.Casino,
+                        title = stringResource(R.string.spin_menu)
+                    ) {
+                        onDismiss()
+                        onSpinWheel()
+                    }
+                    SettingRow(
                         icon = Icons.Filled.CloudDownload,
                         title = stringResource(R.string.import_collection)
                     ) {
@@ -523,11 +550,39 @@ fun SerieeOverflowMenu(
                         onImport()
                     }
                     SettingRow(
+                        icon = Icons.Filled.Groups,
+                        title = stringResource(R.string.watch_together_title)
+                    ) {
+                        onDismiss()
+                        onWatchTogether()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.QrCode2,
+                        title = stringResource(R.string.shared_list_title)
+                    ) {
+                        onDismiss()
+                        onSharedList()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.FolderOpen,
+                        title = stringResource(R.string.folder_scan_title)
+                    ) {
+                        onDismiss()
+                        onFolderScan()
+                    }
+                    SettingRow(
                         icon = Icons.Filled.Storage,
                         title = stringResource(R.string.backup_restore)
                     ) {
                         onDismiss()
                         onBackupRestore()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.CheckCircle,
+                        title = stringResource(R.string.health_title)
+                    ) {
+                        onDismiss()
+                        onLibraryHealth()
                     }
                     SettingRow(
                         icon = Icons.Filled.Key,
@@ -548,6 +603,20 @@ fun SerieeOverflowMenu(
                         icon = Icons.Filled.Science,
                         title = stringResource(R.string.experimental_features)
                     ) { page = MenuPage.Experiments }
+                    SettingRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = stringResource(R.string.automation_title),
+                        value = stringResource(
+                            if (vm.automationConfig.masterEnabled) {
+                                R.string.automation_on
+                            } else {
+                                R.string.automation_off
+                            }
+                        )
+                    ) {
+                        onDismiss()
+                        onAutomation()
+                    }
                     HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
                     Row(
                         modifier = Modifier
@@ -691,6 +760,52 @@ fun SerieeOverflowMenu(
                         checked = vm.hapticsEnabled,
                         onCheckedChange = vm::setHapticsEnabled
                     )
+                    SwitchRow(
+                        title = stringResource(R.string.settings_stale_reminder),
+                        subtitle = stringResource(
+                            R.string.settings_stale_reminder_desc,
+                            vm.staleWatchingReminderDays
+                        ),
+                        checked = vm.staleWatchingReminderEnabled,
+                        onCheckedChange = vm::setStaleWatchingReminderEnabled
+                    )
+                    if (vm.staleWatchingReminderEnabled) {
+                        StaleWatchingReminderDaysRow(
+                            selected = vm.staleWatchingReminderDays,
+                            onSelect = vm::setStaleWatchingReminderDays
+                        )
+                        if (!ReminderScheduler.notificationsEnabled(context)) {
+                            // The runtime permission is asked only once
+                            // in-app; a user who declined gets the system
+                            // settings path here, never a re-prompt.
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.settings_stale_reminder_notifications_off
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = p.muted,
+                                    lineHeight = 15.sp
+                                )
+                                Text(
+                                    stringResource(R.string.open_notification_settings),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.accentForeground,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            ReminderScheduler.openNotificationSettings(context)
+                                        }
+                                        .padding(vertical = 12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 MenuPage.StartTab -> StartTabPage(
@@ -698,6 +813,12 @@ fun SerieeOverflowMenu(
                     selected = vm.startTab,
                     onBack = { page = MenuPage.Root },
                     onSelect = vm::setStartTab
+                )
+                MenuPage.PosterLanguage -> PosterLanguagePage(
+                    maxHeight = maxHeight,
+                    selected = vm.posterLanguage,
+                    onBack = { page = MenuPage.Root },
+                    onSelect = vm::setPosterLanguage
                 )
                 MenuPage.Language -> LanguagePage(
                     maxHeight = maxHeight,
@@ -737,7 +858,7 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
     ) {
         if (p.isNeoBrutalist) {
             NeoBrutalistBox(
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(48.dp),
                 onClick = onBack,
                 role = Role.Button,
                 backgroundColor = NeoBrutalistColors.OffWhite,
@@ -756,9 +877,11 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
                 )
             }
         } else {
+            // 48dp hit area (#386); the visible circle stays 36dp.
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
+                    .focusRing(p.accentForeground, CircleShape)
                     .clip(CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
@@ -925,8 +1048,12 @@ private fun ThemePage(
                                         isSelected -> p.accentForeground
                                         else -> p.text
                                     },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Two lines before ellipsizing: names
+                                    // like "Material You" clipped in the
+                                    // ~70dp cells at larger fonts (#386).
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 12.sp
                                 )
                             }
                             if (isSelected) {
@@ -1189,6 +1316,20 @@ private fun ThemePage(
             subtitle = stringResource(R.string.settings_reduce_motion_desc),
             checked = vm.reduceMotion,
             onCheckedChange = vm::setReduceMotion,
+            compact = true
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_animated_poster),
+            subtitle = stringResource(R.string.settings_animated_poster_desc),
+            checked = vm.animatedPoster,
+            onCheckedChange = vm::setAnimatedPoster,
+            compact = true
+        )
+        SwitchRow(
+            title = stringResource(R.string.settings_data_saver),
+            subtitle = stringResource(R.string.settings_data_saver_desc),
+            checked = vm.dataSaver,
+            onCheckedChange = vm::setDataSaver,
             compact = true
         )
         // Battery-saver AMOLED only replaces Classic in dark mode (#328):
@@ -2048,9 +2189,9 @@ internal fun ThemePreview(palette: SeriePalette) {
 }
 
 @Composable
-private fun AppLockTimeoutRow(
-    selected: AppLockTimeout,
-    onSelect: (AppLockTimeout) -> Unit
+private fun StaleWatchingReminderDaysRow(
+    selected: Int,
+    onSelect: (Int) -> Unit
 ) {
     val p = LocalPalette.current
     Column(
@@ -2059,19 +2200,20 @@ private fun AppLockTimeoutRow(
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(
-            stringResource(R.string.app_lock_timeout_title),
+            stringResource(R.string.settings_stale_reminder_days),
             fontSize = 13.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
             color = p.text
         )
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppLockTimeout.entries.forEach { option ->
-                val isSelected = option == selected
+            listOf(7, 14, 21, 30).forEach { days ->
+                val isSelected = days == selected
                 val pillShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(pillShape)
                         .background(
                             when {
@@ -2094,8 +2236,81 @@ private fun AppLockTimeoutRow(
                         .selectable(
                             selected = isSelected,
                             role = Role.RadioButton
-                        ) { onSelect(option) }
+                        ) { onSelect(days) }
                         .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(R.string.settings_stale_reminder_day_option, days),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                            else -> p.text
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLockTimeoutRow(
+    selected: AppLockTimeout,
+    onSelect: (AppLockTimeout) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.app_lock_timeout_title),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup()
+        ) {
+            AppLockTimeout.entries.forEach { option ->
+                val isSelected = option == selected
+                val pillShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(pillShape)
+                        .focusRing(p.accentForeground, pillShape)
+                        .background(
+                            when {
+                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                isSelected -> p.accentSoft
+                                else -> Color.Transparent
+                            }
+                        )
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                when {
+                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                    isSelected -> p.accentForeground
+                                    else -> p.border
+                                }
+                            ),
+                            pillShape
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton
+                        ) { onSelect(option) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -2107,7 +2322,8 @@ private fun AppLockTimeoutRow(
                             isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                             else -> p.text
                         },
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -2212,6 +2428,68 @@ private fun LanguagePage(
                         selected = isSelected,
                         role = Role.RadioButton
                     ) { onLanguage(option) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(option.labelRes),
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                        isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                        else -> p.text
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.accentForeground,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterLanguagePage(
+    maxHeight: Dp,
+    selected: PosterLanguage,
+    onBack: () -> Unit,
+    onSelect: (PosterLanguage) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        MenuHeader(stringResource(R.string.poster_language), onBack)
+        PosterLanguage.entries.forEach { option ->
+            val isSelected = option == selected
+            val rowBg by animateColorAsState(
+                targetValue = when {
+                    isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                    isSelected -> p.accentSoft
+                    else -> Color.Transparent
+                },
+                animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
+                label = "posterLangBg_${option.name}"
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .background(rowBg)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton
+                    ) { onSelect(option) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

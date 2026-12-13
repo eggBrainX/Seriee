@@ -73,6 +73,81 @@ object WidgetData {
     }
 
     // ------------------------------------------------------------------
+    // Tonight
+    // ------------------------------------------------------------------
+
+    /** One row of the Tonight widget. */
+    data class TonightRow(
+        val item: MediaItem,
+        val season: Int,
+        val episode: Int,
+        val airAt: Long,
+        /** True once the episode's air time has passed: watchable now. */
+        val aired: Boolean,
+        /**
+         * True when the row may offer the one-tap +1: the episode has
+         * aired and progress can still advance. Upcoming episodes never
+         * offer it — there is nothing to mark watched yet.
+         */
+        val canMarkWatched: Boolean,
+    )
+
+    /**
+     * Tonight's unwatched episodes: the [airingToday] set plus episodes
+     * that aired today but whose next airing has already rolled over to
+     * a future episode (see [airedEpisodeOf]), ordered for an evening
+     * watch session — already-aired episodes first (oldest first, they
+     * have waited longest), then upcoming ones by air time. Only
+     * Watching titles offer the one-tap +1, matching the shared widget
+     * increment receiver.
+     */
+    fun tonight(items: List<MediaItem>, now: Long, zone: ZoneId = ZoneId.systemDefault()): List<TonightRow> {
+        val fromSchedule = airingToday(items, now, zone).map { row ->
+            val aired = row.airAt <= now
+            TonightRow(
+                item = row.item,
+                season = row.season,
+                episode = row.episode,
+                airAt = row.airAt,
+                aired = aired,
+                canMarkWatched = aired && canOfferIncrement(row.item),
+            )
+        }
+        val scheduledIds = fromSchedule.mapTo(HashSet()) { it.item.id }
+        val today = dateOf(now, zone)
+        val refreshed = items
+            .filter { it.id !in scheduledIds }
+            .filter {
+                it.status == WatchStatus.Watching ||
+                    it.status == WatchStatus.OnHold ||
+                    it.status == WatchStatus.ComingSoon
+            }
+            .mapNotNull { item -> airedEpisodeOf(item, now)?.let { item to it } }
+            .filter { (_, aired) -> dateOf(aired.airAt, zone) == today }
+            .filter { (item, aired) ->
+                val watchedInSeason = item.effectiveSeasons
+                    .firstOrNull { it.number == aired.season }?.currentEp ?: item.currentEp
+                watchedInSeason < aired.episode
+            }
+            .map { (item, aired) ->
+                TonightRow(
+                    item = item,
+                    season = aired.season,
+                    episode = aired.episode,
+                    airAt = aired.airAt,
+                    aired = true,
+                    canMarkWatched = canOfferIncrement(item),
+                )
+            }
+        return (fromSchedule + refreshed)
+            .sortedWith(compareBy({ !it.aired }, { it.airAt }))
+    }
+
+    /** The shared widget +1 only advances Watching titles. */
+    private fun canOfferIncrement(item: MediaItem): Boolean =
+        item.status == WatchStatus.Watching && EpisodeProgressRules.canIncrement(item)
+
+    // ------------------------------------------------------------------
     // 2. Countdown
     // ------------------------------------------------------------------
 

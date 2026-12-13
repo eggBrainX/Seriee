@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -64,7 +65,9 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.Insights
 import com.seriee.app.data.InsightsCalculator
+import android.widget.Toast
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.ShareTemplates
 import com.seriee.app.data.WatchEvent
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -95,14 +98,24 @@ fun InsightsScreen(
     // Insights list (issue #187).
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    var showJournal by rememberSaveable { mutableStateOf(false) }
     // Hoisted above the history/list switch: both scroll positions
     // survive toggling, rotation and pager disposal (issue #187).
     val insightsListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
 
     BackHandler(enabled = isCurrentTab && showAllHistory) { showAllHistory = false }
+    BackHandler(enabled = isCurrentTab && showJournal) { showJournal = false }
 
-    if (showAllHistory) {
+    if (showJournal) {
+        WatchJournalView(
+            items = list,
+            history = history,
+            padding = padding,
+            onBack = { showJournal = false },
+            onOpen = onOpen
+        )
+    } else if (showAllHistory) {
         WatchHistoryView(
             listState = historyListState,
             history = history,
@@ -126,12 +139,28 @@ fun InsightsScreen(
     ) {
         item(key = "insights-header", contentType = "insights-header") {
             Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.insights_title),
-                    fontSize = if (p.isMetro) 40.sp else 24.sp,
-                    fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                    color = p.text
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.insights_title),
+                        fontSize = if (p.isMetro) 40.sp else 24.sp,
+                        fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
+                        color = p.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // The add FAB is hidden on Insights, so a filled
+                    // library had no Add action here (#386).
+                    if (list.isNotEmpty()) {
+                        TextButton(onClick = onAdd) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.add), fontSize = 13.sp)
+                        }
+                    }
+                }
                 Text(
                     stringResource(R.string.insights_subtitle),
                     fontSize = 12.sp,
@@ -140,13 +169,62 @@ fun InsightsScreen(
                 )
                 // F8: share the stats as an image card. Hidden while the
                 // library is empty - there is nothing to share (#362).
-                if (list.isNotEmpty()) {
-                    val shareContext = LocalContext.current
-                    val shareScope = rememberCoroutineScope()
-                    TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
-                        Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                val shareContext = LocalContext.current
+                val shareScope = rememberCoroutineScope()
+                val locale = LocalConfiguration.current.primaryLocale()
+                val noneFinished = stringResource(R.string.share_template_none_finished)
+                val noneThisMonth = stringResource(R.string.share_template_none_this_month)
+                val shareFailed = stringResource(R.string.share_card_failed)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (list.isNotEmpty()) {
+                        TextButton(onClick = { shareScope.launch { shareStatsCard(shareContext, insights) } }) {
+                            Text(stringResource(R.string.insights_share_button), fontSize = 13.sp)
+                        }
+                        // Round-3 templates (#424): most recently finished
+                        // title and this month's top 5, theme-aware cards.
+                        TextButton(onClick = {
+                            val finished = ShareTemplates.justFinished(list, history)
+                            if (finished == null) {
+                                Toast.makeText(shareContext, noneFinished, Toast.LENGTH_SHORT).show()
+                            } else {
+                                shareScope.launch {
+                                    if (!shareJustFinishedCard(shareContext, finished, p)) {
+                                        Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.share_template_just_finished_button), fontSize = 13.sp)
+                        }
+                        TextButton(onClick = {
+                            val top = ShareTemplates.topThisMonth(list, history)
+                            if (top.isEmpty()) {
+                                Toast.makeText(shareContext, noneThisMonth, Toast.LENGTH_SHORT).show()
+                            } else {
+                                val monthLabel = java.time.YearMonth.now()
+                                    .format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                                shareScope.launch {
+                                    if (!shareTopMonthCard(shareContext, top, monthLabel, p)) {
+                                        Toast.makeText(shareContext, shareFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.share_template_top_month_button), fontSize = 13.sp)
+                        }
+                    }
+                    TextButton(onClick = { showJournal = true }) {
+                        Text(stringResource(R.string.journal_open), fontSize = 13.sp)
                     }
                 }
+            }
+        }
+
+        // Yearly Wrapped recap (issue #398). Shown whenever there is a
+        // library or any retained history to recap.
+        if (list.isNotEmpty() || history.isNotEmpty()) {
+            item(key = "insights-wrapped", contentType = "insights-wrapped") {
+                WrappedCard(items = list, history = history)
             }
         }
 
@@ -176,6 +254,9 @@ fun InsightsScreen(
         } else {
             item(key = "insights-hero", contentType = "insights-hero") { HeroCard(insights) }
             item(key = "insights-tiles", contentType = "insights-tiles") { QuickTiles(insights) }
+            item(key = "insights-challenges", contentType = "insights-challenges") {
+                ChallengesCard(list = list, history = history)
+            }
             item(key = "insights-status", contentType = "insights-status") { StatusCard(insights) }
             item(key = "insights-ratings", contentType = "insights-ratings") { RatingsCard(insights) }
             if (insights.topTags.isNotEmpty()) {

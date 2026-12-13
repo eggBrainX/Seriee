@@ -41,6 +41,9 @@ class WidgetDataTest {
         rating: Int = 0,
         shareComment: String = "",
         updatedAt: Long = 0L,
+        lastAiredEpisode: Int? = null,
+        lastAiredEpisodeSeason: Int? = null,
+        lastAiredAt: Long? = null,
     ) = MediaItem(
         id = id,
         title = "Title $id",
@@ -60,6 +63,9 @@ class WidgetDataTest {
         rating = rating,
         shareComment = shareComment,
         updatedAt = updatedAt,
+        lastAiredEpisode = lastAiredEpisode,
+        lastAiredEpisodeSeason = lastAiredEpisodeSeason,
+        lastAiredAt = lastAiredAt,
     )
 
     private fun event(itemId: String, date: LocalDate, count: Int = 1, episode: Int = 1) =
@@ -102,6 +108,122 @@ class WidgetDataTest {
         val early = item("early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 8))
         val rows = WidgetData.airingToday(listOf(late, early), now, zone)
         assertEquals(listOf("early", "late"), rows.map { it.item.id })
+    }
+
+    // ---------------------------------------------------------------
+    // Tonight
+    // ---------------------------------------------------------------
+
+    @Test
+    fun tonight_airedUnwatchedFirstThenUpcoming() {
+        // now = 12:00; aired rows (oldest first) lead, then upcoming.
+        val upcomingLate = item("up-late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 23), nextEpisode = 3)
+        val airedLate = item("aired-late", nextAirAt = ts(LocalDate.of(2026, 12, 2), 10), nextEpisode = 3)
+        val upcomingEarly = item("up-early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 19), nextEpisode = 3)
+        val airedEarly = item("aired-early", nextAirAt = ts(LocalDate.of(2026, 12, 2), 8), nextEpisode = 3)
+        val rows = WidgetData.tonight(
+            listOf(upcomingLate, airedLate, upcomingEarly, airedEarly), now, zone,
+        )
+        assertEquals(
+            listOf("aired-early", "aired-late", "up-early", "up-late"),
+            rows.map { it.item.id },
+        )
+        assertEquals(listOf(true, true, false, false), rows.map { it.aired })
+    }
+
+    @Test
+    fun tonight_canMarkWatchedOnlyWhenAiredAndProgressCanAdvance() {
+        val aired = item(
+            "aired", nextAirAt = ts(LocalDate.of(2026, 12, 2), 9),
+            nextEpisode = 5, currentEp = 4,
+        )
+        val upcoming = item(
+            "upcoming", nextAirAt = ts(LocalDate.of(2026, 12, 2), 21),
+            nextEpisode = 5, currentEp = 4,
+        )
+        // Aired today but already at the known total: nothing to advance.
+        val atTotal = item(
+            "at-total", nextAirAt = ts(LocalDate.of(2026, 12, 2), 9),
+            currentEp = 12, totalEp = 12,
+        )
+        val rows = WidgetData.tonight(listOf(upcoming, atTotal, aired), now, zone)
+            .associateBy { it.item.id }
+        assertTrue(rows.getValue("aired").canMarkWatched)
+        assertEquals(false, rows.getValue("upcoming").canMarkWatched)
+        assertTrue(rows.getValue("at-total").aired)
+        assertEquals(false, rows.getValue("at-total").canMarkWatched)
+    }
+
+    @Test
+    fun tonight_excludesInactiveWatchedAndOtherDays() {
+        val at = ts(LocalDate.of(2026, 12, 2), 9)
+        val done = item("done", status = WatchStatus.Completed, nextAirAt = at, nextEpisode = 5)
+        val planned = item("plan", status = WatchStatus.PlanToWatch, nextAirAt = at, nextEpisode = 5)
+        val watched = item("seen", nextAirAt = at, nextEpisode = 5, currentEp = 5)
+        val tomorrow = item(
+            "tomorrow", nextAirAt = ts(LocalDate.of(2026, 12, 3), 9), nextEpisode = 5,
+        )
+        val onHold = item(
+            "hold", status = WatchStatus.OnHold, nextAirAt = at, nextEpisode = 5, currentEp = 4,
+        )
+        val rows = WidgetData.tonight(listOf(done, planned, watched, tomorrow, onHold), now, zone)
+        assertEquals(listOf("hold"), rows.map { it.item.id })
+    }
+
+    @Test
+    fun tonight_onHoldAndComingSoonAiredCannotMarkWatched() {
+        // The shared +1 receiver only advances Watching titles, so an
+        // aired OnHold/ComingSoon row must never offer the button.
+        val at = ts(LocalDate.of(2026, 12, 2), 9)
+        val onHold = item(
+            "hold", status = WatchStatus.OnHold, nextAirAt = at, nextEpisode = 5, currentEp = 4,
+        )
+        val comingSoon = item(
+            "soon", status = WatchStatus.ComingSoon, nextAirAt = at, nextEpisode = 1, currentEp = 0,
+        )
+        val rows = WidgetData.tonight(listOf(onHold, comingSoon), now, zone)
+            .associateBy { it.item.id }
+        assertTrue(rows.getValue("hold").aired)
+        assertEquals(false, rows.getValue("hold").canMarkWatched)
+        assertTrue(rows.getValue("soon").aired)
+        assertEquals(false, rows.getValue("soon").canMarkWatched)
+    }
+
+    @Test
+    fun tonight_includesRefreshedJustAiredEpisode() {
+        // After an airing refresh nextAirAt points at the NEXT episode;
+        // the just-aired one survives only in lastAired*. Tonight must
+        // still surface it, aired and markable, with its own season/ep.
+        val refreshed = item(
+            "live",
+            nextAirAt = ts(LocalDate.of(2026, 12, 9), 20),
+            nextEpisode = 6,
+            currentEp = 4,
+            lastAiredEpisode = 5,
+            lastAiredEpisodeSeason = 2,
+            lastAiredAt = ts(LocalDate.of(2026, 12, 2), 9),
+        )
+        val rows = WidgetData.tonight(listOf(refreshed), now, zone)
+        assertEquals(1, rows.size)
+        val row = rows.single()
+        assertTrue(row.aired)
+        assertEquals(2, row.season)
+        assertEquals(5, row.episode)
+        assertTrue(row.canMarkWatched)
+    }
+
+    @Test
+    fun tonight_refreshedAlreadyWatchedNotIncluded() {
+        val refreshed = item(
+            "seen",
+            nextAirAt = ts(LocalDate.of(2026, 12, 9), 20),
+            nextEpisode = 6,
+            currentEp = 5,
+            lastAiredEpisode = 5,
+            lastAiredAt = ts(LocalDate.of(2026, 12, 2), 9),
+        )
+        val rows = WidgetData.tonight(listOf(refreshed), now, zone)
+        assertTrue(rows.isEmpty())
     }
 
     // ---------------------------------------------------------------
