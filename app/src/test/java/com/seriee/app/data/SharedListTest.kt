@@ -31,7 +31,7 @@ class SharedListTest {
         val payload = SharedList.Payload(
             "Weekend picks",
             listOf(
-                SharedList.Entry("Frieren", MediaType.Series, "AniList", "154587", 28, 2023, "https://img/f.jpg"),
+                SharedList.Entry("Frieren", MediaType.Series, "AniList", "154587", 28, 2023, "https://image.tmdb.org/t/p/w500/f.jpg"),
                 SharedList.Entry("Dune: Part Two", MediaType.Movie, "TMDB", "693134", 1, 2024),
                 SharedList.Entry("Tabs\tand\nnewlines %100", MediaType.Series),
             )
