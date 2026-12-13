@@ -1,5 +1,6 @@
 package com.seriee.app.tile
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -146,6 +147,9 @@ class NextEpisodeTileService : TileService() {
         }
     }
 
+    // The Intent overload is the only route before Android 14; the
+    // PendingIntent overload is used on 34+ above the deprecation.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun openAppForUnlock() {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(
