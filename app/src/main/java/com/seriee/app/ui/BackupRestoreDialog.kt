@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
@@ -131,6 +134,53 @@ private fun BackupActionButton(
     }
 }
 
+
+/**
+ * Password + confirmation fields for optional backup encryption
+ * (issue #405). State is plain `remember` at the call site — secrets
+ * never enter saved-instance-state.
+ */
+@Composable
+private fun BackupPasswordFields(
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    confirm: String,
+    onConfirmChange: (String) -> Unit
+) {
+    val p = LocalPalette.current
+    SField(
+        value = password,
+        onChange = onPasswordChange,
+        placeholder = stringResource(R.string.backup_password_label),
+        label = stringResource(R.string.backup_password_label),
+        keyboardType = KeyboardType.Password,
+        visualTransformation = PasswordVisualTransformation()
+    )
+    SField(
+        value = confirm,
+        onChange = onConfirmChange,
+        placeholder = stringResource(R.string.backup_password_confirm_label),
+        label = stringResource(R.string.backup_password_confirm_label),
+        keyboardType = KeyboardType.Password,
+        visualTransformation = PasswordVisualTransformation()
+    )
+    when {
+        password.isNotEmpty() && password.length < 4 -> Text(
+            stringResource(R.string.backup_password_too_short),
+            fontSize = 12.sp,
+            color = p.dangerForeground
+        )
+        confirm.isNotEmpty() && confirm != password -> Text(
+            stringResource(R.string.backup_password_mismatch),
+            fontSize = 12.sp,
+            color = p.dangerForeground
+        )
+    }
+}
+
+private fun backupPasswordValid(enabled: Boolean, password: String, confirm: String): Boolean =
+    !enabled || (password.length >= 4 && password == confirm)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupRestoreDialog(
@@ -160,6 +210,31 @@ fun BackupRestoreDialog(
 
     var confirmResetStreak by rememberSaveable { mutableStateOf(false) }
 
+    // Optional export password (issue #405): plain remember only, so the
+    // secret never lands in saved-instance-state. The pending flag is
+    // saveable so a rotation while the document picker is open cannot
+    // silently write a plain file under an .enc name.
+    var exportPasswordEnabled by remember { mutableStateOf(false) }
+    var exportPassword by remember { mutableStateOf("") }
+    var exportPasswordConfirm by remember { mutableStateOf("") }
+    var pendingExportEncrypted by rememberSaveable { mutableStateOf(false) }
+    val exportPasswordValid =
+        backupPasswordValid(exportPasswordEnabled, exportPassword, exportPasswordConfirm)
+
+    // Encrypted restore awaiting its password, plus the password kept
+    // (in memory only) across the replace-count preview so the user
+    // types it once.
+    var pendingPasswordUri by remember { mutableStateOf<String?>(null) }
+    var pendingPasswordReplace by remember { mutableStateOf(false) }
+    var restorePassword by remember { mutableStateOf("") }
+    var pendingRestorePassword by remember { mutableStateOf<CharArray?>(null) }
+
+    // Auto-backup password dialog.
+    var showAutoPasswordDialog by remember { mutableStateOf(false) }
+    var autoPassword by remember { mutableStateOf("") }
+    var autoPasswordConfirm by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.refreshAutoBackupPasswordState() }
+
     if (confirmResetStreak) {
         AlertDialog(
             onDismissRequest = { confirmResetStreak = false },
@@ -180,41 +255,88 @@ fun BackupRestoreDialog(
         )
     }
 
-    // Export launcher
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) exportBusy = false
-        if (uri != null) {
-            coroutineScope.launch {
-                try {
-                vm.exportBackup(context, uri).onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.backup_success, count), Toast.LENGTH_LONG).show()
+    // Export handlers. With the optional password on (issue #405) the
+    // file is an encrypted container: octet-stream MIME + .enc suffix,
+    // so SAF does not append a plain extension to the chosen name.
+    fun handleExport(uri: android.net.Uri?, full: Boolean) {
+        if (uri == null) {
+            exportBusy = false
+            pendingExportEncrypted = false
+            return
+        }
+        val encrypted = pendingExportEncrypted
+        pendingExportEncrypted = false
+        if (encrypted && exportPassword.isEmpty()) {
+            // Rotation cleared the in-memory password while the picker
+            // was open: never write plain data under an .enc name.
+            exportBusy = false
+            Toast.makeText(
+                context,
+                resources.getString(R.string.backup_password_retry),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val password = if (encrypted) exportPassword.toCharArray() else null
+        coroutineScope.launch {
+            try {
+                val result = if (full) {
+                    vm.exportFullBackup(context, uri, password)
+                } else {
+                    vm.exportBackup(context, uri, password)
+                }
+                result.onSuccess { count ->
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            if (full) R.string.backup_success_zip else R.string.backup_success,
+                            count
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
                     onDismiss()
                 }.onFailure { err ->
-                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backup_failed, err.localizedMessage ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
-                } finally { exportBusy = false }
+            } finally {
+                exportBusy = false
             }
         }
     }
 
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> handleExport(uri, full = false) }
+
+    val exportEncryptedLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> handleExport(uri, full = false) }
+
     // Full backup launcher (.zip: data + images in one file)
     val exportZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        if (uri == null) exportBusy = false
-        if (uri != null) {
-            coroutineScope.launch {
-                try {
-                vm.exportFullBackup(context, uri).onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.backup_success_zip, count), Toast.LENGTH_LONG).show()
-                    onDismiss()
-                }.onFailure { err ->
-                    Toast.makeText(context, context.getString(R.string.backup_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                }
-                } finally { exportBusy = false }
-            }
+    ) { uri -> handleExport(uri, full = true) }
+
+    val exportZipEncryptedLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> handleExport(uri, full = true) }
+
+    fun launchExport(full: Boolean) {
+        exportBusy = true
+        pendingExportEncrypted = exportPasswordEnabled
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val base = if (full) "seriee_backup_all_$timeStamp" else "seriee_backup_$timeStamp"
+        val plainName = if (full) "$base.zip" else "$base.json"
+        when {
+            exportPasswordEnabled && full ->
+                exportZipEncryptedLauncher.launch("$plainName.enc")
+            exportPasswordEnabled -> exportEncryptedLauncher.launch("$plainName.enc")
+            full -> exportZipLauncher.launch(plainName)
+            else -> exportLauncher.launch(plainName)
         }
     }
 
@@ -281,18 +403,34 @@ fun BackupRestoreDialog(
         }
     }
 
-    fun runImport(uri: android.net.Uri, replace: Boolean) {
-        vm.importBackup(context, uri, replace = replace) { result ->
+    // Captured in composition so the async result callback does not query
+    // resources through LocalContext (lint LocalContextGetResourceValueCall);
+    // sentinel counts are swapped for the real ones in the callback.
+    val mergeConflictSummaryTemplate = stringResource(
+        R.string.restore_merge_conflict_summary, 111111, 222222
+    )
+
+    fun runImport(
+        uri: android.net.Uri,
+        replace: Boolean,
+        password: CharArray? = null
+    ) {
+        vm.importBackup(context, uri, replace = replace, password = password) { result ->
             result.onSuccess { outcome ->
-                if (outcome.skippedTotal > 0) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal),
-                        Toast.LENGTH_LONG
-                    ).show()
+                val base = if (outcome.skippedTotal > 0) {
+                    context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal)
                 } else {
-                    Toast.makeText(context, context.getString(R.string.restore_success, outcome.restoredCount), Toast.LENGTH_LONG).show()
+                    context.getString(R.string.restore_success, outcome.restoredCount)
                 }
+                // Merge conflict summary (#387): say when deletions were
+                // honoured, and when values from a pre-tombstone backup
+                // were kept because a deletion could not be proven.
+                val message = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
+                    base + " " + mergeConflictSummaryTemplate
+                        .replace("111111", outcome.deletionsKept.toString())
+                        .replace("222222", outcome.ambiguousKept.toString())
+                } else base
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 onDismiss()
             }.onFailure { err ->
                 Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
@@ -303,26 +441,47 @@ fun BackupRestoreDialog(
     // Import launcher. Merge runs straight away; Replace first reads the
     // incoming title count and asks for confirmation (issue #291) — a
     // wrong tap in the picker must never wipe the library unannounced.
+    // Encrypted backups (issue #405) ask for their password first, in
+    // both modes; the password is kept in memory only across the
+    // replace preview so it is typed once.
+    fun proceedImport(uri: android.net.Uri, replace: Boolean) {
+        if (!replace) {
+            runImport(uri, replace = false, password = pendingRestorePassword?.copyOf())
+            pendingRestorePassword?.fill('\u0000')
+            pendingRestorePassword = null
+        } else {
+            coroutineScope.launch {
+                vm.previewBackupTitleCount(
+                    context, uri, pendingRestorePassword?.copyOf()
+                ).onSuccess { count ->
+                    pendingReplaceUri = uri.toString()
+                    pendingReplaceCount = count
+                }.onFailure { err ->
+                    pendingRestorePassword?.fill('\u0000')
+                    pendingRestorePassword = null
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.restore_failed, err.localizedMessage ?: ""
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            if (!replaceMode) {
-                runImport(uri, replace = false)
-            } else {
-                coroutineScope.launch {
-                    vm.previewBackupTitleCount(context, uri)
-                        .onSuccess { count ->
-                            pendingReplaceUri = uri.toString()
-                            pendingReplaceCount = count
-                        }
-                        .onFailure { err ->
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.restore_failed, err.localizedMessage ?: ""),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+            coroutineScope.launch {
+                if (vm.isEncryptedBackup(context, uri)) {
+                    restorePassword = ""
+                    pendingPasswordReplace = replaceMode
+                    pendingPasswordUri = uri.toString()
+                } else {
+                    proceedImport(uri, replace = replaceMode)
                 }
             }
         }
@@ -548,14 +707,44 @@ fun BackupRestoreDialog(
                         lineHeight = 17.sp
                     )
 
+                    // Optional password encryption (issue #405): applies
+                    // to both the JSON and the full ZIP backup below.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.backup_password_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val passwordLabel = stringResource(R.string.backup_password_title)
+                        Switch(
+                            checked = exportPasswordEnabled,
+                            onCheckedChange = { exportPasswordEnabled = it },
+                            modifier = Modifier.semantics {
+                                contentDescription = passwordLabel
+                            }
+                        )
+                    }
+                    if (exportPasswordEnabled) {
+                        Text(
+                            stringResource(R.string.backup_password_desc),
+                            fontSize = 12.sp,
+                            color = p.muted,
+                            lineHeight = 17.sp
+                        )
+                        BackupPasswordFields(
+                            password = exportPassword,
+                            onPasswordChange = { exportPassword = it },
+                            confirm = exportPasswordConfirm,
+                            onConfirmChange = { exportPasswordConfirm = it }
+                        )
+                    }
+
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
-                            onClick = {
-                                exportBusy = true
-                                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                                exportLauncher.launch("seriee_backup_$timeStamp.json")
-                            },
-                            enabled = !exportBusy,
+                            onClick = { launchExport(full = false) },
+                            enabled = !exportBusy && exportPasswordValid,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -590,12 +779,11 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(p.primary)
-                                .alpha(if (exportBusy) 0.45f else 1f)
-                                .clickable(enabled = !exportBusy, role = Role.Button) {
-                                    exportBusy = true
-                                    val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                                    exportLauncher.launch("seriee_backup_$timeStamp.json")
-                                }
+                                .alpha(if (exportBusy || !exportPasswordValid) 0.45f else 1f)
+                                .clickable(
+                                    enabled = !exportBusy && exportPasswordValid,
+                                    role = Role.Button
+                                ) { launchExport(full = false) }
                                 .padding(vertical = 12.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -625,12 +813,8 @@ fun BackupRestoreDialog(
                     BackupActionButton(
                         text = stringResource(R.string.backup_all_button),
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !exportBusy
-                    ) {
-                        exportBusy = true
-                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                        exportZipLauncher.launch("seriee_backup_all_$timeStamp.zip")
-                    }
+                        enabled = !exportBusy && exportPasswordValid
+                    ) { launchExport(full = true) }
                     // Vetro P3d: PDF export of the collection, beside JSON backup.
                     Text(
                         stringResource(R.string.export_pdf_desc),
@@ -782,6 +966,54 @@ fun BackupRestoreDialog(
                                 )
                             }
                             vm.clearAutoBackupFolder()
+                        }
+                    }
+                    // Optional auto-backup encryption (issue #405).
+                    Text(
+                        stringResource(R.string.auto_backup_password_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
+                    Text(
+                        stringResource(
+                            if (vm.autoBackupPasswordSet) {
+                                R.string.auto_backup_password_desc_on
+                            } else {
+                                R.string.auto_backup_password_desc_off
+                            }
+                        ),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 17.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackupActionButton(
+                            text = stringResource(
+                                if (vm.autoBackupPasswordSet) {
+                                    R.string.auto_backup_password_change
+                                } else {
+                                    R.string.auto_backup_password_set
+                                }
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            autoPassword = ""
+                            autoPasswordConfirm = ""
+                            showAutoPasswordDialog = true
+                        }
+                        if (vm.autoBackupPasswordSet) {
+                            BackupActionButton(
+                                text = stringResource(R.string.auto_backup_password_remove),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                vm.setAutoBackupPassword(null)
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.auto_backup_password_removed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                     if (vm.autoBackupEnabled) {
@@ -1065,6 +1297,8 @@ fun BackupRestoreDialog(
             onDismissRequest = {
                 pendingReplaceUri = null
                 pendingReplaceCount = null
+                pendingRestorePassword?.fill('\u0000')
+                pendingRestorePassword = null
             },
             title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
             text = {
@@ -1080,7 +1314,13 @@ fun BackupRestoreDialog(
                 TextButton(onClick = {
                     pendingReplaceUri = null
                     pendingReplaceCount = null
-                    runImport(android.net.Uri.parse(pendingUri), replace = true)
+                    runImport(
+                        android.net.Uri.parse(pendingUri),
+                        replace = true,
+                        password = pendingRestorePassword?.copyOf()
+                    )
+                    pendingRestorePassword?.fill('\u0000')
+                    pendingRestorePassword = null
                 }) {
                     Text(
                         stringResource(R.string.restore_replace_confirm),
@@ -1092,8 +1332,129 @@ fun BackupRestoreDialog(
                 TextButton(onClick = {
                     pendingReplaceUri = null
                     pendingReplaceCount = null
+                    pendingRestorePassword?.fill('\u0000')
+                    pendingRestorePassword = null
                 }) {
                     Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    // Password prompt for an encrypted restore (issue #405).
+    val passwordUri = pendingPasswordUri
+    if (passwordUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingPasswordUri = null
+                restorePassword = ""
+            },
+            containerColor = p.surface,
+            title = {
+                Text(
+                    stringResource(R.string.backup_password_restore_title),
+                    color = p.text
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.backup_password_restore_desc),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 17.sp
+                    )
+                    SField(
+                        value = restorePassword,
+                        onChange = { restorePassword = it },
+                        placeholder = stringResource(R.string.backup_password_label),
+                        label = stringResource(R.string.backup_password_label),
+                        keyboardType = KeyboardType.Password,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = restorePassword.isNotEmpty(),
+                    onClick = {
+                        pendingRestorePassword = restorePassword.toCharArray()
+                        restorePassword = ""
+                        pendingPasswordUri = null
+                        proceedImport(
+                            android.net.Uri.parse(passwordUri),
+                            replace = pendingPasswordReplace
+                        )
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.backup_password_restore_confirm),
+                        color = p.primaryForeground
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingPasswordUri = null
+                    restorePassword = ""
+                }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
+
+    // Set/change the auto-backup password (issue #405).
+    if (showAutoPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showAutoPasswordDialog = false },
+            containerColor = p.surface,
+            title = {
+                Text(
+                    stringResource(R.string.auto_backup_password_title),
+                    color = p.text
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.auto_backup_password_desc_off),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 17.sp
+                    )
+                    BackupPasswordFields(
+                        password = autoPassword,
+                        onPasswordChange = { autoPassword = it },
+                        confirm = autoPasswordConfirm,
+                        onConfirmChange = { autoPasswordConfirm = it }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = backupPasswordValid(true, autoPassword, autoPasswordConfirm),
+                    onClick = {
+                        vm.setAutoBackupPassword(autoPassword)
+                        autoPassword = ""
+                        autoPasswordConfirm = ""
+                        showAutoPasswordDialog = false
+                        Toast.makeText(
+                            context,
+                            resources.getString(R.string.auto_backup_password_saved),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.auto_backup_password_set),
+                        color = p.primaryForeground
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAutoPasswordDialog = false }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
                 }
             }
         )
