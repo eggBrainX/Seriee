@@ -98,6 +98,12 @@ fun WatchTogetherDialog(
     val copiedText = stringResource(R.string.watch_together_copied)
     val qrTooBig = stringResource(R.string.watch_together_qr_too_big)
     val appliedFormat = stringResource(R.string.watch_together_applied)
+    val changeLabels = mapOf(
+        "progress" to stringResource(R.string.watch_together_change_progress),
+        "rating" to stringResource(R.string.watch_together_change_rating),
+        "status" to stringResource(R.string.watch_together_change_status),
+        "rewatch" to stringResource(R.string.watch_together_change_rewatch)
+    )
 
     fun packetText(): String = WatchTogetherSync.encode(
         WatchTogetherSync.packetFrom(
@@ -123,9 +129,13 @@ fun WatchTogetherDialog(
                 val text = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            input.readBytes()
-                                .take(WatchTogetherSync.MAX_PACKET_CHARS)
-                                .toString(Charsets.UTF_8)
+                            val bytes = input.readBytes()
+                            String(
+                                bytes.copyOf(
+                                    minOf(bytes.size, WatchTogetherSync.MAX_PACKET_CHARS)
+                                ),
+                                Charsets.UTF_8
+                            )
                         }
                     }.getOrNull()
                 }
@@ -232,14 +242,7 @@ fun WatchTogetherDialog(
                                     !row.hasChanges ->
                                         stringResource(R.string.watch_together_no_change)
                                     else -> row.changes.joinToString(" • ") { change ->
-                                        stringResource(
-                                            when (change) {
-                                                "progress" -> R.string.watch_together_change_progress
-                                                "rating" -> R.string.watch_together_change_rating
-                                                "status" -> R.string.watch_together_change_status
-                                                else -> R.string.watch_together_change_rewatch
-                                            }
-                                        )
+                                        changeLabels[change] ?: change
                                     } + "  ·  " + stringResource(
                                         R.string.watch_together_progress_line,
                                         row.local?.watchedEpisodes ?: 0,
