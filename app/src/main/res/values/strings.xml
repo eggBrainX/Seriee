@@ -1437,6 +1437,35 @@
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
 
+    <!-- Shared watchlist -->
+    <string name="shared_list_title">Share a list</string>
+    <string name="shared_list_subtitle">Send a custom list to a friend by QR, file, or code. No account, no server.</string>
+    <string name="shared_list_tab_share">Share mine</string>
+    <string name="shared_list_tab_import">Import</string>
+    <string name="shared_list_no_lists">You have no custom lists yet. Add a title to a list from its detail page first.</string>
+    <string name="shared_list_pick">List to share</string>
+    <string name="shared_list_count">%1$d titles</string>
+    <string name="shared_list_qr_desc">QR code for the shared list</string>
+    <string name="shared_list_qr_part">QR %1$d of %2$d</string>
+    <string name="shared_list_qr_parts_hint">Your friend scans or pastes every part; order does not matter.</string>
+    <string name="shared_list_prev_qr">Previous</string>
+    <string name="shared_list_next_qr">Next</string>
+    <string name="shared_list_too_big_qr">This list is too big for QR codes. Share it as a file or copy the code instead.</string>
+    <string name="shared_list_copy_code">Copy code</string>
+    <string name="shared_list_copied">List code copied</string>
+    <string name="shared_list_share_file">Share file</string>
+    <string name="shared_list_share_text">My Seriee list: %1$s. Open it in Seriee under Share a list, Import.</string>
+    <string name="shared_list_paste_label">Paste a list code</string>
+    <string name="shared_list_paste_hint">seriee-list:1:1/1:…</string>
+    <string name="shared_list_preview_button">Preview list</string>
+    <string name="shared_list_scan_image">Scan QR image</string>
+    <string name="shared_list_open_file">Open file</string>
+    <string name="shared_list_invalid">That is not a Seriee list code. Check the code, QR image, or file and try again.</string>
+    <string name="shared_list_incomplete">Got %1$d of %2$d parts. Scan or paste the remaining parts.</string>
+    <string name="shared_list_preview_title">List: %1$s</string>
+    <string name="shared_list_preview_counts">%1$d new titles, %2$d already in your library, %3$d already in this list.</string>
+    <string name="shared_list_add_button">Add list</string>
+    <string name="shared_list_imported">List "%1$s" added</string>
     <!-- Marathon focus mode -->
     <string name="marathon_title">Marathon</string>
     <string name="marathon_invite">Pick a title and a daily pace — Seriee counts down the finish.</string>

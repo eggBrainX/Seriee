@@ -207,6 +207,11 @@ dialog is generated from the `changelog_*` strings in
   localized poster variant; sources with a single cover (AniList,
   TVMaze, OMDb) keep theirs. The detail's poster chip also has a
   "Refetch poster" action for existing titles.
+- **Shared watchlist via QR/file**: share a custom list with a friend
+  without any server — as QR code(s) (numbered chunks when a list is
+  too big for one code), a shareable file, or a copyable code. The
+  importer previews the list first; titles already in their library
+  just join the list, new ones are added as Plan to Watch.
 
 ### Fixed
 

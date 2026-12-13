@@ -872,6 +872,7 @@ fun SerieeApp(
                     vm.beginImport()
                     shell.showImport = true
                 },
+                onOpenSharedList = { shell.showSharedList = true },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
@@ -1212,6 +1213,13 @@ fun SerieeApp(
         ApiKeysDialog(
             vm = vm,
             onDismiss = { shell.showApiKeys = false }
+        )
+    }
+
+    if (shell.showSharedList && !appLocked) {
+        SharedListDialog(
+            vm = vm,
+            onDismiss = { shell.showSharedList = false }
         )
     }
 
@@ -1746,6 +1754,7 @@ private fun SerieeTopBar(
     onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenSharedList: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -1918,6 +1927,7 @@ private fun SerieeTopBar(
                     onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onSharedList = onOpenSharedList,
                     onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,

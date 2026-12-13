@@ -200,8 +200,8 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
-    // Theme gallery QR share/import (issue #421): ZXing core encodes and
-    // decodes the theme-code QR on-device; CameraX powers the live
+    // QR encode/decode on-device (theme gallery #421, shared watchlists
+    // #441): ZXing core only for encode/decode; CameraX powers the live
     // scanner (CAMERA permission requested only when Scan is tapped).
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.camera:camera-core:1.4.2")

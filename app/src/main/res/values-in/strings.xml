@@ -1404,6 +1404,35 @@
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 
+    <!-- Daftar bersama -->
+    <string name="shared_list_title">Bagikan daftar</string>
+    <string name="shared_list_subtitle">Kirim daftar kustom ke teman lewat QR, file, atau kode. Tanpa akun, tanpa server.</string>
+    <string name="shared_list_tab_share">Bagikan punyaku</string>
+    <string name="shared_list_tab_import">Impor</string>
+    <string name="shared_list_no_lists">Kamu belum punya daftar kustom. Tambahkan judul ke daftar dari halaman detailnya dulu.</string>
+    <string name="shared_list_pick">Daftar yang dibagikan</string>
+    <string name="shared_list_count">%1$d judul</string>
+    <string name="shared_list_qr_desc">Kode QR untuk daftar bersama</string>
+    <string name="shared_list_qr_part">QR %1$d dari %2$d</string>
+    <string name="shared_list_qr_parts_hint">Temanmu memindai atau menempel semua bagian; urutannya bebas.</string>
+    <string name="shared_list_prev_qr">Sebelumnya</string>
+    <string name="shared_list_next_qr">Berikutnya</string>
+    <string name="shared_list_too_big_qr">Daftar ini terlalu besar untuk kode QR. Bagikan sebagai file atau salin kodenya saja.</string>
+    <string name="shared_list_copy_code">Salin kode</string>
+    <string name="shared_list_copied">Kode daftar disalin</string>
+    <string name="shared_list_share_file">Bagikan file</string>
+    <string name="shared_list_share_text">Daftar Seriee-ku: %1$s. Buka di Seriee lewat Bagikan daftar, Impor.</string>
+    <string name="shared_list_paste_label">Tempel kode daftar</string>
+    <string name="shared_list_paste_hint">seriee-list:1:1/1:…</string>
+    <string name="shared_list_preview_button">Lihat daftar</string>
+    <string name="shared_list_scan_image">Pindai gambar QR</string>
+    <string name="shared_list_open_file">Buka file</string>
+    <string name="shared_list_invalid">Itu bukan kode daftar Seriee. Periksa kode, gambar QR, atau filenya lalu coba lagi.</string>
+    <string name="shared_list_incomplete">Sudah dapat %1$d dari %2$d bagian. Pindai atau tempel bagian sisanya.</string>
+    <string name="shared_list_preview_title">Daftar: %1$s</string>
+    <string name="shared_list_preview_counts">%1$d judul baru, %2$d sudah ada di library-mu, %3$d sudah ada di daftar ini.</string>
+    <string name="shared_list_add_button">Tambah daftar</string>
+    <string name="shared_list_imported">Daftar "%1$s" ditambahkan</string>
     <!-- Mode fokus maraton -->
     <string name="marathon_title">Maraton</string>
     <string name="marathon_invite">Pilih judul dan tempo harian — Seriee menghitung mundur sampai tamat.</string>

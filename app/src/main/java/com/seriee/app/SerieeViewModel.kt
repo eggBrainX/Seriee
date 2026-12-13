@@ -1095,6 +1095,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun customListNames(): List<String> = detailHolder.customListNames()
 
+    /** Applies a friend's shared list (issue #441): matched titles join
+     *  the list, new titles are added as Plan to Watch. */
+    fun importSharedList(payload: com.seriee.app.data.SharedList.Payload) {
+        commit(com.seriee.app.data.SharedList.apply(payload, items))
+    }
+
     /** Applies streak fields plus the local-change version bump (called by ProgressHolder). */
     private fun applyStreak(streakDays: Int, bestStreak: Int, watchDays: Set<String>) {
         _streakDays.value = streakDays
