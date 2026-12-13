@@ -81,6 +81,7 @@ fun ImportSheet(
     var username by rememberSaveable { mutableStateOf("") }
     var localErrorRes by remember { mutableStateOf<Int?>(null) }
     var confirmReplace by rememberSaveable { mutableStateOf(false) }
+    var showScreenshotImport by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val loading = state.phase == ImportPhase.Loading
 
@@ -151,6 +152,13 @@ fun ImportSheet(
                 textContentColor = p.muted
             )
         }
+    }
+
+    if (showScreenshotImport) {
+        ScreenshotImportDialog(
+            vm = vm,
+            onDismiss = { showScreenshotImport = false }
+        )
     }
 
     ModalBottomSheet(
@@ -248,6 +256,16 @@ fun ImportSheet(
                             Icon(Icons.Filled.Close, stringResource(R.string.close), tint = p.muted, modifier = Modifier.size(18.dp))
                         }
                     }
+                }
+
+                // Screenshot import (issue #446): on-device OCR of a list
+                // screenshot from another app; image never leaves the device.
+                TextButton(
+                    onClick = { showScreenshotImport = true },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.screenshot_import_open))
                 }
 
                 // Two rows of two: four labels in one segmented row

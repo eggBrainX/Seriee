@@ -212,6 +212,11 @@ dialog is generated from the `changelog_*` strings in
   too big for one code), a shareable file, or a copyable code. The
   importer previews the list first; titles already in their library
   just join the list, new ones are added as Plan to Watch.
+- **Import from a screenshot**: pick a screenshot of a watch list from
+  another app (or take a photo) and Seriee reads the titles with
+  on-device OCR, lets you confirm/edit the list, then matches and adds
+  them. The image never leaves the device and no storage or camera
+  permission is requested.
 
 ### Fixed
 

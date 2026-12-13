@@ -1070,6 +1070,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addFromMetadata(r: com.seriee.app.data.MetadataResult) = libraryHolder.addFromMetadata(r)
 
+    /** Metadata search for the screenshot import matcher (issue #446). */
+    suspend fun searchMetadata(query: String) =
+        metadataRepo.search(query, tmdbKey, omdbKey)
+
     fun setEpisodeRating(id: String, season: Int, episode: Int, rating: Int) =
         detailHolder.setEpisodeRating(id, season, episode, rating)
 
