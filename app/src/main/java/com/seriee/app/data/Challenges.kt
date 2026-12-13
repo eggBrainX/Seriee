@@ -87,7 +87,10 @@ object Challenges {
                 val season = item.effectiveSeasons
                     .firstOrNull { it.number.coerceAtLeast(1) == event.season.coerceAtLeast(1) }
                     ?: return@mapNotNull null
-                val total = season.totalEp.coerceAtLeast(1)
+                // Unknown total (0, airing season) is not a 1-episode
+                // season: episode 1 must not count as finishing it.
+                if (season.totalEp <= 0) return@mapNotNull null
+                val total = season.totalEp
                 if (season.currentEp >= total && event.episode >= total) {
                     event.itemId to event.season
                 } else null
@@ -110,6 +113,22 @@ object Challenges {
             if (run > longestStreak) longestStreak = run
             previous = day
         }
+
+        // A streak run crossing the month boundary reaches the target in
+        // the later month, not the one it started in: credit the month
+        // where the run hits the target (the in-month segment alone
+        // could never reach 7 on either side of the boundary).
+        var creditedStreak = 0
+        run = 0
+        previous = null
+        for (day in dated.map { it.first }.distinct().sorted()) {
+            run = if (previous != null && day == previous.plusDays(1)) run + 1 else 1
+            if (run == ChallengeId.Streak7.target && YearMonth.from(day) == month) {
+                creditedStreak = run
+            }
+            previous = day
+        }
+        if (creditedStreak > longestStreak) longestStreak = creditedStreak
 
         val ratedWatched = inMonth
             .map { it.second.itemId }

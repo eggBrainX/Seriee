@@ -67,6 +67,32 @@ class ChallengesTest {
     }
 
     @Test
+    fun finishSeasonIgnoresUnknownSeasonTotal() {
+        // totalEp 0 (unknown) must not coerce to 1: watching episode 1
+        // of an airing season is not finishing it.
+        val unknown = item(
+            "u", currentEp = 1, totalEp = 0,
+            seasons = listOf(Season(1, 1, 0)),
+        )
+        val history = listOf(event("u", LocalDate.of(2026, 12, 5)))
+        assertEquals(0, progress(listOf(unknown), history, ChallengeId.FinishSeason).current)
+    }
+
+    @Test
+    fun streakCrossingMonthBoundaryCreditsTheMonthItCompletes() {
+        val a = item("a")
+        // Nov 26 .. Dec 2 daily: 7-day run completes on Dec 2.
+        val history = (0..6).map { i ->
+            event("a", LocalDate.of(2026, 11, 26).plusDays(i.toLong()))
+        }
+        val dec = progress(listOf(a), history, ChallengeId.Streak7, YearMonth.of(2026, 12))
+        assertTrue(dec.done)
+        val nov = progress(listOf(a), history, ChallengeId.Streak7, YearMonth.of(2026, 11))
+        assertEquals(5, nov.current)
+        assertTrue(!nov.done)
+    }
+
+    @Test
     fun finishSeasonNeedsFinaleEventInMonth() {
         val done = item("a", currentEp = 12, totalEp = 12)
         val history = listOf(event("a", LocalDate.of(2026, 12, 3), episode = 12))

@@ -60,7 +60,12 @@ import kotlinx.coroutines.launch
 fun ChallengesCard(list: List<MediaItem>, history: List<WatchEvent>) {
     val p = LocalPalette.current
     val locale = LocalConfiguration.current.primaryLocale()
-    val month = remember { YearMonth.now() }
+    // Follow the now-ticker so an app left open across midnight rolls
+    // over to the new month instead of showing stale progress.
+    val now = rememberNow()
+    val month = remember(now) {
+        YearMonth.from(todayAt(now, java.time.ZoneId.systemDefault()))
+    }
     val progress = remember(list, history, month) {
         Challenges.progressForMonth(list, history, month)
     }
