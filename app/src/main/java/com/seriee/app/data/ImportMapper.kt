@@ -238,7 +238,7 @@ object ImportMapper {
                 (local.source.isBlank() || local.sourceId.isBlank() ||
                     (imported.source.equals(local.source, ignoreCase = true) &&
                         imported.sourceId == local.sourceId))
-            ) imported.linkedSeason ?: imported.season else local.linkedSeason,
+            ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             updatedAt = now
         )
