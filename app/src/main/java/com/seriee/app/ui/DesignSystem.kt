@@ -1226,6 +1226,8 @@ fun SegmentedTabs(
                 modifier = Modifier
                     .matchParentSize()
                     .drawBehind {
+                        // selected = -1: no pill (multi-row pickers, #406).
+                        if (selected < 0) return@drawBehind
                         val tabWidth = size.width / labels.size
                         val left = tabWidth * animatedIndex
                         val corner = CornerRadius(6.dp.toPx())
@@ -1289,6 +1291,7 @@ fun SegmentedTabs(
             modifier = Modifier
                 .matchParentSize()
                 .drawBehind {
+                    if (selected < 0) return@drawBehind
                     val tabWidth = size.width / labels.size
                     val left = tabWidth * animatedIndex
                     // Face stays 36dp tall inside the 48dp hit row (#186).

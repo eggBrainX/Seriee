@@ -3,7 +3,7 @@ package com.seriee.app.data
 import androidx.annotation.StringRes
 import com.seriee.app.R
 
-enum class ImportSource { AniList, MyAnimeList }
+enum class ImportSource { AniList, MyAnimeList, Letterboxd, IMDb, MyDramaList }
 
 enum class ImportMode { Merge, Replace }
 

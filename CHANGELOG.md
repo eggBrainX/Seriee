@@ -6,6 +6,18 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Import from Letterboxd, IMDb and MyDramaList** (#406): the import
+  sheet gains three file-based sources next to AniList/MyAnimeList.
+  Letterboxd takes the official export `.zip` (watched, ratings,
+  watchlist and diary merged, rewatch count included) or a single CSV;
+  IMDb takes the ratings or watchlist CSV export; MyDramaList — which
+  has no official export — takes a CSV with title/status/progress/rating
+  columns or a saved dramalist HTML page (best-effort, stated in the
+  help text). Everything is parsed on-device with the same size and
+  entry caps as the other imports; no account or login is involved.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

@@ -880,6 +880,16 @@
     <string name="import_anilist_privacy">Public lists only. The username is sent to graphql.anilist.co and is not stored.</string>
     <string name="import_mal_pick">Choose .xml or .xml.gz export</string>
     <string name="import_mal_help">Export it from MyAnimeList → Profile → Export. The file stays on your device.</string>
+    <string name="import_source_letterboxd">Letterboxd</string>
+    <string name="import_source_imdb">IMDb</string>
+    <string name="import_source_mdl">MyDramaList</string>
+    <string name="import_letterboxd_pick">Choose Letterboxd export (.zip or .csv)</string>
+    <string name="import_letterboxd_help">Letterboxd → Settings → Import &amp; Export → Export your data. Pick the .zip (watched, ratings, watchlist and diary are merged) or a single CSV. The file stays on your device.</string>
+    <string name="import_imdb_pick">Choose IMDb ratings or watchlist .csv</string>
+    <string name="import_imdb_help">IMDb → Your ratings / Watchlist → Export. Rated titles import as completed, unrated watchlist titles as plan to watch. The file stays on your device.</string>
+    <string name="import_mdl_pick">Choose MyDramaList .csv or saved page</string>
+    <string name="import_mdl_help">MyDramaList has no official export, so this is best-effort: pick a CSV with title/status/progress/rating columns, or a dramalist page you saved as HTML. Nothing is fetched from MyDramaList and no login is needed.</string>
+    <string name="import_file_pick_another">Choose another file</string>
     <string name="import_mal_selected">Selected: %1$s</string>
     <string name="import_fetch">Fetch list</string>
     <string name="import_fetch_again">Fetch again</string>

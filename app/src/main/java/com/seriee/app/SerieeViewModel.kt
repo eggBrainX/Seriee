@@ -870,6 +870,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMalFile(context: Context, uri: Uri, displayName: String) =
         backupHolder.loadMalFile(context, uri, displayName)
 
+    fun loadImportFile(context: Context, uri: Uri, displayName: String) =
+        backupHolder.loadImportFile(context, uri, displayName)
+
     fun applyImport() = backupHolder.applyImport()
 
     fun dismissImport() = backupHolder.dismissImport()

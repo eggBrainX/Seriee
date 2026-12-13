@@ -847,6 +847,16 @@
     <string name="import_anilist_privacy">Hanya daftar publik. Nama pengguna dikirim ke graphql.anilist.co dan tidak disimpan.</string>
     <string name="import_mal_pick">Pilih ekspor .xml atau .xml.gz</string>
     <string name="import_mal_help">Ekspor dari MyAnimeList → Profil → Ekspor. File tetap di perangkatmu.</string>
+    <string name="import_source_letterboxd">Letterboxd</string>
+    <string name="import_source_imdb">IMDb</string>
+    <string name="import_source_mdl">MyDramaList</string>
+    <string name="import_letterboxd_pick">Pilih ekspor Letterboxd (.zip atau .csv)</string>
+    <string name="import_letterboxd_help">Letterboxd → Settings → Import &amp; Export → Export your data. Pilih .zip-nya (watched, ratings, watchlist, dan diary digabung) atau satu CSV. File tetap di perangkatmu.</string>
+    <string name="import_imdb_pick">Pilih .csv ratings atau watchlist IMDb</string>
+    <string name="import_imdb_help">IMDb → Your ratings / Watchlist → Export. Judul berating masuk sebagai selesai, watchlist tanpa rating sebagai rencana tonton. File tetap di perangkatmu.</string>
+    <string name="import_mdl_pick">Pilih .csv MyDramaList atau halaman tersimpan</string>
+    <string name="import_mdl_help">MyDramaList tidak punya ekspor resmi, jadi ini usaha terbaik: pilih CSV dengan kolom judul/status/progres/rating, atau halaman dramalist yang kamu simpan sebagai HTML. Tidak ada yang diambil dari MyDramaList dan tidak perlu login.</string>
+    <string name="import_file_pick_another">Pilih file lain</string>
     <string name="import_mal_selected">Dipilih: %1$s</string>
     <string name="import_fetch">Ambil daftar</string>
     <string name="import_fetch_again">Ambil lagi</string>
