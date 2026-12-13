@@ -38,6 +38,17 @@ dialog is generated from the `changelog_*` strings in
   after confirmation, without touching the other quarantined entries.
   The whole-payload restore/export/discard actions remain available.
 
+### Fixed
+
+- **Clipping and touch-target polish**: nav and segmented labels no longer
+  hard-clip at large font sizes, theme style names wrap to two lines, the
+  episode-editor and share dialogs scroll on short screens, Detail/Form
+  sheets clear the landscape punch-hole, the nav bar no longer keeps a dead
+  gap when the add button is scroll-hidden, filled Insights gains an Add
+  action, and the recovery banner, menu back, and lock-timeout chips reach
+  48dp targets. Shared controls gained `enabled`/`isError` states and a
+  visible keyboard/D-pad focus ring.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

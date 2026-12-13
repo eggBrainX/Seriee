@@ -899,8 +899,11 @@ fun SerieeApp(
             }
         }
 
+        // Reserve the FAB slot only while the FAB is actually on screen:
+        // scroll-hiding it used to leave a dead 72dp gap beside the bar
+        // (#386). Insights (tab 2) never shows the FAB.
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (shell.tab != 2) 72.dp else 0.dp,
+            targetValue = if (shell.tab != 2 && shell.fabVisible) 72.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -1207,7 +1210,7 @@ private fun LibraryIssueBanner(
         }
         Button(
             onClick = onRecover,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
@@ -1884,6 +1887,11 @@ private fun SerieeNavBar(
         Icons.Filled.Explore to stringResource(R.string.nav_discover)
     )
     val maxPosition = (items.size - 1).toFloat()
+    // Cap the active label's effective size past font scale 1.3: at font
+    // 2.0 / 125% display size the revealed label hard-clipped inside its
+    // slot instead of fitting (#386).
+    val navFontScale = LocalDensity.current.fontScale
+    val navLabelScale = cappedLabelScale(navFontScale)
     val activeIndex by remember(items.size) {
         derivedStateOf {
             pagerPositionProvider().roundToInt().coerceIn(0, items.lastIndex)
@@ -2101,7 +2109,7 @@ private fun SerieeNavBar(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist || p.isCyber) 11.sp else 12.sp,
+                                    fontSize = ((if (p.isNeoBrutalist || p.isCyber) 11f else 12f) * navLabelScale).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )
