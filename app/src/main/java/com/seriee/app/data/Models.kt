@@ -290,7 +290,13 @@ data class MediaItem(
     /** Vetro: when true, this title is excluded from reminders and the notification centre. */
     val notificationsMuted: Boolean = false,
     /** Vetro: per-season star ratings, keyed by seasonKey(season). Values 1..5. */
-    val seasonRatings: Map<String, Int> = emptyMap()
+    val seasonRatings: Map<String, Int> = emptyMap(),
+    /**
+     * Manual franchise/collection assignment for the Library collection
+     * view (issue #430). Blank = no manual collection; the grouping
+     * heuristic may still place the title with its franchise siblings.
+     */
+    val collection: String = ""
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

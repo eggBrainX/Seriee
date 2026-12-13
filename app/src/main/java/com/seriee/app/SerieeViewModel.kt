@@ -211,6 +211,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
+    val collectionView: Boolean get() = settings.collectionView
     val startTab: StartTab get() = settings.startTab
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
@@ -854,6 +855,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun themeCode(): String = settings.themeCode()
     fun applyThemeCode(raw: String?): Boolean = settings.applyThemeCode(raw)
     fun setGridView(value: Boolean) = settings.setGridView(value)
+    fun setCollectionView(value: Boolean) = settings.setCollectionView(value)
+    fun setCollection(id: String, name: String) = detailHolder.setCollection(id, name)
+    fun collectionNames(): List<String> = detailHolder.collectionNames()
     fun setUiScalePercent(value: Int) = settings.setUiScalePercent(value)
     fun setLanguage(value: AppLanguage) = settings.setLanguage(value)
 

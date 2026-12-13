@@ -1587,6 +1587,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
+    /** Franchise/collection grouping in Library (issue #430); off by default. */
+    fun loadCollectionView(): Boolean = prefs.safeGetBoolean(KEY_COLLECTION_VIEW, false)
+
+    fun saveCollectionView(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COLLECTION_VIEW, enabled).apply()
+    }
+
     fun loadLanguage(): AppLanguage =
         AppLanguage.fromTag(prefs.safeGetString(KEY_LANG, ""))
 
@@ -1973,6 +1980,7 @@ class SerieeRepository(context: Context) {
         val seasonRatings = JSONObject()
         m.seasonRatings.forEach { (k, v) -> seasonRatings.put(k, v) }
         put("seasonRatings", seasonRatings)
+        put("collection", m.collection)
     }
 
     /** Seasons salvaged from one item plus how many nested entries were dropped. */
@@ -2190,7 +2198,8 @@ class SerieeRepository(context: Context) {
             notificationsMuted = o.optBoolean("notificationsMuted", false),
             seasonRatings = parseIntMap(
                 o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
-            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } },
+            collection = o.optString("collection").trim().take(80)
         )
     }
 
@@ -2525,6 +2534,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
         const val KEY_GRID = "seriee_grid"
+        const val KEY_COLLECTION_VIEW = "seriee_collection_view"
         const val KEY_LANG = "seriee_lang"
         const val KEY_UI_SIZE = "seriee_ui_size"
         const val KEY_UI_SCALE_PERCENT = "seriee_ui_scale_percent"

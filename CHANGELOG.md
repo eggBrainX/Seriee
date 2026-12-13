@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Collection view in Library**: an optional toggle in the Library
+  filter block groups same-franchise titles (Season 1 / Season 2 / movie
+  entries) into one expandable card with stacked posters and aggregate
+  progress. Grouping is automatic from titles, and any title can be
+  pinned to a named collection from its detail sheet. Off by default;
+  with it off the Library is unchanged.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup
