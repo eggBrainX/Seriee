@@ -1401,6 +1401,21 @@
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
 
+    <!-- List poster-grid export (#428) -->
+    <string name="list_export_title">Export list as poster grid</string>
+    <string name="list_export_button">Export list</string>
+    <string name="list_export_source_list">List</string>
+    <string name="list_export_source_status">Status</string>
+    <string name="list_export_source_tag">Tag</string>
+    <string name="list_export_no_lists">No custom lists yet. Add a title to a list first.</string>
+    <string name="list_export_no_tags">No tags yet.</string>
+    <string name="list_export_count">%1$d titles</string>
+    <string name="list_export_capped">The image shows the first %1$d; text includes all.</string>
+    <string name="list_export_empty">No titles match this selection.</string>
+    <string name="list_export_share_image">Share image</string>
+    <string name="list_export_image_failed">Could not create the poster image.</string>
+    <string name="list_export_share_text">Share text</string>
+    <string name="list_export_footer">via Seriee</string>
     <!-- Automation rules -->
     <string name="automation_title">Automation rules</string>
     <string name="automation_desc">Housekeeping that runs once when Seriee opens. Nothing runs while the master switch is off, and no rule deletes anything.</string>

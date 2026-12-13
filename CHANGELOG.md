@@ -163,6 +163,9 @@ dialog is generated from the `changelog_*` strings in
   the enabled rules would change, Run now applies them immediately, and
   a short run log records what changed. Nothing runs while the master
   switch is off, and no rule deletes anything.
+- **Export any list as a poster grid**: from Library, pick a custom list,
+  a status, or a tag and share it as a theme-coloured poster-grid image
+  (best-rated first, up to 24 posters) or as a numbered text list.
 
 ### Fixed
 

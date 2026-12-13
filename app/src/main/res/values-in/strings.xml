@@ -1368,6 +1368,21 @@
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 
+    <!-- Ekspor daftar jadi poster grid (#428) -->
+    <string name="list_export_title">Ekspor daftar jadi poster grid</string>
+    <string name="list_export_button">Ekspor daftar</string>
+    <string name="list_export_source_list">Daftar</string>
+    <string name="list_export_source_status">Status</string>
+    <string name="list_export_source_tag">Tag</string>
+    <string name="list_export_no_lists">Belum ada daftar khusus. Tambahkan judul ke daftar dulu.</string>
+    <string name="list_export_no_tags">Belum ada tag.</string>
+    <string name="list_export_count">%1$d judul</string>
+    <string name="list_export_capped">Gambar menampilkan %1$d pertama; teks mencakup semua.</string>
+    <string name="list_export_empty">Tidak ada judul yang cocok.</string>
+    <string name="list_export_share_image">Bagikan gambar</string>
+    <string name="list_export_image_failed">Tidak dapat membuat gambar poster.</string>
+    <string name="list_export_share_text">Bagikan teks</string>
+    <string name="list_export_footer">via Seriee</string>
     <!-- Aturan otomatis -->
     <string name="automation_title">Aturan otomatis</string>
     <string name="automation_desc">Beres-beres otomatis sekali tiap Seriee dibuka. Tidak ada yang jalan selama sakelar utama mati, dan tidak ada aturan yang menghapus apa pun.</string>
