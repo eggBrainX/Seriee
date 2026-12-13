@@ -115,7 +115,8 @@ object SharedList {
         }
         val count = total ?: return DecodeResult.Invalid
         if (found.size < count) return DecodeResult.Incomplete(found.size, count)
-        val joined = (1..count).joinToString("") { found[it] ?: return DecodeResult.Incomplete(found.size, count) }
+        if ((1..count).any { it !in found }) return DecodeResult.Incomplete(found.size, count)
+        val joined = (1..count).joinToString("") { found.getValue(it) }
         if (joined.length > MAX_PAYLOAD_CHARS) return DecodeResult.Invalid
         val bytes = try {
             Base64.getUrlDecoder().decode(joined)
