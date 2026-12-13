@@ -470,7 +470,7 @@ internal class BackupImportHolder(
                 }
                 // Optional password (issue #405): never stored, wiped
                 // after this one export.
-                val payload = if (password.isNullOrEmpty()) {
+                val payload = if (password == null || password.isEmpty()) {
                     jsonBytes
                 } else {
                     try {
@@ -536,7 +536,7 @@ internal class BackupImportHolder(
                     )
                     val out = context.contentResolver.openOutputStream(uri)
                         ?: error(app.getString(R.string.error_open_output))
-                    if (password.isNullOrEmpty()) {
+                    if (password == null || password.isEmpty()) {
                         out.use {
                             writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
                         }
@@ -620,7 +620,7 @@ internal class BackupImportHolder(
                 java.io.ByteArrayInputStream(prefix, 0, offset), input
             ) to null
         }
-        if (password.isNullOrEmpty()) {
+        if (password == null || password.isEmpty()) {
             input.close()
             throw IllegalStateException(
                 app.getString(R.string.error_backup_password_required)
