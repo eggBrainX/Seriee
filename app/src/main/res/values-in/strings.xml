@@ -740,6 +740,8 @@
     <string name="settings_haptics_desc">Getaran halus saat mengetuk dan berpindah tab</string>
     <string name="settings_reduce_motion">Kurangi animasi</string>
     <string name="settings_reduce_motion_desc">Lompatan tab dan wordmark splash tampil tanpa animasi pegas</string>
+    <string name="settings_animated_poster">Poster beranimasi</string>
+    <string name="settings_animated_poster_desc">Zoom dan geser perlahan pada poster di detail judul</string>
     <string name="app_lock_timeout_title">Kunci lagi setelah</string>
     <string name="app_lock_timeout_immediately">Langsung</string>
     <string name="app_lock_timeout_30s">30 detik</string>

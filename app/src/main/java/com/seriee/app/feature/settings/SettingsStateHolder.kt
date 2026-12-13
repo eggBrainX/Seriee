@@ -147,6 +147,9 @@ internal class SettingsStateHolder(
     private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
     val reduceMotion: Boolean get() = _reduceMotion.value
 
+    private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
+    val animatedPoster: Boolean get() = _animatedPoster.value
+
     /** Pager index the app should open on, resolving the LastUsed choice. */
     fun initialTabIndex(): Int = when (val start = _startTab.value) {
         StartTab.LastUsed -> repo.loadLastTab()
@@ -197,6 +200,12 @@ internal class SettingsStateHolder(
         if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
+    }
+
+    fun setAnimatedPoster(value: Boolean) {
+        if (_animatedPoster.value == value) return
+        _animatedPoster.value = value
+        repo.saveAnimatedPoster(value)
     }
 
     private val _language = mutableStateOf(repo.loadLanguage())

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -147,7 +148,8 @@ fun DetailDialog(
     onSeasonRating: ((Int, Int) -> Unit)? = null,
     onUpdateShareComment: ((String) -> Unit)? = null,
     onUpdateStatus: ((WatchStatus) -> Unit)? = null,
-    onUpdateLinkedSeason: ((Int?) -> Unit)? = null
+    onUpdateLinkedSeason: ((Int?) -> Unit)? = null,
+    animatedPoster: Boolean = true
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -226,12 +228,19 @@ fun DetailDialog(
         }
     }
     var resumeTick by remember { mutableIntStateOf(0) }
+    // Poster motion (#451) only runs in the foreground; the lifecycle
+    // observer below flips this on pause/resume.
+    var appResumed by remember { mutableStateOf(true) }
 
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                appResumed = false
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                appResumed = true
                 resumeTick++
                 if (launchedExternalPlayer && pendingWatchedEpisode != null) {
                     launchedExternalPlayer = false
@@ -346,12 +355,31 @@ fun DetailDialog(
                     // preview, and the title's rating lives underneath it
                     // so the title column stays compact.
                     Column(Modifier.width(112.dp)) {
-                        Poster(
-                            item.poster,
+                        // Animated poster (#451): slow ken-burns zoom +
+                        // parallax drift inside a clipped frame. Gated
+                        // by the Look & Feel toggle, Reduce Motion,
+                        // foreground state, and the large preview
+                        // (which stays static for inspection).
+                        Box(
                             Modifier
                                 .size(width = 112.dp, height = 144.dp)
+                                .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 12.dp))
                                 .clickable { posterPreviewOpen = true }
-                        )
+                        ) {
+                            Poster(
+                                item.poster,
+                                Modifier
+                                    .fillMaxSize()
+                                    .animatedPoster(
+                                        PosterMotion.shouldAnimate(
+                                            enabled = animatedPoster,
+                                            reduceMotion = reduceMotion,
+                                            resumed = appResumed,
+                                            previewOpen = posterPreviewOpen
+                                        )
+                                    )
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         PosterRatingStars(
                             rating = item.rating,

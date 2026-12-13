@@ -215,6 +215,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion
+    val animatedPoster: Boolean get() = settings.animatedPoster
     fun setAppUnlocked(value: Boolean) = settings.setAppUnlocked(value)
     fun markAppBackgrounded() = settings.markAppBackgrounded()
     fun shouldRelockOnResume(): Boolean = settings.shouldRelockOnResume()
@@ -225,6 +226,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setFabStyle(value: FabStyle) = settings.setFabStyle(value)
     fun setHapticsEnabled(value: Boolean) = settings.setHapticsEnabled(value)
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
+    fun setAnimatedPoster(value: Boolean) = settings.setAnimatedPoster(value)
     val language: AppLanguage get() = settings.language
     val uiScalePercent: Int get() = settings.uiScalePercent
     val tmdbKey: String get() = settings.tmdbKey

@@ -19,6 +19,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Animated poster**: the poster in title details now drifts with a
+  slow ken-burns zoom and parallax. It can be turned off in
+  Look & Feel, Reduce Motion always disables it, and it only runs
+  while the detail sheet is visible in the foreground.
+
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on
