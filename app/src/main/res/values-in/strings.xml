@@ -858,7 +858,7 @@
     <string name="screenshot_import_recognizing">Membaca teks…</string>
     <string name="screenshot_import_matching">Mencocokkan judul…</string>
     <string name="screenshot_import_confirm">Periksa judul yang ditemukan. Edit atau hilangkan centang yang salah, lalu tambahkan.</string>
-    <string name="screenshot_import_add">Cocokkan & tambah</string>
+    <string name="screenshot_import_add">Cocokkan &amp; tambah</string>
     <string name="screenshot_import_no_titles">Tidak ada judul ditemukan di gambar itu. Coba screenshot daftarnya yang lebih jelas.</string>
     <string name="screenshot_import_failed">Gambar itu tidak bisa dibaca. Coba screenshot lain.</string>
     <string name="screenshot_import_added">Ditambahkan</string>

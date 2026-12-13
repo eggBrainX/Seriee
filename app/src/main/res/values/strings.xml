@@ -891,7 +891,7 @@
     <string name="screenshot_import_recognizing">Reading text…</string>
     <string name="screenshot_import_matching">Matching titles…</string>
     <string name="screenshot_import_confirm">Check the titles found. Edit or uncheck anything wrong, then add.</string>
-    <string name="screenshot_import_add">Match & add</string>
+    <string name="screenshot_import_add">Match &amp; add</string>
     <string name="screenshot_import_no_titles">No titles found in that image. Try a clearer screenshot of the list itself.</string>
     <string name="screenshot_import_failed">Could not read that image. Try another screenshot.</string>
     <string name="screenshot_import_added">Added</string>
