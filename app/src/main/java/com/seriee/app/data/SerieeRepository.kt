@@ -1609,6 +1609,30 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
+    /** Automation rules (#426): master switch + per-rule toggles. Off by default. */
+    fun loadAutomationConfig(): AutomationConfig = AutomationConfig(
+        masterEnabled = prefs.safeGetBoolean(KEY_AUTOMATION_MASTER, false),
+        enabledRules = AutomationConfig.decodeRules(
+            prefs.safeGetString(KEY_AUTOMATION_RULES, null)
+        ),
+    )
+
+    fun saveAutomationConfig(config: AutomationConfig) {
+        prefs.edit()
+            .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
+            .putString(KEY_AUTOMATION_RULES, config.encodeRules())
+            .apply()
+    }
+
+    fun loadAutomationLog(): List<AutomationLogEntry> =
+        AutomationLogEntry.decodeAll(prefs.safeGetString(KEY_AUTOMATION_LOG, null))
+
+    fun saveAutomationLog(entries: List<AutomationLogEntry>) {
+        prefs.edit()
+            .putString(KEY_AUTOMATION_LOG, AutomationLogEntry.encodeAll(entries))
+            .apply()
+    }
+
     /**
      * Liquid Glass lens self-test verdict: -1 = never tested, 0 = the GPU
      * returned a black backdrop (lens broken on this device), 1 = passed.
@@ -2758,6 +2782,9 @@ class SerieeRepository(context: Context) {
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
         const val KEY_SMART_ORDER = "seriee_smart_order"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
+        const val KEY_AUTOMATION_MASTER = "seriee_automation_master"
+        const val KEY_AUTOMATION_RULES = "seriee_automation_rules"
+        const val KEY_AUTOMATION_LOG = "seriee_automation_log"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
         const val KEY_KEEP_SCREEN_ON = "seriee_keep_screen_on"

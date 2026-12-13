@@ -344,6 +344,7 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showAutomation = false
             shell.showSpinWheel = false
             shell.showLibraryHealth = false
             showFolderScan = false
@@ -867,6 +868,7 @@ fun SerieeApp(
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
+                onOpenAutomation = { shell.showAutomation = true },
                 onOpenFolderScan = { showFolderScan = true },
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
@@ -1172,6 +1174,13 @@ fun SerieeApp(
             vm = vm,
             onDismiss = { shell.showLibraryRecovery = false },
             onExport = { corruptExportLauncher.launch("seriee-damaged-library.json") }
+        )
+    }
+
+    if (shell.showAutomation && !appLocked) {
+        AutomationRulesDialog(
+            vm = vm,
+            onDismiss = { shell.showAutomation = false }
         )
     }
 
@@ -1728,6 +1737,7 @@ private fun SerieeTopBar(
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenAutomation: () -> Unit,
     onOpenFolderScan: () -> Unit,
     onSchedule: () -> Unit,
     onOpenSpinWheel: () -> Unit
@@ -1899,6 +1909,7 @@ private fun SerieeTopBar(
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates,
+                    onAutomation = onOpenAutomation,
                     onSpinWheel = onOpenSpinWheel
                 )
             }

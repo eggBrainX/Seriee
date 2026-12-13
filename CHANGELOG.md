@@ -154,6 +154,15 @@ dialog is generated from the `changelog_*` strings in
   library; titles already in the library are marked. Each season/year
   is cached under the usual Discover freshness window, so flipping
   between seasons does not refetch.
+- **Automation rules with on/off toggles**: a master switch plus one
+  toggle per rule (overflow menu → Automation rules), all persisted and
+  off by default. Rules: stale finale moves to On Hold, 5-star titles
+  join Favorites, Completed titles leave the Watchlist list, titles with
+  a new unwatched episode get pinned, and Coming Soon titles that
+  started airing move to Plan to Watch. A preview shows exactly what
+  the enabled rules would change, Run now applies them immediately, and
+  a short run log records what changed. Nothing runs while the master
+  switch is off, and no rule deletes anything.
 
 ### Fixed
 

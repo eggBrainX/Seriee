@@ -24,6 +24,11 @@ import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
+import com.seriee.app.data.AutomationAction
+import com.seriee.app.data.AutomationConfig
+import com.seriee.app.data.AutomationLogEntry
+import com.seriee.app.data.AutomationRule
+import com.seriee.app.data.AutomationRules
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
@@ -214,6 +219,60 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val progressLocked: Boolean get() = progressHolder.progressLocked
     val smartOrder: Boolean get() = progressHolder.smartOrder
     val experimental120Hz: Boolean get() = settings.experimental120Hz
+
+    // Automation rules (#426): master switch + per-rule toggles, persisted
+    // in the repository. Loaded lazily on first read so construction stays
+    // off the settings files until the UI (or the load-time run) asks.
+    private val _automationConfig = mutableStateOf<AutomationConfig?>(null)
+    val automationConfig: AutomationConfig
+        get() = _automationConfig.value
+            ?: repo.loadAutomationConfig().also { _automationConfig.value = it }
+    private val _automationLog = mutableStateOf<List<AutomationLogEntry>?>(null)
+    val automationLog: List<AutomationLogEntry>
+        get() = _automationLog.value
+            ?: repo.loadAutomationLog().also { _automationLog.value = it }
+
+    fun setAutomationMasterEnabled(enabled: Boolean) {
+        val updated = automationConfig.copy(masterEnabled = enabled)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    fun setAutomationRuleEnabled(rule: AutomationRule, enabled: Boolean) {
+        val current = automationConfig
+        val rules = if (enabled) current.enabledRules + rule
+        else current.enabledRules - rule
+        val updated = current.copy(enabledRules = rules)
+        _automationConfig.value = updated
+        repo.saveAutomationConfig(updated)
+    }
+
+    /** What the enabled rules would change right now, without changing it. */
+    fun previewAutomation(): List<AutomationAction> =
+        AutomationRules.preview(items, automationConfig, System.currentTimeMillis())
+
+    /**
+     * Runs the enabled rules once, commits any changes through the normal
+     * commit path, and records the run in the log. Returns how many
+     * titles changed. A no-op (master off / nothing to do) still logs
+     * only when it actually changed something, so the log stays meaningful.
+     */
+    fun runAutomationNow(): Int {
+        val now = System.currentTimeMillis()
+        val (updated, actions) = AutomationRules.apply(items, automationConfig, now)
+        if (actions.isEmpty()) return 0
+        commit(updated)
+        val entry = AutomationLogEntry(
+            atMillis = now,
+            actionCount = actions.size,
+            perRule = actions.groupingBy { it.rule }.eachCount(),
+        )
+        val log = (listOf(entry) + automationLog)
+            .take(AutomationLogEntry.MAX_LOG_ENTRIES)
+        _automationLog.value = log
+        repo.saveAutomationLog(log)
+        return actions.size
+    }
 
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
@@ -718,6 +777,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAiringRefresh()
+        // Automation rules (#426) run once per cold start AFTER the
+        // airing refresh settles (chained in startAiringRefresh): rules
+        // read airing fields, and firing them on the pre-refresh snapshot
+        // could act on episodes that aired while the app was closed.
         downscaleOldPostersOnce(app)
         // Auto-backup runs only once the library is actually in memory
         // (#154): firing at first composition raced this async load and
@@ -745,10 +808,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * `id_in`, TVmaze on stale items). Merges updates onto the latest list;
      * repaired items get their pending alarms cancelled.
      */
+    private var automationRanThisStart = false
+
+    /** Runs automation once per cold start, after the airing refresh settles. */
+    private fun runAutomationOnceAfterRefresh() {
+        if (automationRanThisStart) return
+        automationRanThisStart = true
+        runAutomationNow()
+    }
+
     private fun startAiringRefresh() {
         if (airingRefreshStarted) return
         airingRefreshStarted = true
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            runAutomationOnceAfterRefresh()
+            return
+        }
         // Backoff across app opens: AniList/TVmaze are rate-limited, and
         // reopening the app every few minutes must not re-hit every item.
         // An overdue or never-checked title still refreshes promptly.
@@ -758,7 +833,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 it.source.equals("TVMaze", ignoreCase = true)) &&
                 (it.airingCheckedAt == 0L || (it.nextAirAt != null && it.nextAirAt <= now))
         }
-        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) return
+        if (!RefreshPolicy.shouldRefreshAiring(now, repo.loadLastAiringRefreshAt(), urgent)) {
+            // Data is fresh enough by policy; automation need not wait.
+            runAutomationOnceAfterRefresh()
+            return
+        }
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { refresher.refresh(items) }.getOrNull()
@@ -769,17 +848,22 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 if (result != null && result.updates.isNotEmpty()) now
                 else RefreshPolicy.airingFailureStamp(now)
             )
-            if (result == null) return@launch
+            if (result == null) {
+                withContext(Dispatchers.Main) { runAutomationOnceAfterRefresh() }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 val applied = AiringApply.apply(items, result)
-                if (!applied.changed) return@withContext
-                commit(applied.items)
-                applied.items.forEach { item ->
-                    if (item.reminderEnabled && result.updates.containsKey(item.id)) {
-                        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                if (applied.changed) {
+                    commit(applied.items)
+                    applied.items.forEach { item ->
+                        if (item.reminderEnabled && result.updates.containsKey(item.id)) {
+                            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+                        }
                     }
+                    applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
                 }
-                applied.repairedIds.forEach { com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, it) }
+                runAutomationOnceAfterRefresh()
             }
         }
     }

@@ -1368,6 +1368,33 @@
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
 
+    <!-- Aturan otomatis -->
+    <string name="automation_title">Aturan otomatis</string>
+    <string name="automation_desc">Beres-beres otomatis sekali tiap Seriee dibuka. Tidak ada yang jalan selama sakelar utama mati, dan tidak ada aturan yang menghapus apa pun.</string>
+    <string name="automation_on">Aktif</string>
+    <string name="automation_off">Mati</string>
+    <string name="automation_master_title">Otomatisasi</string>
+    <string name="automation_master_desc">Sakelar utama untuk semua aturan di bawah</string>
+    <string name="automation_rule_stale_title">Finale terbengkalai ke On Hold</string>
+    <string name="automation_rule_stale_desc">Judul Watching dengan episode belum ditonton 7+ hari setelah yang terakhir tayang pindah ke On Hold</string>
+    <string name="automation_rule_favorites_title">Bintang 5 ke Favorit</string>
+    <string name="automation_rule_favorites_desc">Judul yang kamu beri bintang 5 masuk daftar Favorites</string>
+    <string name="automation_rule_watchlist_title">Selesai keluar Watchlist</string>
+    <string name="automation_rule_watchlist_desc">Judul Completed dikeluarkan dari daftar Watchlist</string>
+    <string name="automation_rule_pin_title">Sematkan episode baru</string>
+    <string name="automation_rule_pin_desc">Judul dengan episode belum ditonton dari 48 jam terakhir disematkan</string>
+    <string name="automation_rule_coming_soon_title">Coming Soon sudah tayang</string>
+    <string name="automation_rule_coming_soon_desc">Judul Coming Soon yang mulai tayang pindah ke Plan to Watch</string>
+    <string name="automation_preview">Pratinjau</string>
+    <string name="automation_run_now">Jalankan sekarang</string>
+    <string name="automation_run_done">Selesai — %1$d judul berubah.</string>
+    <string name="automation_preview_title">Akan mengubah %1$d judul</string>
+    <string name="automation_preview_empty">Tidak ada yang perlu diubah sekarang.</string>
+    <string name="automation_preview_off">Otomatisasi mati, jadi tidak ada yang berubah. Nyalakan sakelar utamanya dulu.</string>
+    <string name="automation_preview_more">…dan %1$d lagi</string>
+    <string name="automation_log_title">Riwayat jalan</string>
+    <string name="automation_log_entry">%1$s — %2$d judul berubah</string>
+    <string name="automation_close">Tutup</string>
     <!-- Spin Wheel random pick -->
     <string name="spin_title">Putar buat nonton</string>
     <string name="spin_menu">Putar buat nonton</string>
