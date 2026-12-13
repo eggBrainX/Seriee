@@ -65,6 +65,15 @@
     <string name="remove_one_episode">Kurangi satu episode</string>
     <string name="lock_progress">Kunci tombol progres</string>
     <string name="unlock_progress">Buka kunci tombol progres</string>
+    <string name="smart_order_on">Aktifkan urutan pintar</string>
+    <string name="smart_order_off">Matikan urutan pintar</string>
+    <string name="smart_reason_new_episode">Episode baru</string>
+    <string name="smart_reason_watched_today">Ditonton hari ini</string>
+    <string name="smart_reason_watched_yesterday">Ditonton kemarin</string>
+    <string name="smart_reason_keep_streak">Jaga streak kamu</string>
+    <string name="smart_reason_pinned">Disematkan</string>
+    <string name="smart_reason_almost_done">Hampir selesai</string>
+    <string name="smart_reason_recently_watched">Baru ditonton</string>
     <string name="progress_updated">Progres diperbarui</string>
     <string name="undo">Urungkan</string>
     <string name="completed">Selesai</string>

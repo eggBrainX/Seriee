@@ -1723,6 +1723,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_PROGRESS_LOCKED, value).apply()
     }
 
+    /** Smart Continue Watching order on Progress (issue #394). Opt-in. */
+    fun loadSmartOrder(): Boolean = prefs.safeGetBoolean(KEY_SMART_ORDER, false)
+
+    fun saveSmartOrder(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_ORDER, value).apply()
+    }
+
     /** Experimental: request 120 Hz refresh rate when the display supports it. */
     fun loadExperimental120Hz(): Boolean = prefs.safeGetBoolean(KEY_EXPERIMENTAL_120HZ, true)
 
@@ -2693,6 +2700,7 @@ class SerieeRepository(context: Context) {
         const val KEY_APP_LOCK = "seriee_app_lock"
         const val KEY_APP_LOCK_TIMEOUT = "seriee_app_lock_timeout"
         const val KEY_PROGRESS_LOCKED = "seriee_progress_locked"
+        const val KEY_SMART_ORDER = "seriee_smart_order"
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"
