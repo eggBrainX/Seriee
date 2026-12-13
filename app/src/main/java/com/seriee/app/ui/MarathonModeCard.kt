@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +48,6 @@ import com.seriee.app.data.MediaItem
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 /**
  * Marathon focus card for the Progress header (issue #431). With no plan
@@ -174,7 +174,9 @@ fun MarathonModeCard(
                                 R.string.marathon_finish_estimate,
                                 status.finishDate.format(
                                     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-                                        .withLocale(Locale.getDefault())
+                                        .withLocale(
+                                            LocalConfiguration.current.locales[0]
+                                        )
                                 )
                             ),
                             fontSize = 12.sp,
