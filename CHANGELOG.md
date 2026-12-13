@@ -111,6 +111,14 @@ dialog is generated from the `changelog_*` strings in
   notes, episode/season ratings and watch events, grouped by day with
   search, kind filters (notes/ratings/watched), tap-to-open titles and
   Markdown/text export of the filtered journal.
+- **Monthly challenges and badges**: Insights now shows seven
+  challenges that reset every calendar month (finish a season, watch
+  a new genre, 7-day streak, rate 5 titles watched this month, movie
+  night, 30 episodes, watch on 10 different days) with progress
+  bars, a badge collection derived from retained watch history, and
+  a shareable badge card. Badges older than the retained history
+  (latest 500 events, up to a year) can disappear when history
+  trims; the card says so.
 
 ### Fixed
 

@@ -1297,6 +1297,32 @@
     <string name="experimental_features">Fitur eksperimental</string>
     <string name="experimental_120hz_title">Refresh rate tinggi (120 Hz)</string>
     <string name="experimental_120hz_desc">Minta 120 Hz saat layarmu mendukungnya. Refresh rate sebenarnya bergantung pada sistem, baterai, dan suhu perangkat.</string>
+    <!-- Tantangan bulanan dan badge (issue #416) -->
+    <string name="challenges_title">Tantangan bulanan</string>
+    <string name="challenges_subtitle">Target baru tiap bulan. Selesaikan satu untuk dapat badge-nya.</string>
+    <string name="challenges_progress_a11y">%1$s: %2$d dari %3$d</string>
+    <string name="challenge_finish_season">Finale season</string>
+    <string name="challenge_finish_season_desc">Selesaikan satu season bulan ini</string>
+    <string name="challenge_new_genre">Genre baru</string>
+    <string name="challenge_new_genre_desc">Tonton genre yang belum pernah kamu tonton</string>
+    <string name="challenge_streak7">Streak 7 hari</string>
+    <string name="challenge_streak7_desc">Nonton 7 hari berturut-turut</string>
+    <string name="challenge_rate5">Nilai 5 judul</string>
+    <string name="challenge_rate5_desc">Beri rating 5 judul yang kamu tonton bulan ini</string>
+    <string name="challenge_movie_night">Malam film</string>
+    <string name="challenge_movie_night_desc">Tonton 2 film bulan ini</string>
+    <string name="challenge_episodes30">Maraton episode</string>
+    <string name="challenge_episodes30_desc">Tonton 30 episode bulan ini</string>
+    <string name="challenge_active_days10">Penonton rutin</string>
+    <string name="challenge_active_days10_desc">Nonton di 10 hari berbeda</string>
+    <string name="challenges_badges_title">Koleksi badge</string>
+    <string name="challenges_badges_empty">Belum ada badge. Selesaikan tantangan bulanan untuk dapat yang pertama.</string>
+    <string name="challenges_badges_more">+%1$d badge lagi</string>
+    <string name="challenges_share_badges">Bagikan badge</string>
+    <string name="challenges_share_card_title">Badge Saya</string>
+    <string name="challenges_share_card_count">%1$d badge terkumpul</string>
+    <string name="challenges_share_intent_text">Badge Seriee saya</string>
+    <string name="challenges_retention_note">Badge dihitung dari riwayat tontonanmu, yang menyimpan 500 event terakhir (maksimal setahun), jadi badge yang sangat lama bisa hilang saat riwayat dipangkas.</string>
 
     <!-- Library health check -->
     <string name="health_title">Kesehatan library</string>
