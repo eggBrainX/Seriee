@@ -29,6 +29,10 @@
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".reminder.StaleWatchingReminderReceiver"
+            android:exported="false" />
+
         <!-- Protected system broadcasts only, so non-exported still receives
              them; re-arms reminders + widget refresh (issue #152). -->
         <receiver

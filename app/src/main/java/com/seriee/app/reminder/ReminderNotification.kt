@@ -25,11 +25,13 @@ internal fun reminderNotificationContent(
     appLockEnabled: Boolean,
     title: String,
     text: String,
+    lockedTitle: String = context.getString(R.string.reminder_locked_title),
+    lockedText: String = context.getString(R.string.reminder_locked_body),
 ): ReminderNotificationContent =
     if (appLockEnabled) {
         ReminderNotificationContent(
-            title = context.getString(R.string.reminder_locked_title),
-            text = context.getString(R.string.reminder_locked_body),
+            title = lockedTitle,
+            text = lockedText,
             visibility = NotificationCompat.VISIBILITY_SECRET,
         )
     } else {
@@ -45,4 +47,4 @@ internal fun reminderNotificationContent(
  * lock setting cannot be read, redact rather than risk leaking a title.
  */
 internal fun reminderRedactionRequired(context: Context): Boolean =
-    runCatching { SerieeRepository(context).loadAppLock() }.getOrDefault(true)
+    runCatching { SerieeRepository.shared(context).loadAppLock() }.getOrDefault(true)

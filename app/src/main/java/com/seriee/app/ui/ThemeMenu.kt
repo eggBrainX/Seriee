@@ -132,6 +132,7 @@ import com.seriee.app.data.AppLockTimeout
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
+import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
 
 private enum class MenuPage { Root, Language, Experiments, StartTab }
@@ -726,6 +727,52 @@ fun SerieeOverflowMenu(
                         checked = vm.hapticsEnabled,
                         onCheckedChange = vm::setHapticsEnabled
                     )
+                    SwitchRow(
+                        title = stringResource(R.string.settings_stale_reminder),
+                        subtitle = stringResource(
+                            R.string.settings_stale_reminder_desc,
+                            vm.staleWatchingReminderDays
+                        ),
+                        checked = vm.staleWatchingReminderEnabled,
+                        onCheckedChange = vm::setStaleWatchingReminderEnabled
+                    )
+                    if (vm.staleWatchingReminderEnabled) {
+                        StaleWatchingReminderDaysRow(
+                            selected = vm.staleWatchingReminderDays,
+                            onSelect = vm::setStaleWatchingReminderDays
+                        )
+                        if (!ReminderScheduler.notificationsEnabled(context)) {
+                            // The runtime permission is asked only once
+                            // in-app; a user who declined gets the system
+                            // settings path here, never a re-prompt.
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.settings_stale_reminder_notifications_off
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = p.muted,
+                                    lineHeight = 15.sp
+                                )
+                                Text(
+                                    stringResource(R.string.open_notification_settings),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.accentForeground,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            ReminderScheduler.openNotificationSettings(context)
+                                        }
+                                        .padding(vertical = 12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 MenuPage.StartTab -> StartTabPage(
@@ -2076,6 +2123,75 @@ internal fun ThemePreview(palette: SeriePalette) {
                                 .background(palette.primary)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaleWatchingReminderDaysRow(
+    selected: Int,
+    onSelect: (Int) -> Unit
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            stringResource(R.string.settings_stale_reminder_days),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(7, 14, 21, 30).forEach { days ->
+                val isSelected = days == selected
+                val pillShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(pillShape)
+                        .background(
+                            when {
+                                isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+                                isSelected -> p.accentSoft
+                                else -> Color.Transparent
+                            }
+                        )
+                        .border(
+                            BorderStroke(
+                                if (p.isNeoBrutalist) 2.dp else 1.dp,
+                                when {
+                                    p.isNeoBrutalist -> NeoBrutalistColors.Black
+                                    isSelected -> p.accentForeground
+                                    else -> p.border
+                                }
+                            ),
+                            pillShape
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton
+                        ) { onSelect(days) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(R.string.settings_stale_reminder_day_option, days),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+                            isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
+                            else -> p.text
+                        },
+                        maxLines = 1
+                    )
                 }
             }
         }

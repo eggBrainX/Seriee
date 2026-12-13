@@ -263,6 +263,17 @@
     <string name="reminder_title_prefix">🔔 Reminder: %1$s</string>
     <string name="reminder_locked_title">🔔 Seriee reminder</string>
     <string name="reminder_locked_body">Open Seriee to see what\'s airing.</string>
+    <string name="stale_reminder_channel_name">Continue Watching Reminders</string>
+    <string name="stale_reminder_channel_desc">One gentle reminder when a Watching title has been paused for a while</string>
+    <string name="stale_reminder_title">Still watching %1$s?</string>
+    <string name="stale_reminder_body">Paused for %1$d days • %2$d/%3$d episodes. Pick it back up when you\'re ready.</string>
+    <string name="stale_reminder_locked_title">Continue watching?</string>
+    <string name="stale_reminder_locked_body">Open Seriee to pick up where you left off.</string>
+    <string name="settings_stale_reminder">Continue-watching reminder</string>
+    <string name="settings_stale_reminder_desc">One gentle reminder after %1$d days without watching. Muted titles are skipped.</string>
+    <string name="settings_stale_reminder_days">Remind after</string>
+    <string name="settings_stale_reminder_day_option">%1$d days</string>
+    <string name="settings_stale_reminder_notifications_off">Notifications are off for Seriee, so this reminder will not be shown.</string>
     <string name="airing_today_title">🔔 %1$s Airing Today!</string>
     <string name="airing_today_body">%1$s "%2$s" is now airing. Open Seriee to start watching!</string>
     <string name="airing_episode_today_title">🔔 Ep %1$d airs today!</string>

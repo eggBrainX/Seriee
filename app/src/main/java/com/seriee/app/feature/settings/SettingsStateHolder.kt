@@ -100,6 +100,12 @@ internal class SettingsStateHolder(
     private val _notificationPermissionAsked =
         mutableStateOf(repo.loadNotificationPermissionAsked())
     val notificationPermissionAsked: Boolean get() = _notificationPermissionAsked.value
+    private val _staleWatchingReminderEnabled =
+        mutableStateOf(repo.loadStaleWatchingReminderEnabled())
+    val staleWatchingReminderEnabled: Boolean get() = _staleWatchingReminderEnabled.value
+    private val _staleWatchingReminderDays =
+        mutableStateOf(repo.loadStaleWatchingReminderDays())
+    val staleWatchingReminderDays: Int get() = _staleWatchingReminderDays.value
     private val _appLockEnabled = mutableStateOf(repo.loadAppLock())
     val appLockEnabled: Boolean get() = _appLockEnabled.value
 
@@ -560,6 +566,19 @@ internal class SettingsStateHolder(
     fun markNotificationPermissionAsked() {
         _notificationPermissionAsked.value = true
         repo.saveNotificationPermissionAsked()
+    }
+
+    fun setStaleWatchingReminderEnabled(value: Boolean) {
+        if (_staleWatchingReminderEnabled.value == value) return
+        _staleWatchingReminderEnabled.value = value
+        repo.saveStaleWatchingReminderEnabled(value)
+    }
+
+    fun setStaleWatchingReminderDays(days: Int) {
+        val coerced = days.coerceIn(1, 90)
+        if (_staleWatchingReminderDays.value == coerced) return
+        _staleWatchingReminderDays.value = coerced
+        repo.saveStaleWatchingReminderDays(coerced)
     }
 
     fun setHideNavigationBar(value: Boolean) {

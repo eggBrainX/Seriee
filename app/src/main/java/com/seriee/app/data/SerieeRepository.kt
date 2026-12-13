@@ -1665,6 +1665,60 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
     }
 
+    /**
+     * Gentle continue-watching reminder (issue #432): global switch and
+     * stale threshold in days. On by default at 14 days; the per-title
+     * opt-out is the existing notifications mute on the title itself.
+     */
+    fun loadStaleWatchingReminderEnabled(): Boolean =
+        prefs.safeGetBoolean(KEY_STALE_REMINDER_ENABLED, true)
+
+    fun saveStaleWatchingReminderEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_STALE_REMINDER_ENABLED, value).apply()
+    }
+
+    fun loadStaleWatchingReminderDays(): Int =
+        prefs.safeGetInt(KEY_STALE_REMINDER_DAYS, 14).coerceIn(1, 90)
+
+    fun saveStaleWatchingReminderDays(days: Int) {
+        prefs.edit().putInt(KEY_STALE_REMINDER_DAYS, days.coerceIn(1, 90)).apply()
+    }
+
+    /**
+     * Activity baselines already reminded about, per title id (issue
+     * #432). Device-local: whether this phone already nudged about a
+     * stale period must not travel through backup/transfer and suppress
+     * (or duplicate) the reminder on another device. A corrupt value
+     * degrades to "nothing sent yet" instead of crashing the receiver.
+     */
+    fun loadStaleWatchingReminderSent(): Map<String, Long> {
+        val raw = deviceLocalPrefs.safeGetString(KEY_STALE_REMINDER_SENT, null)
+            ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val activityAt = json.optLong(id, 0L)
+                    if (id.isNotBlank() && activityAt > 0L) put(id, activityAt)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveStaleWatchingReminderSent(sent: Map<String, Long>) {
+        val json = JSONObject()
+        sent.forEach { (id, activityAt) ->
+            if (id.isNotBlank() && activityAt > 0L) json.put(id, activityAt)
+        }
+        // Commit: the marker is what stops a second reminder for the
+        // same stale period, so it must survive an immediate swipe-kill.
+        deviceLocalPrefs.edit()
+            .putString(KEY_STALE_REMINDER_SENT, json.toString())
+            .commit()
+    }
+
     /** Full immersive: also hide the system navigation bar (off by default). */
     fun loadHideNavigationBar(): Boolean = prefs.safeGetBoolean(KEY_HIDE_NAV_BAR, false)
 
@@ -2814,6 +2868,9 @@ class SerieeRepository(context: Context) {
         const val KEY_LENS_PROBE_VERDICT = "seriee_lens_probe_verdict"
         const val KEY_LENS_PROBE_KEY = "seriee_lens_probe_key"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "seriee_notification_permission_asked"
+        const val KEY_STALE_REMINDER_ENABLED = "seriee_stale_reminder_enabled"
+        const val KEY_STALE_REMINDER_DAYS = "seriee_stale_reminder_days"
+        const val KEY_STALE_REMINDER_SENT = "seriee_stale_reminder_sent"
         const val KEY_GRID = "seriee_grid"
         const val KEY_COLLECTION_VIEW = "seriee_collection_view"
         const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
