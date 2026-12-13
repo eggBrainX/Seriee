@@ -17,8 +17,11 @@ object AutoBackupRules {
     // Exact generated shape only (#339): the old `.*` tail also matched
     // user files that merely started with the auto-backup prefix, and
     // pruning could delete them. SAF clash copies append " (n)".
+    // `.zip` is the current full archive (issue #384); `.json` is the
+    // legacy JSON-only format (and the oversized-archive fallback), so
+    // pruning recognizes both and keeps the newest across the mix.
     private val FILE_NAME =
-        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.json""")
+        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.(zip|json)""")
 
     /**
      * True only when an auto-backup may run right now. The load guards are

@@ -6,6 +6,38 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
+
+### Added
+
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+- **Quarantine recovery screen**: damaged library/history data kept
+  aside after a load problem is now listed entry by entry — title,
+  date, size and whether it is recoverable, repairable or raw-only.
+  Each entry can be restored on its own (repairable titles are fixed
+  up with safe defaults), exported or shared as raw JSON, or discarded
+  after confirmation, without touching the other quarantined entries.
+  The whole-payload restore/export/discard actions remain available.
+
 ### Fixed
 
 - **Clipping and touch-target polish**: nav and segmented labels no longer
