@@ -40,8 +40,11 @@ internal class SerieeShellCoordinator(
     var showImport by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
+    // Health check is a transient scan; not part of the saveable group.
+    var showLibraryHealth by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
     var showAutomation by mutableStateOf(false)
+    var showSpinWheel by mutableStateOf(false)
 
     var fabVisible by mutableStateOf(true)
     var topBarVisible by mutableStateOf(true)
@@ -113,6 +116,7 @@ internal class SerieeShellCoordinator(
                     shell.showLibraryRecovery,
                     shell.showDebugOverlay,
                     shell.showAutomation,
+                    shell.showSpinWheel,
                 )
             },
             restore = { saved ->
@@ -128,9 +132,10 @@ internal class SerieeShellCoordinator(
                     showNotifications = saved[9] as Boolean
                     showLibraryRecovery = saved[10] as Boolean
                     showDebugOverlay = saved[11] as Boolean
-                    // Appended after the original group (#426): older saved
-                    // state has no index 12 and restores as closed.
+                    // Appended after the original group (#426/#418): older
+                    // saved state has neither index and restores as closed.
                     showAutomation = saved.getOrNull(12) as? Boolean ?: false
+                    showSpinWheel = saved.getOrNull(13) as? Boolean ?: false
                 }
             },
         )
