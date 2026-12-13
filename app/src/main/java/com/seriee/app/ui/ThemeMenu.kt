@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -723,7 +724,7 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
     ) {
         if (p.isNeoBrutalist) {
             NeoBrutalistBox(
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(48.dp),
                 onClick = onBack,
                 role = Role.Button,
                 backgroundColor = NeoBrutalistColors.OffWhite,
@@ -742,9 +743,11 @@ internal fun MenuHeader(title: String, onBack: () -> Unit) {
                 )
             }
         } else {
+            // 48dp hit area (#386); the visible circle stays 36dp.
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
+                    .focusRing(p.accentForeground, CircleShape)
                     .clip(CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
@@ -911,8 +914,12 @@ private fun ThemePage(
                                         isSelected -> p.accentForeground
                                         else -> p.text
                                     },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Two lines before ellipsizing: names
+                                    // like "Material You" clipped in the
+                                    // ~70dp cells at larger fonts (#386).
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 12.sp
                                 )
                             }
                             if (isSelected) {
@@ -2051,14 +2058,19 @@ private fun AppLockTimeoutRow(
             color = p.text
         )
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup()
+        ) {
             AppLockTimeout.entries.forEach { option ->
                 val isSelected = option == selected
                 val pillShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(pillShape)
+                        .focusRing(p.accentForeground, pillShape)
                         .background(
                             when {
                                 isSelected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
@@ -2081,7 +2093,7 @@ private fun AppLockTimeoutRow(
                             selected = isSelected,
                             role = Role.RadioButton
                         ) { onSelect(option) }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -2093,7 +2105,8 @@ private fun AppLockTimeoutRow(
                             isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                             else -> p.text
                         },
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
