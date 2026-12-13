@@ -107,9 +107,9 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(stringResource(R.string.list_export_source_list), kind == 0) { kind = 0 }
-                    FilterChip(stringResource(R.string.list_export_source_status), kind == 1) { kind = 1 }
-                    FilterChip(stringResource(R.string.list_export_source_tag), kind == 2) { kind = 2 }
+                    FilterChip(stringResource(R.string.list_export_source_list), kind == 0, onClick = { kind = 0 })
+                    FilterChip(stringResource(R.string.list_export_source_status), kind == 1, onClick = { kind = 1 })
+                    FilterChip(stringResource(R.string.list_export_source_tag), kind == 2, onClick = { kind = 2 })
                 }
                 Spacer(Modifier.height(12.dp))
                 when (kind) {
