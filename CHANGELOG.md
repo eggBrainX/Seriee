@@ -6,16 +6,53 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
+
 ### Added
 
-- **Export the airing calendar as .ics**: the Calendar tab can now save or
-  share an iCalendar file with the next episode of each selected title
-  (per-title include/exclude, optional 15-minute reminder), ready to import
-  into Google Calendar or another calendar app. Times are stored in UTC so
-  they land correctly in any timezone, and stable event IDs mean
-  re-exporting updates the same events instead of duplicating them. Each
-  title can also be added on its own via the calendar app. No calendar
-  permission is requested.
+- **AniList linked season**: Seriee now remembers which season a linked
+  AniList entry represents (set on AniList import and metadata fetch,
+  changeable from the title detail), so progress/status pushes stay on
+  the right season even after you move on to a later one.
+- **Quarantine recovery screen**: damaged library/history data kept
+  aside after a load problem is now listed entry by entry — title,
+  date, size and whether it is recoverable, repairable or raw-only.
+  Each entry can be restored on its own (repairable titles are fixed
+  up with safe defaults), exported or shared as raw JSON, or discarded
+  after confirmation, without touching the other quarantined entries.
+  The whole-payload restore/export/discard actions remain available.
+- **Smart Continue Watching order** (opt-in): the sparkle toggle on
+  Progress ranks titles by newly aired unwatched episodes, last watched
+  recency, streak relevance, pinned state and almost-finished titles,
+  each card labelled with the reason it ranked there. Off by default;
+  the manual order is unchanged while it is off.
+
+### Fixed
+
+- **Clipping and touch-target polish**: nav and segmented labels no longer
+  hard-clip at large font sizes, theme style names wrap to two lines, the
+  episode-editor and share dialogs scroll on short screens, Detail/Form
+  sheets clear the landscape punch-hole, the nav bar no longer keeps a dead
+  gap when the add button is scroll-hidden, filled Insights gains an Add
+  action, and the recovery banner, menu back, and lock-timeout chips reach
+  48dp targets. Shared controls gained `enabled`/`isError` states and a
+  visible keyboard/D-pad focus ring.
 
 ## [0.7.0] — 2026-12-12
 

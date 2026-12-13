@@ -70,6 +70,15 @@
     <string name="remove_one_episode">Remove one episode</string>
     <string name="lock_progress">Lock progress buttons</string>
     <string name="unlock_progress">Unlock progress buttons</string>
+    <string name="smart_order_on">Turn on smart order</string>
+    <string name="smart_order_off">Turn off smart order</string>
+    <string name="smart_reason_new_episode">New episode</string>
+    <string name="smart_reason_watched_today">Watched today</string>
+    <string name="smart_reason_watched_yesterday">Watched yesterday</string>
+    <string name="smart_reason_keep_streak">Keep your streak</string>
+    <string name="smart_reason_pinned">Pinned</string>
+    <string name="smart_reason_almost_done">Almost done</string>
+    <string name="smart_reason_recently_watched">Recently watched</string>
     <string name="progress_updated">Progress updated</string>
     <string name="undo">Undo</string>
     <string name="completed">Completed</string>
@@ -269,6 +278,7 @@
     <string name="backup_success">✅ Successfully backed up %1$d items to JSON!</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_success">✅ Successfully restored %1$d items from backup!</string>
+    <string name="restore_merge_conflict_summary">Merge conflicts: %1$d deleted value(s) stayed deleted, %2$d value(s) from the older backup were kept.</string>
     <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
@@ -521,6 +531,22 @@
     <string name="library_recovery_discard">Discard copy</string>
     <string name="library_recovery_discard_confirm_title">Discard the saved copy?</string>
     <string name="library_recovery_discard_confirm_desc">This permanently deletes the kept-aside copy of your damaged library data. This can\'t be undone.</string>
+    <string name="library_recovery_entries">Quarantined entries (%1$d)</string>
+    <string name="library_recovery_untitled">Untitled entry</string>
+    <string name="library_recovery_slot_library">Library</string>
+    <string name="library_recovery_slot_history">Watch history</string>
+    <string name="library_recovery_state_recoverable">Recoverable</string>
+    <string name="library_recovery_state_repairable">Repairable</string>
+    <string name="library_recovery_state_raw">Raw only</string>
+    <string name="library_recovery_size">%1$d B</string>
+    <string name="library_recovery_entry_restore">Restore</string>
+    <string name="library_recovery_entry_export">Export</string>
+    <string name="library_recovery_entry_share">Share</string>
+    <string name="library_recovery_entry_share_subject">Seriee quarantine entry</string>
+    <string name="library_recovery_entry_share_failed">Could not share this entry.</string>
+    <string name="library_recovery_entry_restored">Entry restored</string>
+    <string name="library_recovery_discard_entry_title">Discard this entry?</string>
+    <string name="library_recovery_discard_entry_desc">This permanently deletes the quarantined copy of \"%1$s\". Other quarantined entries are kept. This can\'t be undone.</string>
 
     <!-- Crash handling / debug overlay -->
     <string name="crash_dialog_title">Something went wrong</string>
@@ -664,6 +690,9 @@
     <string name="status_on_hold">On Hold</string>
     <string name="status_dropped">Dropped</string>
     <string name="change_status">Change status</string>
+    <string name="anilist_linked_season">AniList: Season %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: season not set</string>
+    <string name="anilist_linked_season_change">Change AniList linked season</string>
     <string name="filter_on_hold">On Hold</string>
     <string name="filter_dropped">Dropped</string>
 
@@ -1096,7 +1125,7 @@
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval). JSON only: local poster and theme background images are not included — use the full .zip backup above to keep images.</string>
+    <string name="auto_backup_desc">When the app opens, a full .zip backup — including local poster and theme background images — is written to your chosen folder (at most once per chosen interval). The newest 7 are kept.</string>
     <string name="auto_backup_interval_title">Backup interval</string>
     <string name="auto_backup_daily">Daily</string>
     <string name="auto_backup_weekly">Weekly</string>
