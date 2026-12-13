@@ -38,6 +38,7 @@ internal class SerieeShellCoordinator(
     var showAbout by mutableStateOf(false)
     var showThemeStudio by mutableStateOf(false)
     var showImport by mutableStateOf(false)
+    var showWatchTogether by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
@@ -108,6 +109,7 @@ internal class SerieeShellCoordinator(
                     shell.showAbout,
                     shell.showThemeStudio,
                     shell.showImport,
+                    shell.showWatchTogether,
                     shell.showNotifications,
                     shell.showLibraryRecovery,
                     shell.showDebugOverlay,
@@ -123,9 +125,18 @@ internal class SerieeShellCoordinator(
                     showAbout = saved[6] as Boolean
                     showThemeStudio = saved[7] as Boolean
                     showImport = saved[8] as Boolean
-                    showNotifications = saved[9] as Boolean
-                    showLibraryRecovery = saved[10] as Boolean
-                    showDebugOverlay = saved[11] as Boolean
+                    // Watch-together was inserted at 9; older saved state
+                    // (12 entries) shifts the rest back by one.
+                    if (saved.size > 12) {
+                        showWatchTogether = saved[9] as Boolean
+                        showNotifications = saved[10] as Boolean
+                        showLibraryRecovery = saved[11] as Boolean
+                        showDebugOverlay = saved[12] as Boolean
+                    } else {
+                        showNotifications = saved[9] as Boolean
+                        showLibraryRecovery = saved[10] as Boolean
+                        showDebugOverlay = saved[11] as Boolean
+                    }
                 }
             },
         )

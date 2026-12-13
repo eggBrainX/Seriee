@@ -200,6 +200,8 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // QR encode/decode for watch-together sync packets (issue #448).
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
 
     testImplementation("junit:junit:4.13.2")

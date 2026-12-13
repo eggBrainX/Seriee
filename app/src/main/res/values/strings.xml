@@ -1177,4 +1177,33 @@
     <string name="experimental_features">Experimental features</string>
     <string name="experimental_120hz_title">High refresh rate (120 Hz)</string>
     <string name="experimental_120hz_desc">Request 120 Hz when your display supports it. Actual refresh rate depends on the system, battery, and thermals.</string>
+
+    <!-- Watch-together sync -->
+    <string name="watch_together_title">Watch together</string>
+    <string name="watch_together_desc">Sync progress with another Seriee phone by QR code, text or file. No account, no server — you exchange a small packet whenever you like.</string>
+    <string name="watch_together_send_title">Send my progress</string>
+    <string name="watch_together_no_candidates">No Watching or On Hold titles yet. Start a title first, then come back to sync it.</string>
+    <string name="watch_together_show_qr">Show QR code</string>
+    <string name="watch_together_qr_desc">Watch-together QR code</string>
+    <string name="watch_together_qr_too_big">Too many titles for one QR code. Pick fewer titles, or share the file instead.</string>
+    <string name="watch_together_share_file">Share sync file</string>
+    <string name="watch_together_copy">Copy sync text</string>
+    <string name="watch_together_copied">Sync text copied</string>
+    <string name="watch_together_receive_title">Receive progress</string>
+    <string name="watch_together_paste_label">Sync text</string>
+    <string name="watch_together_paste_hint">Paste the sync text from the other phone</string>
+    <string name="watch_together_preview">Preview changes</string>
+    <string name="watch_together_import_file">Import sync file</string>
+    <string name="watch_together_import_qr_image">Import QR image</string>
+    <string name="watch_together_invalid">That is not a valid Seriee sync packet.</string>
+    <string name="watch_together_preview_summary">%1$d matched · %2$d will change · %3$d not in your library</string>
+    <string name="watch_together_unmatched">Not in your library — skipped</string>
+    <string name="watch_together_no_change">Already up to date</string>
+    <string name="watch_together_change_progress">Progress</string>
+    <string name="watch_together_change_rating">Rating</string>
+    <string name="watch_together_change_status">Status</string>
+    <string name="watch_together_change_rewatch">Rewatch</string>
+    <string name="watch_together_progress_line">%1$d → %2$d episodes</string>
+    <string name="watch_together_apply">Apply sync</string>
+    <string name="watch_together_applied">Synced %1$d title(s)</string>
 </resources>

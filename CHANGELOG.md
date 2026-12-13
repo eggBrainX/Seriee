@@ -19,6 +19,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Watch-together sync**: keep shared titles in sync with another
+  Seriee phone by exchanging a small packet via QR code, pasted text
+  or file — no account, no server. Importing previews every change
+  first; furthest progress and the latest rating win, and nothing
+  else about your titles is touched.
 - **AniList linked season**: Seriee now remembers which season a linked
   AniList entry represents (set on AniList import and metadata fetch,
   changeable from the title detail), so progress/status pushes stay on

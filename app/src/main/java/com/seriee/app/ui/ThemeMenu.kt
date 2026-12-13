@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
@@ -398,6 +399,7 @@ fun SerieeOverflowMenu(
     onBackupRestore: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
+    onWatchTogether: () -> Unit,
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit
@@ -513,6 +515,13 @@ fun SerieeOverflowMenu(
                     ) {
                         onDismiss()
                         onImport()
+                    }
+                    SettingRow(
+                        icon = Icons.Filled.Groups,
+                        title = stringResource(R.string.watch_together_title)
+                    ) {
+                        onDismiss()
+                        onWatchTogether()
                     }
                     SettingRow(
                         icon = Icons.Filled.Storage,
