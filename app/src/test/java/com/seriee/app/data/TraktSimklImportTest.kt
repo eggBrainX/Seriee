@@ -230,6 +230,89 @@ class TraktSimklImportTest {
     }
 
     @Test
+    fun `Trakt client follows pagination across pages`() = runBlocking {
+        fun show(id: Long, title: String) =
+            """{"plays":1,"show":{"title":"$title","year":2020,"ids":{"trakt":$id},
+               "status":"ended","aired_episodes":10},"seasons":[]}"""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val query = exchange.requestURI.query.orEmpty()
+            fun respond(code: Int, body: String, pageCount: Int? = null) {
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                if (pageCount != null) {
+                    exchange.responseHeaders.add("X-Pagination-Page-Count", pageCount.toString())
+                }
+                exchange.sendResponseHeaders(code, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            when {
+                path.endsWith("/watched/shows") && query.contains("page=2") ->
+                    respond(200, "[${show(3, "Show Three")}]", pageCount = 2)
+                path.endsWith("/watched/shows") ->
+                    respond(200, "[${show(1, "Show One")},${show(2, "Show Two")}]", pageCount = 2)
+                else -> respond(200, "[]")
+            }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val entries = TraktImportClient(base).fetch("someuser", "client-id")
+            assertEquals(
+                setOf("Show One", "Show Two", "Show Three"),
+                entries.map { it.title }.toSet(),
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `Trakt client keeps earlier enrichment pages when a later page fails`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val query = exchange.requestURI.query.orEmpty()
+            fun respond(code: Int, body: String, pageCount: Int? = null) {
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                if (pageCount != null) {
+                    exchange.responseHeaders.add("X-Pagination-Page-Count", pageCount.toString())
+                }
+                exchange.sendResponseHeaders(code, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            when {
+                path.endsWith("/ratings/shows") && query.contains("page=2") ->
+                    respond(500, "{}")
+                path.endsWith("/ratings/shows") ->
+                    respond(
+                        200,
+                        """[{"rating":8,"show":{"title":"Show One","ids":{"trakt":1}}}]""",
+                        pageCount = 2,
+                    )
+                path.endsWith("/watched/shows") ->
+                    respond(
+                        200,
+                        """[{"plays":1,"show":{"title":"Show One","year":2020,
+                           "ids":{"trakt":1},"status":"ended","aired_episodes":10},
+                           "seasons":[]}]""",
+                    )
+                else -> respond(200, "[]")
+            }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val entries = TraktImportClient(base).fetch("someuser", "client-id")
+            assertEquals(8.0, entries.single().score10, 0.0)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `Simkl client requires both credentials`() = runBlocking {
         try {
             SimklImportClient("http://127.0.0.1:1").fetch("client-id", "")

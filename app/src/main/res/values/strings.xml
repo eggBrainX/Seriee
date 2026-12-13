@@ -394,9 +394,9 @@
     <string name="about_data_sources">Data sources &amp; credits</string>
     <string name="about_tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="about_justwatch_notice">Watch-provider data is provided by JustWatch.</string>
-    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists and MyAnimeList XML exports. Posters and metadata remain the property of their respective rights holders.</string>
+    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists, MyAnimeList XML exports, public Trakt profiles, and your own Simkl lists. Posters and metadata remain the property of their respective rights holders.</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys stay on-device and are excluded from system backups.</string>
+    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type, a Trakt import sends your public username and your own Client ID, and a Simkl import sends your own Client ID and token. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys and import credentials stay on-device and are excluded from system backups.</string>
     <string name="about_privacy_link">Read the privacy policy</string>
     <string name="about_license">License</string>
     <string name="about_license_value">Apache License 2.0</string>

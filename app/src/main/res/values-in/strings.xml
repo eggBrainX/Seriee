@@ -386,9 +386,9 @@
     <string name="about_data_sources">Sumber data &amp; kredit</string>
     <string name="about_tmdb_notice">Produk ini menggunakan API TMDB tetapi tidak didukung atau disertifikasi oleh TMDB.</string>
     <string name="about_justwatch_notice">Data penyedia streaming disediakan oleh JustWatch.</string>
-    <string name="about_other_sources">Metadata anime dari AniList, jadwal TV dari TVmaze, dan detail film/serial tambahan dari OMDb (data IMDb). Impor koleksi mendukung daftar AniList publik dan ekspor XML MyAnimeList. Poster dan metadata tetap milik pemegang hak masing-masing.</string>
+    <string name="about_other_sources">Metadata anime dari AniList, jadwal TV dari TVmaze, dan detail film/serial tambahan dari OMDb (data IMDb). Impor koleksi mendukung daftar AniList publik, ekspor XML MyAnimeList, profil Trakt publik, dan daftar Simkl Anda sendiri. Poster dan metadata tetap milik pemegang hak masing-masing.</string>
     <string name="about_privacy">Privasi</string>
-    <string name="about_privacy_body">Seriee hanya menyimpan pustaka Anda di perangkat ini. Pencarian metadata mengirim judul yang Anda ketik ke penyedia yang dipilih (AniList, TVmaze, TMDB, OMDb); impor AniList hanya mengirim nama pengguna yang Anda ketik. Ekspor MyAnimeList diurai di perangkat. Tanpa analitik, iklan, atau akun. Kunci API tetap di perangkat dan tidak disertakan dalam cadangan sistem.</string>
+    <string name="about_privacy_body">Seriee hanya menyimpan pustaka Anda di perangkat ini. Pencarian metadata mengirim judul yang Anda ketik ke penyedia yang dipilih (AniList, TVmaze, TMDB, OMDb); impor AniList hanya mengirim nama pengguna yang Anda ketik, impor Trakt mengirim nama pengguna publik dan Client ID Anda sendiri, dan impor Simkl mengirim Client ID dan token Anda sendiri. Ekspor MyAnimeList diurai di perangkat. Tanpa analitik, iklan, atau akun. Kunci API dan kredensial impor tetap di perangkat dan tidak disertakan dalam cadangan sistem.</string>
     <string name="about_privacy_link">Baca kebijakan privasi</string>
     <string name="about_license">Lisensi</string>
     <string name="about_license_value">Apache License 2.0</string>

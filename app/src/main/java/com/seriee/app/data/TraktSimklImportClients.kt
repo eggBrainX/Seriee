@@ -29,6 +29,9 @@ import java.net.URLEncoder
 
 private const val MAX_ENTRIES = 10_000
 
+/** Trakt page size: its list endpoints paginate (max limit 1000). */
+private const val TRAKT_PAGE_SIZE = 1000
+
 private fun String?.trimmed(): String = this?.trim().orEmpty()
 
 /** Shared bounded GET with import error mapping. */
@@ -36,7 +39,17 @@ private fun importGet(
     url: String,
     headers: Map<String, String>,
     notFound: ImportError = ImportError.UserNotFound
-): String {
+): String = importGetWithHeaders(url, headers, notFound).first
+
+/**
+ * Bounded GET that also surfaces Trakt's `X-Pagination-Page-Count`
+ * header (null when the server sends none), for paged list reads.
+ */
+private fun importGetWithHeaders(
+    url: String,
+    headers: Map<String, String>,
+    notFound: ImportError = ImportError.UserNotFound
+): Pair<String, Int?> {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 15_000
@@ -50,7 +63,8 @@ private fun importGet(
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.use { it.readBoundedText() }.orEmpty()
         when {
-            code in 200..299 -> return response
+            code in 200..299 -> return response to
+                connection.getHeaderField("X-Pagination-Page-Count")?.toIntOrNull()
             code == 401 || code == 403 -> throw ImportException(ImportError.InvalidCredentials)
             code == 404 -> throw ImportException(notFound)
             code == 429 -> throw ImportException(ImportError.RateLimited)
@@ -158,13 +172,42 @@ class TraktImportClient(
             )
             val encodedUser = URLEncoder.encode(user, "UTF-8").replace("+", "%20")
 
-            fun <T> getList(path: String, decode: (String) -> List<T>): List<T> {
-                val text = importGet("$baseUrl/users/$encodedUser/$path?extended=full", headers)
-                return try {
-                    decode(text)
-                } catch (e: Exception) {
-                    throw ImportException(ImportError.Parse, e)
+            // Trakt list endpoints paginate: follow every page (bounded
+            // by MAX_ENTRIES) so large libraries are not silently cut to
+            // the first page — fatal in Replace mode. Enrichment reads
+            // keep the pages already fetched when a later page fails.
+            fun <T> getList(
+                path: String,
+                keepPartial: Boolean = false,
+                decode: (String) -> List<T>
+            ): List<T> {
+                val result = mutableListOf<T>()
+                var page = 1
+                while (true) {
+                    val (rows, pageCount) = try {
+                        val (text, count) = importGetWithHeaders(
+                            "$baseUrl/users/$encodedUser/$path" +
+                                "?extended=full&limit=$TRAKT_PAGE_SIZE&page=$page",
+                            headers,
+                        )
+                        val decoded = try {
+                            decode(text)
+                        } catch (e: Exception) {
+                            throw ImportException(ImportError.Parse, e)
+                        }
+                        decoded to count
+                    } catch (e: ImportException) {
+                        if (keepPartial && result.isNotEmpty()) return result
+                        throw e
+                    }
+                    result += rows
+                    if (rows.isEmpty()) break
+                    if (pageCount != null && page >= pageCount) break
+                    if (pageCount == null && rows.size < TRAKT_PAGE_SIZE) break
+                    if (result.size >= MAX_ENTRIES) break
+                    page++
                 }
+                return result
             }
 
             val watchedShows = getList("watched/shows") {
@@ -176,13 +219,19 @@ class TraktImportClient(
             // Watchlist/ratings are enrichment: a profile can hide them
             // while watched stays public, so failure there is not fatal.
             val watchlist = runCatching {
-                getList("watchlist/shows,movies") { decodeNetworkJsonList<TraktWatchlistDto>(it) }
+                getList("watchlist/shows,movies", keepPartial = true) {
+                    decodeNetworkJsonList<TraktWatchlistDto>(it)
+                }
             }.getOrDefault(emptyList())
             val showRatings = runCatching {
-                getList("ratings/shows") { decodeNetworkJsonList<TraktRatingDto>(it) }
+                getList("ratings/shows", keepPartial = true) {
+                    decodeNetworkJsonList<TraktRatingDto>(it)
+                }
             }.getOrDefault(emptyList())
             val movieRatings = runCatching {
-                getList("ratings/movies") { decodeNetworkJsonList<TraktRatingDto>(it) }
+                getList("ratings/movies", keepPartial = true) {
+                    decodeNetworkJsonList<TraktRatingDto>(it)
+                }
             }.getOrDefault(emptyList())
 
             val entries = LinkedHashMap<String, TraktEntry>()
