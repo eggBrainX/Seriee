@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -132,9 +136,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.ShareFiles
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.QuarantineEntry
+import com.seriee.app.data.QuarantineEntryState
+import com.seriee.app.data.QuarantineSlot
+import com.seriee.app.data.ShareQuickAdd
+import com.seriee.app.data.ShareQuickAddRequest
+import java.text.DateFormat
+import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
 import com.seriee.app.ui.lens.lensBackdropSource
 import com.seriee.app.debug.AppLogger
@@ -143,7 +156,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -259,7 +275,9 @@ fun SerieeApp(
     openItemId: String? = null,
     onOpenItemHandled: () -> Unit = {},
     widgetDest: String? = null,
-    onWidgetDestHandled: () -> Unit = {}
+    onWidgetDestHandled: () -> Unit = {},
+    quickAdd: ShareQuickAddRequest? = null,
+    onQuickAddHandled: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -291,6 +309,7 @@ fun SerieeApp(
     }
 
     val context = LocalContext.current
+    var showFolderScan by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
@@ -325,6 +344,9 @@ fun SerieeApp(
             shell.showImport = false
             shell.showNotifications = false
             shell.showLibraryRecovery = false
+            shell.showSpinWheel = false
+            shell.showLibraryHealth = false
+            showFolderScan = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -482,6 +504,27 @@ fun SerieeApp(
         onWidgetDestHandled()
     }
 
+    // Quick add from a share intent (issue #404): deferred while locked
+    // and until the library has loaded, like widget destinations. An
+    // exact source-id match opens the existing title instead of
+    // creating a duplicate; anything else opens the add form prefilled.
+    var quickAddPrefill by remember { mutableStateOf<ShareQuickAddRequest?>(null) }
+    val quickAddDuplicateMsg = stringResource(R.string.quick_add_already_in_library)
+    LaunchedEffect(quickAdd, appLocked, vm.isLoaded) {
+        if (appLocked || !vm.isLoaded) return@LaunchedEffect
+        val request = quickAdd ?: return@LaunchedEffect
+        val duplicate = ShareQuickAdd.findDuplicate(request, vm.items)
+        if (duplicate != null) {
+            shell.detailId = duplicate.id
+            Toast.makeText(context, quickAddDuplicateMsg, Toast.LENGTH_SHORT).show()
+        } else {
+            quickAddPrefill = request
+            shell.editingId = null
+            shell.showForm = true
+        }
+        onQuickAddHandled()
+    }
+
     // Hide the FAB while the user scrolls down, reveal it on the way back up.
     // The same connection drives the scroll-aware chrome: any vertical user
     // scroll marks the chrome as scrolling (the bottom bar shrinks), and
@@ -593,7 +636,7 @@ fun SerieeApp(
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showNotifications ||
-        shell.showLibraryRecovery
+        shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
     // after this one, so they close transient UI first; this handler then
@@ -687,6 +730,8 @@ fun SerieeApp(
                                 onDecrement = vm::decrementEpisode,
                                 progressLocked = vm.progressLocked,
                                 onToggleProgressLock = vm::setProgressLocked,
+                                smartOrder = vm.smartOrder,
+                                onToggleSmartOrder = vm::setSmartOrder,
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,
@@ -804,6 +849,7 @@ fun SerieeApp(
                 vm = vm,
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
+                onOpenLibraryHealth = { shell.showLibraryHealth = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
                     vm.beginImport()
@@ -813,10 +859,12 @@ fun SerieeApp(
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
+                onOpenFolderScan = { showFolderScan = true },
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
-                onSchedule = { goToTab(3) }
+                onSchedule = { goToTab(3) },
+                onOpenSpinWheel = { shell.showSpinWheel = true }
             )
         }
 
@@ -918,8 +966,11 @@ fun SerieeApp(
             }
         }
 
+        // Reserve the FAB slot only while the FAB is actually on screen:
+        // scroll-hiding it used to leave a dead 72dp gap beside the bar
+        // (#386). Insights (tab 2) never shows the FAB.
         val navBarEndReserve by animateDpAsState(
-            targetValue = if (shell.tab != 2) 72.dp else 0.dp,
+            targetValue = if (shell.tab != 2 && shell.fabVisible) 72.dp else 0.dp,
             animationSpec = motionSpec(
                 tween(
                     durationMillis = SerieeMotion.standard,
@@ -990,6 +1041,7 @@ fun SerieeApp(
                         },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        quickAddPrefill = null
                         shell.editingId = null
                         shell.showForm = true
                     }
@@ -1018,15 +1070,28 @@ fun SerieeApp(
     }
 
     if (shell.showForm && !appLocked) {
-        MediaFormDialog(
-            initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
-            existing = vm.items,
-            onDismiss = { shell.showForm = false },
-            onSave = {
-                vm.upsert(it)
-                shell.showForm = false
-            }
-        )
+        // Keyed on the opened identity: a share arriving while the form
+        // is already open must start a fresh prefilled form, not fall
+        // into stale rememberSaveable fields from the previous opening.
+        key(
+            shell.editingId,
+            quickAddPrefill?.let { "${it.source}:${it.sourceId}:${it.titleHint}:${it.url.hashCode()}" },
+        ) {
+            MediaFormDialog(
+                initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
+                existing = vm.items,
+                prefill = if (shell.editingId == null) quickAddPrefill else null,
+                onDismiss = {
+                    shell.showForm = false
+                    quickAddPrefill = null
+                },
+                onSave = {
+                    vm.upsert(it)
+                    shell.showForm = false
+                    quickAddPrefill = null
+                }
+            )
+        }
     }
 
     shell.detailId?.let { id ->
@@ -1070,7 +1135,8 @@ fun SerieeApp(
                     vm.setSeasonRating(item.id, seasonNo, rating)
                 },
                 onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
-                onUpdateStatus = { status -> vm.updateStatus(item.id, status) }
+                onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
+                onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) }
             )
         }
     }
@@ -1101,10 +1167,28 @@ fun SerieeApp(
         )
     }
 
+    if (shell.showLibraryHealth && !appLocked) {
+        LibraryHealthDialog(
+            vm = vm,
+            onDismiss = { shell.showLibraryHealth = false },
+            onOpenTitle = { id ->
+                shell.showLibraryHealth = false
+                shell.detailId = id
+            }
+        )
+    }
+
     if (shell.showApiKeys && !appLocked) {
         ApiKeysDialog(
             vm = vm,
             onDismiss = { shell.showApiKeys = false }
+        )
+    }
+
+    if (showFolderScan && !appLocked) {
+        EpisodeFolderScanDialog(
+            vm = vm,
+            onDismiss = { showFolderScan = false }
         )
     }
 
@@ -1131,6 +1215,17 @@ fun SerieeApp(
             vm = vm,
             artworkPoster = vm.items.firstOrNull { !it.poster.isNullOrBlank() }?.poster,
             onDismiss = { shell.showThemeStudio = false }
+        )
+    }
+
+    if (shell.showSpinWheel && !appLocked) {
+        SpinWheelDialog(
+            items = vm.items,
+            onDismiss = { shell.showSpinWheel = false },
+            onOpen = { id ->
+                shell.showSpinWheel = false
+                shell.detailId = id
+            }
         )
     }
 
@@ -1225,7 +1320,7 @@ private fun LibraryIssueBanner(
         }
         Button(
             onClick = onRecover,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(8.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
@@ -1242,7 +1337,12 @@ private fun LibraryIssueBanner(
     }
 }
 
-/** Issue #88: restore / export / discard actions for the quarantined payload. */
+/**
+ * Quarantine recovery screen (issues #88, #385): every quarantined
+ * entry listed with title/date/size/recoverability and per-entry
+ * restore, export/share and discard, plus the whole-payload bulk
+ * actions. The banner clears only when nothing remains quarantined.
+ */
 @Composable
 private fun LibraryRecoveryDialog(
     vm: SerieeViewModel,
@@ -1250,7 +1350,73 @@ private fun LibraryRecoveryDialog(
     onExport: () -> Unit
 ) {
     val context = LocalContext.current
+    val p = LocalPalette.current
+    // Captured via stringResource so callbacks stay configuration-aware
+    // (LocalContextGetResourceValueCall lint).
+    val exportedMsg = stringResource(R.string.library_recovery_exported)
+    val exportFailedMsg = stringResource(R.string.library_recovery_export_failed)
+    val entryRestoredMsg = stringResource(R.string.library_recovery_entry_restored)
+    val restoreFailedMsg = stringResource(R.string.library_recovery_restore_failed)
+    val shareTitle = stringResource(R.string.library_recovery_entry_share)
+    val shareSubject = stringResource(R.string.library_recovery_entry_share_subject)
+    val shareFailedMsg = stringResource(R.string.library_recovery_entry_share_failed)
     var confirmDiscard by remember { mutableStateOf(false) }
+    var discardEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    // Parsing every quarantined payload runs strict+lenient decoders per
+    // entry — IO work, loaded into state instead of during composition.
+    var entries by remember { mutableStateOf(emptyList<QuarantineEntry>()) }
+    LaunchedEffect(refreshTick, vm.libraryLoadIssue) {
+        entries = withContext(Dispatchers.IO) { vm.quarantineEntries() }
+    }
+    val exportScope = rememberCoroutineScope()
+    var exportEntry by remember { mutableStateOf<QuarantineEntry?>(null) }
+    val entryExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val entry = exportEntry
+        exportEntry = null
+        if (uri != null && entry != null) {
+            exportScope.launch {
+                val msg = vm.exportQuarantineEntry(context, uri, entry).fold(
+                    onSuccess = { exportedMsg },
+                    onFailure = { exportFailedMsg }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    discardEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { discardEntry = null },
+            title = { Text(stringResource(R.string.library_recovery_discard_entry_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.library_recovery_discard_entry_desc,
+                        entry.title ?: stringResource(R.string.library_recovery_untitled)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportScope.launch {
+                        vm.discardQuarantineEntry(entry)
+                        discardEntry = null
+                        refreshTick++
+                        if (vm.libraryLoadIssue == null) onDismiss()
+                    }
+                }) { Text(stringResource(R.string.discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { discardEntry = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+        return
+    }
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
@@ -1277,20 +1443,171 @@ private fun LibraryRecoveryDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.library_recovery_title)) },
         text = {
-            Column {
-                Text(
-                    libraryIssueDescription(vm.libraryLoadIssue),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                if (vm.libraryLoadIssue?.quarantinePresent == true) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onExport) {
-                        Text(stringResource(R.string.library_recovery_export))
+            LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
+                item {
+                    Text(
+                        libraryIssueDescription(vm.libraryLoadIssue),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+                if (entries.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            stringResource(R.string.library_recovery_entries, entries.size),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text
+                        )
+                    }
+                    items(entries, key = { it.key }) { entry ->
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.card)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                entry.title
+                                    ?: stringResource(R.string.library_recovery_untitled),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val slotLabel = stringResource(
+                                if (entry.slot == QuarantineSlot.Library) {
+                                    R.string.library_recovery_slot_library
+                                } else {
+                                    R.string.library_recovery_slot_history
+                                }
+                            )
+                            val stateLabel = stringResource(
+                                when (entry.state) {
+                                    QuarantineEntryState.Recoverable ->
+                                        R.string.library_recovery_state_recoverable
+                                    QuarantineEntryState.Repairable ->
+                                        R.string.library_recovery_state_repairable
+                                    QuarantineEntryState.RawOnly ->
+                                        R.string.library_recovery_state_raw
+                                }
+                            )
+                            val dateLabel = entry.dateMs?.let {
+                                DateFormat.getDateInstance(DateFormat.MEDIUM)
+                                    .format(Date(it))
+                            }
+                            Text(
+                                listOfNotNull(
+                                    slotLabel,
+                                    stateLabel,
+                                    dateLabel,
+                                    stringResource(
+                                        R.string.library_recovery_size,
+                                        entry.sizeBytes
+                                    )
+                                ).joinToString(" · "),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 15.sp
+                            )
+                            Row {
+                                if (entry.state != QuarantineEntryState.RawOnly) {
+                                    TextButton(onClick = {
+                                        vm.restoreQuarantineEntry(entry) { ok ->
+                                            val msg = if (ok) {
+                                                entryRestoredMsg
+                                            } else {
+                                                restoreFailedMsg
+                                            }
+                                            Toast.makeText(
+                                                context, msg, Toast.LENGTH_LONG
+                                            ).show()
+                                            refreshTick++
+                                            if (vm.libraryLoadIssue == null) onDismiss()
+                                        }
+                                    }) {
+                                        Text(
+                                            stringResource(
+                                                R.string.library_recovery_entry_restore
+                                            )
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = {
+                                    exportEntry = entry
+                                    entryExportLauncher.launch(
+                                        "seriee-quarantine-entry.json"
+                                    )
+                                }) {
+                                    Text(stringResource(R.string.library_recovery_entry_export))
+                                }
+                                TextButton(onClick = {
+                                    // Share a file, not EXTRA_TEXT: whole-slot
+                                    // payloads can exceed the Binder limit and
+                                    // the chooser would fail silently.
+                                    exportScope.launch {
+                                        val file = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                ShareFiles.uniqueFile(
+                                                    File(context.cacheDir, "shared"),
+                                                    "seriee-quarantine-entry",
+                                                    "json",
+                                                ).apply { writeText(entry.raw) }
+                                            }.getOrNull()
+                                        }
+                                        if (file == null) {
+                                            Toast.makeText(
+                                                context, shareFailedMsg, Toast.LENGTH_LONG,
+                                            ).show()
+                                        } else {
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file,
+                                            )
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/json"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, shareSubject)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent.createChooser(send, shareTitle)
+                                                )
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context, shareFailedMsg, Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }) {
+                                    Text(stringResource(R.string.library_recovery_entry_share))
+                                }
+                                TextButton(onClick = { discardEntry = entry }) {
+                                    Text(stringResource(R.string.discard))
+                                }
+                            }
+                        }
                     }
                 }
-                TextButton(onClick = { confirmDiscard = true }) {
-                    Text(stringResource(R.string.library_recovery_discard))
+                if (vm.libraryLoadIssue?.quarantinePresent == true) {
+                    item {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onExport) {
+                            Text(stringResource(R.string.library_recovery_export))
+                        }
+                    }
+                }
+                item {
+                    TextButton(onClick = { confirmDiscard = true }) {
+                        Text(stringResource(R.string.library_recovery_discard))
+                    }
                 }
             }
         },
@@ -1304,7 +1621,8 @@ private fun LibraryRecoveryDialog(
                             context.getString(R.string.library_recovery_restore_failed)
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        if (restored > 0) onDismiss()
+                        refreshTick++
+                        if (restored > 0 && vm.libraryLoadIssue == null) onDismiss()
                     }
                 }) {
                     Text(stringResource(R.string.library_recovery_restore))
@@ -1395,13 +1713,16 @@ private fun SerieeTopBar(
     vm: SerieeViewModel,
     onOpenNotifications: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
-    onSchedule: () -> Unit
+    onOpenFolderScan: () -> Unit,
+    onSchedule: () -> Unit,
+    onOpenSpinWheel: () -> Unit
 ) {
     val p = LocalPalette.current
     var optionsMenu by remember { mutableStateOf(false) }
@@ -1563,11 +1884,14 @@ private fun SerieeTopBar(
                     expanded = optionsMenu,
                     onDismiss = { optionsMenu = false },
                     onBackupRestore = onOpenBackupRestore,
+                    onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,
+                    onFolderScan = onOpenFolderScan,
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
-                    onCheckUpdates = onCheckUpdates
+                    onCheckUpdates = onCheckUpdates,
+                    onSpinWheel = onOpenSpinWheel
                 )
             }
         }
@@ -1679,6 +2003,11 @@ private fun SerieeNavBar(
         Icons.Filled.Explore to stringResource(R.string.nav_discover)
     )
     val maxPosition = (items.size - 1).toFloat()
+    // Cap the active label's effective size past font scale 1.3: at font
+    // 2.0 / 125% display size the revealed label hard-clipped inside its
+    // slot instead of fitting (#386).
+    val navFontScale = LocalDensity.current.fontScale
+    val navLabelScale = cappedLabelScale(navFontScale)
     val activeIndex by remember(items.size) {
         derivedStateOf {
             pagerPositionProvider().roundToInt().coerceIn(0, items.lastIndex)
@@ -1896,7 +2225,7 @@ private fun SerieeNavBar(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                    fontSize = if (p.isNeoBrutalist || p.isCyber) 11.sp else 12.sp,
+                                    fontSize = ((if (p.isNeoBrutalist || p.isCyber) 11f else 12f) * navLabelScale).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = itemTint
                                 )

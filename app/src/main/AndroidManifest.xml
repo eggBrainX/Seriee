@@ -220,6 +220,18 @@
                 android:resource="@xml/wall_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.TonightWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tonight_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -238,6 +250,25 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Quick add (issue #404): other apps share a title link
+                 (AniList/TMDB/TVMaze/MAL/MDL/IMDb/YouTube) and Seriee opens
+                 the add form prefilled. Shared text is untrusted: it is
+                 only parsed into a metadata hint, never navigation. -->
+            <intent-filter android:label="@string/quick_add_share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- seriee://quick-add?url=<encoded title link> deep link.
+                 Same untrusted-hint handling as the share intent; the
+                 widget seriee://item links still require the launch
+                 token (#336) and are unaffected. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="seriee" android:host="quick-add" />
             </intent-filter>
         </activity>
 
