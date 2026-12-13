@@ -40,6 +40,8 @@ internal class SerieeShellCoordinator(
     var showImport by mutableStateOf(false)
     var showNotifications by mutableStateOf(false)
     var showLibraryRecovery by mutableStateOf(false)
+    // Health check is a transient scan; not part of the saveable group.
+    var showLibraryHealth by mutableStateOf(false)
     var showDebugOverlay by mutableStateOf(false)
     var showSpinWheel by mutableStateOf(false)
 

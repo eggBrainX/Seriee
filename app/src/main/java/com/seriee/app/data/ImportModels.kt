@@ -3,7 +3,7 @@ package com.seriee.app.data
 import androidx.annotation.StringRes
 import com.seriee.app.R
 
-enum class ImportSource { AniList, MyAnimeList }
+enum class ImportSource { AniList, MyAnimeList, Trakt, Simkl, Letterboxd, IMDb, MyDramaList }
 
 enum class ImportMode { Merge, Replace }
 
@@ -18,6 +18,8 @@ enum class ImportError(@StringRes val messageRes: Int) {
     FileInvalid(R.string.import_error_file_invalid),
     Cancelled(R.string.import_error_cancelled),
     NoEntries(R.string.import_no_entries),
+    MissingCredentials(R.string.import_error_missing_credentials),
+    InvalidCredentials(R.string.import_error_invalid_credentials),
     Unknown(R.string.import_error_unknown)
 }
 
@@ -58,6 +60,38 @@ data class MalEntry(
 data class AniListFetchResult(
     val entries: List<AniListEntry>,
     val truncated: Boolean
+)
+
+/** One title from a Trakt public profile (watched, watchlist, or rated). */
+data class TraktEntry(
+    val id: Long,
+    val title: String,
+    val movie: Boolean,
+    val year: Int,
+    /** Episodes watched across regular seasons (specials excluded). */
+    val progress: Int,
+    /** Aired episodes Trakt knows about; 0 when unknown. */
+    val totalEpisodes: Int,
+    val score10: Double,
+    /** watching / completed / plantowatch, derived by the client. */
+    val status: String,
+    val genres: List<String>,
+    val description: String,
+    val rewatchCount: Int = 0
+)
+
+/** One title from a Simkl library (`/sync/all-items`). */
+data class SimklEntry(
+    val id: Long,
+    val title: String,
+    val movie: Boolean,
+    val year: Int,
+    val progress: Int,
+    val totalEpisodes: Int,
+    val score10: Double,
+    /** watching / plantowatch / hold / completed / dropped. */
+    val status: String,
+    val poster: String
 )
 
 data class ImportPreview(

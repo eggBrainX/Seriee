@@ -19,4 +19,6 @@
     <exclude domain="file" path="logs/" />
     <!-- Restore staging is transient extraction scratch, never user data. -->
     <exclude domain="file" path=".restore-staging/" />
+    <!-- Decrypted-backup temp plaintext during restore (#405): never copied. -->
+    <exclude domain="file" path=".decrypted-backup/" />
 </full-backup-content>
