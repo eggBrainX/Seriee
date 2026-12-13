@@ -62,7 +62,8 @@ object ShareQuickAdd {
                 if (kind != "anime" && kind != "manga") return null
                 ShareQuickAddRequest(
                     source = ImportMapper.SOURCE_ANILIST, sourceId = id,
-                    titleHint = deslug(seg(2)), typeHint = MediaType.Series, url = url,
+                    titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
+                    typeHint = MediaType.Series, url = url,
                 )
             }
             "myanimelist.net" -> {
@@ -71,7 +72,8 @@ object ShareQuickAdd {
                 if (kind != "anime" && kind != "manga") return null
                 ShareQuickAddRequest(
                     source = ImportMapper.SOURCE_MAL, sourceId = id,
-                    titleHint = deslug(seg(2)), typeHint = MediaType.Series, url = url,
+                    titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
+                    typeHint = MediaType.Series, url = url,
                 )
             }
             "themoviedb.org" -> {
@@ -82,7 +84,8 @@ object ShareQuickAdd {
                 val id = numericId(slug.substringBefore('-')) ?: return null
                 ShareQuickAddRequest(
                     source = "TMDB", sourceId = id,
-                    titleHint = deslug(slug.substringAfter('-', "")),
+                    titleHint = deslug(slug.substringAfter('-', ""))
+                        .ifEmpty { cleanTitle(subject.orEmpty()) },
                     typeHint = if (kind == "movie") MediaType.Movie else MediaType.Series,
                     url = url,
                 )
@@ -92,7 +95,8 @@ object ShareQuickAdd {
                 val id = numericId(seg(1)) ?: return null
                 ShareQuickAddRequest(
                     source = "TVMaze", sourceId = id,
-                    titleHint = deslug(seg(2)), typeHint = MediaType.Series, url = url,
+                    titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
+                    typeHint = MediaType.Series, url = url,
                 )
             }
             "mydramalist.com" -> {

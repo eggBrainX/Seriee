@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -1012,20 +1013,28 @@ fun SerieeApp(
     }
 
     if (shell.showForm && !appLocked) {
-        MediaFormDialog(
-            initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
-            existing = vm.items,
-            prefill = if (shell.editingId == null) quickAddPrefill else null,
-            onDismiss = {
-                shell.showForm = false
-                quickAddPrefill = null
-            },
-            onSave = {
-                vm.upsert(it)
-                shell.showForm = false
-                quickAddPrefill = null
-            }
-        )
+        // Keyed on the opened identity: a share arriving while the form
+        // is already open must start a fresh prefilled form, not fall
+        // into stale rememberSaveable fields from the previous opening.
+        key(
+            shell.editingId,
+            quickAddPrefill?.let { "${it.source}:${it.sourceId}:${it.titleHint}:${it.url.hashCode()}" },
+        ) {
+            MediaFormDialog(
+                initial = shell.editingId?.let { id -> vm.items.find { it.id == id } },
+                existing = vm.items,
+                prefill = if (shell.editingId == null) quickAddPrefill else null,
+                onDismiss = {
+                    shell.showForm = false
+                    quickAddPrefill = null
+                },
+                onSave = {
+                    vm.upsert(it)
+                    shell.showForm = false
+                    quickAddPrefill = null
+                }
+            )
+        }
     }
 
     shell.detailId?.let { id ->

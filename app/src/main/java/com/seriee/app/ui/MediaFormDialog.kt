@@ -337,7 +337,16 @@ fun MediaFormDialog(
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
     var source by rememberSaveable { mutableStateOf(initial?.source ?: prefill?.source ?: "") }
     var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: prefill?.sourceId ?: "") }
-    var streamUrl by rememberSaveable { mutableStateOf(initial?.streamUrl ?: "") }
+    // A YouTube trailer share keeps its link as the streaming URL (#404).
+    var streamUrl by rememberSaveable {
+        mutableStateOf(
+            initial?.streamUrl
+                ?: prefill?.url?.takeIf {
+                    it.contains("youtube.com") || it.contains("youtu.be")
+                }
+                ?: ""
+        )
+    }
     var videoPath by rememberSaveable { mutableStateOf(initial?.videoPath ?: "") }
     var videoUri by rememberSaveable { mutableStateOf(initial?.videoUri ?: "") }
     var releaseDate by rememberSaveable { mutableStateOf(initial?.releaseDate) }
@@ -683,9 +692,25 @@ fun MediaFormDialog(
 
     // Quick add (issue #404): run the metadata fetch once on open so
     // the shared link lands as a filled form, and auto-apply the exact
-    // source-id match when the search returns it. The form is pristine
-    // at that point, so applying cannot overwrite typed data (#276).
-    var quickAddAutoApplied by remember { mutableStateOf(false) }
+    // source-id match when the search returns it — only while the form
+    // is still exactly as prefilled. Edits made during the fetch (or a
+    // rotation, which resets plain remember state) must never be
+    // overwritten, so the applied flag is saveable and applicability is
+    // re-checked against the pristine snapshot captured on open (#276).
+    var quickAddAutoApplied by rememberSaveable { mutableStateOf(false) }
+    val quickAddPristine = rememberSaveable {
+        mutableStateOf(
+            listOf(
+                title, description, tags.joinToString(","), source, sourceId,
+                posterUrl, streamUrl, rating.toString(), status.name, type.name,
+            ).joinToString("\u0000")
+        )
+    }
+    fun quickAddFormUntouched(): Boolean =
+        listOf(
+            title, description, tags.joinToString(","), source, sourceId,
+            posterUrl, streamUrl, rating.toString(), status.name, type.name,
+        ).joinToString("\u0000") == quickAddPristine.value
     LaunchedEffect(Unit) {
         if (initial == null && prefill != null && prefill.titleHint.isNotBlank()) {
             doFetch()
@@ -700,6 +725,7 @@ fun MediaFormDialog(
                 it.sourceId == request.sourceId
         } ?: return@LaunchedEffect
         quickAddAutoApplied = true
+        if (!quickAddFormUntouched()) return@LaunchedEffect
         applyFetch(exact)
     }
 
