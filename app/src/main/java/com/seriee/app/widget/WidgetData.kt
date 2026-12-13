@@ -200,7 +200,10 @@ object WidgetData {
             if (pinned != null && target != null) return countdownOf(pinned, target, now, zone, pinned = true)
         }
         return items.asSequence()
-            .filter { AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon }
+            .filter {
+                it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped &&
+                    (AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon)
+            }
             .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
             .minByOrNull { it.second }
             ?.let { (item, target) -> countdownOf(item, target, now, zone, pinned = false) }
