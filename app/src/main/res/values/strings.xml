@@ -485,6 +485,20 @@
     <string name="widget_actions_calendar">Calendar</string>
     <string name="widget_actions_stats">Stats</string>
 
+    <string name="shortcut_add">Add title</string>
+    <string name="shortcut_add_long">Add a new title</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search your library</string>
+    <string name="shortcut_tonight">Tonight</string>
+    <string name="shortcut_tonight_long">What airs tonight</string>
+    <string name="shortcut_random">Random pick</string>
+    <string name="shortcut_random_long">Pick something random to watch</string>
+
+    <string name="tile_next_episode">+1 episode</string>
+    <string name="tile_next_episode_subtitle">%1$s · S%2$d E%3$d</string>
+    <string name="tile_locked">Unlock Seriee first</string>
+    <string name="tile_nothing_to_continue">Nothing to continue</string>
+
     <string name="widget_catchup_description">Episodes that aired this week and are still unwatched</string>
     <string name="widget_catchup_title">Not watched this week</string>
     <string name="widget_catchup_empty">You are all caught up</string>

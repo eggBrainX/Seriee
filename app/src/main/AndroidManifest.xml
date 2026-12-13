@@ -272,6 +272,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Quick Settings tile: +1 the most recently watched title
+             (issue #420). Exported only to the system tile host via
+             BIND_QUICK_SETTINGS_TILE; lock-aware in the service. -->
+        <service
+            android:name=".tile.NextEpisodeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_next"
+            android:label="@string/tile_next_episode"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"

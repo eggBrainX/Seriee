@@ -125,6 +125,12 @@ dialog is generated from the `changelog_*` strings in
   and the wheel decelerates onto one title from your library, with its
   poster and a shortcut to its detail. Reduce Motion shows the result
   instantly.
+- **App shortcuts and a Quick Settings tile**: long-pressing the Seriee
+  icon now offers Add title, Search, Tonight and Random pick, and a
+  Quick Settings tile marks the next episode of your most recently
+  watched title as watched in one tap. Both respect the app lock:
+  shortcuts land after unlock, and the tile shows no title and opens
+  Seriee instead of changing progress while locked.
 
 ### Fixed
 

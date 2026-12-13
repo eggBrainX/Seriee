@@ -478,6 +478,20 @@
     <string name="widget_actions_calendar">Kalender</string>
     <string name="widget_actions_stats">Statistik</string>
 
+    <string name="shortcut_add">Tambah judul</string>
+    <string name="shortcut_add_long">Tambah judul baru</string>
+    <string name="shortcut_search">Cari</string>
+    <string name="shortcut_search_long">Cari di library kamu</string>
+    <string name="shortcut_tonight">Malam ini</string>
+    <string name="shortcut_tonight_long">Yang tayang malam ini</string>
+    <string name="shortcut_random">Pilihan acak</string>
+    <string name="shortcut_random_long">Pilih tontonan secara acak</string>
+
+    <string name="tile_next_episode">+1 episode</string>
+    <string name="tile_next_episode_subtitle">%1$s · S%2$d E%3$d</string>
+    <string name="tile_locked">Buka kunci Seriee dulu</string>
+    <string name="tile_nothing_to_continue">Tidak ada yang dilanjutkan</string>
+
     <string name="widget_catchup_description">Episode yang tayang minggu ini dan belum ditonton</string>
     <string name="widget_catchup_title">Belum ditonton minggu ini</string>
     <string name="widget_catchup_empty">Semua sudah ditonton</string>
