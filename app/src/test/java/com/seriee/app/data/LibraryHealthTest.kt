@@ -58,7 +58,7 @@ class LibraryHealthTest {
         val b = item(
             id = "b", currentEp = 20,
             seasons = listOf(Season(1, currentEp = 20, totalEp = 28)),
-            tags = listOf("elf"), updatedAt = now + 1
+            tags = listOf("elf"), rating = 0, updatedAt = now + 1
         )
         val merged = mergeDuplicateGroup(listOf(a, b), listOf("b", "a"))
         assertEquals(1, merged.size)
