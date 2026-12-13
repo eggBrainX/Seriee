@@ -11,6 +11,21 @@
     <string name="anilist_token_save">Save token</string>
     <string name="anilist_token_saved">AniList token saved</string>
     <string name="anilist_token_cleared">AniList token cleared</string>
+    <string name="trakt_client_id_title">Trakt Client ID (for import)</string>
+    <string name="trakt_client_id_hint">Your own app Client ID from trakt.tv/oauth/applications — enables importing a public Trakt profile. Seriee ships no shared key.</string>
+    <string name="trakt_client_id_save">Save Client ID</string>
+    <string name="trakt_client_id_saved">Trakt Client ID saved</string>
+    <string name="trakt_client_id_cleared">Trakt Client ID cleared</string>
+    <string name="simkl_client_id_title">Simkl Client ID (for import)</string>
+    <string name="simkl_client_id_hint">Your own app Client ID from simkl.com/settings/developer — together with the access token below it enables Simkl import.</string>
+    <string name="simkl_client_id_save">Save Client ID</string>
+    <string name="simkl_client_id_saved">Simkl Client ID saved</string>
+    <string name="simkl_client_id_cleared">Simkl Client ID cleared</string>
+    <string name="simkl_token_title">Simkl Access Token (for import)</string>
+    <string name="simkl_token_hint">Access token for your Simkl account, used only to read your library during import. Stored encrypted, excluded from backups.</string>
+    <string name="simkl_token_save">Save token</string>
+    <string name="simkl_token_saved">Simkl token saved</string>
+    <string name="simkl_token_cleared">Simkl token cleared</string>
     <string name="nav_discover">Discover</string>
     <string name="add">Add</string>
 
@@ -70,6 +85,15 @@
     <string name="remove_one_episode">Remove one episode</string>
     <string name="lock_progress">Lock progress buttons</string>
     <string name="unlock_progress">Unlock progress buttons</string>
+    <string name="smart_order_on">Turn on smart order</string>
+    <string name="smart_order_off">Turn off smart order</string>
+    <string name="smart_reason_new_episode">New episode</string>
+    <string name="smart_reason_watched_today">Watched today</string>
+    <string name="smart_reason_watched_yesterday">Watched yesterday</string>
+    <string name="smart_reason_keep_streak">Keep your streak</string>
+    <string name="smart_reason_pinned">Pinned</string>
+    <string name="smart_reason_almost_done">Almost done</string>
+    <string name="smart_reason_recently_watched">Recently watched</string>
     <string name="progress_updated">Progress updated</string>
     <string name="undo">Undo</string>
     <string name="completed">Completed</string>
@@ -132,6 +156,8 @@
     <string name="pick_file">Pick File</string>
     <string name="title_required">Title is required</string>
     <string name="duplicate_media">This title is already in your library.</string>
+    <string name="quick_add_share_label">Add to Seriee</string>
+    <string name="quick_add_already_in_library">Already in your library</string>
     <string name="duplicate_confirm_title">Already in your library?</string>
     <string name="duplicate_confirm_message">A title with the same name, type and season already exists. Save this as a separate entry anyway (for example a remake)?</string>
     <string name="duplicate_save_anyway">Save anyway</string>
@@ -269,6 +295,7 @@
     <string name="backup_success">✅ Successfully backed up %1$d items to JSON!</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_success">✅ Successfully restored %1$d items from backup!</string>
+    <string name="restore_merge_conflict_summary">Merge conflicts: %1$d deleted value(s) stayed deleted, %2$d value(s) from the older backup were kept.</string>
     <string name="restore_success_with_skipped">✅ Successfully restored %1$d items from backup! %2$d damaged or duplicate entries were skipped.</string>
     <string name="restore_failed">Restore failed: %1$s</string>
     <string name="backup_to_json_title">Back up to JSON file</string>
@@ -379,9 +406,9 @@
     <string name="about_data_sources">Data sources &amp; credits</string>
     <string name="about_tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="about_justwatch_notice">Watch-provider data is provided by JustWatch.</string>
-    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists and MyAnimeList XML exports. Posters and metadata remain the property of their respective rights holders.</string>
+    <string name="about_other_sources">Anime metadata from AniList, TV schedules from TVmaze, and additional movie/TV details from OMDb (IMDb data). Collection import supports public AniList lists, MyAnimeList XML exports, public Trakt profiles, and your own Simkl lists. Posters and metadata remain the property of their respective rights holders.</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys stay on-device and are excluded from system backups.</string>
+    <string name="about_privacy_body">Seriee stores your library only on this device. A metadata search sends the title you type to the selected providers (AniList, TVmaze, TMDB, OMDb); an AniList import sends only the username you type, a Trakt import sends your public username and your own Client ID, and a Simkl import sends your own Client ID and token. MyAnimeList exports are parsed on-device. No analytics, ads, or accounts. API keys and import credentials stay on-device and are excluded from system backups.</string>
     <string name="about_privacy_link">Read the privacy policy</string>
     <string name="about_license">License</string>
     <string name="about_license_value">Apache License 2.0</string>
@@ -498,6 +525,9 @@
     <string name="widget_wall_empty">Nothing watched yet</string>
     <string name="widget_wall_title">Last watched</string>
     <string name="widget_wall_hint">Tap to open Seriee</string>
+    <string name="widget_tonight_description">Today\'s unwatched episodes, with one-tap +1 once they air</string>
+    <string name="widget_tonight_title">Tonight</string>
+    <string name="widget_tonight_empty">Nothing on tonight</string>
 
     <!-- Backup reminder -->
     <string name="backup_reminder_title">Back up your updated library</string>
@@ -521,6 +551,22 @@
     <string name="library_recovery_discard">Discard copy</string>
     <string name="library_recovery_discard_confirm_title">Discard the saved copy?</string>
     <string name="library_recovery_discard_confirm_desc">This permanently deletes the kept-aside copy of your damaged library data. This can\'t be undone.</string>
+    <string name="library_recovery_entries">Quarantined entries (%1$d)</string>
+    <string name="library_recovery_untitled">Untitled entry</string>
+    <string name="library_recovery_slot_library">Library</string>
+    <string name="library_recovery_slot_history">Watch history</string>
+    <string name="library_recovery_state_recoverable">Recoverable</string>
+    <string name="library_recovery_state_repairable">Repairable</string>
+    <string name="library_recovery_state_raw">Raw only</string>
+    <string name="library_recovery_size">%1$d B</string>
+    <string name="library_recovery_entry_restore">Restore</string>
+    <string name="library_recovery_entry_export">Export</string>
+    <string name="library_recovery_entry_share">Share</string>
+    <string name="library_recovery_entry_share_subject">Seriee quarantine entry</string>
+    <string name="library_recovery_entry_share_failed">Could not share this entry.</string>
+    <string name="library_recovery_entry_restored">Entry restored</string>
+    <string name="library_recovery_discard_entry_title">Discard this entry?</string>
+    <string name="library_recovery_discard_entry_desc">This permanently deletes the quarantined copy of \"%1$s\". Other quarantined entries are kept. This can\'t be undone.</string>
 
     <!-- Crash handling / debug overlay -->
     <string name="crash_dialog_title">Something went wrong</string>
@@ -664,6 +710,9 @@
     <string name="status_on_hold">On Hold</string>
     <string name="status_dropped">Dropped</string>
     <string name="change_status">Change status</string>
+    <string name="anilist_linked_season">AniList: Season %1$d</string>
+    <string name="anilist_linked_season_unset">AniList: season not set</string>
+    <string name="anilist_linked_season_change">Change AniList linked season</string>
     <string name="filter_on_hold">On Hold</string>
     <string name="filter_dropped">Dropped</string>
 
@@ -868,7 +917,7 @@
     <!-- Collection import -->
     <string name="import_collection">Import collection</string>
     <string name="import_title">Import collection</string>
-    <string name="import_subtitle">Bring your anime list into Seriee</string>
+    <string name="import_subtitle">Bring your list into Seriee</string>
     <string name="import_source_anilist">AniList</string>
     <string name="import_source_mal">MyAnimeList</string>
     <string name="import_mode_merge">Merge with current library</string>
@@ -880,6 +929,16 @@
     <string name="import_anilist_privacy">Public lists only. The username is sent to graphql.anilist.co and is not stored.</string>
     <string name="import_mal_pick">Choose .xml or .xml.gz export</string>
     <string name="import_mal_help">Export it from MyAnimeList → Profile → Export. The file stays on your device.</string>
+    <string name="import_source_letterboxd">Letterboxd</string>
+    <string name="import_source_imdb">IMDb</string>
+    <string name="import_source_mdl">MyDramaList</string>
+    <string name="import_letterboxd_pick">Choose Letterboxd export (.zip or .csv)</string>
+    <string name="import_letterboxd_help">Letterboxd → Settings → Import &amp; Export → Export your data. Pick the .zip (watched, ratings, watchlist and diary are merged) or a single CSV. The file stays on your device.</string>
+    <string name="import_imdb_pick">Choose IMDb ratings or watchlist .csv</string>
+    <string name="import_imdb_help">IMDb → Your ratings / Watchlist → Export. Rated titles import as completed, unrated watchlist titles as plan to watch. The file stays on your device.</string>
+    <string name="import_mdl_pick">Choose MyDramaList .csv or saved page</string>
+    <string name="import_mdl_help">MyDramaList has no official export, so this is best-effort: pick a CSV with title/status/progress/rating columns, or a dramalist page you saved as HTML. Nothing is fetched from MyDramaList and no login is needed.</string>
+    <string name="import_file_pick_another">Choose another file</string>
     <string name="import_mal_selected">Selected: %1$s</string>
     <string name="import_fetch">Fetch list</string>
     <string name="import_fetch_again">Fetch again</string>
@@ -909,6 +968,13 @@
     <string name="import_error_cancelled">Import cancelled</string>
     <string name="import_error_unknown">Import failed. Try again.</string>
     <string name="import_no_entries">No entries found in that list</string>
+    <string name="import_source_trakt">Trakt</string>
+    <string name="import_source_simkl">Simkl</string>
+    <string name="import_trakt_username">Trakt username</string>
+    <string name="import_trakt_privacy">Public profiles only. Needs your own Trakt Client ID in Settings → API Keys (free at trakt.tv/oauth/applications). The username is sent to api.trakt.tv and is not stored.</string>
+    <string name="import_simkl_help">Simkl has no public-username list, so import uses your own Simkl Client ID and access token from Settings → API Keys. Nothing is synced back.</string>
+    <string name="import_error_missing_credentials">Add the required Client ID / token in Settings → API Keys first</string>
+    <string name="import_error_invalid_credentials">That Client ID / token was rejected, or the profile is private</string>
 
     <!-- Welcome / onboarding -->
     <string name="welcome_skip">Skip</string>
@@ -1021,6 +1087,41 @@
     <string name="insights_all_time">Last year</string>
     <string name="insights_episodes_unit">episodes</string>
     <string name="insights_monthly_title">Episodes per month</string>
+    <string name="wrapped_title">%1$d Wrapped</string>
+    <string name="wrapped_subtitle">Your year in watching</string>
+    <string name="wrapped_year_chip">Wrapped for %1$d</string>
+    <string name="wrapped_empty">Nothing watched in %1$d yet. Your recap fills in as you watch.</string>
+    <string name="wrapped_stat_episodes">Episodes</string>
+    <string name="wrapped_stat_movies">Movies</string>
+    <string name="wrapped_stat_hours">Watch time</string>
+    <string name="wrapped_stat_streak">Longest streak</string>
+    <string name="wrapped_stat_active_days">Active days</string>
+    <string name="wrapped_stat_completed">Completed</string>
+    <string name="wrapped_stat_rating">Average rating</string>
+    <string name="wrapped_days_value">%1$d days</string>
+    <string name="wrapped_watches_value">%1$d watches</string>
+    <string name="wrapped_busiest">Busiest month: %1$s (%2$d watches) · busiest day: %3$s (%4$d)</string>
+    <string name="wrapped_busiest_month_only">Busiest month: %1$s (%2$d watches)</string>
+    <string name="wrapped_average_rating">Average rating %1$s / 5 across %2$d rated titles</string>
+    <string name="wrapped_top_titles">Top titles</string>
+    <string name="wrapped_top_genres">Top genres</string>
+    <string name="wrapped_top_title">Top title</string>
+    <string name="wrapped_top_genre">Top genre</string>
+    <string name="wrapped_share_image">Share image</string>
+    <string name="wrapped_share_text">Share text</string>
+    <string name="wrapped_card_title">My %1$d Wrapped</string>
+    <string name="wrapped_share_intent_text">My %1$d Wrapped from Seriee</string>
+    <string name="wrapped_share_text_title">My %1$d Wrapped (Seriee)</string>
+    <string name="wrapped_share_text_episodes">Episodes watched: %1$d</string>
+    <string name="wrapped_share_text_movies">Movies watched: %1$d</string>
+    <string name="wrapped_share_text_hours">Estimated watch time: %1$.1f h</string>
+    <string name="wrapped_share_text_streak">Longest streak: %1$d days</string>
+    <string name="wrapped_share_text_completed">Titles completed: %1$d</string>
+    <string name="wrapped_share_text_top_title">Top title: %1$s</string>
+    <string name="wrapped_share_text_top_genre">Top genre: %1$s</string>
+    <string name="wrapped_share_text_rating">Average rating: %1$.1f / 5</string>
+    <string name="wrapped_share_text_footer">Tracked with Seriee</string>
+    <string name="wrapped_retention_note">Based on retained watch history (up to 500 events / 365 days), so older years may be partial. Watch time is estimated when runtimes are unknown.</string>
     <string name="rating_edit_title">Change rating</string>
     <string name="export_pdf_desc">Save the whole collection as a printable PDF list (title, status, progress, rating).</string>
     <string name="export_pdf_button">Export PDF</string>
@@ -1096,7 +1197,7 @@
 
     <string name="auto_backup_enabled_toast">Automatic backup enabled</string>
     <string name="auto_backup_title">Automatic backup</string>
-    <string name="auto_backup_desc">When the app opens, a JSON backup is written to your chosen folder (at most once per chosen interval). JSON only: local poster and theme background images are not included — use the full .zip backup above to keep images.</string>
+    <string name="auto_backup_desc">When the app opens, a full .zip backup — including local poster and theme background images — is written to your chosen folder (at most once per chosen interval). The newest 7 are kept.</string>
     <string name="auto_backup_interval_title">Backup interval</string>
     <string name="auto_backup_daily">Daily</string>
     <string name="auto_backup_weekly">Weekly</string>
@@ -1120,6 +1221,22 @@
     <string name="calendar_episode_label">Episode %1$d</string>
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Released</string>
+    <string name="calendar_export_button">Export</string>
+    <string name="calendar_export_title">Export airing calendar</string>
+    <string name="calendar_export_desc">Save or share an .ics file with the next episode of each selected title, then import it into Google Calendar or another calendar app. Re-exporting later updates the same events instead of duplicating them.</string>
+    <string name="calendar_export_name">Seriee airing calendar</string>
+    <string name="calendar_export_release">Release</string>
+    <string name="calendar_export_description">Tracked in Seriee • %1$s</string>
+    <string name="calendar_export_select_all">Select all</string>
+    <string name="calendar_export_select_none">Select none</string>
+    <string name="calendar_export_reminder">Remind 15 minutes before</string>
+    <string name="calendar_export_save">Save .ics</string>
+    <string name="calendar_export_share">Share .ics</string>
+    <string name="calendar_export_share_text">My Seriee airing calendar (.ics)</string>
+    <string name="calendar_export_add_one">Add %1$s to calendar</string>
+    <string name="calendar_export_success">Calendar saved: %1$d events</string>
+    <string name="calendar_export_failed">Calendar export failed: %1$s</string>
+    <string name="calendar_export_no_app">No calendar app found to add this event</string>
 
     <string name="all_lists">All Lists</string>
 
