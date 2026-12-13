@@ -67,6 +67,7 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
         YearWrappedCalculator.calculate(items, history, year)
     }
     val context = LocalContext.current
+    val shareTextChooserTitle = stringResource(R.string.wrapped_share_text)
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.primaryLocale()
     val mono = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default
@@ -218,7 +219,7 @@ fun WrappedCard(items: List<MediaItem>, history: List<WatchEvent>) {
                             context.startActivity(
                                 Intent.createChooser(
                                     intent,
-                                    context.getString(R.string.wrapped_share_text)
+                                    shareTextChooserTitle
                                 )
                             )
                         }
