@@ -49,8 +49,8 @@ object SmartContinueWatching {
      * @param lastWatchedAt newest watch-history timestamp per item id
      *   (absent = never watched through the app).
      * @param streakAtRisk true when a live streak exists but nothing has
-     *   been watched today yet, or the weekly goal is still unmet — any
-     *   watchable title then helps, so watchable titles get a boost.
+     *   been watched today yet — any watchable title then helps keep the
+     *   streak, so watchable titles get a boost.
      * @param now current time in epoch millis (injected for determinism).
      *
      * Ties keep the incoming (manual) order: the sort is stable and the
@@ -139,24 +139,18 @@ object SmartContinueWatching {
     }
 
     /**
-     * Whether an aired episode is still unwatched. With per-season data
-     * the aired season's own progress decides; otherwise the flat
-     * counters do. Unknown aired episode number counts as unwatched
-     * only while the title is unfinished.
+     * Whether an aired episode is still unwatched. The aired season's
+     * own progress decides (season falls back to the item's active
+     * season when unknown, mirroring WidgetData.airedEpisodeOf);
+     * comparing flat totals instead would call a caught-up title
+     * "new episode" whenever any later episode exists. Unknown aired
+     * episode number counts as unwatched only while unfinished.
      */
     internal fun hasUnwatchedAired(item: MediaItem): Boolean {
         val airedEpisode = item.lastAiredEpisode ?: return item.watchedEpisodes < item.totalEpisodes
-        val airedSeason = item.lastAiredEpisodeSeason
-        val season = if (airedSeason != null) {
-            item.effectiveSeasons.firstOrNull { it.number == airedSeason }
-        } else {
-            null
-        }
-        return if (season != null) {
-            season.currentEp < airedEpisode
-        } else {
-            item.watchedEpisodes < airedEpisode ||
-                item.watchedEpisodes < item.totalEpisodes
-        }
+        val seasonNo = item.lastAiredEpisodeSeason ?: item.season
+        val watchedInSeason = item.effectiveSeasons
+            .firstOrNull { it.number == seasonNo }?.currentEp ?: item.currentEp
+        return watchedInSeason < airedEpisode
     }
 }

@@ -240,6 +240,10 @@ fun ProgressScreen(
             val today = java.time.Instant.ofEpochMilli(now)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
             for (event in history) {
+                // A future-dated event (clock skew) must not poison the
+                // recency map: the scorer would discard the title's real
+                // last-watch time along with it.
+                if (event.watchedAt > now) continue
                 val previous = lastWatchedAt[event.itemId]
                 if (previous == null || event.watchedAt > previous) {
                     lastWatchedAt[event.itemId] = event.watchedAt
@@ -826,6 +830,16 @@ fun ProgressScreen(
                             )
                         }
                     }
+                }
+                IconButton(onClick = { onToggleSmartOrder(!smartOrder) }) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = stringResource(
+                            if (smartOrder) R.string.smart_order_off else R.string.smart_order_on
+                        ),
+                        tint = if (smartOrder) p.primaryForeground else p.text,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 IconButton(onClick = { onToggleProgressLock(!progressLocked) }) {
                     Icon(

@@ -17,7 +17,8 @@ class SmartContinueWatchingTest {
         totalEp: Int = 12,
         pinned: Boolean = false,
         lastAiredAt: Long? = null,
-        lastAiredEpisode: Int? = null
+        lastAiredEpisode: Int? = null,
+        forceUnknownAiredSeason: Boolean = false
     ) = MediaItem(
         id = id,
         title = id,
@@ -29,7 +30,11 @@ class SmartContinueWatchingTest {
         pinned = pinned,
         lastAiredAt = lastAiredAt,
         lastAiredEpisode = lastAiredEpisode,
-        lastAiredEpisodeSeason = if (lastAiredEpisode != null) 1 else null
+        lastAiredEpisodeSeason = when {
+            forceUnknownAiredSeason -> null
+            lastAiredEpisode != null -> 1
+            else -> null
+        }
     )
 
     @Test
@@ -50,6 +55,21 @@ class SmartContinueWatchingTest {
     @Test
     fun `already watched aired episode gives no new episode boost`() {
         val caughtUp = item("caught", currentEp = 4, lastAiredAt = now - day, lastAiredEpisode = 4)
+        val (score, reason) = SmartContinueWatching.score(caughtUp, null, false, now)
+        assertEquals(0.0, score, 0.001)
+        assertEquals(SmartReason.None, reason)
+    }
+
+    @Test
+    fun `caught up title with unknown aired season gets no new episode boost`() {
+        // lastAiredEpisodeSeason is independently nullable (AniList
+        // reconstruction can leave it unset): watched=4, aired ep=4 of
+        // 12 must not read as "new episode" just because total is 12.
+        val caughtUp = item(
+            "caught", currentEp = 4,
+            lastAiredAt = now - day, lastAiredEpisode = 4,
+            forceUnknownAiredSeason = true,
+        )
         val (score, reason) = SmartContinueWatching.score(caughtUp, null, false, now)
         assertEquals(0.0, score, 0.001)
         assertEquals(SmartReason.None, reason)
