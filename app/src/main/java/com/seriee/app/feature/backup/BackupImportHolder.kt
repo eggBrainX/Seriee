@@ -384,6 +384,9 @@ internal class BackupImportHolder(
                 }
                 autoBackupFailureCount = 0
                 repo.saveAutoBackupFailureCount(0)
+            } catch (e: CancellationException) {
+                // A cancelled run is not a folder failure; do not count it.
+                throw e
             } catch (e: Exception) {
                 // Counted, not swallowed: a revoked folder permission used
                 // to disable auto-backup silently forever. The backup
