@@ -1305,6 +1305,13 @@ private fun ThemePage(
             compact = true
         )
         SwitchRow(
+            title = stringResource(R.string.settings_animated_poster),
+            subtitle = stringResource(R.string.settings_animated_poster_desc),
+            checked = vm.animatedPoster,
+            onCheckedChange = vm::setAnimatedPoster,
+            compact = true
+        )
+        SwitchRow(
             title = stringResource(R.string.settings_data_saver),
             subtitle = stringResource(R.string.settings_data_saver_desc),
             checked = vm.dataSaver,

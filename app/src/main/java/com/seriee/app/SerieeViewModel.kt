@@ -288,6 +288,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion
+    val animatedPoster: Boolean get() = settings.animatedPoster
     val dataSaver: Boolean get() = settings.dataSaver
     fun setAppUnlocked(value: Boolean) = settings.setAppUnlocked(value)
     fun markAppBackgrounded() = settings.markAppBackgrounded()
@@ -299,6 +300,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setFabStyle(value: FabStyle) = settings.setFabStyle(value)
     fun setHapticsEnabled(value: Boolean) = settings.setHapticsEnabled(value)
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
+    fun setAnimatedPoster(value: Boolean) = settings.setAnimatedPoster(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language
     val posterLanguage: com.seriee.app.data.PosterLanguage get() = settings.posterLanguage

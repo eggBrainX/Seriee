@@ -156,6 +156,9 @@ internal class SettingsStateHolder(
     private val _reduceMotion = mutableStateOf(repo.loadReduceMotion())
     val reduceMotion: Boolean get() = _reduceMotion.value
 
+    private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
+    val animatedPoster: Boolean get() = _animatedPoster.value
+
     private val _dataSaver = mutableStateOf(repo.loadDataSaver())
     val dataSaver: Boolean get() = _dataSaver.value
 
@@ -209,6 +212,12 @@ internal class SettingsStateHolder(
         if (_reduceMotion.value == value) return
         _reduceMotion.value = value
         repo.saveReduceMotion(value)
+    }
+
+    fun setAnimatedPoster(value: Boolean) {
+        if (_animatedPoster.value == value) return
+        _animatedPoster.value = value
+        repo.saveAnimatedPoster(value)
     }
 
     fun setDataSaver(value: Boolean) {

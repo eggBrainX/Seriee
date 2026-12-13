@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -102,6 +103,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.toggleable
@@ -157,6 +160,7 @@ fun DetailDialog(
     onUpdateShareComment: ((String) -> Unit)? = null,
     onUpdateStatus: ((WatchStatus) -> Unit)? = null,
     onUpdateLinkedSeason: ((Int?) -> Unit)? = null,
+    animatedPoster: Boolean = true,
     globalPosterLanguage: PosterLanguage = PosterLanguage.Original,
     onUpdatePosterLanguage: ((PosterLanguage?) -> Unit)? = null,
     onRefetchPoster: (() -> Unit)? = null
@@ -212,6 +216,12 @@ fun DetailDialog(
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    // Poster on-screen gate (#453): the sheet scrolls, and an off-screen
+    // poster must not keep its infinite transition invalidating frames.
+    var posterVisible by remember(item.id) { mutableStateOf(true) }
+    val posterWindowHeightPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
@@ -241,12 +251,19 @@ fun DetailDialog(
         }
     }
     var resumeTick by remember { mutableIntStateOf(0) }
+    // Poster motion (#451) only runs in the foreground; the lifecycle
+    // observer below flips this on pause/resume.
+    var appResumed by remember { mutableStateOf(true) }
 
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                appResumed = false
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                appResumed = true
                 resumeTick++
                 if (launchedExternalPlayer && pendingWatchedEpisode != null) {
                     launchedExternalPlayer = false
@@ -366,12 +383,37 @@ fun DetailDialog(
                     // preview, and the title's rating lives underneath it
                     // so the title column stays compact.
                     Column(Modifier.width(112.dp)) {
-                        Poster(
-                            item.poster,
+                        // Animated poster (#451): slow ken-burns zoom +
+                        // parallax drift inside a clipped frame. Gated
+                        // by the Look & Feel toggle, Reduce Motion,
+                        // foreground state, and the large preview
+                        // (which stays static for inspection).
+                        Box(
                             Modifier
                                 .size(width = 112.dp, height = 144.dp)
+                                .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 12.dp))
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    posterVisible =
+                                        rect.bottom > 0f && rect.top < posterWindowHeightPx
+                                }
                                 .clickable { posterPreviewOpen = true }
-                        )
+                        ) {
+                            Poster(
+                                item.poster,
+                                Modifier
+                                    .fillMaxSize()
+                                    .animatedPoster(
+                                        PosterMotion.shouldAnimate(
+                                            enabled = animatedPoster,
+                                            reduceMotion = reduceMotion,
+                                            resumed = appResumed,
+                                            previewOpen = posterPreviewOpen,
+                                            visible = posterVisible
+                                        )
+                                    )
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         PosterRatingStars(
                             rating = item.rating,

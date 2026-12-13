@@ -1918,6 +1918,13 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
     }
 
+    /** Subtle ken-burns/parallax motion on the detail poster (#451). */
+    fun loadAnimatedPoster(): Boolean = prefs.safeGetBoolean(KEY_ANIMATED_POSTER, true)
+
+    fun saveAnimatedPoster(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ANIMATED_POSTER, value).apply()
+    }
+
     /** Data saver (#18): low-res posters, Wi-Fi-only background refresh. */
     fun loadDataSaver(): Boolean = prefs.safeGetBoolean(KEY_DATA_SAVER, false)
 
@@ -2900,6 +2907,7 @@ class SerieeRepository(context: Context) {
         const val KEY_LAST_TAB = "seriee_last_tab"
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
+        const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
         const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"

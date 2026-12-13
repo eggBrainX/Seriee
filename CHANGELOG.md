@@ -228,6 +228,10 @@ dialog is generated from the `changelog_*` strings in
   airing schedule — or an honest note when the current pace cannot
   outrun weekly releases. Titles with too little watch history show
   no estimate.
+- **Animated poster**: the poster in title details now drifts with a
+  slow ken-burns zoom and parallax. It can be turned off in
+  Look & Feel, Reduce Motion always disables it, and it only runs
+  while the detail sheet is visible in the foreground.
 
 ### Fixed
 

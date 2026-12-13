@@ -1161,6 +1161,7 @@ fun SerieeApp(
                 onUpdateShareComment = { comment -> vm.setShareComment(item.id, comment) },
                 onUpdateStatus = { status -> vm.updateStatus(item.id, status) },
                 onUpdateLinkedSeason = { season -> vm.setLinkedSeason(item.id, season) },
+                animatedPoster = vm.animatedPoster,
                 globalPosterLanguage = vm.posterLanguage,
                 onUpdatePosterLanguage = { language -> vm.setItemPosterLanguage(item.id, language) },
                 onRefetchPoster = { vm.refetchPoster(item.id) }
