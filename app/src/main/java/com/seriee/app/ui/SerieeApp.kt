@@ -655,6 +655,8 @@ fun SerieeApp(
                                 onDecrement = vm::decrementEpisode,
                                 progressLocked = vm.progressLocked,
                                 onToggleProgressLock = vm::setProgressLocked,
+                                smartOrder = vm.smartOrder,
+                                onToggleSmartOrder = vm::setSmartOrder,
                                 streakDays = vm.streakDays,
                                 bestStreak = vm.bestStreak,
                                 watchDays = vm.watchDays,

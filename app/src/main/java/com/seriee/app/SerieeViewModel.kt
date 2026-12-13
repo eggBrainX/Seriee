@@ -207,6 +207,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val appLockEnabled: Boolean get() = settings.appLockEnabled
     val appLockTimeout: AppLockTimeout get() = settings.appLockTimeout
     val progressLocked: Boolean get() = progressHolder.progressLocked
+    val smartOrder: Boolean get() = progressHolder.smartOrder
     val experimental120Hz: Boolean get() = settings.experimental120Hz
 
     val appUnlocked: Boolean get() = settings.appUnlocked
@@ -849,6 +850,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLockEnabled(value: Boolean) = settings.setAppLockEnabled(value)
     fun setAppLockTimeout(value: AppLockTimeout) = settings.setAppLockTimeout(value)
     fun setProgressLocked(value: Boolean) = progressHolder.setProgressLocked(value)
+    fun setSmartOrder(value: Boolean) = progressHolder.setSmartOrder(value)
 
     fun setExperimental120Hz(value: Boolean) = settings.setExperimental120Hz(value)
     fun themeCode(): String = settings.themeCode()

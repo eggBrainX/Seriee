@@ -70,6 +70,15 @@
     <string name="remove_one_episode">Remove one episode</string>
     <string name="lock_progress">Lock progress buttons</string>
     <string name="unlock_progress">Unlock progress buttons</string>
+    <string name="smart_order_on">Turn on smart order</string>
+    <string name="smart_order_off">Turn off smart order</string>
+    <string name="smart_reason_new_episode">New episode</string>
+    <string name="smart_reason_watched_today">Watched today</string>
+    <string name="smart_reason_watched_yesterday">Watched yesterday</string>
+    <string name="smart_reason_keep_streak">Keep your streak</string>
+    <string name="smart_reason_pinned">Pinned</string>
+    <string name="smart_reason_almost_done">Almost done</string>
+    <string name="smart_reason_recently_watched">Recently watched</string>
     <string name="progress_updated">Progress updated</string>
     <string name="undo">Undo</string>
     <string name="completed">Completed</string>

@@ -6,6 +6,14 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Smart Continue Watching order** (opt-in): the sparkle toggle on
+  Progress ranks titles by newly aired unwatched episodes, last watched
+  recency, streak relevance, pinned state and almost-finished titles,
+  each card labelled with the reason it ranked there. Off by default;
+  the manual order is unchanged while it is off.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed
