@@ -290,7 +290,15 @@ data class MediaItem(
     /** Vetro: when true, this title is excluded from reminders and the notification centre. */
     val notificationsMuted: Boolean = false,
     /** Vetro: per-season star ratings, keyed by seasonKey(season). Values 1..5. */
-    val seasonRatings: Map<String, Int> = emptyMap()
+    val seasonRatings: Map<String, Int> = emptyMap(),
+    /**
+     * Deletion tombstones (issue #387): field/value key -> epoch millis
+     * when the user deliberately cleared it. Merge-restore honours a
+     * tombstone newer than the backup copy's last edit instead of
+     * resurrecting the deleted rating/tag/note. Absent in backups from
+     * before this field existed; those merge as before.
+     */
+    val deletedFields: Map<String, Long> = emptyMap()
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

@@ -951,7 +951,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 data class BackupImportResult(
     val restoredCount: Int,
     val skippedMalformed: Int,
-    val skippedDuplicates: Int
+    val skippedDuplicates: Int,
+    /** Merge-restore conflicts (#387): deletions a tombstone kept deleted. */
+    val deletionsKept: Int = 0,
+    /** Values kept from a backup too old to prove they were deleted. */
+    val ambiguousKept: Int = 0
 ) {
     val skippedTotal: Int get() = skippedMalformed + skippedDuplicates
 }

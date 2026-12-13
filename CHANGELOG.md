@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
+
 ## [0.7.0] — 2026-12-12
 
 ### Changed

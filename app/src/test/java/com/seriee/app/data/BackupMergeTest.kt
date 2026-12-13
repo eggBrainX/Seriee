@@ -108,6 +108,74 @@ class BackupMergeTest {
     }
 
     @Test
+    fun `tombstoned rating tag and note stay deleted over an older backup`() {
+        val local = item(updatedAt = 9_000).copy(
+            deletedFields = mapOf(
+                DeletedField.RATING to 8_000L,
+                DeletedField.tag("Drama") to 8_000L,
+                DeletedField.episodeNote("S1E1") to 8_000L
+            )
+        )
+        val imported = item(
+            updatedAt = 1_000, rating = 4, tags = listOf("Drama"),
+            episodeNotes = mapOf("S1E1" to "old note")
+        )
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertEquals(0, merged.rating)
+        assertTrue(merged.tags.isEmpty())
+        assertTrue(merged.episodeNotes.isEmpty())
+        assertEquals(3, outcome.deletionsKept)
+        assertEquals(0, outcome.ambiguousKept)
+        // Tombstones survive the merge for the next older backup.
+        assertEquals(3, merged.deletedFields.size)
+    }
+
+    @Test
+    fun `value re-added after the tombstone wins and drops it`() {
+        val local = item(updatedAt = 5_000).copy(
+            deletedFields = mapOf(DeletedField.RATING to 4_000L)
+        )
+        // The backup copy was edited after the deletion and carries a
+        // rating again: the re-add wins.
+        val imported = item(updatedAt = 9_000, rating = 3)
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertEquals(3, merged.rating)
+        assertFalse(merged.deletedFields.containsKey(DeletedField.RATING))
+        assertEquals(0, outcome.deletionsKept)
+    }
+
+    @Test
+    fun `pre-tombstone backup values are kept and counted ambiguous`() {
+        val local = item(updatedAt = 9_000)
+        val imported = item(updatedAt = 1_000, rating = 4, tags = listOf("Drama"))
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertEquals(4, merged.rating)
+        assertEquals(listOf("Drama"), merged.tags)
+        assertEquals(0, outcome.deletionsKept)
+        assertEquals(2, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `stampDeletedFields records clearings and drops restored values`() {
+        val before = item(rating = 5, tags = listOf("Action", "Drama"),
+            episodeNotes = mapOf("S1E1" to "note"))
+        val cleared = item(rating = 0, tags = listOf("Action"))
+        val stamped = stampDeletedFields(before, cleared, now = 7_000L)
+        assertEquals(7_000L, stamped.deletedFields[DeletedField.RATING])
+        assertEquals(7_000L, stamped.deletedFields[DeletedField.tag("Drama")])
+        assertEquals(7_000L, stamped.deletedFields[DeletedField.episodeNote("S1E1")])
+        assertFalse(stamped.deletedFields.containsKey(DeletedField.tag("Action")))
+
+        val restored = stampDeletedFields(stamped, stamped.copy(rating = 2), now = 8_000L)
+        assertFalse(restored.deletedFields.containsKey(DeletedField.RATING))
+        // Untouched tombstones keep their original timestamp.
+        assertEquals(7_000L, restored.deletedFields[DeletedField.tag("Drama")])
+    }
+
+    @Test
     fun `completed status survives when merged progress completes the title`() {
         val local = item(ep = 20, status = WatchStatus.Completed, updatedAt = 1_000)
         val imported = item(ep = 20, status = WatchStatus.Watching, updatedAt = 9_000)

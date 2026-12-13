@@ -56,6 +56,7 @@ internal object BackupDataCaps {
     const val MAX_EPISODE_RATINGS = 10_000
     const val MAX_EPISODE_NOTES = 10_000
     const val MAX_SEASON_RATINGS = 1_000
+    const val MAX_DELETED_FIELDS = 2_000
     const val MAX_SEASON_NUMBER = 10_000
     const val MAX_EPISODE_NUMBER = 100_000
     const val MAX_EVENT_COUNT = 10_000
@@ -969,8 +970,17 @@ class SerieeRepository(context: Context) {
      */
     private fun writeItems(items: List<MediaItem>) {
         storageFailureInjectorForTest?.invoke("writeItems")
-        val unique = items.distinctBy { it.id }
         val previous = ws.itemsCache
+        // Stamp deletion tombstones (issue #387) against the last known
+        // snapshot, so clearing a rating/tag/note is remembered and a
+        // later merge-restore of an older backup cannot resurrect it.
+        // The first write of a process has no diff base and stamps
+        // nothing; tombstones already on the items pass through.
+        val unique = items.distinctBy { it.id }.map { item ->
+            val before = previous?.firstOrNull { it.id == item.id }
+            if (before == null || before == item) item
+            else stampDeletedFields(before, item)
+        }
         val protectedIds = ensureProtectedItemIds()
         db.runInTransaction {
             if (previous == null) {
@@ -1973,6 +1983,11 @@ class SerieeRepository(context: Context) {
         val seasonRatings = JSONObject()
         m.seasonRatings.forEach { (k, v) -> seasonRatings.put(k, v) }
         put("seasonRatings", seasonRatings)
+        if (m.deletedFields.isNotEmpty()) {
+            val deleted = JSONObject()
+            m.deletedFields.forEach { (k, v) -> deleted.put(k, v) }
+            put("deletedFields", deleted)
+        }
     }
 
     /** Seasons salvaged from one item plus how many nested entries were dropped. */
@@ -2190,8 +2205,27 @@ class SerieeRepository(context: Context) {
             notificationsMuted = o.optBoolean("notificationsMuted", false),
             seasonRatings = parseIntMap(
                 o.optJSONObject("seasonRatings"), BackupDataCaps.MAX_SEASON_RATINGS
-            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } }
+            ) { key -> parseSeasonKey(key)?.let { seasonKey(it) } },
+            // Deletion tombstones (issue #387); absent in older backups.
+            // Keys and timestamps are bounded like every other imported
+            // map, and a future timestamp is clamped to now so a crafted
+            // backup cannot tombstone values forever.
+            deletedFields = parseDeletedFields(o.optJSONObject("deletedFields"), now)
         )
+    }
+
+    private fun parseDeletedFields(obj: JSONObject?, now: Long): Map<String, Long> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<String, Long>()
+        val keys = obj.keys()
+        while (keys.hasNext() && result.size < BackupDataCaps.MAX_DELETED_FIELDS) {
+            val key = keys.next()
+            if (key.isBlank() || key.length > 200) continue
+            val at = obj.optLong(key, 0L)
+            if (at <= 0L) continue
+            result[key] = at.coerceAtMost(now + WatchHistoryRules.MAX_FUTURE_SKEW_MS)
+        }
+        return result
     }
 
     private fun historyToJson(event: WatchEvent): JSONObject = JSONObject().apply {
