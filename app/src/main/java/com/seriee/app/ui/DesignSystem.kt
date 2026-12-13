@@ -1349,6 +1349,9 @@ fun SegmentedTabs(
 /** True when the user turned on Reduce motion (Look & Feel settings). */
 val LocalReduceMotion = compositionLocalOf { false }
 
+/** Data saver (#18): low-res posters + deferred Discover image fetches. */
+val LocalDataSaver = compositionLocalOf { false }
+
 /**
  * False while the content is not actually visible — a non-active pager
  * page, a dialog covering the shell, or the app backgrounded. Perpetual

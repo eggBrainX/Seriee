@@ -1177,6 +1177,13 @@ private fun ThemePage(
             onCheckedChange = vm::setReduceMotion,
             compact = true
         )
+        SwitchRow(
+            title = stringResource(R.string.settings_data_saver),
+            subtitle = stringResource(R.string.settings_data_saver_desc),
+            checked = vm.dataSaver,
+            onCheckedChange = vm::setDataSaver,
+            compact = true
+        )
         // Battery-saver AMOLED only replaces Classic in dark mode (#328):
         // elsewhere the switch is inert, so disable it and say why instead
         // of promising pure black that never arrives.

@@ -163,6 +163,7 @@ class MainActivity : AppCompatActivity() {
                 customExtras = vm.customExtras,
                 reduceTransparency = vm.reduceTransparency,
                 reduceMotion = vm.reduceMotion,
+                dataSaver = vm.dataSaver,
                 batterySaverAmoled = vm.batterySaverAmoled,
                 // No snapshot cross-fade before the library loads or while
                 // the app lock gate is up: a frozen frame must never show

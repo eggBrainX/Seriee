@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Data saver mode**: a new settings toggle for limited mobile data.
+  Posters load at a smaller CDN size, background airing/metadata
+  refresh and the automatic update check wait for an unmetered
+  (Wi-Fi) network, and Discover posters on mobile data are served
+  from cache only instead of being downloaded. Explicit actions —
+  search, pull-to-refresh, manual update check — still work on
+  mobile data, and existing poster caches are kept.
+
 ### Changed
 
 - **Automatic backup now includes your images**: the periodic auto-backup

@@ -18,7 +18,9 @@ import androidx.lifecycle.viewModelScope
 import com.seriee.app.data.AniListListClient
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
+import com.seriee.app.data.DataSaverPolicy
 import com.seriee.app.data.RefreshPolicy
+import com.seriee.app.data.isUnmeteredNetwork
 import com.seriee.app.data.AppLanguage
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppLockTimeout
@@ -215,6 +217,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val fabStyle: FabStyle get() = settings.fabStyle
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion
+    val dataSaver: Boolean get() = settings.dataSaver
     fun setAppUnlocked(value: Boolean) = settings.setAppUnlocked(value)
     fun markAppBackgrounded() = settings.markAppBackgrounded()
     fun shouldRelockOnResume(): Boolean = settings.shouldRelockOnResume()
@@ -225,6 +228,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setFabStyle(value: FabStyle) = settings.setFabStyle(value)
     fun setHapticsEnabled(value: Boolean) = settings.setHapticsEnabled(value)
     fun setReduceMotion(value: Boolean) = settings.setReduceMotion(value)
+    fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language
     val uiScalePercent: Int get() = settings.uiScalePercent
     val tmdbKey: String get() = settings.tmdbKey
@@ -259,7 +263,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set(value) { backupHolder.showBackupReminder = value }
 
     private val metadataRepo = MetadataRepository()
-    private val discoverHolder = DiscoverStateHolder(metadataRepo, viewModelScope)
+    private val discoverHolder = DiscoverStateHolder(metadataRepo, viewModelScope) {
+        // Data saver (#18): automatic Discover loads wait for Wi-Fi;
+        // pull-to-refresh (force) is an explicit user action and runs.
+        DataSaverPolicy.backgroundRefreshAllowed(
+            settings.dataSaver,
+            getApplication<Application>().isUnmeteredNetwork()
+        )
+    }
 
     val discoverMode: Int get() = discoverHolder.discoverMode
     val discoverTrending: List<MetadataResult> get() = discoverHolder.discoverTrending
@@ -635,6 +646,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun startAiringRefresh() {
         if (airingRefreshStarted) return
+        // Data saver (#18): background airing refresh waits for an
+        // unmetered network. Not marked started and no backoff stamp
+        // is consumed, so a later app open on Wi-Fi still refreshes.
+        if (!DataSaverPolicy.backgroundRefreshAllowed(
+                settings.dataSaver,
+                getApplication<Application>().isUnmeteredNetwork()
+            )
+        ) return
         airingRefreshStarted = true
         if (items.isEmpty()) return
         // Backoff across app opens: AniList/TVmaze are rate-limited, and
@@ -915,6 +934,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun checkForUpdates(context: Context, manual: Boolean) {
         if (updateCheckRunning) return
+        // Data saver (#18): the automatic check waits for Wi-Fi; a
+        // manual check is an explicit user action and always runs.
+        if (!manual && !DataSaverPolicy.backgroundRefreshAllowed(
+                settings.dataSaver,
+                context.applicationContext.isUnmeteredNetwork()
+            )
+        ) return
         val now = System.currentTimeMillis()
         if (!manual && now - repo.loadLastUpdateCheckAt() < 24L * 60 * 60 * 1000) return
         updateCheckRunning = true

@@ -196,7 +196,11 @@ fun DiscoverScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Poster(r.posterUrl, Modifier.size(width = 42.dp, height = 62.dp))
+                    Poster(
+                        r.posterUrl,
+                        Modifier.size(width = 42.dp, height = 62.dp),
+                        deferOnMetered = true
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
