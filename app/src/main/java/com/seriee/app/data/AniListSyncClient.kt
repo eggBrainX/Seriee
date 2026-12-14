@@ -193,7 +193,8 @@ object AniListSyncClient {
         if (token.isBlank() || mediaId <= 0) return false
         val body = pushRequestBody(mediaId, progress, status, score)
         return runCatching {
-            val conn = URL("https://graphql.anilist.co").openConnection() as HttpURLConnection
+            val conn = (URL("https://graphql.anilist.co").openConnection() as HttpURLConnection)
+                .disableRedirects()
             conn.requestMethod = "POST"
             conn.connectTimeout = 15000
             conn.readTimeout = 15000

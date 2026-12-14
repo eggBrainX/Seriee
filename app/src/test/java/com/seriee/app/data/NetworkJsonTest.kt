@@ -55,4 +55,12 @@ class NetworkJsonTest {
         assertEquals(1, schedule.airedCount)
         assertTrue(schedule.nextAirAt != null)
     }
+    @Test
+    fun `credential bearing urls are detected and unparseable fails closed`() {
+        assertTrue(isCredentialBearingUrl("https://graphql.anilist.co"))
+        assertTrue(isCredentialBearingUrl("https://api.themoviedb.org/3/search?api_key=x"))
+        assertTrue(isCredentialBearingUrl("https://example.com/?apikey=x"))
+        assertTrue(isCredentialBearingUrl("not a url"))
+        assertEquals(false, isCredentialBearingUrl("https://api.tvmaze.com/search/shows?q=x"))
+    }
 }

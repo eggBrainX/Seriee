@@ -201,4 +201,22 @@ class AutomationRulesTest {
         )
         assertTrue(AutomationLogEntry.decodeAll("garbage\n").isEmpty())
     }
+    @Test
+    fun automationDoesNotBumpUpdatedAtAndRespectsManualOverride() {
+        val cfg = config(AutomationRule.TopRatedFavorites)
+        val first = AutomationRules.applyTracked(listOf(item(rating = 5)), cfg, now)
+        assertEquals(now - day, first.items[0].updatedAt)
+        assertTrue("Favorites" in first.items[0].lists)
+        // User removes it manually: the same trigger must not re-add it.
+        val undone = listOf(first.items[0].copy(lists = emptyList()))
+        val second = AutomationRules.applyTracked(undone, first.config, now + day)
+        assertTrue(second.actions.isEmpty())
+        assertTrue(second.items[0].lists.isEmpty())
+        assertTrue(AutomationRules.preview(undone, first.config, now + day).isEmpty())
+        // Acted records round-trip through storage form.
+        val restored = first.config.copy(
+            acted = AutomationConfig.decodeActed(first.config.encodeActed()),
+        )
+        assertEquals(first.config.acted, restored.acted)
+    }
 }

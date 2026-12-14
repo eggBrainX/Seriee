@@ -54,7 +54,8 @@ object UpdateChecker {
     }.getOrDefault(false)
 
     fun fetchLatest(): UpdateInfo? = runCatching {
-        val conn = URL(LATEST_URL).openConnection() as HttpURLConnection
+        val conn = (URL(LATEST_URL).openConnection() as HttpURLConnection)
+            .disableRedirects()
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
         conn.setRequestProperty("Accept", "application/vnd.github+json")

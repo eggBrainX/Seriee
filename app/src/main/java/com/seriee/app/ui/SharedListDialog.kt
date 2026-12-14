@@ -414,7 +414,15 @@ private const val QR_IMAGE_MAX_DIM = 2048
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Seriee list", text))
+    val clip = ClipData.newPlainText("Seriee list", text)
+    // The copied list is the user's library: keep it out of the
+    // clipboard preview/history UI on API 33+.
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
 }
 
 private suspend fun shareListFile(context: Context, listName: String, chunks: List<String>) {

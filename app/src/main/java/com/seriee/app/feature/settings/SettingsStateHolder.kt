@@ -1,9 +1,13 @@
 package com.seriee.app.feature.settings
 
 import android.app.Application
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +28,9 @@ import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.ThemePresetCodec
+import com.seriee.app.reminder.ReminderScheduler
+import com.seriee.app.reminder.StaleWatchingReminderScheduler
+import com.seriee.app.tile.NextEpisodeTileService
 import com.seriee.app.widget.SerieeWidgetProvider
 import com.seriee.app.ui.CyberAccent
 import com.seriee.app.ui.CyberColors
@@ -622,14 +629,64 @@ internal class SettingsStateHolder(
     }
 
     fun setAppLockEnabled(value: Boolean) {
+        if (value) {
+            // The user is right here, inside the unlocked app, turning the
+            // lock on: count this session as unlocked (and drop any stale
+            // background stamp) instead of instantly engaging the gate,
+            // which also disposed the settings menu before the timeout
+            // row under the toggle could be reached. The lock then applies
+            // from the next backgrounding / cold start as configured.
+            _appUnlocked.value = true
+            backgroundedAt = 0L
+        }
         _appLockEnabled.value = value
         repo.saveAppLock(value)
+        if (value) {
+            // Notifications posted while the lock was off carry titles and
+            // sit outside the gate; cancel the reminder ones now instead
+            // of leaving them readable in the shade / on the lockscreen
+            // until they are tapped or dismissed. New posts while locked
+            // are already generic (issue #178).
+            redactPostedReminderNotifications()
+        }
+        // The Quick Settings tile also lives outside the lock: refresh it
+        // right away so enabling blanks its title subtitle (and disabling
+        // restores it) instead of waiting for the next listening cycle.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                TileService.requestListeningState(
+                    app,
+                    ComponentName(app, NextEpisodeTileService::class.java)
+                )
+            }
+        }
         // Widgets live outside the lock, so refresh them right away:
         // turning the lock on blanks their content (issue #102) instead of
         // waiting for the next data change or daily cycle, and turning it
         // off restores it.
         val app = app
         scope.launch(Dispatchers.IO) { SerieeWidgetProvider.notifyChanged(app) }
+    }
+
+    /** Cancels already-posted reminder notifications (see [setAppLockEnabled]). */
+    private fun redactPostedReminderNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        runCatching {
+            val manager = app.getSystemService(NotificationManager::class.java) ?: return
+            val reminderChannels = setOf(
+                ReminderScheduler.CHANNEL_ID,
+                StaleWatchingReminderScheduler.CHANNEL_ID
+            )
+            val posted = manager.activeNotifications
+            // Channel ids exist from API 26; before that every active
+            // notification of ours is a reminder one.
+            val reminders = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                posted.filter { it.notification.channelId in reminderChannels }
+            } else {
+                posted.toList()
+            }
+            reminders.forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 
     fun setAppLockTimeout(value: AppLockTimeout) {

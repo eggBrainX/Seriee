@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.ClipData
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -277,7 +278,10 @@ fun SerieeApp(
     widgetDest: String? = null,
     onWidgetDestHandled: () -> Unit = {},
     quickAdd: ShareQuickAddRequest? = null,
-    onQuickAddHandled: () -> Unit = {}
+    onQuickAddHandled: () -> Unit = {},
+    // False while the splash is still up: the lock gate's automatic
+    // biometric prompt waits for it instead of firing over the splash.
+    lockAutoPromptReady: Boolean = true
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
@@ -313,7 +317,8 @@ fun SerieeApp(
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
-    val lockLifecycleOwner = remember(context) { context.findActivity() as? androidx.lifecycle.LifecycleOwner }
+    val lockActivity = remember(context) { context.findActivity() }
+    val lockLifecycleOwner = lockActivity as? androidx.lifecycle.LifecycleOwner
     // Perpetual animations/tickers pause while backgrounded (the frame
     // clock mostly stops anyway; this also parks the minute tickers).
     var appResumed by remember { mutableStateOf(true) }
@@ -321,7 +326,16 @@ fun SerieeApp(
         val owner = lockLifecycleOwner ?: return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> vm.markAppBackgrounded()
+                // A configuration-change recreate (rotation, locale, font
+                // scale) also passes through ON_STOP, but the user never
+                // left: don't stamp it as backgrounding, or the
+                // Immediately timeout re-locks on every rotation. A real
+                // backgrounding stamps here and the timeout applies on
+                // the next ON_START, recreate or not.
+                Lifecycle.Event.ON_STOP ->
+                    if (lockActivity?.isChangingConfigurations != true) {
+                        vm.markAppBackgrounded()
+                    }
                 Lifecycle.Event.ON_START -> if (vm.shouldRelockOnResume()) vm.setAppUnlocked(false)
                 Lifecycle.Event.ON_RESUME -> appResumed = true
                 Lifecycle.Event.ON_PAUSE -> appResumed = false
@@ -348,6 +362,8 @@ fun SerieeApp(
             shell.showAutomation = false
             shell.showSpinWheel = false
             shell.showLibraryHealth = false
+            shell.showSharedList = false
+            shell.showDebugOverlay = false
             showFolderScan = false
         }
     }
@@ -626,7 +642,10 @@ fun SerieeApp(
     // its popups/semantics) on re-lock; hoisted state above survives, and
     // rememberSaveable screen state is restored on unlock.
     if (appLocked) {
-        AppLockGate(onUnlocked = { vm.setAppUnlocked(true) })
+        AppLockGate(
+            onUnlocked = { vm.setAppUnlocked(true) },
+            autoPromptReady = lockAutoPromptReady
+        )
         return
     }
 
@@ -1636,6 +1655,7 @@ private fun LibraryRecoveryDialog(
                                                 type = "application/json"
                                                 putExtra(Intent.EXTRA_STREAM, uri)
                                                 putExtra(Intent.EXTRA_SUBJECT, shareSubject)
+                                                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             runCatching {
@@ -2310,7 +2330,7 @@ private fun SerieeNavBar(
 
 /** Full-screen biometric lock gate drawn over the whole app while locked. */
 @Composable
-private fun AppLockGate(onUnlocked: () -> Unit) {
+private fun AppLockGate(onUnlocked: () -> Unit, autoPromptReady: Boolean = true) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val promptTitle = stringResource(R.string.biometric_prompt_title)
@@ -2372,10 +2392,18 @@ private fun AppLockGate(onUnlocked: () -> Unit) {
         if (!started) promptInFlight = false
     }
 
-    LaunchedEffect(Unit) {
-        if (!promptShown) {
-            promptShown = true
-            authenticate()
+    // Auto-prompt once, but only once the splash is gone: on a cold start
+    // this gate composes underneath the splash overlay, and firing here
+    // put the system prompt on top of it. The short delay lets the splash
+    // fade-out land; promptShown is set after it so a rotation during the
+    // wait re-runs the effect instead of losing the prompt.
+    LaunchedEffect(autoPromptReady) {
+        if (autoPromptReady && !promptShown) {
+            delay(300)
+            if (!promptShown) {
+                promptShown = true
+                authenticate()
+            }
         }
     }
 

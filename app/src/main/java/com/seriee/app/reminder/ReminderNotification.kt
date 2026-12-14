@@ -1,7 +1,11 @@
 package com.seriee.app.reminder
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
+import com.seriee.app.MainActivity
 import com.seriee.app.R
 import com.seriee.app.data.SerieeRepository
 
@@ -41,6 +45,60 @@ internal fun reminderNotificationContent(
             visibility = NotificationCompat.VISIBILITY_PRIVATE,
         )
     }
+
+/** Namespaces separating the reminder families' ids and tap intents. */
+internal const val REMINDER_NS_AIRING = "airing"
+internal const val REMINDER_NS_STALE = "stale"
+
+/**
+ * Stable, namespaced id for a reminder notification. The bare
+ * `itemId.hashCode()` used before let the airing and stale families
+ * (and any hash-colliding titles) replace each other's notifications;
+ * the namespace keeps the families apart. Never 0, which
+ * NotificationManager reserves.
+ */
+internal fun reminderNotificationId(namespace: String, itemId: String): Int =
+    namespacedHash("seriee-notif:$namespace:$itemId")
+
+/** Request code for a reminder alarm PendingIntent, namespaced like [reminderNotificationId]. */
+internal fun reminderAlarmRequestCode(namespace: String, itemId: String): Int =
+    namespacedHash("seriee-alarm:$namespace:$itemId")
+
+private fun namespacedHash(key: String): Int =
+    key.hashCode().let { if (it == 0) 1 else it }
+
+/**
+ * Tap PendingIntent for a reminder notification. Carries the per-install
+ * launch token MainActivity requires before honouring `open_media_id`
+ * (same trust rule as the `seriee://item` widget links), a data URI that
+ * distinguishes this intent from every other title/family (extras do not
+ * count towards PendingIntent identity), and CLEAR_TOP/SINGLE_TOP instead
+ * of CLEAR_TASK so tapping a notification reuses the running task and
+ * its back stack instead of destroying it.
+ */
+internal fun reminderTapPendingIntent(
+    context: Context,
+    namespace: String,
+    itemId: String,
+): PendingIntent {
+    val tapIntent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        data = Uri.parse("seriee://reminder-open/$namespace/${Uri.encode(itemId)}")
+        putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, itemId)
+        putExtra(
+            MainActivity.EXTRA_LAUNCH_TOKEN,
+            SerieeRepository.shared(context).widgetLaunchToken(),
+        )
+    }
+    return PendingIntent.getActivity(
+        context,
+        namespacedHash("seriee-tap:$namespace:$itemId"),
+        tapIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
 
 /**
  * Whether reminder content must be redacted right now. Fails closed: if the

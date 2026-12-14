@@ -1,6 +1,8 @@
 package com.seriee.app.ui
 
 import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,11 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,7 +81,6 @@ fun WatchTogetherDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     val candidates = remember(vm.items) {
@@ -406,7 +405,25 @@ fun WatchTogetherDialog(
                         text = stringResource(R.string.watch_together_copy),
                         onClick = {
                             if (selected.isEmpty()) return@SecondaryButton
-                            clipboard.setText(AnnotatedString(packetText()))
+                            val clipboard = context.getSystemService(
+                                Context.CLIPBOARD_SERVICE
+                            ) as ClipboardManager
+                            val clip = ClipData.newPlainText(
+                                "Seriee watch together", packetText()
+                            )
+                            // The packet carries watch progress: keep it
+                            // out of clipboard preview/history on API 33+.
+                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                clip.description.extras =
+                                    android.os.PersistableBundle().apply {
+                                        putBoolean(
+                                            android.content.ClipDescription
+                                                .EXTRA_IS_SENSITIVE,
+                                            true,
+                                        )
+                                    }
+                            }
+                            clipboard.setPrimaryClip(clip)
                             Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
                         }
                     )

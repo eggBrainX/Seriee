@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.serialization.serializer
 
 /**
@@ -36,6 +38,35 @@ internal object NetworkJson {
         coerceInputValues = true
     }
 }
+
+/**
+ * Stops [HttpURLConnection] from following redirects on a
+ * credential-bearing request. A redirect would replay the request —
+ * Authorization/api-key headers, or a URL carrying the key — against a
+ * server-chosen target; instead the 3xx surfaces to the caller, whose
+ * existing non-2xx handling treats it as an error.
+ */
+internal fun HttpURLConnection.disableRedirects(): HttpURLConnection {
+    instanceFollowRedirects = false
+    return this
+}
+
+/**
+ * True for URLs that carry a credential (TMDB `api_key`, OMDb
+ * `apikey`) or hit a credentialed API host (AniList GraphQL).
+ * Credential-free metadata hosts (e.g. TVMaze) keep following
+ * redirects so normal metadata loading is unaffected.
+ */
+internal fun isCredentialBearingUrl(urlStr: String): Boolean = runCatching {
+    val url = URL(urlStr)
+    url.host.lowercase() in setOf(
+        "graphql.anilist.co",
+        "api.themoviedb.org",
+        "www.omdbapi.com",
+    ) || url.query.orEmpty().split('&').any {
+        it.startsWith("api_key=") || it.startsWith("apikey=")
+    }
+}.getOrDefault(true)
 
 /** Depth-checks [text], then decodes it as [T] with [NetworkJson]. */
 internal inline fun <reified T> decodeNetworkJson(text: String): T {

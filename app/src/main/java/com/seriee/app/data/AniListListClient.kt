@@ -174,14 +174,15 @@ class AniListListClient(
     }
 
     private fun post(body: String): AniListListResponseDto {
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 15_000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-        }
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection)
+            .disableRedirects().apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+            }
 
         val text = try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

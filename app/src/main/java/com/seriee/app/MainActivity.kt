@@ -312,6 +312,9 @@ class MainActivity : AppCompatActivity() {
                                     onWidgetDestHandled = { pendingWidgetDest.value = null },
                                     quickAdd = pendingQuickAdd.value,
                                     onQuickAddHandled = { pendingQuickAdd.value = null },
+                                    // The lock gate must not auto-prompt over
+                                    // the splash (still up while loading).
+                                    lockAutoPromptReady = splashDone && vm.isLoaded,
                                 )
                             }
                         }
@@ -356,13 +359,15 @@ class MainActivity : AppCompatActivity() {
      * widget deep link, or the `open_media_id` extra a reminder
      * notification carries (issue #286 — the extra was written by both
      * notification paths but never read, so taps only opened the app).
+     * Both require the per-install launch token: MainActivity is exported,
+     * so an unauthenticated extra from any other app is ignored (treated
+     * as a plain app open) exactly like a spoofed widget link.
      */
     private fun widgetItemFrom(intent: Intent?): String? {
-        if (isTrustedWidgetIntent(intent)) {
-            val data = intent?.data
-            if (data != null && data.scheme == "seriee" && data.host == "item") {
-                data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
-            }
+        if (!isTrustedWidgetIntent(intent)) return null
+        val data = intent?.data
+        if (data != null && data.scheme == "seriee" && data.host == "item") {
+            data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
         }
         return intent?.getStringExtra(EXTRA_OPEN_MEDIA_ID)?.takeIf { it.isNotBlank() }
     }

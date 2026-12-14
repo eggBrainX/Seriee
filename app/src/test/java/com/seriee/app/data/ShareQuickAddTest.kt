@@ -141,4 +141,19 @@ class ShareQuickAddTest {
         val movie = series.copy(id = "m", type = MediaType.Movie)
         assertEquals(movie, ShareQuickAdd.findDuplicate(request, listOf(series, movie)))
     }
+
+    @Test
+    fun anilistLinkageTrustedOnlyAfterFetchConfirmation() {
+        // Shared link, no fetch applied: untrusted.
+        assertEquals(false, ShareQuickAdd.isLinkageTrusted("AniList", "1", null, null, false, true))
+        // Fetch confirmed exactly this id: trusted.
+        assertEquals(true, ShareQuickAdd.isLinkageTrusted("AniList", "1", "AniList", "1", false, false))
+        // Fetch confirmed a different id: still untrusted.
+        assertEquals(false, ShareQuickAdd.isLinkageTrusted("AniList", "1", "AniList", "2", false, true))
+        // Unchanged from the edited item: stored flag carries over.
+        assertEquals(false, ShareQuickAdd.isLinkageTrusted("AniList", "1", null, null, true, false))
+        assertEquals(true, ShareQuickAdd.isLinkageTrusted("AniList", "1", null, null, true, true))
+        // Non-AniList read-only linkage keeps trusted-by-default.
+        assertEquals(true, ShareQuickAdd.isLinkageTrusted("TMDB", "1", null, null, false, false))
+    }
 }
