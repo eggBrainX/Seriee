@@ -66,6 +66,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -859,6 +860,9 @@ fun ProgressScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                    // Display size: re-provide the activity's scaled
+                    // density inside the popup window (see ThemeMenu).
+                    val scaledDensity = LocalDensity.current
                     DropdownMenu(
                         expanded = pillFilterOpen,
                         onDismissRequest = { pillFilterOpen = false },
@@ -868,6 +872,7 @@ fun ProgressScreen(
                         shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                         border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
                     ) {
+                        CompositionLocalProvider(LocalDensity provides scaledDensity) {
                         filterOptions.forEach { (option, label) ->
                             DropdownMenuItem(
                                 text = {
@@ -892,6 +897,7 @@ fun ProgressScreen(
                                     }
                                 } else null
                             )
+                        }
                         }
                     }
                 }

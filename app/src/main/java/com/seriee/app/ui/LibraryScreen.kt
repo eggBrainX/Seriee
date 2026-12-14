@@ -82,6 +82,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -191,6 +192,45 @@ internal fun yearFilterLabel(yearMin: Float, yearMax: Float): String? = when {
  */
 internal fun libraryFilterMaxHeightDp(viewportHeightDp: Int): Int =
     (viewportHeightDp * 55 / 100).coerceIn(160, 560)
+
+/**
+ * Identity of one filtered-list computation: every input the pass
+ * reads. The async result is stored next to the inputs that produced
+ * it, so composition can tell a current result from the previous
+ * filter's leftovers while the background pass runs, instead of
+ * presenting the stale list (or its empty state) as the answer to
+ * the filter now on screen. Equality is structural; [list] is the
+ * ViewModel's snapshot list, replaced wholesale on change, so the
+ * common unchanged case short-circuits on identity inside
+ * [List.equals]. Never use as a hash key — [hashCode] would walk
+ * the whole library.
+ */
+private data class LibraryFilterInputs(
+    val list: List<MediaItem>,
+    val query: String,
+    val typeFilter: Int,
+    val statusFilter: LibraryFilter,
+    val tagFilter: String?,
+    val listFilter: String?,
+    val sortBy: LibrarySort,
+    val ratingMin: Float,
+    val ratingMax: Float,
+    val yearMin: Float,
+    val yearMax: Float
+)
+
+/** Same idea for the status counts, which ignore status and sort. */
+private data class LibraryCountsInputs(
+    val list: List<MediaItem>,
+    val query: String,
+    val typeFilter: Int,
+    val tagFilter: String?,
+    val listFilter: String?,
+    val ratingMin: Float,
+    val ratingMax: Float,
+    val yearMin: Float,
+    val yearMax: Float
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -306,52 +346,93 @@ fun LibraryScreen(
     // Status counts honour every other active filter/search (but not the
     // status selection itself) so the menu numbers match what selecting
     // each status would show (#364). Keyed on the debounced query, like
-    // the filtered list itself.
-    val statusCounts = remember(
+    // the filtered list itself. Both passes run on a background
+    // dispatcher: the counts used to be a synchronous remember, so
+    // every keystroke and slider tick still paid a full filter pass on
+    // the main thread during composition, defeating the async list.
+    // Each result is tagged with the inputs that produced it; while
+    // the tag differs from the inputs now on screen the previous
+    // result is only a placeholder (dimmed grid, counts hidden, no
+    // empty-state claim), never presented as current. The first
+    // result of each is still computed synchronously once so restored
+    // filters never flash the unfiltered library.
+    val countsInputs = LibraryCountsInputs(
         list, debouncedQuery, typeFilter, tagFilter, listFilter,
         ratingMin, ratingMax, yearMin, yearMax
-    ) {
-        libraryStatusCounts(
-            list, debouncedQuery, typeFilter, tagFilter, listFilter,
-            ratingMin, ratingMax, yearMin, yearMax
+    )
+    var countsResult by remember {
+        mutableStateOf(
+            countsInputs to libraryStatusCounts(
+                list, debouncedQuery, typeFilter, tagFilter, listFilter,
+                ratingMin, ratingMax, yearMin, yearMax
+            )
         )
     }
-    var filteredAsync by remember {
+    LaunchedEffect(countsInputs) {
+        if (countsResult.first != countsInputs) {
+            val counts = withContext(Dispatchers.Default) {
+                libraryStatusCounts(
+                    countsInputs.list, countsInputs.query, countsInputs.typeFilter,
+                    countsInputs.tagFilter, countsInputs.listFilter,
+                    countsInputs.ratingMin, countsInputs.ratingMax,
+                    countsInputs.yearMin, countsInputs.yearMax
+                )
+            }
+            countsResult = countsInputs to counts
+        }
+    }
+    val statusCounts = countsResult.second
+    val countsPending = countsResult.first != countsInputs
+
+    val filterInputs = LibraryFilterInputs(
+        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
+        sortBy, ratingMin, ratingMax, yearMin, yearMax
+    )
+    var filteredResult by remember {
         mutableStateOf(
-            filterLibraryItems(
-                list, query, typeFilter, statusFilter, tagFilter, listFilter,
+            filterInputs to filterLibraryItems(
+                list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
                 sortBy, ratingMin, ratingMax, yearMin, yearMax
             )
         )
     }
-    LaunchedEffect(
-        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-        sortBy, ratingMin, ratingMax, yearMin, yearMax
-    ) {
+    LaunchedEffect(filterInputs) {
         // MANUAL order is computed synchronously below (derivedStateOf):
         // the async path left a frame where a dropped card snapped back
         // to its old slot before the recompute landed.
-        if (sortBy != LibrarySort.MANUAL) {
-            filteredAsync = withContext(Dispatchers.Default) {
+        if (filterInputs.sortBy != LibrarySort.MANUAL &&
+            filteredResult.first != filterInputs
+        ) {
+            val items = withContext(Dispatchers.Default) {
                 filterLibraryItems(
-                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                    filterInputs.list, filterInputs.query, filterInputs.typeFilter,
+                    filterInputs.statusFilter, filterInputs.tagFilter,
+                    filterInputs.listFilter, filterInputs.sortBy,
+                    filterInputs.ratingMin, filterInputs.ratingMax,
+                    filterInputs.yearMin, filterInputs.yearMax
                 )
             }
+            filteredResult = filterInputs to items
         }
     }
-    val filtered by remember(
-        list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-        sortBy, ratingMin, ratingMax, yearMin, yearMax
-    ) {
+    // Pending while the background pass for the on-screen inputs has
+    // not landed, or while typed text is still inside its debounce
+    // window (the list then answers the previous query, so e.g. the
+    // empty state must not name the new one).
+    val filterPending = query != debouncedQuery ||
+        (sortBy != LibrarySort.MANUAL && filteredResult.first != filterInputs)
+    val filtered by remember(filterInputs) {
         derivedStateOf {
-            if (sortBy == LibrarySort.MANUAL) {
+            if (filterInputs.sortBy == LibrarySort.MANUAL) {
                 filterLibraryItems(
-                    list, debouncedQuery, typeFilter, statusFilter, tagFilter, listFilter,
-                    sortBy, ratingMin, ratingMax, yearMin, yearMax
+                    filterInputs.list, filterInputs.query, filterInputs.typeFilter,
+                    filterInputs.statusFilter, filterInputs.tagFilter,
+                    filterInputs.listFilter, filterInputs.sortBy,
+                    filterInputs.ratingMin, filterInputs.ratingMax,
+                    filterInputs.yearMin, filterInputs.yearMax
                 )
             } else {
-                filteredAsync
+                filteredResult.second
             }
         }
     }
@@ -578,7 +659,12 @@ fun LibraryScreen(
                 DropdownField(
                     label = "",
                     valueLabel = statusValueLabel,
-                    options = statusOptions.map { (filter, label) -> filter to "$label (${statusCounts[filter] ?: 0})" },
+                    options = statusOptions.map { (filter, label) ->
+                        // No count while the background pass runs: the
+                        // stored numbers belong to the previous filter.
+                        filter to if (countsPending) label
+                        else "$label (${statusCounts[filter] ?: 0})"
+                    },
                     onSelect = { statusFilter = it },
                     selectedValue = statusFilter,
                     accessibleLabel = stringResource(R.string.filter_status_label),
@@ -852,6 +938,10 @@ fun LibraryScreen(
         }
 
         val viewMode = when {
+            // An empty placeholder is not a result: while the pass for
+            // the on-screen filter runs, show loading instead of
+            // claiming nothing matches.
+            filtered.isEmpty() && filterPending -> 3
             filtered.isEmpty() -> 0
             gridView -> 1
             else -> 2
@@ -859,7 +949,14 @@ fun LibraryScreen(
         val reduceMotion = LocalReduceMotion.current
         AnimatedContent(
             targetState = viewMode,
-            modifier = Modifier.weight(1f),
+            // A non-empty placeholder stays on screen while the new
+            // filter computes, dimmed so it does not read as the
+            // current filter's result.
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    alpha = if (filterPending && filtered.isNotEmpty()) 0.55f else 1f
+                },
             label = "libraryViewMode",
             transitionSpec = {
                 (fadeIn(motionSpecOrSnap(reduceMotion, tween(200, easing = SerieeMotion.StandardEasing))) +
@@ -914,6 +1011,9 @@ fun LibraryScreen(
                             }
                         )
                     }
+                }
+                3 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SerieeCircularProgress()
                 }
                 1 -> LazyVerticalGrid(
                     state = gridState,
@@ -1129,17 +1229,24 @@ fun LibraryScreen(
     // Vetro P3c: in-place rating dialog opened from a card's score badge.
     list.firstOrNull { it.id == ratingEditId }?.let { target ->
         var draft by rememberSaveable(target.id) { mutableIntStateOf(target.rating) }
+        // Display size: the dialog is a separate window at window
+        // density, so MainActivity's scaled LocalDensity is captured
+        // here and re-provided inside each dialog slot.
+        val scaledDensity = LocalDensity.current
         AlertDialog(
             onDismissRequest = { ratingEditId = null },
             containerColor = p.surface,
             title = {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 Text(
                     stringResource(R.string.rating_edit_title),
                     fontWeight = FontWeight.Bold,
                     color = p.text
                 )
+                }
             },
             text = {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 Column {
                     Text(target.title, fontSize = 13.sp, color = p.muted, maxLines = 1)
                     Spacer(Modifier.height(8.dp))
@@ -1150,18 +1257,23 @@ fun LibraryScreen(
                         showLabel = true
                     )
                 }
+                }
             },
             confirmButton = {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 TextButton(onClick = {
                     onUpdateRating(target, draft)
                     ratingEditId = null
                 }) {
                     Text(stringResource(R.string.save))
                 }
+                }
             },
             dismissButton = {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 TextButton(onClick = { ratingEditId = null }) {
                     Text(stringResource(R.string.cancel))
+                }
                 }
             }
         )
@@ -1242,7 +1354,11 @@ private fun QuickStatusMenu(
     onDismiss: () -> Unit
 ) {
     if (onQuickStatus == null) return
+    // Display size: re-provide the activity's scaled density inside
+    // the popup window (see ThemeMenu).
+    val scaledDensity = LocalDensity.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
         WatchStatus.entries.forEach { status ->
             DropdownMenuItem(
                 modifier = Modifier.semantics(mergeDescendants = true) {
@@ -1265,6 +1381,7 @@ private fun QuickStatusMenu(
                     null
                 }
             )
+        }
         }
     }
 }

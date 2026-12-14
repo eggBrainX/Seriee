@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -219,9 +220,11 @@ fun DetailDialog(
     // Poster on-screen gate (#453): the sheet scrolls, and an off-screen
     // poster must not keep its infinite transition invalidating frames.
     var posterVisible by remember(item.id) { mutableStateOf(true) }
-    val posterWindowHeightPx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenHeightDp.dp.toPx()
-    }
+    // Display size: the bottom sheet (and each DropdownMenu inside it)
+    // is a separate window at window density, so MainActivity's scaled
+    // LocalDensity is captured here and re-provided inside the sheet
+    // content, the drag handle, and every menu below.
+    val scaledDensity = LocalDensity.current
     var listPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var collectionPopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var collectionDraft by rememberSaveable(item.id) { mutableStateOf("") }
@@ -309,8 +312,21 @@ fun DetailDialog(
         containerColor = if (p.isGlass) p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f) else p.surface,
         tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
         scrimColor = Color.Black.copy(alpha = 0.55f),
-        dragHandle = { SheetDragHandle() }
+        dragHandle = {
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                SheetDragHandle()
+            }
+        }
     ) {
+        // boundsInRoot() below reports px in the sheet window, and
+        // screenHeightDp is in window dp, so convert with the sheet
+        // window's own (unscaled) density here — converting with the
+        // scaled activity density overestimated the window height at
+        // 125% and the poster animation gate never closed.
+        val posterWindowHeightPx = with(LocalDensity.current) {
+            LocalConfiguration.current.screenHeightDp.dp.toPx()
+        }
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
         LiquidSheetHost {
             Column(
                 Modifier
@@ -481,6 +497,9 @@ fun DetailDialog(
                                         expanded = statusMenuOpen,
                                         onDismissRequest = { statusMenuOpen = false }
                                     ) {
+                                        CompositionLocalProvider(
+                                            LocalDensity provides scaledDensity
+                                        ) {
                                         WatchStatus.entries.forEach { status ->
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(status.labelRes)) },
@@ -500,6 +519,7 @@ fun DetailDialog(
                                                     null
                                                 }
                                             )
+                                        }
                                         }
                                     }
                                 }
@@ -574,6 +594,9 @@ fun DetailDialog(
                                         expanded = linkedSeasonMenuOpen,
                                         onDismissRequest = { linkedSeasonMenuOpen = false }
                                     ) {
+                                        CompositionLocalProvider(
+                                            LocalDensity provides scaledDensity
+                                        ) {
                                         item.effectiveSeasons.forEach { s ->
                                             DropdownMenuItem(
                                                 text = {
@@ -621,6 +644,7 @@ fun DetailDialog(
                                                 }
                                             } else null
                                         )
+                                        }
                                     }
                                 }
                             }
@@ -668,6 +692,9 @@ fun DetailDialog(
                                     expanded = posterLanguageMenuOpen,
                                     onDismissRequest = { posterLanguageMenuOpen = false }
                                 ) {
+                                    CompositionLocalProvider(
+                                        LocalDensity provides scaledDensity
+                                    ) {
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -719,6 +746,7 @@ fun DetailDialog(
                                                 posterLanguageMenuOpen = false
                                             }
                                         )
+                                    }
                                     }
                                 }
                             }
@@ -1042,6 +1070,9 @@ fun DetailDialog(
                                         expanded = episodeSeasonMenuOpen,
                                         onDismissRequest = { episodeSeasonMenuOpen = false }
                                     ) {
+                                        CompositionLocalProvider(
+                                            LocalDensity provides scaledDensity
+                                        ) {
                                         seasons.forEachIndexed { idx, sec ->
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.season_format, sec.number)) },
@@ -1050,6 +1081,7 @@ fun DetailDialog(
                                                     episodeSeasonMenuOpen = false
                                                 }
                                             )
+                                        }
                                         }
                                     }
                                 }
@@ -1820,6 +1852,7 @@ fun DetailDialog(
                     }
                 }
             }
+        }
         }
     }
 

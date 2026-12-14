@@ -27,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +69,7 @@ fun MarathonModeCard(
     now: Long
 ) {
     val p = LocalPalette.current
-    var showSetup by remember { mutableStateOf(false) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
     val item = plan?.let { current -> items.firstOrNull { it.id == current.itemId } }
     // A plan whose title was deleted simply reads as "no marathon" here;
     // the next start overwrites it. Nothing is auto-cleared so a restore
@@ -250,14 +252,32 @@ private fun MarathonSetupDialog(
 ) {
     val p = LocalPalette.current
     val candidates = remember(items) { MarathonMode.candidates(items) }
-    var pickedId by remember(plan?.itemId) {
+    // Saveable (keyed by the plan, so a new plan still re-seeds): rotation
+    // used to drop the user's pick/pace back to the defaults.
+    var pickedId by rememberSaveable(plan?.itemId) {
         mutableStateOf(plan?.itemId ?: candidates.firstOrNull()?.id)
     }
-    var pace by remember(plan?.pacePerDay) {
+    var pace by rememberSaveable(plan?.pacePerDay) {
         mutableIntStateOf(plan?.pacePerDay ?: 3)
     }
-    val picked = candidates.firstOrNull { it.id == pickedId }
-    val isCurrentPlan = plan != null && pickedId == plan.itemId && currentItem != null
+    // Candidates can arrive late, or the picked title can be completed or
+    // deleted while the dialog is open: fall back to the first candidate
+    // instead of stranding Start disabled with no selection. The derived
+    // id covers the frame before the effect syncs the stored pick; an
+    // empty candidate list keeps the stored pick for when items load.
+    val effectivePickedId = if (candidates.any { it.id == pickedId }) {
+        pickedId
+    } else {
+        candidates.firstOrNull()?.id
+    }
+    LaunchedEffect(candidates) {
+        if (candidates.isNotEmpty() && candidates.none { it.id == pickedId }) {
+            pickedId = candidates.firstOrNull { it.id == plan?.itemId }?.id
+                ?: candidates.first().id
+        }
+    }
+    val picked = candidates.firstOrNull { it.id == effectivePickedId }
+    val isCurrentPlan = plan != null && effectivePickedId == plan.itemId && currentItem != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -279,7 +299,7 @@ private fun MarathonSetupDialog(
                 } else {
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(candidates, key = { it.id }) { candidate ->
-                            val selected = candidate.id == pickedId
+                            val selected = candidate.id == effectivePickedId
                             Row(
                                 Modifier
                                     .fillMaxWidth()

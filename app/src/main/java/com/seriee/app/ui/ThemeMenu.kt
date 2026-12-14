@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -232,12 +233,24 @@ fun SerieeThemeMenu(
 ) {
     val p = LocalPalette.current
     val systemDark = isSystemInDarkTheme()
+    // Display size: MainActivity scales LocalDensity for the activity
+    // composition, but the DropdownMenu popup is a separate window and
+    // its content renders at window density, so the scaled density is
+    // captured here and re-provided inside the menu content below.
+    // The menu container itself (width, shape, border) is measured in
+    // the popup window too, so its dp values are pre-multiplied by the
+    // same factor; screenWidthDp/screenHeightDp are window dp.
+    val scaledDensity = LocalDensity.current
+    val uiScale = vm.uiScalePercent / 100f
     // Tall enough for the whole Look & Feel page: the old 560 dp cap
     // kept the lower settings below the fold no matter how compact the
     // content got, so the cap rises together with the compact layout.
+    // maxHeight is applied inside the scaled content, so the screen
+    // cap is divided by the scale to keep the physical height at 90%
+    // of the screen at every display size.
     val maxHeight = minOf(
         760.dp,
-        LocalConfiguration.current.screenHeightDp.dp * 0.90f
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f / uiScale
     ).coerceAtLeast(120.dp)
 
     // Display-size preview state: while the slider is dragged, only the
@@ -262,18 +275,25 @@ fun SerieeThemeMenu(
             }
             onDismiss()
         },
-        shape = if (p.isNeoBrutalist) RoundedCornerShape(8.dp) else RoundedCornerShape(24.dp),
+        shape = if (p.isNeoBrutalist) {
+            RoundedCornerShape(8.dp * uiScale)
+        } else {
+            RoundedCornerShape(24.dp * uiScale)
+        },
         containerColor = p.popupContainerColor(),
         tonalElevation = 0.dp,
-        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
-        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+        shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp * uiScale,
+        border = if (p.isNeoBrutalist) BorderStroke(2.5.dp * uiScale, p.border) else null,
         // Never wider than the window: fixed 336dp clipped in narrow
-        // windows / split-screen (#367).
+        // windows / split-screen (#367). The 336dp is scaled content
+        // width, so it is pre-multiplied for the popup window; the
+        // screen cap and the 240dp floor stay in window dp.
         modifier = Modifier.width(
-            minOf(336.dp, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
+            minOf(336.dp * uiScale, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
                 .coerceAtLeast(240.dp)
         )
     ) {
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
         ThemePage(
             vm = vm,
             systemDark = systemDark,
@@ -287,6 +307,7 @@ fun SerieeThemeMenu(
             onPreviewChange = { previewPercent = it },
             onPreviewFinished = { vm.setUiScalePercent(previewPercent) }
         )
+        }
     }
 }
 
@@ -918,6 +939,7 @@ internal fun SectionLabel(text: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemePage(
     vm: SerieeViewModel,
@@ -1106,9 +1128,17 @@ private fun ThemePage(
                     )
                     // Twenty accents, four per row so each swatch keeps a
                     // 48dp hit area (#186).
-                    MetroAccent.entries.chunked(4).forEach { rowAccents ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            rowAccents.forEach { accent ->
+                    // FlowRow (max 4 per row) instead of fixed chunked
+                    // rows: at the 240dp popup floor, or at 125% display
+                    // size in a narrow window, 4 x 48dp + gaps no longer
+                    // fits and the last swatch clipped; wrapping keeps
+                    // every 48dp touch target reachable.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        maxItemsInEachRow = 4
+                    ) {
+                            MetroAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.metroAccent
                                 val accentLabel = stringResource(accent.labelRes)
                               Box(
@@ -1142,7 +1172,6 @@ private fun ThemePage(
                                 }
                               }
                             }
-                        }
                     }
                 }
             }
@@ -1159,9 +1188,12 @@ private fun ThemePage(
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
-                    NeoTone.entries.chunked(3).forEach { rowTones ->
-                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowTones.forEach { tone ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = 3
+                    ) {
+                        NeoTone.entries.forEach { tone ->
                             val toneSelected = tone == vm.neoTone
                             val toneLabel = stringResource(tone.labelRes)
                             val toneShape = RoundedCornerShape(6.dp)
@@ -1202,7 +1234,6 @@ private fun ThemePage(
                             }
                           }
                         }
-                      }
                     }
                 }
             }
@@ -1220,9 +1251,16 @@ private fun ThemePage(
                         color = p.text
                     )
                     // Eight neons, four per row. Each swatch shows its duotone partner as a corner chip.
-                    CyberAccent.entries.chunked(4).forEach { rowAccents ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowAccents.forEach { accent ->
+                    // FlowRow wraps when 4 x 48dp + gaps exceeds the
+                    // popup content width (240dp floor / 125% display
+                    // size in a narrow window) instead of clipping the
+                    // last swatch; the 48dp touch targets stay intact.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = 4
+                    ) {
+                            CyberAccent.entries.forEach { accent ->
                                 val accentSelected = accent == vm.cyberAccent
                                 val accentLabel = stringResource(accent.labelRes)
                                 val swatchShape = CutCornerShape(
@@ -1269,7 +1307,6 @@ private fun ThemePage(
                                 }
                               }
                             }
-                        }
                     }
                 }
             }
@@ -1380,6 +1417,7 @@ private fun ThemePage(
         )
         UiSizeRow(
             percent = previewPercent,
+            committedPercent = vm.uiScalePercent,
             onSelect = onPreviewChange,
             onFinished = onPreviewFinished
         )
@@ -1421,16 +1459,35 @@ private fun FabStyleRow(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            FabStyle.entries.forEach { style ->
-                FabPreviewCell(
-                    style = style,
-                    selected = style == selected,
-                    onSelect = { onSelect(style) }
-                )
+        // Six fixed 48dp cells need 288dp, but the popup floor is
+        // 240dp (208dp of row width after padding) and at 125% display
+        // size a narrow window leaves even less scaled width, so the
+        // last cells used to clip. Wrap into balanced rows instead:
+        // one row of six where it fits, otherwise 3 + 3 (then 2/1 on
+        // pathologically narrow widths), keeping every cell at its
+        // full 48dp touch target.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = when {
+                maxWidth >= 288.dp -> 6
+                maxWidth >= 144.dp -> 3
+                maxWidth >= 96.dp -> 2
+                else -> 1
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FabStyle.entries.chunked(columns).forEach { rowStyles ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        rowStyles.forEach { style ->
+                            FabPreviewCell(
+                                style = style,
+                                selected = style == selected,
+                                onSelect = { onSelect(style) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1506,6 +1563,7 @@ private fun FabPreviewCell(
 @Composable
 private fun UiSizeRow(
     percent: Int,
+    committedPercent: Int,
     onSelect: (Int) -> Unit,
     onFinished: () -> Unit
 ) {
@@ -1561,12 +1619,12 @@ private fun UiSizeRow(
         )
         Spacer(Modifier.height(8.dp))
         // Live preview sample: a miniature card rendered at the preview
-        // density. The popup window runs on its own density — a
-        // provider around the DropdownMenu cannot reach its content —
-        // and scaling the whole page would resize the slider under the
-        // finger, so the preview lives in this fixed-size, clipped
-        // sample instead. Only this small subtree re-measures while
-        // the thumb moves.
+        // density. The popup content carries the committed display-size
+        // density (re-provided in SerieeThemeMenu), and scaling the
+        // whole page to the preview value would resize the slider under
+        // the finger, so the preview lives in this fixed-size, clipped
+        // sample instead, scaled relative to the committed percent.
+        // Only this small subtree re-measures while the thumb moves.
         Box(
             Modifier
                 .fillMaxWidth()
@@ -1579,7 +1637,7 @@ private fun UiSizeRow(
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(
-                    density = baseDensity.density * (percent / 100f),
+                    density = baseDensity.density * (percent / committedPercent.toFloat()),
                     fontScale = baseDensity.fontScale
                 )
             ) {

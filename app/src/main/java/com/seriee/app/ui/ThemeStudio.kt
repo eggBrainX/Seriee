@@ -9,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -183,7 +184,10 @@ fun ThemeStudioDialog(
         reduceTransparency = vm.reduceTransparency
     )
 
-    var expandedKey by remember { mutableStateOf<String?>(null) }
+    // Saveable: rotation must not collapse the open colour editor,
+    // close the preset gallery, or — worst — drop a scanned/pasted
+    // theme code that is waiting on the import confirmation below.
+    var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pickingArtwork by remember { mutableStateOf(false) }
     var codeMessage by remember { mutableStateOf<Int?>(null) }
     // Destructive Studio actions ask first (#329): reset-all, pasting a code
@@ -191,8 +195,8 @@ fun ThemeStudioDialog(
     var pendingConfirm by remember { mutableStateOf<StudioConfirm?>(null) }
     // Every import path (gallery / scan / image / paste) funnels into
     // this preview-and-confirm gate before anything is applied (#421).
-    var pendingImport by remember { mutableStateOf<String?>(null) }
-    var showGallery by remember { mutableStateOf(false) }
+    var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var showGallery by rememberSaveable { mutableStateOf(false) }
     var showShareQr by remember { mutableStateOf(false) }
     var showScan by remember { mutableStateOf(false) }
 
@@ -217,6 +221,10 @@ fun ThemeStudioDialog(
         }
     }
 
+    // Hoisted out of the Dialog and saveable, so rotation restores the
+    // scroll position instead of jumping back to the top.
+    val studioScrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -234,7 +242,7 @@ fun ThemeStudioDialog(
                     Modifier
                         .weight(1f)
                         .imePadding()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(studioScrollState)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {

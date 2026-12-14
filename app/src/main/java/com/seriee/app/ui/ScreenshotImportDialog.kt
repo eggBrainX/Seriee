@@ -22,12 +22,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +44,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.ScreenshotTitles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -51,6 +55,23 @@ import kotlin.coroutines.resumeWithException
 private data class ScreenshotRow(val title: String, val checked: Boolean = true)
 
 private enum class ScreenshotPhase { Pick, Recognizing, Confirm, Matching, Done }
+
+/** Rows as a flat [title, checked, title, checked, ...] string list. */
+private val ScreenshotRowsSaver = listSaver<SnapshotStateList<ScreenshotRow>, String>(
+    save = { rows -> rows.flatMap { listOf(it.title, it.checked.toString()) } },
+    restore = { saved ->
+        mutableStateListOf<ScreenshotRow>().apply {
+            saved.chunked(2).forEach { pair ->
+                if (pair.size == 2) add(ScreenshotRow(pair[0], pair[1].toBoolean()))
+            }
+        }
+    },
+)
+
+private val ScreenshotStringListSaver = listSaver<List<String>, String>(
+    save = { it },
+    restore = { it },
+)
 
 /**
  * Import titles from a screenshot of another app's list (issue #446).
@@ -70,10 +91,28 @@ fun ScreenshotImportDialog(
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var phase by remember { mutableStateOf(ScreenshotPhase.Pick) }
-    var errorRes by remember { mutableStateOf<Int?>(null) }
-    val rows = remember { mutableStateListOf<ScreenshotRow>() }
-    var summary by remember { mutableStateOf("") }
+    // All dialog state is saveable: plain remember lost the confirmed
+    // rows/edits (and any partial import summary) on rotation.
+    var phase by rememberSaveable { mutableStateOf(ScreenshotPhase.Pick) }
+    var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var rows by rememberSaveable(stateSaver = ScreenshotRowsSaver) {
+        mutableStateOf(mutableStateListOf<ScreenshotRow>())
+    }
+    var summary by rememberSaveable { mutableStateOf("") }
+    // Matching progress, persisted per candidate so a rotation mid-loop
+    // resumes where it stopped instead of cancelling after partial adds
+    // and dropping back to Pick with no summary. The dedupe sets are
+    // rebuilt from the library on resume, so a title added just before
+    // the interruption is recognised and not added twice.
+    var matchQueue by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var matchIndex by rememberSaveable { mutableStateOf(0) }
+    var matchAdded by rememberSaveable { mutableStateOf(0) }
+    var matchSkipped by rememberSaveable { mutableStateOf(0) }
+    var matchUnmatched by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
+        mutableStateOf<List<String>>(emptyList())
+    }
     val addedLabel = stringResource(R.string.screenshot_import_added)
     val skippedLabel = stringResource(R.string.screenshot_import_skipped)
     val unmatchedLabel = stringResource(R.string.screenshot_import_unmatched)
@@ -90,7 +129,8 @@ fun ScreenshotImportDialog(
                 rows.addAll(candidates.map { ScreenshotRow(it) })
                 phase = ScreenshotPhase.Confirm
                 if (candidates.isEmpty()) errorRes = R.string.screenshot_import_no_titles
-            }.onFailure {
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
                 phase = ScreenshotPhase.Pick
                 errorRes = R.string.screenshot_import_failed
             }
@@ -120,56 +160,98 @@ fun ScreenshotImportDialog(
         if (bitmap != null) recognize(bitmap)
     }
 
-    fun matchAndAdd() {
-        val selected = rows.filter { it.checked }.map { it.title.trim() }.filter { it.isNotEmpty() }
-        if (selected.isEmpty()) return
+    fun updateSummary() {
+        summary = buildString {
+            append("$addedLabel: $matchAdded")
+            if (matchSkipped > 0) append("\n$skippedLabel: $matchSkipped")
+            if (matchUnmatched.isNotEmpty()) {
+                append("\n$unmatchedLabel: ${matchUnmatched.joinToString(", ")}")
+            }
+        }
+    }
+
+    fun runMatching() {
         phase = ScreenshotPhase.Matching
         scope.launch {
-            // Mutable: updated after every add so the same title twice
-            // in one screenshot (or edited to match) is not added twice.
+            // Mutable copies: every title added by THIS import joins the
+            // dedupe sets, so the same title appearing twice in one
+            // screenshot (or matching the same metadata entry twice) is
+            // not added twice.
             val existingKeys = vm.items.map { it.source to it.sourceId }.toMutableSet()
             val existingTitles = vm.items
                 .map { ScreenshotTitles.normalize(it.title) }.toMutableSet()
-            val seenCandidates = mutableSetOf<String>()
-            var added = 0
-            var skipped = 0
-            val unmatched = mutableListOf<String>()
-            for (candidate in selected) {
-                val normalized = ScreenshotTitles.normalize(candidate)
-                if (!seenCandidates.add(normalized) || normalized in existingTitles) {
-                    skipped++
-                    continue
-                }
-                val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
-                val scored = hits.map { hit ->
-                    hit to (listOf(hit.title) + hit.altTitles).maxOf {
-                        ScreenshotTitles.similarity(candidate, it)
+            try {
+                while (matchIndex < matchQueue.size) {
+                    val candidate = matchQueue[matchIndex]
+                    val normalized = ScreenshotTitles.normalize(candidate)
+                    if (normalized in existingTitles) {
+                        matchSkipped++
+                    } else {
+                        val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
+                        val scored = hits.map { hit ->
+                            hit to (listOf(hit.title) + hit.altTitles).maxOf {
+                                ScreenshotTitles.similarity(candidate, it)
+                            }
+                        }.sortedByDescending { it.second }
+                        val best = scored.firstOrNull()?.first
+                        val bestScore = scored.firstOrNull()?.second ?: 0.0
+                        val runnerUp = scored.getOrNull(1)?.second ?: 0.0
+                        when {
+                            best == null ||
+                                !ScreenshotTitles.isConfidentMatch(bestScore, runnerUp) ->
+                                matchUnmatched = matchUnmatched + candidate
+                            (best.source to best.sourceId) in existingKeys -> matchSkipped++
+                            else -> {
+                                vm.addFromMetadata(best)
+                                existingKeys += best.source to best.sourceId
+                                existingTitles += ScreenshotTitles.normalize(best.title)
+                                existingTitles += normalized
+                                matchAdded++
+                            }
+                        }
                     }
-                }.sortedByDescending { it.second }
-                val best = scored.firstOrNull()?.first
-                val bestScore = scored.firstOrNull()?.second ?: 0.0
-                val runnerUp = scored.getOrNull(1)?.second ?: 0.0
-                when {
-                    best == null ||
-                        !ScreenshotTitles.isConfidentMatch(bestScore, runnerUp) ->
-                        unmatched += candidate
-                    (best.source to best.sourceId) in existingKeys -> skipped++
-                    else -> {
-                        vm.addFromMetadata(best)
-                        existingKeys += best.source to best.sourceId
-                        existingTitles += ScreenshotTitles.normalize(best.title)
-                        added++
-                    }
+                    matchIndex++
+                    // Surface partial progress as we go: if the process
+                    // dies here, the restored summary still reports what
+                    // was already added.
+                    updateSummary()
                 }
+                updateSummary()
+                phase = ScreenshotPhase.Done
+            } catch (e: CancellationException) {
+                // Rotation/dispose: progress above is saveable and the
+                // restore effect resumes the loop; never swallow this.
+                updateSummary()
+                throw e
             }
-            summary = buildString {
-                append("$addedLabel: $added")
-                if (skipped > 0) append("\n$skippedLabel: $skipped")
-                if (unmatched.isNotEmpty()) {
-                    append("\n$unmatchedLabel: ${unmatched.joinToString(", ")}")
-                }
+        }
+    }
+
+    fun matchAndAdd() {
+        val selected = rows.filter { it.checked }.map { it.title.trim() }
+            .filter { it.isNotEmpty() }
+        if (selected.isEmpty()) return
+        matchQueue = selected
+        matchIndex = 0
+        matchAdded = 0
+        matchSkipped = 0
+        matchUnmatched = emptyList()
+        summary = ""
+        runMatching()
+    }
+
+    // Restore after rotation/process death. Matching resumes from the
+    // persisted progress; Recognizing cannot resume (the bitmap is gone
+    // with the old composition), so it falls back to Pick with an error
+    // instead of stranding on a spinner.
+    LaunchedEffect(Unit) {
+        when (phase) {
+            ScreenshotPhase.Matching -> runMatching()
+            ScreenshotPhase.Recognizing -> {
+                phase = ScreenshotPhase.Pick
+                errorRes = R.string.screenshot_import_failed
             }
-            phase = ScreenshotPhase.Done
+            else -> Unit
         }
     }
 

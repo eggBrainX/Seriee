@@ -112,6 +112,22 @@ dialog is generated from the `changelog_*` strings in
 - **Theme QR scanner keeps scanning**: showing a non-Seriee QR code no
   longer stops the scanner for the rest of the dialog, and the camera is
   released when the scanner closes.
+- **Menus and dialogs follow the display size**: popups, dialogs and the
+  title detail sheet now render at the chosen UI scale instead of the
+  window density, and the FAB style picker wraps instead of clipping in
+  narrow or split-screen windows.
+- **Rotation no longer wipes in-progress work**: Spin Wheel results,
+  Watch Together selection, screenshot-import edits, shared-list QR
+  chunks, episode-scan results, Marathon setup, quick-add prefill and
+  Theme Studio pending imports survive rotation; episode folder scans are
+  bounded and cancellable, and shared-list QR encoding runs off the main
+  thread.
+- **Seasonal chart respects Data Saver** and no longer shows tappable
+  titles from the previous season under the new header; Library filter
+  counts compute off the main thread and stale results are dimmed instead
+  of presented as current; Calendar rows label releases vs episodes by
+  the date that actually won; Insights heatmap labels no longer overlap
+  at large font/display sizes.
 
 ### Added
 

@@ -171,7 +171,7 @@ fun CalendarScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
                 )
             }
-            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }, contentType = { "entry" }) { (_, at, item) ->
+            items(dayEntries, key = { "cal-${it.item.id}-${it.at}" }, contentType = { "entry" }) { (_, at, item, isRelease) ->
                 Row(
                     modifier = Modifier
                         .animateItem(
@@ -195,13 +195,21 @@ fun CalendarScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val epLabel = if (item.nextEpisode != null) {
-                            stringResource(R.string.calendar_episode_label, item.nextEpisode) +
-                                (item.nextEpisodeSeason?.let { season ->
-                                    " " + stringResource(R.string.calendar_season_suffix, season)
-                                } ?: "")
-                        } else {
-                            stringResource(R.string.calendar_released)
+                        // Label follows the date that actually won
+                        // grouping, not merely whether an episode
+                        // number is known: a stale past nextAirAt
+                        // with a future releaseDate is a release even
+                        // though nextEpisode is still set, and a
+                        // winning nextAirAt with no known episode
+                        // number is an airing, not a release.
+                        val epLabel = when {
+                            isRelease -> stringResource(R.string.calendar_released)
+                            item.nextEpisode != null ->
+                                stringResource(R.string.calendar_episode_label, item.nextEpisode) +
+                                    (item.nextEpisodeSeason?.let { season ->
+                                        " " + stringResource(R.string.calendar_season_suffix, season)
+                                    } ?: "")
+                            else -> stringResource(R.string.calendar_airing)
                         }
                         Text(
                             "$epLabel • ${Instant.ofEpochMilli(at).atZone(zone).format(timeFmt)}",
@@ -241,8 +249,18 @@ internal fun calendarState(
     return CalendarState(today, groupCalendarEntries(list, zone, today))
 }
 
-/** One calendar row: the local day it falls on, its exact instant, and the item. */
-internal data class CalendarEntry(val date: LocalDate, val at: Long, val item: MediaItem)
+/**
+ * One calendar row: the local day it falls on, its exact instant, the
+ * item, and whether [at] is the release date rather than a
+ * next-episode airing (mirrors CalendarEventCandidate.isRelease in
+ * the .ics export, so both surfaces label the same event alike).
+ */
+internal data class CalendarEntry(
+    val date: LocalDate,
+    val at: Long,
+    val item: MediaItem,
+    val isRelease: Boolean
+)
 
 /**
  * Groups upcoming airings and releases by local day, soonest first. Days
@@ -261,7 +279,14 @@ internal fun groupCalendarEntries(
             .filter { !Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) }
             .minOrNull() ?: return@mapNotNull null
         val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-        CalendarEntry(date, at, item)
+        // A tie (premiere: release and first airing are the same
+        // instant) counts as the airing, like the .ics export.
+        CalendarEntry(
+            date = date,
+            at = at,
+            item = item,
+            isRelease = at == item.releaseDate && at != item.nextAirAt
+        )
     }
         .sortedWith(compareBy({ it.date }, { it.at }))
     return entries.groupBy { it.date }

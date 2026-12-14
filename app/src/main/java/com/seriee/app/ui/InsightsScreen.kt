@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -987,6 +988,15 @@ private fun ActivityCard(insights: Insights) {
             val heatmapSummary = stringResource(R.string.insights_activity_title) +
                 ", " + stringResource(R.string.insights_activity_subtitle) +
                 ". " + activityTotal
+            // Cap the heatmap labels' effective size past font scale
+            // 1.3, like the nav/segmented labels (#386): the cell width
+            // comes from maxWidth only, so at font scale 2.0 (worse
+            // with 125% display size shrinking the dp width) uncapped
+            // 9.sp month/day labels overflowed their fixed boxes and
+            // overlapped neighbouring labels and cells. At normal
+            // scale the size is unchanged.
+            val heatLabelSize =
+                (9f * cappedLabelScale(LocalDensity.current.fontScale)).sp
             BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
@@ -1002,13 +1012,16 @@ private fun ActivityCard(insights: Insights) {
                             val monday = week.first()
                             val previous = weeks.getOrNull(index - 1)?.first()
                             // Fixed label height; the text may overflow the
-                            // cell width visibly instead of clipping (#200).
+                            // cell width visibly instead of clipping (#200)
+                            // — the boxes to its right are empty until the
+                            // next month, and the capped size above keeps
+                            // it from reaching that label.
                             Box(Modifier.width(cell).height(14.dp)) {
                                 if (previous == null || previous.month != monday.month) {
                                     Text(
                                         monday.month.getDisplayName(TextStyle.SHORT, locale),
                                         fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 9.sp,
+                                        fontSize = heatLabelSize,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted,
                                         maxLines = 1,
@@ -1033,12 +1046,15 @@ private fun ActivityCard(insights: Insights) {
                                         gridStart.plusDays(day.toLong()).dayOfWeek
                                             .getDisplayName(TextStyle.NARROW, locale),
                                         fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                        fontSize = 9.sp,
+                                        fontSize = heatLabelSize,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                                         color = p.muted,
                                         maxLines = 1,
                                         softWrap = false,
-                                        overflow = TextOverflow.Visible
+                                        // Ellipsize inside the fixed 19.dp
+                                        // gutter instead of spilling into
+                                        // the cells at extreme scales.
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
