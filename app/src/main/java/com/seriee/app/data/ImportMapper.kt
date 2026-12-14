@@ -340,7 +340,6 @@ object ImportMapper {
                     (imported.source.equals(local.source, ignoreCase = true) &&
                         imported.sourceId == local.sourceId))
             ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
-            rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
             releaseDate = local.releaseDate ?: imported.releaseDate,

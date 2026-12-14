@@ -171,7 +171,13 @@ object EpisodeFolderMatcher {
             .replace(separators, " ")
             .split(' ')
             .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() && it !in qualityTokens }
+            .filter {
+                it.isNotEmpty() && it !in qualityTokens &&
+                    it !in setOf(
+                        "mkv", "mp4", "avi", "mov", "m4v", "webm", "ts",
+                        "m2ts", "wmv", "flv", "mpg", "mpeg", "3gp", "ogv"
+                    )
+            }
 
     /**
      * Candidate title tokens for a file: its own name with the

@@ -237,7 +237,7 @@ class ImportMapperTest {
             )
         ).single()
 
-        assertEquals("mal-2147483648", item.id)
+        assertEquals("mal-h2147361794-487463490", item.id)
     }
 
     private fun sourcedItem(

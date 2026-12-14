@@ -337,9 +337,18 @@ class TraktImportClient(
                     val rating = (row.rating ?: 0).coerceIn(0, 10).toDouble()
                     if (rating <= 0.0) continue
                     val key = "$movie:${media.ids?.trakt ?: 0L}:${media.title.trimmed().lowercase()}:${media.year ?: 0}"
-                    val existing = entries[key]
-                    if (existing != null) {
-                        entries[key] = existing.copy(score10 = rating)
+                    // Rating rows often omit year: fall back to a
+                    // year-insensitive match on id+title.
+                    val existingKey = if (key in entries) key else entries.keys
+                        .firstOrNull {
+                            it.startsWith(
+                                "$movie:${media.ids?.trakt ?: 0L}:" +
+                                    "${media.title.trimmed().lowercase()}:"
+                            )
+                        }
+                    val existing = existingKey?.let { entries[it] }
+                    if (existing != null && existingKey != null) {
+                        entries[existingKey] = existing.copy(score10 = rating)
                     } else {
                         put(
                             TraktEntry(
