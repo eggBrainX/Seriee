@@ -1335,6 +1335,7 @@
     <string name="error_backup_password_required">Backup ini terenkripsi — masukkan password-nya untuk restore</string>
     <string name="backup_password_retry">Password terhapus sebelum file dipilih — silakan export lagi</string>
     <string name="error_backup_wrong_password">Password salah, atau file backup sudah diubah</string>
+    <string name="error_backup_file_too_large">File backup ini terlalu besar untuk dipulihkan dengan aman</string>
     <string name="auto_backup_password_title">Enkripsi backup otomatis</string>
     <string name="auto_backup_password_desc_on">Backup otomatis terenkripsi dengan password kamu (file .enc). Password hanya disimpan di perangkat ini dalam keadaan terenkripsi — tidak pernah ditulis ke dalam backup.</string>
     <string name="auto_backup_password_desc_off">Opsional: atur password dan backup otomatis terenkripsi (file .enc), aman untuk folder cloud. Password hanya disimpan di perangkat ini dalam keadaan terenkripsi.</string>

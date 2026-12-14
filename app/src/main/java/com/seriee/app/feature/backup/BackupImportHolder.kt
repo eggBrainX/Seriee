@@ -15,6 +15,7 @@ import com.seriee.app.data.BackupArchiveException
 import com.seriee.app.data.BackupCrypto
 import com.seriee.app.data.BackupCryptoFormatException
 import com.seriee.app.data.BackupPasswordException
+import com.seriee.app.data.BackupTooLargeException
 import com.seriee.app.data.BackupDataTooLargeException
 import com.seriee.app.data.BackupExportException
 import com.seriee.app.data.BackupExportRefusal
@@ -136,7 +137,8 @@ internal class BackupImportHolder(
     fun refreshAutoBackupPasswordState() {
         scope.launch {
             val set = withContext(Dispatchers.IO) {
-                repo.loadAutoBackupPassword().isNotEmpty()
+                repo.loadAutoBackupPassword().isNotEmpty() ||
+                    repo.autoBackupPasswordUnreadable()
             }
             autoBackupPasswordSet = set
         }
@@ -153,6 +155,29 @@ internal class BackupImportHolder(
     }
 
     private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val constructedAtMs = System.currentTimeMillis()
+
+    init {
+        // Sweep decrypted-backup temp plaintext left behind by a process
+        // death mid-restore (issue #461). Only files older than this
+        // holder are touched, so a temp created by a restore started
+        // after construction can never be swept from under it.
+        scope.launch(Dispatchers.IO) {
+            listOf(app.filesDir.resolve(".decrypted-backup"), app.cacheDir)
+                .forEach { dir ->
+                    runCatching {
+                        dir.listFiles()?.forEach { file ->
+                            if (file.name.startsWith("seriee-decrypted-") &&
+                                file.lastModified() < constructedAtMs
+                            ) {
+                                file.delete()
+                            }
+                        }
+                    }
+                }
+        }
+    }
 
     /**
      * Restore method chosen in the backup sheet. Lives here, not in
@@ -500,6 +525,13 @@ internal class BackupImportHolder(
                         validatePlainBackupExportSize(jsonBytes.size.toLong())
                     }
                     val autoPassword = repo.loadAutoBackupPassword()
+                    // Fail closed (issue #461): a stored password that
+                    // cannot be read must never downgrade this run to a
+                    // plaintext backup; the throw is counted as an
+                    // auto-backup failure by the catch below.
+                    if (autoPassword.isEmpty() && repo.autoBackupPasswordUnreadable()) {
+                        error("auto-backup password unreadable")
+                    }
                     val encrypted = autoPassword.isNotEmpty()
                     val baseName = if (planned != null) {
                         "seriee_autobackup_$stamp.zip"
@@ -517,23 +549,24 @@ internal class BackupImportHolder(
                     try {
                         context.contentResolver.openOutputStream(file.uri)?.use { out ->
                             if (encrypted) {
-                                val payload = java.io.ByteArrayOutputStream().use { buffer ->
-                                    if (planned != null) {
-                                        writeFullBackupArchive(
-                                            buffer,
-                                            jsonBytes,
-                                            extrasJson,
-                                            snapshotThemeCode.toByteArray(Charsets.UTF_8),
-                                            planned
-                                        )
-                                    } else {
-                                        buffer.write(jsonBytes)
-                                    }
-                                    buffer.toByteArray()
-                                }
+                                // Stream archive -> encrypt -> file so a
+                                // full poster archive never sits in memory
+                                // as payload + ciphertext copies (#461).
                                 val chars = autoPassword.toCharArray()
                                 try {
-                                    out.write(BackupCrypto.encrypt(payload, chars))
+                                    encryptStreaming(out, chars) { sink ->
+                                        if (planned != null) {
+                                            writeFullBackupArchive(
+                                                sink,
+                                                jsonBytes,
+                                                extrasJson,
+                                                snapshotThemeCode.toByteArray(Charsets.UTF_8),
+                                                planned
+                                            )
+                                        } else {
+                                            sink.write(jsonBytes)
+                                        }
+                                    }
                                 } finally {
                                     chars.fill('\u0000')
                                 }
@@ -575,6 +608,36 @@ internal class BackupImportHolder(
                 autoBackupRunning.set(false)
             }
         }
+    }
+
+    /**
+     * Encrypts whatever [produce] writes, streaming through a pipe on a
+     * producer thread so the plaintext archive is never buffered whole
+     * in memory (issue #461). A producer failure is rethrown here after
+     * the encrypt side drains.
+     */
+    private fun encryptStreaming(
+        out: java.io.OutputStream,
+        password: CharArray,
+        produce: (java.io.OutputStream) -> Unit,
+    ) {
+        val pipeIn = java.io.PipedInputStream(64 * 1024)
+        val pipeOut = java.io.PipedOutputStream(pipeIn)
+        var producerError: Throwable? = null
+        val producer = Thread {
+            try {
+                pipeOut.use { produce(it) }
+            } catch (error: Throwable) {
+                producerError = error
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            BackupCrypto.encrypt(pipeIn, out, password)
+        } finally {
+            runCatching { pipeIn.close() }
+            producer.join()
+        }
+        producerError?.let { throw it }
     }
 
     /** Best-effort: keep only the newest few auto-backups in the folder. */
@@ -793,11 +856,24 @@ internal class BackupImportHolder(
             val full = java.io.SequenceInputStream(
                 java.io.ByteArrayInputStream(prefix, 0, offset), input
             )
+            // Cap plaintext at the restore total while streaming, and
+            // never write past the free space actually available, so a
+            // crafted .enc cannot fill internal storage (issue #461).
+            val usable = tempDir.usableSpace
+            val maxPlain = minOf(
+                MAX_DECRYPTED_BACKUP_BYTES,
+                (usable - DECRYPT_SPACE_MARGIN_BYTES).coerceAtLeast(0L)
+            )
             full.use { encrypted ->
                 temp.outputStream().use { plain ->
-                    BackupCrypto.decrypt(encrypted, plain, password)
+                    BackupCrypto.decrypt(encrypted, plain, password, maxPlain)
                 }
             }
+        } catch (error: BackupTooLargeException) {
+            temp.delete()
+            throw IllegalStateException(
+                app.getString(R.string.error_backup_file_too_large), error
+            )
         } catch (error: BackupPasswordException) {
             temp.delete()
             throw IllegalStateException(
@@ -949,7 +1025,7 @@ internal class BackupImportHolder(
                             throw IllegalStateException(app.getString(R.string.error_read_backup), error)
                         } catch (error: BackupDataTooLargeException) {
                             throw IllegalStateException(
-                                app.getString(R.string.error_backup_too_large), error
+                                app.getString(R.string.error_backup_file_too_large), error
                             )
                         }
                     }
@@ -1105,6 +1181,12 @@ internal class BackupImportHolder(
 }
 
 internal const val MAX_PLAIN_BACKUP_BYTES = 64 * 1024 * 1024
+
+/** Restore total cap (200 MB); decrypted plaintext may never exceed it. */
+internal const val MAX_DECRYPTED_BACKUP_BYTES = 200L * 1024 * 1024
+
+/** Free-space headroom kept while decrypting a backup to a temp file. */
+internal const val DECRYPT_SPACE_MARGIN_BYTES = 1024L * 1024
 
 internal data class PreparedBackup(
     val staged: StagedBackup,

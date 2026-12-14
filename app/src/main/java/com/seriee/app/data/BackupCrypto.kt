@@ -117,7 +117,12 @@ internal object BackupCrypto {
      * caller — restore decrypts into a staging temp file for exactly
      * this reason.
      */
-    fun decrypt(input: InputStream, output: OutputStream, password: CharArray) {
+    fun decrypt(
+        input: InputStream,
+        output: OutputStream,
+        password: CharArray,
+        maxPlainBytes: Long = Long.MAX_VALUE,
+    ) {
         if (password.isEmpty()) throw BackupPasswordException()
         val header = readHeader(input)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -128,15 +133,24 @@ internal object BackupCrypto {
         )
         cipher.updateAAD(header.bytes)
         val buffer = ByteArray(CHUNK_BYTES)
+        // Plaintext is capped while streaming (issue #461): restore
+        // limits only apply after decryption, so without this a huge
+        // crafted file fills storage before anything rejects it.
+        var written = 0L
+        fun writeCapped(bytes: ByteArray) {
+            written += bytes.size
+            if (written > maxPlainBytes) throw BackupTooLargeException()
+            output.write(bytes)
+        }
         try {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
                 if (read > 0) {
-                    cipher.update(buffer, 0, read)?.let(output::write)
+                    cipher.update(buffer, 0, read)?.let(::writeCapped)
                 }
             }
-            output.write(cipher.doFinal())
+            writeCapped(cipher.doFinal())
         } catch (e: AEADBadTagException) {
             throw BackupPasswordException(e)
         }
@@ -224,3 +238,7 @@ internal class BackupPasswordException(cause: Throwable? = null) :
 /** The file claims to be an encrypted backup but its header is invalid. */
 internal class BackupCryptoFormatException :
     Exception("invalid encrypted backup header")
+
+/** Decrypted plaintext exceeded the caller's size cap while streaming. */
+internal class BackupTooLargeException :
+    Exception("encrypted backup exceeds the restore size limit")

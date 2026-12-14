@@ -1368,6 +1368,7 @@
     <string name="error_backup_password_required">This backup is encrypted — enter its password to restore it</string>
     <string name="backup_password_retry">Password was cleared before the file was chosen — please export again</string>
     <string name="error_backup_wrong_password">Wrong password, or the backup file was modified</string>
+    <string name="error_backup_file_too_large">This backup file is too large to restore safely</string>
     <string name="auto_backup_password_title">Encrypt automatic backups</string>
     <string name="auto_backup_password_desc_on">Automatic backups are encrypted with your password (.enc files). The password is kept only on this device, encrypted — it is never written into a backup.</string>
     <string name="auto_backup_password_desc_off">Optional: set a password and automatic backups are encrypted (.enc files), safe for cloud folders. The password is kept only on this device, encrypted.</string>

@@ -90,6 +90,19 @@ internal object SecretStore {
     private val plaintextFallback: MutableSet<SharedPreferences> =
         Collections.newSetFromMap(WeakHashMap())
 
+    /**
+     * Preserved-but-unreadable entries per resolved store, so callers
+     * can tell "secret configured but unreadable" apart from "no
+     * secret" and fail closed instead of silently downgrading
+     * (issue #461).
+     */
+    private val unreadableByStore =
+        WeakHashMap<SharedPreferences, UnreadableSecretEntries>()
+
+    /** True when [key] is stored in [store] but cannot be decrypted. */
+    internal fun hasUnreadableEntry(store: SharedPreferences, key: String): Boolean =
+        synchronized(resolved) { unreadableByStore[store] }?.contains(key) == true
+
     @Volatile
     private var secretsDataStore: DataStore<Preferences>? = null
 
@@ -189,6 +202,7 @@ internal object SecretStore {
             onFlush = unreadable::onFlush,
         )
 
+        synchronized(resolved) { unreadableByStore[store] = unreadable }
         migrateLegacy(appContext, plain, keys, store)
         return store
     }
@@ -366,6 +380,10 @@ internal object SecretStore {
         }
 
         fun snapshot(): Map<String, Any> = synchronized(lock) { LinkedHashMap(entries) }
+
+        fun contains(key: String): Boolean = synchronized(lock) {
+            key in entries || (PLAIN_ENTRY_PREFIX + key) in entries
+        }
     }
 
     private suspend fun persistSecrets(

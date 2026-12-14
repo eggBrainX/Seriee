@@ -6,6 +6,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class BackupCryptoTest {
 
@@ -117,6 +119,25 @@ class BackupCryptoTest {
         assertThrows(BackupCryptoFormatException::class.java) {
             BackupCrypto.decrypt(encrypted, password)
         }
+    }
+
+    @Test
+    fun decryptPlaintextCapIsEnforcedWhileStreaming() {
+        // Issue #461: restore limits apply only after decryption, so the
+        // decrypt stream itself must refuse oversized plaintext.
+        val encrypted = BackupCrypto.encrypt(plain, password, iterations)
+        assertThrows(BackupTooLargeException::class.java) {
+            BackupCrypto.decrypt(
+                ByteArrayInputStream(encrypted), ByteArrayOutputStream(),
+                password, maxPlainBytes = (plain.size - 1).toLong()
+            )
+        }
+        val out = ByteArrayOutputStream()
+        BackupCrypto.decrypt(
+            ByteArrayInputStream(encrypted), out, password,
+            maxPlainBytes = plain.size.toLong()
+        )
+        assertArrayEquals(plain, out.toByteArray())
     }
 
     @Test

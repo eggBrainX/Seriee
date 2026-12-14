@@ -412,12 +412,18 @@ class SerieeRepository(context: Context) {
                         is RawData.Text -> {
                             if (dao.itemCount() == 0) {
                                 val parsed = parseStoredLibrary(raw.value)
+                                // The key may only go once the payload is
+                                // imported cleanly or safely quarantined
+                                // (issue #461): a failed quarantine keeps
+                                // the key so the unparsed remainder is
+                                // retried next process instead of lost.
+                                var preserved = true
                                 if (parsed.unrecoverable || parsed.skippedEntries > 0) {
-                                    quarantineCorruptData(raw.value)
+                                    preserved = quarantineCorruptData(raw.value)
                                     issue = issueFor(parsed.unrecoverable, parsed.skippedEntries)
                                 }
                                 importedItems = parsed.items
-                                removeItemsKey = true
+                                removeItemsKey = preserved
                             } else {
                                 // Room already holds the library; preserve
                                 // the superseded legacy payload for the
@@ -442,8 +448,9 @@ class SerieeRepository(context: Context) {
                         }
                         is LegacyHistory.Text -> {
                             if (dao.historyCount() == 0) {
+                                var preserved = true
                                 if (legacy.corrupt || legacy.skippedEntries > 0) {
-                                    quarantineHistoryData(legacy.raw)
+                                    preserved = quarantineHistoryData(legacy.raw)
                                     if (issue == null) {
                                         issue = issueFor(
                                             unrecoverable = legacy.corrupt,
@@ -452,7 +459,7 @@ class SerieeRepository(context: Context) {
                                     }
                                 }
                                 importedHistory = legacy.events
-                                removeHistoryKey = true
+                                removeHistoryKey = preserved
                             } else {
                                 if (quarantineHistoryData(legacy.raw)) {
                                     removeHistoryKey = true
@@ -1365,6 +1372,10 @@ class SerieeRepository(context: Context) {
         streak: BackupStreak?,
         extras: CustomThemeExtras?
     ): Boolean {
+        // Settle any pending pre-Room legacy import first (issue #461):
+        // restoring before the first load must not leave legacy keys
+        // behind that a later import would resurrect over this restore.
+        ensureLegacyImported()
         // Serialize before touching storage: a failure here changes nothing.
         val extrasJson = extras?.toJson()
         val restoredItems = items.distinctBy { it.id }
@@ -1996,6 +2007,15 @@ class SerieeRepository(context: Context) {
      */
     fun loadAutoBackupPassword(): String =
         secretPrefs.safeGetString(KEY_AUTO_BACKUP_PASSWORD, "") ?: ""
+
+    /**
+     * True when an auto-backup password is stored but currently
+     * unreadable (Keystore invalid / decrypt failure). Callers must
+     * fail closed (issue #461): [loadAutoBackupPassword] reads "" in
+     * that state, which must never be mistaken for "encryption off".
+     */
+    fun autoBackupPasswordUnreadable(): Boolean =
+        SecretStore.hasUnreadableEntry(secretPrefs, KEY_AUTO_BACKUP_PASSWORD)
 
     fun saveAutoBackupPassword(password: String) {
         if (password.isEmpty()) {

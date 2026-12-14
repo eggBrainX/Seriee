@@ -6,6 +6,18 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backup and legacy-import data safety** (bug hunt round 4): a legacy
+  library/history payload is no longer deleted when it could not be
+  quarantined; restoring before the first load settles the legacy import
+  first so old data cannot resurrect over the restore; encrypted backups
+  are decrypted under a size and free-space cap (and stale decrypted temp
+  files are swept on startup); an unreadable stored auto-backup password
+  now fails the run instead of silently writing a plaintext backup; and
+  encrypted auto-backups stream instead of buffering the whole archive in
+  memory.
+
 ### Added
 
 - **New share templates**: Insights gains **Just finished** and
