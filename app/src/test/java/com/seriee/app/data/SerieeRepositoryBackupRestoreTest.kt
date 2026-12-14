@@ -206,7 +206,7 @@ class SerieeRepositoryBackupRestoreTest {
 
     @Test
     fun `field strings are capped and updatedAt is not trusted from the future`() {
-        val long = "x".repeat(5_000)
+        val long = "x".repeat(20_000)
         val future = System.currentTimeMillis() + 86_400_000L
         val item = repo.parseBackupJson(
             "{\"version\":4,\"items\":[{\"id\":\"1\",\"title\":\"$long\"," +

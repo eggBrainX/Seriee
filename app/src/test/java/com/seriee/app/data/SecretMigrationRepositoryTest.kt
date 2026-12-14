@@ -31,6 +31,12 @@ class SecretMigrationRepositoryTest {
 
     @Test
     fun `plaintext secrets from older versions stay readable`() {
+        // The secret DataStore file and migration marker persist across
+        // test classes in this sandbox; reset them so this class really
+        // is the first to migrate (target-wins would otherwise keep an
+        // earlier class's values over the legacy copy seeded below).
+        SecretStore.prefs(context, listOf("tmdb_api_key", "omdb_api_key", "anilist_token"))
+            .edit().clear().commit()
         context.getSharedPreferences("seriee_secrets", Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_TMDB, "legacy-tmdb")
