@@ -306,7 +306,6 @@ class ImportMapperTest {
     }
 
     @Test
-<<<<<<< HEAD
     fun `anilist repeat maps to rewatch count`() {
         val item = ImportMapper.fromAniList(
             listOf(
@@ -395,7 +394,9 @@ class ImportMapperTest {
             "https://cdn.myanimelist.net/x.jpg",
             ImportMapper.safePoster("https://cdn.myanimelist.net/x.jpg")
         )
-=======
+    }
+
+    @Test
     fun `hostile progress cannot overflow the total`() {
         val item = ImportMapper.fromAniList(
             listOf(
@@ -409,7 +410,6 @@ class ImportMapperTest {
         ).single()
         assertTrue(item.totalEp in 1..ImportMapper.MAX_PROGRESS)
         assertTrue(item.currentEp in 0..item.totalEp)
->>>>>>> e89f7de3 (fix(sync): harden sync packets, shared lists and misc data merges)
     }
 
 }

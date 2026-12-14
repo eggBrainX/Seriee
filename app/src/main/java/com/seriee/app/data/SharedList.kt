@@ -82,14 +82,20 @@ object SharedList {
      * dropped from the end until it fits and the dialog warns.
      */
     fun fittedPayload(payload: Payload): Payload {
-        var entries = payload.entries.take(MAX_ENTRIES)
-        while (entries.isNotEmpty() &&
-            encodeRaw(Payload(payload.name, entries))
-                .sumOf { it.length } > MAX_PAYLOAD_CHARS
-        ) {
-            entries = entries.dropLast(1)
+        val entries = payload.entries.take(MAX_ENTRIES)
+        fun fits(count: Int): Boolean =
+            encodeRaw(Payload(payload.name, entries.take(count)))
+                .sumOf { it.length } <= MAX_PAYLOAD_CHARS
+        if (fits(entries.size)) return Payload(payload.name, entries)
+        // Binary search the largest fitting prefix: dropping one entry
+        // at a time re-deflated the whole document hundreds of times.
+        var lo = 0
+        var hi = entries.size
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (fits(mid)) lo = mid else hi = mid - 1
         }
-        return Payload(payload.name, entries)
+        return Payload(payload.name, entries.take(lo))
     }
 
     /** The full code as one string (for file/clipboard), chunked lines. */

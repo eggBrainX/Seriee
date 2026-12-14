@@ -103,8 +103,7 @@ internal object SecretStore {
     internal fun hasUnreadableEntry(store: SharedPreferences, key: String): Boolean =
         synchronized(resolved) { unreadableByStore[store] }?.contains(key) == true
 
-    @Volatile
-    private var secretsDataStore: DataStore<Preferences>? = null
+    /**
      * DataStores keyed by canonical file path — the same discipline
      * as the database/settings stores. A single process-wide instance
      * meant a second filesDir in the same process (tests, multi-user)

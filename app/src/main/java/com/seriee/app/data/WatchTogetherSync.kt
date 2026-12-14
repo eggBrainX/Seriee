@@ -106,13 +106,18 @@ object WatchTogetherSync {
      * happens instead of truncating silently.
      */
     fun fittedPacket(packet: Packet): Packet {
-        var titles = packet.titles.take(MAX_TITLES)
-        while (titles.isNotEmpty() &&
-            encodeRaw(Packet(packet.exportedAt, titles)).length > MAX_PACKET_CHARS
-        ) {
-            titles = titles.dropLast(1)
+        val titles = packet.titles.take(MAX_TITLES)
+        fun fits(count: Int): Boolean =
+            encodeRaw(Packet(packet.exportedAt, titles.take(count)))
+                .length <= MAX_PACKET_CHARS
+        if (fits(titles.size)) return Packet(packet.exportedAt, titles)
+        var lo = 0
+        var hi = titles.size
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (fits(mid)) lo = mid else hi = mid - 1
         }
-        return Packet(packet.exportedAt, titles)
+        return Packet(packet.exportedAt, titles.take(lo))
     }
 
     fun encode(packet: Packet): String = encodeRaw(fittedPacket(packet))
