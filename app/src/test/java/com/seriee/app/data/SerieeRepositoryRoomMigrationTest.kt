@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,6 +76,44 @@ class SerieeRepositoryRoomMigrationTest {
 
         assertEquals(listOf("db"), SerieeRepository(context).loadItems().map { it.id })
         assertNull(prefs.getString("seriee_data_v2", null))
+    }
+
+    @Test
+    fun `legacy key is kept when the quarantine slot cannot take the payload`() {
+        // Issue #461: one good entry + one malformed entry, with the
+        // quarantine slot occupied by a non-array payload the merge
+        // cannot absorb. The parsed entry imports, but the legacy key
+        // (the only copy of the malformed remainder) must survive.
+        val mixed = """
+            [
+              {"id":"1","title":"One","type":"Series","status":"Watching","poster":"","currentEp":3,"totalEp":12},
+              {"id":12345}
+            ]
+        """.trimIndent()
+        prefs.edit()
+            .putString("seriee_data_v2", mixed)
+            .putString("seriee_data_corrupt_backup", "{}")
+            .commit()
+
+        val repo = SerieeRepository(context)
+        assertEquals(listOf("1"), repo.loadItems().map { it.id })
+        assertEquals(mixed, prefs.getString("seriee_data_v2", null))
+    }
+
+    @Test
+    fun `restore before first load settles the legacy import first`() {
+        // Issue #461: restoring into a never-loaded repository must not
+        // leave legacy keys behind to resurrect over the restore.
+        prefs.edit()
+            .putString("seriee_data_v2", legacyLibrary)
+            .putString("watch_history_v1", legacyHistory)
+            .commit()
+
+        val repo = SerieeRepository(context)
+        assertTrue(repo.saveRestoredData(listOf(item("r")), emptyList(), null, null))
+        assertNull(prefs.getString("seriee_data_v2", null))
+        assertNull(prefs.getString("watch_history_v1", null))
+        assertEquals(listOf("r"), repo.loadItems().map { it.id })
     }
 
     @Test
