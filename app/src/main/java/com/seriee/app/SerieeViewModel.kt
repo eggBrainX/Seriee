@@ -269,6 +269,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val (updated, actions) = AutomationRules.apply(items, automationConfig, now)
         if (actions.isEmpty()) return 0
         commit(updated)
+        // Status changes from rules (e.g. finale -> On Hold) sync to
+        // AniList like manual edits do.
+        val changedIds = actions.map { it.itemId }.toSet()
+        updated.filter { it.id in changedIds }
+            .forEach { settings.pushProgressToAniList(it) }
         val entry = AutomationLogEntry(
             atMillis = now,
             actionCount = actions.size,
@@ -1468,9 +1473,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun applyWatchTogether(packet: WatchTogetherSync.Packet): Int {
         val merged = WatchTogetherSync.apply(items, packet)
-        val changed = merged.zip(items).count { (new, old) -> new != old }
-        if (changed > 0) commit(merged)
-        return changed
+        val changedItems = merged.zip(items)
+            .filter { (new, old) -> new != old }
+            .map { it.first }
+        if (changedItems.isNotEmpty()) {
+            commit(merged)
+            // Merged progress syncs to AniList like a manual edit.
+            changedItems.forEach { settings.pushProgressToAniList(it) }
+        }
+        return changedItems.size
     }
 
     fun dismissImport() = backupHolder.dismissImport()

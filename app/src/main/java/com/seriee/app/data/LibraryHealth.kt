@@ -77,16 +77,23 @@ fun analyzeLibraryHealth(
     val duplicateGroups = mutableListOf<List<MediaItem>>()
     fun addGroup(group: List<MediaItem>) {
         if (group.size < 2) return
+        // Union with EVERY overlapping group, not just the first:
+        // [A,B] + [C,D] + [B,C] is one group of four, and merging
+        // into only the first match left overlapping findings whose
+        // merge survivor could be wrong.
         val ids = group.map { it.id }.toSet()
-        val existing = duplicateGroups.indexOfFirst { g -> g.any { it.id in ids } }
-        if (existing >= 0) {
-            val merged = (duplicateGroups[existing] + group).distinctBy { it.id }
-            duplicateGroups[existing] = merged
-        } else {
+        val overlapping = duplicateGroups.filter { g -> g.any { it.id in ids } }
+        if (overlapping.isEmpty()) {
             duplicateGroups += group
+        } else {
+            duplicateGroups.removeAll(overlapping)
+            duplicateGroups += (overlapping.flatten() + group).distinctBy { it.id }
         }
     }
-    items.groupBy { "${normalizedTitle(it.title)}|${it.type}" }
+    // Symbol-only titles ("!!!", "???") normalize to "" and must not
+    // be reported as duplicates of each other.
+    items.filter { normalizedTitle(it.title).isNotEmpty() }
+        .groupBy { "${normalizedTitle(it.title)}|${it.type}" }
         .values.forEach(::addGroup)
     items.mapNotNull { item -> linkageKey(item)?.let { it to item } }
         .groupBy({ it.first }, { it.second })
@@ -125,10 +132,13 @@ fun analyzeLibraryHealth(
             issues += HealthIssue(HealthIssueKind.ProgressOverTotal, listOf(item.id))
         }
 
-        // Source linkage that cannot drive sync/refresh safely.
+        // Source linkage that cannot drive sync/refresh safely: only
+        // a half-empty pair. A full but untrusted linkage is the
+        // deliberate post-restore state (#173) awaiting re-confirmation
+        // by re-import — reporting it here made the one-tap unlink
+        // destroy exactly the linkage that recovery path needs.
         val halfLinkage = item.source.isBlank() != item.sourceId.isBlank()
-        val untrustedLinkage = item.sourceId.isNotBlank() && !item.sourceTrusted
-        if (halfLinkage || untrustedLinkage) {
+        if (halfLinkage) {
             issues += HealthIssue(HealthIssueKind.OrphanLinkage, listOf(item.id))
         }
 
@@ -228,7 +238,23 @@ fun mergeDuplicateGroup(items: List<MediaItem>, groupIds: List<String>): List<Me
     val group = groupIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
     if (group.size < 2) return items
     val survivor = group.drop(1).fold(group.first()) { acc, other ->
-        mergeBackupItem(acc, other).items.single().copy(id = acc.id)
+        val merged = mergeBackupItem(acc, other).items.single()
+        // Fields merge-restore takes wholesale from the newer copy
+        // must union here instead: dropping the other copy must not
+        // silently lose its reminder/mute/collection/poster-language,
+        // and the active season must point at a surviving season row.
+        merged.copy(
+            id = acc.id,
+            reminderEnabled = acc.reminderEnabled || other.reminderEnabled,
+            notificationsMuted = acc.notificationsMuted || other.notificationsMuted,
+            collection = acc.collection.ifBlank { other.collection },
+            posterLanguage = acc.posterLanguage ?: other.posterLanguage,
+            season = when {
+                merged.seasons.any { it.number == acc.season } -> acc.season
+                merged.seasons.any { it.number == other.season } -> other.season
+                else -> merged.seasons.firstOrNull()?.number ?: acc.season
+            }
+        )
     }
     val removed = group.drop(1).map { it.id }.toSet()
     return items.mapNotNull { item ->
@@ -264,7 +290,7 @@ fun clampProgress(item: MediaItem): MediaItem {
 
 /** Drops the source linkage so sync/refresh stop trusting it. */
 fun unlinkSource(item: MediaItem): MediaItem =
-    item.copy(source = "", sourceId = "", sourceTrusted = true)
+    item.copy(source = "", sourceId = "", sourceTrusted = true, linkedSeason = null)
 
 /** Removes episode-file references the predicate reports unreadable. */
 fun removeBrokenEpisodeFiles(
@@ -292,13 +318,43 @@ fun removeBrokenEpisodeFiles(
 fun repairSeasons(item: MediaItem): MediaItem {
     if (item.seasons.isEmpty()) return item
     val normalized = normalizeSeasons(item.seasons)
-    val nonEmpty = normalized.filter { it.totalEp > 0 }
+    // A zero-total season that carries progress or episode files is
+    // not empty: repair its total from what it holds instead of
+    // dropping the progress/files with the row. Only a season with
+    // nothing in it is removed.
+    val kept = normalized.mapNotNull { season ->
+        when {
+            season.totalEp > 0 -> season
+            season.currentEp > 0 || season.episodes.isNotEmpty() -> season.copy(
+                totalEp = maxOf(
+                    season.currentEp,
+                    season.episodes.maxOfOrNull { it.number } ?: 0,
+                    1
+                )
+            )
+            else -> null
+        }
+    }
     val repaired = when {
-        nonEmpty.isNotEmpty() -> nonEmpty
+        kept.isNotEmpty() -> kept
         normalized.isNotEmpty() -> listOf(normalized.first().copy(totalEp = 1))
         else -> item.seasons
+    }.map { season ->
+        season.copy(currentEp = season.currentEp.coerceIn(0, season.totalEp.coerceAtLeast(1)))
     }
-    return item.copy(seasons = repaired)
+    // Flat counters and pointers follow the repaired rows, so the
+    // title never keeps totals/active/linked seasons that no longer
+    // exist.
+    return item.copy(
+        seasons = repaired,
+        currentEp = repaired.sumOf { it.currentEp },
+        totalEp = repaired.sumOf { it.totalEp }.coerceAtLeast(1),
+        season = if (repaired.any { it.number == item.season }) item.season
+            else repaired.first().number,
+        linkedSeason = item.linkedSeason?.takeIf { linked ->
+            repaired.any { it.number == linked }
+        }
+    )
 }
 
 /** Clears airing fields that no longer describe reality. */

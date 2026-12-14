@@ -48,7 +48,8 @@ object ImportMapper {
                 // AniList entries are per-season: remember which season
                 // this entry is so pushes stay accurate (issue #388).
                 linkedSeason = if (movie) null
-                    else (parseSeasonNumberFromText(title) ?: 1)
+                    else (parseSeasonNumberFromText(title) ?: 1),
+                rewatchCount = row.repeatCount.coerceAtLeast(0)
             )
         }
 
@@ -295,22 +296,32 @@ object ImportMapper {
             source = local.source.ifBlank { imported.source },
             sourceId = local.sourceId.ifBlank { imported.sourceId },
             // Rows here come from an in-app AniList/MAL fetch, so a row that
-            // confirms the local linkage (or supplies it) re-establishes
+            // confirms the local linkage (or supplies it whole) re-establishes
             // trust; a backup-restored linkage the fetch does not confirm
-            // stays untrusted.
-            sourceTrusted = local.sourceTrusted ||
-                local.source.isBlank() || local.sourceId.isBlank() ||
-                (imported.source.equals(local.source, ignoreCase = true) &&
-                    imported.sourceId == local.sourceId),
+            // stays untrusted. A half-empty local linkage (source without
+            // id, or id without source) must not become trusted by filling
+            // the missing half from a row of another source: that mixes
+            // namespaces into an identity no fetch ever confirmed.
+            sourceTrusted = when {
+                local.source.isNotBlank() && local.sourceId.isNotBlank() ->
+                    local.sourceTrusted ||
+                        (imported.source.equals(local.source, ignoreCase = true) &&
+                            imported.sourceId == local.sourceId)
+                local.source.isBlank() && local.sourceId.isBlank() ->
+                    imported.source.isNotBlank() && imported.sourceId.isNotBlank()
+                else -> false
+            },
             // An AniList row that supplies/confirms the linkage also
             // (re)states which season the entry represents (#388); a
-            // MAL row never touches the AniList linked season.
+            // MAL row never touches the AniList linked season. The same
+            // half-empty guard as trust above applies.
             linkedSeason = if (
                 imported.source.equals(SOURCE_ANILIST, ignoreCase = true) &&
-                (local.source.isBlank() || local.sourceId.isBlank() ||
+                ((local.source.isBlank() && local.sourceId.isBlank()) ||
                     (imported.source.equals(local.source, ignoreCase = true) &&
                         imported.sourceId == local.sourceId))
             ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
+            rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
             updatedAt = now
         )

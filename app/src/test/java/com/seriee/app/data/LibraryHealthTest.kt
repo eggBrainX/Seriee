@@ -108,7 +108,9 @@ class LibraryHealthTest {
         val half = item(source = "AniList", sourceId = "")
         val untrusted = item(source = "AniList", sourceId = "9", sourceTrusted = false)
         assertEquals(listOf(HealthIssueKind.OrphanLinkage), kinds(listOf(half)))
-        assertEquals(listOf(HealthIssueKind.OrphanLinkage), kinds(listOf(untrusted)))
+        // Full-but-untrusted is the deliberate post-restore state, not
+        // an orphan: reporting it made unlink destroy recovery linkage.
+        assertTrue(kinds(listOf(untrusted)).isEmpty())
         val fixed = repairHealthIssue(untrusted, HealthIssueKind.OrphanLinkage)
         assertEquals("", fixed.source)
         assertEquals("", fixed.sourceId)
@@ -207,5 +209,84 @@ class LibraryHealthTest {
         assertEquals(mapOf("S1E3" to 5), fixed.episodeRatings)
         assertTrue(fixed.episodeNotes.isEmpty())
         assertEquals(mapOf("S1" to 5), fixed.seasonRatings)
+    }
+
+    @Test
+    fun symbolOnlyTitlesAreNotDuplicates() {
+        val issues = analyzeLibraryHealth(
+            listOf(item(id = "a", title = "!!!"), item(id = "b", title = "???")),
+            now = now
+        ).filter { it.kind == HealthIssueKind.DuplicateTitle }
+        assertTrue(issues.isEmpty())
+    }
+
+    @Test
+    fun duplicateUnionIsTransitive() {
+        // A-B share a title, C-D share a title, B-C share linkage:
+        // one group of four, not two overlapping groups.
+        val a = item(id = "a", title = "Alpha")
+        val b = item(id = "b", title = "Alpha", source = "AniList", sourceId = "7")
+        val c = item(id = "c", title = "Beta", source = "AniList", sourceId = "7")
+        val d = item(id = "d", title = "Beta")
+        val issues = analyzeLibraryHealth(listOf(a, b, c, d), now = now)
+            .filter { it.kind == HealthIssueKind.DuplicateTitle }
+        assertEquals(1, issues.size)
+        assertEquals(setOf("a", "b", "c", "d"), issues.single().itemIds.toSet())
+    }
+
+    @Test
+    fun untrustedFullLinkageIsNotOrphanButHalfLinkageIs() {
+        val restored = item(source = "AniList", sourceId = "42", sourceTrusted = false)
+        assertTrue(
+            analyzeLibraryHealth(listOf(restored), now = now)
+                .none { it.kind == HealthIssueKind.OrphanLinkage }
+        )
+        val half = item(source = "AniList", sourceId = "")
+        assertTrue(
+            analyzeLibraryHealth(listOf(half), now = now)
+                .any { it.kind == HealthIssueKind.OrphanLinkage }
+        )
+        // Unlinking clears the linked season too.
+        val unlinked = unlinkSource(restored.copy(linkedSeason = 2))
+        assertEquals(null, unlinked.linkedSeason)
+    }
+
+    @Test
+    fun mergeDuplicateGroupUnionsReminderMuteCollectionPosterLanguage() {
+        val a = item(id = "a").copy(collection = "", posterLanguage = null)
+        val b = item(id = "b").copy(
+            reminderEnabled = true,
+            notificationsMuted = true,
+            collection = "Frieren",
+            posterLanguage = PosterLanguage.Japanese
+        )
+        val merged = mergeDuplicateGroup(listOf(a, b), listOf("a", "b")).single()
+        assertTrue(merged.reminderEnabled)
+        assertTrue(merged.notificationsMuted)
+        assertEquals("Frieren", merged.collection)
+        assertEquals(PosterLanguage.Japanese, merged.posterLanguage)
+    }
+
+    @Test
+    fun repairSeasonsKeepsProgressAndFilesOnZeroTotalSeason() {
+        val broken = item(
+            currentEp = 99, totalEp = 99,
+            seasons = listOf(
+                Season(1, currentEp = 12, totalEp = 12),
+                Season(
+                    2, currentEp = 3, totalEp = 0,
+                    episodes = listOf(EpisodeFile(number = 3, uri = "content://x/3", displayName = "ep3.mkv"))
+                ),
+                Season(3, currentEp = 0, totalEp = 0)
+            )
+        ).copy(season = 3, linkedSeason = 3)
+        val repaired = repairSeasons(broken)
+        assertEquals(listOf(1, 2), repaired.seasons.map { it.number })
+        assertEquals(3, repaired.seasons[1].totalEp)
+        assertEquals(1, repaired.seasons[1].episodes.size)
+        assertEquals(15, repaired.currentEp)
+        assertEquals(15, repaired.totalEp)
+        assertEquals(1, repaired.season)
+        assertEquals(null, repaired.linkedSeason)
     }
 }

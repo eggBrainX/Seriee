@@ -114,4 +114,31 @@ class ShareQuickAddTest {
         val mdlReq = ShareQuickAdd.parse("https://mydramalist.com/808230-choeae-debwi")!!
         assertEquals(mdlItem, ShareQuickAdd.findDuplicate(mdlReq, listOf(mdlItem)))
     }
+
+    @Test
+    fun mangaLinksKeepOnlyTitleHint() {
+        val ani = ShareQuickAdd.parse("https://anilist.co/manga/30002/Berserk")!!
+        assertEquals("", ani.source)
+        assertEquals("", ani.sourceId)
+        assertEquals("Berserk", ani.titleHint)
+        assertNull(ani.typeHint)
+        val mal = ShareQuickAdd.parse("https://myanimelist.net/manga/2/Berserk")!!
+        assertEquals("", mal.source)
+        assertEquals("", mal.sourceId)
+    }
+
+    @Test
+    fun findDuplicateRespectsType() {
+        val request = ShareQuickAddRequest(
+            source = "TMDB", sourceId = "123", typeHint = MediaType.Movie
+        )
+        val series = MediaItem(
+            id = "s", title = "Show", type = MediaType.Series,
+            status = WatchStatus.Watching, poster = "",
+            source = "TMDB", sourceId = "123"
+        )
+        assertNull(ShareQuickAdd.findDuplicate(request, listOf(series)))
+        val movie = series.copy(id = "m", type = MediaType.Movie)
+        assertEquals(movie, ShareQuickAdd.findDuplicate(request, listOf(series, movie)))
+    }
 }
