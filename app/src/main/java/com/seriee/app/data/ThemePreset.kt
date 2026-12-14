@@ -133,7 +133,16 @@ data class ThemePreset(
     /** Cyber neon accent name (e.g. "Cyan", "Matrix", "Magenta"). */
     val cyberAccent: String = "Cyan",
     /** Colour overrides and image tuning. The image file itself is never part of a code. */
-    val extras: CustomThemeExtras = CustomThemeExtras()
+    val extras: CustomThemeExtras = CustomThemeExtras(),
+    // Appearance-adjacent settings added after the first codes shipped
+    // (hunt4-I). Nullable on purpose: a code that does not carry them
+    // (older code, gallery preset) must leave the receiver's own
+    // settings untouched instead of silently resetting them.
+    val posterAccent: Boolean? = null,
+    val animatedPoster: Boolean? = null,
+    val dataSaver: Boolean? = null,
+    val uiScalePercent: Int? = null,
+    val reduceMotion: Boolean? = null
 )
 
 /**
@@ -171,6 +180,11 @@ object ThemePresetCodec {
             "metro" to preset.metroAccent,
             "cyber" to preset.cyberAccent
         )
+        preset.posterAccent?.let { fields["pa"] = if (it) "1" else "0" }
+        preset.animatedPoster?.let { fields["ap"] = if (it) "1" else "0" }
+        preset.dataSaver?.let { fields["ds"] = if (it) "1" else "0" }
+        preset.uiScalePercent?.let { fields["scale"] = it.coerceIn(85, 125).toString() }
+        preset.reduceMotion?.let { fields["rm"] = if (it) "1" else "0" }
         val x = preset.extras
         listOf(
             "t_text" to x.text, "t_muted" to x.muted, "t_card" to x.card,
@@ -242,6 +256,13 @@ object ThemePresetCodec {
             ?: defaults.metroAccent
         val cyberAccent = fields["cyber"]?.let { canonicalName(it, CYBER_ACCENTS) ?: return null }
             ?: defaults.cyberAccent
+        val posterAccent = fields["pa"]?.let { parseBool(it) ?: return null }
+        val animatedPoster = fields["ap"]?.let { parseBool(it) ?: return null }
+        val dataSaver = fields["ds"]?.let { parseBool(it) ?: return null }
+        val reduceMotion = fields["rm"]?.let { parseBool(it) ?: return null }
+        val uiScalePercent = fields["scale"]?.let { v ->
+            v.toIntOrNull()?.takeIf { it in 85..125 } ?: return null
+        }
 
         // Optional colour overrides: absent stays null (derive), but a
         // present-but-invalid value rejects the whole code.
@@ -286,7 +307,12 @@ object ThemePresetCodec {
                 imageDim = imageDim,
                 imageBlur = imageBlur,
                 surfaceOpacity = surfaceOpacity
-            )
+            ),
+            posterAccent = posterAccent,
+            animatedPoster = animatedPoster,
+            dataSaver = dataSaver,
+            uiScalePercent = uiScalePercent,
+            reduceMotion = reduceMotion
         )
     }
 
@@ -328,7 +354,8 @@ object ThemePresetCodec {
 
     private val KNOWN_FIELDS = setOf(
         "mode", "style", "accent", "bg1", "bg2", "gradient", "glass",
-        "contrast", "flat", "neo", "metro", "cyber", "i_dim", "i_blur", "i_op"
+        "contrast", "flat", "neo", "metro", "cyber", "i_dim", "i_blur", "i_op",
+        "pa", "ap", "ds", "scale", "rm"
     ) + EXTRA_COLOR_FIELDS
 
     // Accent/tone names mirror the ui enums (NeoTone, MetroAccent,

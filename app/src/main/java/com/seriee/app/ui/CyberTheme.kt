@@ -117,13 +117,20 @@ enum class CyberAccent(val color: Color, val pair: Color) {
 object CyberColors {
     private val accentState = mutableStateOf(CyberAccent.Cyan.color)
     private val pairState = mutableStateOf(CyberAccent.Cyan.pair)
+    private val posterOverrideState = mutableStateOf<Color?>(null)
 
-    val accent: Color get() = accentState.value
+    /** Poster-following accent wins while a detail is open (hunt4-I);
+     *  the duotone pair stays the chosen neon partner. */
+    val accent: Color get() = posterOverrideState.value ?: accentState.value
     val pair: Color get() = pairState.value
 
     fun setAccent(accent: CyberAccent) {
         accentState.value = accent.color
         pairState.value = accent.pair
+    }
+
+    fun setPosterOverride(color: Color?) {
+        posterOverrideState.value = color?.copy(alpha = 1f)
     }
 
     // Surfaces: the darker the deeper. Slightly blue-shifted blacks read as "screen", not "ink".

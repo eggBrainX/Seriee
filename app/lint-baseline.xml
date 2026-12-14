@@ -2043,500 +2043,50 @@
             column="13"/>
     </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.back_again_to_cancel` appears to be unused"
-        errorLine1="    &lt;string name=&quot;back_again_to_cancel&quot;>Press back again to cancel&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="88"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.default_series_title` appears to be unused"
-        errorLine1="    &lt;string name=&quot;default_series_title&quot;>Series Airing&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="181"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.backup_to_json` appears to be unused"
-        errorLine1="    &lt;string name=&quot;backup_to_json&quot;>Back up to JSON file&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="209"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.backup_description` appears to be unused"
-        errorLine1="    &lt;string name=&quot;backup_description&quot;>Save your full list of series, episodes, poster covers, and release schedules to a JSON file on your device storage.&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="210"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.debug_overlay` appears to be unused"
-        errorLine1="    &lt;string name=&quot;debug_overlay&quot;>Debug Logs Overlay&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="466"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.jump_to_episode` appears to be unused"
-        errorLine1="    &lt;string name=&quot;jump_to_episode&quot;>Jump to Episode&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="487"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.mark_season_complete` appears to be unused"
-        errorLine1="    &lt;string name=&quot;mark_season_complete&quot;>Finish Season&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="488"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_15` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_15&quot;>Seven themes in a new two-level menu — Follow system, Dark, AMOLED, Frost Glass, Liquid Glass, Light, and a Custom theme with your own accent and solid or gradient background&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="499"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_16` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_16&quot;>On Hold and Dropped are now real statuses, so you can filter and colour-code paused and abandoned titles everywhere&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="500"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_17` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_17&quot;>Swipe left or right to move between Progress and Library, with a floating navigation pill that follows your drag&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="501"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_18` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_18&quot;>Import your collection from AniList or a MyAnimeList export, preview the result, and choose merge (never lowers progress) or replace&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="502"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_19` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_19&quot;>Redesigned header, filled search pill, gradient progress bars, and detail, edit, and backup screens that open as bottom sheets&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="503"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_20` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_20&quot;>System default language option, plus localised import errors and empty states&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="504"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_21` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_21&quot;>Fixed: the FAB hides while scrolling, and Progress and Library swipes no longer fight the filter chips&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="505"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_22` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_22&quot;>Themes now have two independent axes: appearance (Follow system, Light, Dark) and style (Classic, AMOLED, Frost Glass, Liquid Glass, Material You, Custom)&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="506"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_23` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_23&quot;>Every style ships both a light and a dark variant, so Frost Glass and Liquid Glass work in daylight too&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="507"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_24` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_24&quot;>New Material You style follows your wallpaper palette on Android 12 and newer&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="508"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_25` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_25&quot;>Custom theme: pick any two-stop gradient, grab an accent from a poster’s artwork, and copy or paste a theme code to share it&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="509"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_26` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_26&quot;>New Reduce transparency switch, plus an optional AMOLED mode that turns on with battery saver&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="510"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_27` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_27&quot;>Dialogs, text fields, switches and gradients now all follow the active palette, with a complete Material 3 colour scheme&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="511"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_28` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_28&quot;>Fixed: light themes no longer flash a dark window while the app starts&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="512"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_29` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_29&quot;>A new Insights tab shows episodes watched, estimated watch time, completion rate, and average rating at a glance&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="513"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_30` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_30&quot;>Status breakdown, star ratings, and top genres come as accessible, theme-aware charts&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="514"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_31` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_31&quot;>A 12-week activity heatmap and a recent watch timeline, including titles you have since deleted&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="515"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_32` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_32&quot;>Watch history is logged automatically when you advance or jump episodes, and backups now use format version 4 with history included&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="516"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_33` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_33&quot;>Clear watch history from Insights without touching your library, progress, or streak&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="517"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_34` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_34&quot;>Pin Seriee\&apos;s home-screen widget to see up to three active shows and tap +1 without opening the app&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="518"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_35` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_35&quot;>Backup reminders now nudge you after adding or importing titles, so a lost phone no longer means a lost library&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="519"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_36` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_36&quot;>A friendlier crash screen keeps the app open, copies the error, shares logs, and can reset the theme or export a backup&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="520"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_37` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_37&quot;>A short welcome tour now greets first-time users, with notification permission asked only after it finishes&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="521"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_38` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_38&quot;>Theme Studio turns Custom into a full editor: recolor every token, add a background photo with overlay and blur, and share the result as a theme code&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="522"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_39` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_39&quot;>Neo-Brutalism now comes in six pop tones — yellow, orange, pink, purple, blue, or mint — and the widget follows your choice&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="523"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_40` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_40&quot;>Report Bug in the overflow menu bundles the app logs and device details into a zip you can attach to an issue&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="524"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_41` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_41&quot;>Episode lists start collapsed in the edit form, and a second back press protects a new title from being discarded by accident&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="525"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.changelog_43` appears to be unused"
-        errorLine1="    &lt;string name=&quot;changelog_43&quot;>Theme Studio turns Custom into a full editor: recolour every token, add a background photo with overlay and blur, and share your theme with a code&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="527"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.customize_theme_title` appears to be unused"
-        errorLine1="    &lt;string name=&quot;customize_theme_title&quot;>Customize&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="612"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.insights_stat_hours` appears to be unused"
-        errorLine1="    &lt;string name=&quot;insights_stat_hours&quot;>Estimated hours&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="714"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.insights_stat_completion` appears to be unused"
-        errorLine1="    &lt;string name=&quot;insights_stat_completion&quot;>Completed&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="715"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.insights_heatmap_cell` appears to be unused"
-        errorLine1="    &lt;string name=&quot;insights_heatmap_cell&quot;>%1$s: %2$d episodes&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="737"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_notifications_desc` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_notifications_desc&quot;>Muted titles are skipped by reminders and the notification centre.&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="875"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_mute_notifications` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_mute_notifications&quot;>Mute&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="876"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_unmute_notifications` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_unmute_notifications&quot;>Unmute&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="877"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_episode_rating_title` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_episode_rating_title&quot;>Episode ratings • Season %1$d&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="966"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_create_list` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_create_list&quot;>+ Create List&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="975"
-            column="13"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.detail_note_dialog_title` appears to be unused"
-        errorLine1="    &lt;string name=&quot;detail_note_dialog_title&quot;>Note S%1$dE%2$d&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="976"
-            column="13"/>
-    </issue>
 
     <issue
         id="UsableSpace"

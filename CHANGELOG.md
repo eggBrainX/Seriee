@@ -142,6 +142,21 @@ dialog is generated from the `changelog_*` strings in
   poster preview, and widget tap targets; PDF catalog builds close
   their document on cancel/failure; the screenshot OCR recognizer
   closes exactly once.
+- **Theme/build/release hygiene** (hunt round 4, package I): appearance
+  reset now also clears animated poster and display size; the
+  poster-following accent reaches Metro/Cyber tiles and home-screen
+  widgets; theme cross-fades no longer re-derive contrast tokens every
+  frame or swap gradient animation slots; What's New is translated and
+  covers the 0.8.0 features; theme codes/QR carry poster accent,
+  animated poster, data saver, display size and reduce motion (older
+  codes leave those settings untouched); data saver says when poster
+  language spends an extra TMDB request; AniList poster shrinking only
+  rewrites cover URLs; catch-up and marathon estimates name their pace
+  source; 45 unused strings removed; CI assembles the release variant
+  and Dependabot ignores refreshed. Version bumped to 0.8.0
+  (versionCode 20); no release tag is created by this change.
+
+## [0.8.0] — 2026-12-14
 
 ### Added
 
@@ -151,27 +166,6 @@ dialog is generated from the `changelog_*` strings in
   date); Top 5 ranks this month's most-watched titles from watch history.
   Both cards render in the active theme's colours and share as image +
   caption, in English or Indonesian following the app language.
-
-
-### Changed
-
-- **Automatic backup now includes your images**: the periodic auto-backup
-  writes the same full `.zip` archive as the manual backup — library,
-  local posters, and the custom theme background — instead of JSON only,
-  so restoring it on a new device no longer leaves broken poster
-  references. The newest 7 are kept (older JSON auto-backups in the folder
-  are pruned together with the new archives), and if the archive would
-  exceed restore size limits the run falls back to a JSON-only backup
-  rather than failing. Existing JSON backups still restore as before.
-- **Merge-restore respects deliberate deletions**: clearing a rating,
-  removing a tag/list, or deleting an episode note is now remembered
-  (a per-field deletion tombstone), so merge-restoring an older backup
-  no longer resurrects what you deleted. Values re-added after the
-  deletion still win, backups from before this change merge as before,
-  and the restore result reports how many deletions were honoured and
-  how many older-backup values were kept. Replace-restore is unchanged.
-
-### Added
 
 - **Manual drag reorder**: long-press and drag cards in Progress to
   arrange them your way, and pick the new **Manual** sort in Library
@@ -390,6 +384,24 @@ dialog is generated from the `changelog_*` strings in
   back to your theme/custom accent when you close it. Contrast-safe
   foregrounds are derived as usual, Reduce Motion makes the change
   instant, and posters without a usable colour keep the theme accent.
+
+### Changed
+
+- **Automatic backup now includes your images**: the periodic auto-backup
+  writes the same full `.zip` archive as the manual backup — library,
+  local posters, and the custom theme background — instead of JSON only,
+  so restoring it on a new device no longer leaves broken poster
+  references. The newest 7 are kept (older JSON auto-backups in the folder
+  are pruned together with the new archives), and if the archive would
+  exceed restore size limits the run falls back to a JSON-only backup
+  rather than failing. Existing JSON backups still restore as before.
+- **Merge-restore respects deliberate deletions**: clearing a rating,
+  removing a tag/list, or deleting an episode note is now remembered
+  (a per-field deletion tombstone), so merge-restoring an older backup
+  no longer resurrects what you deleted. Values re-added after the
+  deletion still win, backups from before this change merge as before,
+  and the restore result reports how many deletions were honoured and
+  how many older-backup values were kept. Replace-restore is unchanged.
 
 ### Fixed
 

@@ -19,6 +19,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.SeriePalette
 import com.seriee.app.ui.effectiveThemeStyle
+import com.seriee.app.ui.applyPosterAccent
 import com.seriee.app.ui.resolvePalette
 
 /**
@@ -58,7 +59,21 @@ internal fun loadWidgetPalette(context: Context): SeriePalette {
     } else {
         null
     }
-    return resolvePalette(
+    // Mirror the poster-following accent the app is showing (hunt4-I):
+    // the open detail's colour is persisted for exactly this, and the
+    // Metro/Cyber singletons get the same override the app applies.
+    val posterAccent = if (repo.loadPosterAccent()) {
+        repo.loadPosterAccentColor()?.let { Color(it) }
+    } else {
+        null
+    }
+    com.seriee.app.ui.MetroColors.setPosterOverride(
+        if (effectiveStyle == AppThemeStyle.Metro) posterAccent else null
+    )
+    com.seriee.app.ui.CyberColors.setPosterOverride(
+        if (effectiveStyle == AppThemeStyle.Cyber) posterAccent else null
+    )
+    return applyPosterAccent(resolvePalette(
         mode = mode,
         style = effectiveStyle,
         systemDark = systemDark,
@@ -73,7 +88,7 @@ internal fun loadWidgetPalette(context: Context): SeriePalette {
         ),
         dynamicScheme = dynamicScheme,
         reduceTransparency = repo.loadReduceTransparency(),
-    )
+    ), posterAccent)
 }
 
 /** Which widget surface a bitmap backs; drives radius/border/shadow. */

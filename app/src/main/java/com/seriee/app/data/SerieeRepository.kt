@@ -2108,6 +2108,26 @@ class SerieeRepository(context: Context) {
     }
 
     /** Subtle ken-burns/parallax motion on the detail poster (#451). */
+    /**
+     * The poster-accent colour of the currently open detail (ARGB), or
+     * null. Persisted only so home-screen widgets (separate process
+     * entry points) can mirror the accent the app is showing; cleared
+     * whenever the detail closes or the toggle goes off.
+     */
+    fun loadPosterAccentColor(): Int? =
+        if (prefs.contains(KEY_POSTER_ACCENT_COLOR)) {
+            prefs.safeGetInt(KEY_POSTER_ACCENT_COLOR, 0)
+        } else {
+            null
+        }
+
+    fun savePosterAccentColor(argb: Int?) {
+        val editor = prefs.edit()
+        if (argb == null) editor.remove(KEY_POSTER_ACCENT_COLOR)
+        else editor.putInt(KEY_POSTER_ACCENT_COLOR, argb)
+        editor.apply()
+    }
+
     fun loadAnimatedPoster(): Boolean = prefs.safeGetBoolean(KEY_ANIMATED_POSTER, true)
 
     fun saveAnimatedPoster(value: Boolean) {
@@ -2338,7 +2358,8 @@ class SerieeRepository(context: Context) {
      * Restores the shipped appearance defaults: mode/style, every accent,
      * the whole Custom theme (colours, gradient, glass, high contrast,
      * extras and the background image file), Reduce Transparency, Reduce
-     * Motion and battery-saver AMOLED. Used by the manual reset and by
+     * Motion, poster accent, animated poster, display size and
+     * battery-saver AMOLED. Used by the manual reset and by
      * crash safe-mode, so nothing appearance-related may survive it —
      * re-selecting Custom afterwards must not re-enter the state that was
      * just reset away.
@@ -2368,6 +2389,9 @@ class SerieeRepository(context: Context) {
             .remove(KEY_REDUCE_TRANSPARENCY)
             .remove(KEY_REDUCE_MOTION)
             .remove(KEY_POSTER_ACCENT)
+            .remove(KEY_POSTER_ACCENT_COLOR)
+            .remove(KEY_ANIMATED_POSTER)
+            .remove(KEY_UI_SCALE_PERCENT)
             .remove(KEY_BATTERY_AMOLED)
             .commit()
         // The picked background image lives in files/theme; extras no
@@ -3195,6 +3219,7 @@ class SerieeRepository(context: Context) {
         const val KEY_HAPTICS_ENABLED = "seriee_haptics_enabled"
         const val KEY_REDUCE_MOTION = "seriee_reduce_motion"
         const val KEY_POSTER_ACCENT = "seriee_poster_accent"
+        const val KEY_POSTER_ACCENT_COLOR = "seriee_poster_accent_color"
         const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
         const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_TMDB = "tmdb_api_key"

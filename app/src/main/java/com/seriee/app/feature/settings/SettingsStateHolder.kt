@@ -351,6 +351,10 @@ internal class SettingsStateHolder(
         _reduceTransparency.value = repo.loadReduceTransparency()
         _reduceMotion.value = repo.loadReduceMotion()
         _posterAccent.value = repo.loadPosterAccent()
+        _animatedPoster.value = repo.loadAnimatedPoster()
+        _uiScalePercent.value = repo.loadUiScalePercent()
+        com.seriee.app.ui.MetroColors.setPosterOverride(null)
+        com.seriee.app.ui.CyberColors.setPosterOverride(null)
         _batterySaverAmoled.value = repo.loadBatterySaverAmoled()
         onThemeChanged()
         com.seriee.app.debug.AppLogger.dismissPendingCrash()
@@ -716,7 +720,12 @@ internal class SettingsStateHolder(
             neoTone = _neoTone.value.name,
             metroAccent = _metroAccent.value.name,
             cyberAccent = _cyberAccent.value.name,
-            extras = _customExtras.value.copy(imagePath = null, imageEnabled = false)
+            extras = _customExtras.value.copy(imagePath = null, imageEnabled = false),
+            posterAccent = _posterAccent.value,
+            animatedPoster = _animatedPoster.value,
+            dataSaver = _dataSaver.value,
+            uiScalePercent = _uiScalePercent.value,
+            reduceMotion = _reduceMotion.value
         )
     )
 
@@ -764,6 +773,13 @@ internal class SettingsStateHolder(
             imageEnabled = current.imageEnabled
         )
         repo.saveCustomExtras(_customExtras.value)
+        // Settings the code carries (hunt4-I); absent fields leave the
+        // receiver's own values untouched.
+        preset.posterAccent?.let { setPosterAccent(it) }
+        preset.animatedPoster?.let { setAnimatedPoster(it) }
+        preset.dataSaver?.let { setDataSaver(it) }
+        preset.uiScalePercent?.let { setUiScalePercent(it) }
+        preset.reduceMotion?.let { setReduceMotion(it) }
         onThemeChanged()
         return true
     }
