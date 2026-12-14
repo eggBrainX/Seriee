@@ -54,14 +54,30 @@ object WatchHistoryRules {
     fun dedupe(events: List<WatchEvent>): List<WatchEvent> =
         events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
 
-    fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> {
+    fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> =
+        trimOutcome(events, now).events
+
+    /** [trim] result plus how many input events it dropped. */
+    data class TrimOutcome(val events: List<WatchEvent>, val skipped: Int)
+
+    /**
+     * [trim] with the drop counted: events outside the retention window,
+     * future-dated beyond clock skew, duplicates, and events past the
+     * [MAX_EVENTS] cap all count as skipped, so a restore can report the
+     * loss instead of silently shrinking the imported history.
+     */
+    fun trimOutcome(
+        events: List<WatchEvent>,
+        now: Long = System.currentTimeMillis(),
+    ): TrimOutcome {
         val cutoff = now - RETENTION_DAYS * 86_400_000L
         val latest = now + MAX_FUTURE_SKEW_MS
-        return dedupe(
+        val kept = dedupe(
             events
                 .filter { it.watchedAt in cutoff..latest }
                 .sortedByDescending { it.watchedAt }
         ).take(MAX_EVENTS)
+        return TrimOutcome(kept, events.size - kept.size)
     }
 
     /**
@@ -78,10 +94,24 @@ object WatchHistoryRules {
         imported: List<WatchEvent>?,
         replace: Boolean,
         now: Long = System.currentTimeMillis(),
-    ): List<WatchEvent> = when {
-        imported == null -> trim(current, now)
-        replace -> trim(imported, now)
-        else -> trim(current + imported, now)
+    ): List<WatchEvent> = restoreOutcome(current, imported, replace, now).events
+
+    /**
+     * [restore] with the trim loss counted ([TrimOutcome.skipped]):
+     * imported events dropped by the [MAX_EVENTS] cap / [RETENTION_DAYS]
+     * retention (and duplicates) are reported, not silently vanished.
+     * Callers surfacing a restore result should add this to their
+     * skipped-malformed count.
+     */
+    fun restoreOutcome(
+        current: List<WatchEvent>,
+        imported: List<WatchEvent>?,
+        replace: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ): TrimOutcome = when {
+        imported == null -> trimOutcome(current, now)
+        replace -> trimOutcome(imported, now)
+        else -> trimOutcome(current + imported, now)
     }
 
     /** Appends an event and applies the usual trim/retention rules. */

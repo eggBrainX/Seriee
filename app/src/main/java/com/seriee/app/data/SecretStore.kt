@@ -69,6 +69,14 @@ internal object SecretStore {
     private const val MODE_KEY = "__secrets_mode_v2"
     private const val MODE_ENCRYPTED = "encrypted"
     private const val MODE_PLAIN = "plain"
+
+    /**
+     * Marker entry (in the new store) recording that the one-time legacy
+     * migration completed. Once present, legacy entries that reappear
+     * are stale — a failed file deletion, a restored prefs file — and
+     * must never resurrect a secret the user deleted or replaced since.
+     */
+    private const val LEGACY_MIGRATED_KEY = "__secrets_legacy_migrated_v1"
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12
 
@@ -132,10 +140,12 @@ internal object SecretStore {
         return synchronized(resolved) {
             val existing = resolved[plain]
             if (existing != null) {
-                // The legacy file is deleted by migration, so plaintext
-                // entries reappearing here mean a crash mid-migration (or
-                // a test reseeding the file in a reused sandbox): merge
-                // them again instead of serving the stale snapshot.
+                // Plaintext entries reappearing here mean a crash
+                // mid-migration — or stale entries after it completed.
+                // migrateLegacy tells the two apart via its completion
+                // marker: an incomplete migration retries (target wins),
+                // a completed one never resurrects deleted/replaced
+                // secrets from the stale legacy copy.
                 val hasPlaintext = keys.any { plain.safeGetString(it, null) != null }
                 if (hasPlaintext) migrateLegacy(appContext, plain, keys, existing)
                 existing
@@ -220,6 +230,13 @@ internal object SecretStore {
         keys: List<String>,
         store: SharedPreferences,
     ) {
+        if (store.safeGetString(LEGACY_MIGRATED_KEY, null) != null) {
+            // Migration already completed once: anything still in the
+            // legacy file is stale. Delete it without copying, so a
+            // secret deleted or replaced since can never come back.
+            appContext.deleteSharedPreferences(PREFS_NAME)
+            return
+        }
         val legacyEncrypted = openLegacyEncrypted(appContext)
         val encryptedValues = legacyEncrypted?.let { legacy ->
             keys.mapNotNull { key ->
@@ -233,36 +250,42 @@ internal object SecretStore {
         val plainValues = keys.mapNotNull { key ->
             plain.safeGetString(key, null)?.let { key to it }
         }.toMap()
-        if (encryptedValues.isNullOrEmpty() && plainValues.isEmpty()) return
-
-        legacyEncrypted?.let { legacy ->
-            migratePlaintextSecrets(legacy, store, keys)
-        }
-        migratePlaintextSecrets(plain, store, keys)
-
-        // Plaintext entries still present at creation are the newest
-        // word on those keys: they predate any DataStore snapshot (or, in
-        // tests, were seeded after it), and production deletes the legacy
-        // file below so this cannot fire again afterwards. Encrypted
-        // values for the same key still win, matching the old precedence.
-        val forced = plainValues.filterKeys { it !in encryptedValues.orEmpty() }
-        val forceEditor = store.edit()
-        var forceWrote = false
-        for ((key, value) in forced) {
-            if (store.getString(key, null) != value) {
-                forceEditor.putString(key, value)
-                forceWrote = true
+        if (encryptedValues.isNullOrEmpty() && plainValues.isEmpty()) {
+            // Nothing to migrate, but record completion anyway when the
+            // store already holds secrets: a legacy file appearing later
+            // is then stale by construction. On a truly fresh store the
+            // marker waits, so a first real migration still runs.
+            if (keys.any { store.safeGetString(it, null) != null }) {
+                store.edit().putString(LEGACY_MIGRATED_KEY, "1").commit()
             }
+            return
         }
-        if (forceWrote) forceEditor.commit()
 
-        val expected = (encryptedValues.orEmpty() + plainValues).keys
-        // Encrypted values win over plaintext for the same key.
-        val expectedValues = plainValues + encryptedValues.orEmpty()
-        if (expected.all { store.getString(it, null) == expectedValues[it] }) {
+        // Target wins in both copies: a value already in the new store
+        // (migrated earlier, replaced since, or deliberately cleared to
+        // empty) is never overwritten by the legacy copy. There is no
+        // "plaintext is newest" force-overwrite — that resurrected
+        // deleted secrets and rolled back replaced ones.
+        var ok = true
+        legacyEncrypted?.let { legacy ->
+            ok = migratePlaintextSecrets(legacy, store, keys) && ok
+        }
+        ok = migratePlaintextSecrets(plain, store, keys) && ok
+
+        if (!ok) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Legacy secret migration incomplete; legacy file kept for retry")
+            }
+            return
+        }
+        // Completion marker first (durable), legacy file deletion after:
+        // if deletion fails, the marker makes the next run clean up
+        // without copying. A failed marker commit keeps the file for a
+        // retry, where target-wins still protects replaced secrets.
+        if (store.edit().putString(LEGACY_MIGRATED_KEY, "1").commit()) {
             appContext.deleteSharedPreferences(PREFS_NAME)
         } else if (BuildConfig.DEBUG) {
-            Log.w(TAG, "Legacy secret migration incomplete; legacy file kept for retry")
+            Log.w(TAG, "Legacy secret migration marker commit failed; legacy file kept for retry")
         }
     }
 
@@ -452,19 +475,26 @@ internal object SecretStore {
      * encrypted commit fails, the plaintext entries are left untouched and
      * the migration is retried on a later launch.
      */
+    /**
+     * Returns true when every pending entry is resolved (copied, or
+     * already present in [target]) and removed from [plain]; false when
+     * a commit failed and the plaintext entries were kept for retry.
+     */
     internal fun migratePlaintextSecrets(
         plain: SharedPreferences,
         target: SharedPreferences,
         keys: List<String>
-    ) {
+    ): Boolean {
         val pending = keys.mapNotNull { key ->
             plain.safeGetString(key, null)?.let { key to it }
         }
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) return true
         val editor = target.edit()
         var wrote = false
         for ((key, value) in pending) {
-            if (target.safeGetString(key, null) == null) {
+            // Absent only: present-but-empty is a deliberately cleared
+            // secret, and a present value is newer than the legacy copy.
+            if (value.isNotEmpty() && target.safeGetString(key, null) == null) {
                 editor.putString(key, value)
                 wrote = true
             }
@@ -473,10 +503,12 @@ internal object SecretStore {
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "Secret migration commit failed; plaintext entries kept for a later retry")
             }
-            return
+            return false
         }
         val removal = plain.edit()
         for ((key, _) in pending) removal.remove(key)
-        removal.commit()
+        // A failed removal leaves stale plaintext behind; report it so
+        // the caller does not mark migration complete over it.
+        return removal.commit()
     }
 }

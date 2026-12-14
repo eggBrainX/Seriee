@@ -83,7 +83,7 @@ data class WatchEventRow(
 @Dao
 interface SerieeDao {
 
-    @Query("SELECT * FROM media_items ORDER BY position ASC")
+    @Query("SELECT * FROM media_items ORDER BY position ASC, id ASC")
     fun items(): List<MediaItemRow>
 
     @Query("SELECT id FROM media_items")
@@ -96,7 +96,7 @@ interface SerieeDao {
     /** Payload-free listing, in library order. */
     @Query(
         "SELECT id, title, type, status, pinned, updated_at, position " +
-            "FROM media_items ORDER BY position ASC"
+            "FROM media_items ORDER BY position ASC, id ASC"
     )
     fun itemSummaries(): List<MediaItemSummary>
 

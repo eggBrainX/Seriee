@@ -2,6 +2,7 @@ package com.seriee.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
@@ -282,8 +283,9 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
      * the DataStore write and the legacy clear they hold the same values
      * as the snapshot, so re-merging is idempotent.
      */
-    internal fun mergeExternalEntries(entries: Map<String, Any?>) {
-        if (entries.isEmpty()) return
+    /** True when the merged snapshot was persisted; false keeps the source for retry. */
+    internal fun mergeExternalEntries(entries: Map<String, Any?>): Boolean {
+        if (entries.isEmpty()) return true
         val editor = prefs.edit()
         for ((key, value) in entries) {
             when (value) {
@@ -296,7 +298,7 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                 else -> Unit
             }
         }
-        editor.commit()
+        return editor.commit()
     }
 
     internal companion object {
@@ -343,8 +345,14 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                         if (legacyStampPath != path || legacyStamp != stampBefore) {
                             val legacy = appContext.getSharedPreferences("seriee", Context.MODE_PRIVATE)
                             val pending = legacy.all.filterValues { it != null }
-                            if (pending.isNotEmpty()) {
+                            // Delete the legacy source only once the
+                            // merged snapshot is durable: a failed commit
+                            // keeps the entries (and the old stamp, so
+                            // the next get() retries) instead of losing
+                            // them between the two stores.
+                            val merged = pending.isEmpty() ||
                                 existing.mergeExternalEntries(pending)
+                            if (merged && pending.isNotEmpty()) {
                                 // Remove only what was merged: an entry
                                 // written concurrently (the startup warm
                                 // thread races nothing in production, but
@@ -354,11 +362,13 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
                                 pending.keys.forEach { removal.remove(it) }
                                 removal.commit()
                             }
-                            // Record the pre-check stamp: if the file
-                            // changed while we inspected it, the next
-                            // get() sees a different stamp and re-checks.
-                            legacyStampPath = path
-                            legacyStamp = stampBefore
+                            if (merged) {
+                                // Record the pre-check stamp: if the file
+                                // changed while we inspected it, the next
+                                // get() sees a different stamp and re-checks.
+                                legacyStampPath = path
+                                legacyStamp = stampBefore
+                            }
                         }
                         return existing
                     }
@@ -401,28 +411,48 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             val legacyPending = legacy?.all.orEmpty()
                 .filterValues { it != null }
                 .mapValues { it.value!! }
-            val alreadyMigrated = current[booleanPreferencesKey(MIGRATED_KEY)] == true
+            // A missing/wrong-typed flag does not mean the DataStore is
+            // empty: current entries are kept and merged under any legacy
+            // entries (legacy wins), never wiped by the migration edit.
+            val alreadyMigrated = runCatching {
+                current[booleanPreferencesKey(MIGRATED_KEY)] == true
+            }.getOrDefault(false)
+            val currentEntries = current.asMap().entries
+                .filter { it.key.name != MIGRATED_KEY }
+                .associate { it.key.name to it.value }
+            var migrationPersisted = alreadyMigrated
             if (alreadyMigrated) {
-                snapshot = current.asMap().entries
-                    .filter { it.key.name != MIGRATED_KEY }
-                    .associate { it.key.name to it.value }
-                    .toMutableMap()
+                snapshot = currentEntries.toMutableMap()
             } else {
-                snapshot = legacyPending.toMutableMap()
+                snapshot = (currentEntries + legacyPending).toMutableMap()
                 // Durable copy first (with the flag), legacy entries
                 // removed after — only the ones actually copied, so a
                 // concurrent write survives for the next merge check.
-                runBlocking {
-                    dataStore.edit { edited ->
-                        edited.clear()
-                        snapshot.forEach { (key, value) ->
-                            if (key !in SETTINGS_SECRET_KEYS) edited.putTyped(key, value)
+                // A failed edit keeps the in-memory snapshot and the
+                // legacy source; the flag stays absent so a later
+                // process (or the next persist, which writes the flag)
+                // retries instead of the source being deleted over a
+                // copy that never landed.
+                migrationPersisted = runCatching {
+                    runBlocking {
+                        dataStore.edit { edited ->
+                            edited.clear()
+                            snapshot.forEach { (key, value) ->
+                                if (key !in SETTINGS_SECRET_KEYS) edited.putTyped(key, value)
+                            }
+                            edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                         }
-                        edited[booleanPreferencesKey(MIGRATED_KEY)] = true
                     }
+                    true
+                }.getOrElse { e ->
+                    Log.w(
+                        "SettingsStore",
+                        "Settings migration persist failed (${e.javaClass.simpleName}); legacy entries kept",
+                    )
+                    false
                 }
             }
-            if (!alreadyMigrated && legacyPending.isNotEmpty()) {
+            if (!alreadyMigrated && migrationPersisted && legacyPending.isNotEmpty()) {
                 // Already durable in DataStore via the edit above.
                 val removal = legacy?.edit()
                 legacyPending.keys.forEach { removal?.remove(it) }
@@ -452,11 +482,13 @@ internal class SettingsStore private constructor(val prefs: SharedPreferences) {
             val store = SettingsStore(prefs)
             if (alreadyMigrated && legacyPending.isNotEmpty()) {
                 // Merge (persisted synchronously) first, then remove the
-                // legacy entries — never the other way round.
-                store.mergeExternalEntries(legacyPending)
-                val removal = legacy?.edit()
-                legacyPending.keys.forEach { removal?.remove(it) }
-                removal?.commit()
+                // legacy entries — never the other way round, and not at
+                // all when the merge commit failed.
+                if (store.mergeExternalEntries(legacyPending)) {
+                    val removal = legacy?.edit()
+                    legacyPending.keys.forEach { removal?.remove(it) }
+                    removal?.commit()
+                }
             }
             return store
         }

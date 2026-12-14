@@ -207,4 +207,268 @@ class BackupMergeTest {
         val merged = mergeBackupItems(listOf(local), listOf(imported)).single()
         assertEquals(WatchStatus.Completed, merged.status)
     }
+
+    @Test
+    fun `sparse newer copy defaults do not wipe local fields`() {
+        // A sparse/older-format backup parses with defaults; even when
+        // its copy is nominally newer those defaults must not erase
+        // the local title/type/season/status/opt-ins/collection/
+        // poster-language.
+        val local = item(updatedAt = 1_000, status = WatchStatus.Dropped).copy(
+            title = "Real Title", type = MediaType.Movie, season = 3,
+            pinned = true, reminderEnabled = true, notificationsMuted = true,
+            collection = "Franchise", posterLanguage = PosterLanguage.Japanese
+        )
+        val imported = item(updatedAt = 9_000).copy(title = "")
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertEquals("Real Title", merged.title)
+        assertEquals(MediaType.Movie, merged.type)
+        assertEquals(3, merged.season)
+        assertEquals(WatchStatus.Dropped, merged.status)
+        assertTrue(merged.pinned)
+        assertTrue(merged.reminderEnabled)
+        assertTrue(merged.notificationsMuted)
+        assertEquals("Franchise", merged.collection)
+        assertEquals(PosterLanguage.Japanese, merged.posterLanguage)
+        // Every fallback except the title is ambiguous without a
+        // tombstone: type, season, status, pin, reminder, mute,
+        // collection, poster language.
+        assertEquals(8, outcome.ambiguousKept)
+        assertEquals(0, outcome.deletionsKept)
+    }
+
+    @Test
+    fun `deliberate switch to defaults sticks via tombstones`() {
+        val before = item(updatedAt = 1_000, status = WatchStatus.Dropped).copy(
+            type = MediaType.Movie, season = 3, pinned = true,
+            reminderEnabled = true, notificationsMuted = true,
+            collection = "Franchise", posterLanguage = PosterLanguage.Japanese
+        )
+        val cleared = item(updatedAt = 9_000) // all defaults
+        val stamped = stampDeletedFields(before, cleared, now = 8_000L)
+        val outcome = mergeBackupItemsWithSummary(listOf(stamped), listOf(before))
+        val merged = outcome.items.single()
+        assertEquals(MediaType.Series, merged.type)
+        assertEquals(1, merged.season)
+        assertEquals(WatchStatus.Watching, merged.status)
+        assertFalse(merged.pinned)
+        assertFalse(merged.reminderEnabled)
+        assertFalse(merged.notificationsMuted)
+        assertEquals("", merged.collection)
+        assertEquals(null, merged.posterLanguage)
+        assertEquals(8, outcome.deletionsKept)
+        assertEquals(0, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `unpin sticks over an older pinned backup`() {
+        val local = item(updatedAt = 9_000).copy(
+            deletedFields = mapOf(DeletedField.PINNED to 8_000L)
+        )
+        val imported = item(updatedAt = 1_000).copy(pinned = true)
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        assertFalse(outcome.items.single().pinned)
+        assertEquals(1, outcome.deletionsKept)
+    }
+
+    @Test
+    fun `video path uri and release date tombstones stay cleared`() {
+        val before = item(updatedAt = 1_000).copy(
+            videoPath = "movie.mkv", videoUri = "content://x/1",
+            releaseDate = 123_456L
+        )
+        val stamped = stampDeletedFields(before, item(updatedAt = 9_000), now = 8_000L)
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.VIDEO_PATH])
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.VIDEO_URI])
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.RELEASE_DATE])
+
+        val outcome = mergeBackupItemsWithSummary(listOf(stamped), listOf(before))
+        val merged = outcome.items.single()
+        assertEquals("", merged.videoPath)
+        assertEquals("", merged.videoUri)
+        assertEquals(null, merged.releaseDate)
+        assertEquals(3, outcome.deletionsKept)
+        assertEquals(0, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `video fields fall back ambiguously without tombstones`() {
+        val local = item(updatedAt = 1_000).copy(
+            videoPath = "movie.mkv", videoUri = "content://x/1",
+            releaseDate = 123_456L
+        )
+        val imported = item(updatedAt = 9_000)
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertEquals("movie.mkv", merged.videoPath)
+        assertEquals("content://x/1", merged.videoUri)
+        assertEquals(123_456L, merged.releaseDate)
+        assertEquals(3, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `unlink stays unlinked instead of resurrecting via fallback`() {
+        val before = item(
+            updatedAt = 1_000, source = "AniList", sourceId = "42",
+            linkedSeason = 2
+        )
+        val stamped = stampDeletedFields(before, item(updatedAt = 9_000), now = 8_000L)
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.LINKAGE])
+
+        val outcome = mergeBackupItemsWithSummary(listOf(stamped), listOf(before))
+        val merged = outcome.items.single()
+        assertEquals("", merged.source)
+        assertEquals("", merged.sourceId)
+        assertEquals(null, merged.linkedSeason)
+        assertEquals(1, outcome.deletionsKept)
+    }
+
+    @Test
+    fun `deleted season and episode file stay deleted`() {
+        val before = item(
+            updatedAt = 1_000,
+            seasons = listOf(
+                Season(1, currentEp = 2, totalEp = 12, episodes = listOf(
+                    EpisodeFile(1, "content://x/1", "e1.mkv"),
+                    EpisodeFile(2, "content://x/2", "e2.mkv")
+                )),
+                Season(2, currentEp = 0, totalEp = 10, episodes = listOf(
+                    EpisodeFile(1, "content://x/s2e1", "s2e1.mkv")
+                ))
+            )
+        )
+        val after = item(
+            updatedAt = 9_000,
+            seasons = listOf(
+                Season(1, currentEp = 2, totalEp = 12, episodes = listOf(
+                    EpisodeFile(1, "content://x/1", "e1.mkv")
+                ))
+            )
+        )
+        val stamped = stampDeletedFields(before, after, now = 8_000L)
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.seasonRemoved(2)])
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.episodeFile(1, 2)])
+        assertEquals(8_000L, stamped.deletedFields[DeletedField.episodeFile(2, 1)])
+
+        val outcome = mergeBackupItemsWithSummary(listOf(stamped), listOf(before))
+        val merged = outcome.items.single()
+        assertEquals(listOf(1), merged.seasons.map { it.number })
+        assertEquals(listOf(1), merged.seasons.single().episodes.map { it.number })
+        // Season 2 as a whole, plus S1E2; S2's file goes with its season.
+        assertEquals(2, outcome.deletionsKept)
+        assertEquals(0, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `deleting every season is not undone by an older backup`() {
+        val before = item(
+            updatedAt = 1_000,
+            seasons = listOf(Season(1, currentEp = 2, totalEp = 12))
+        )
+        val stamped = stampDeletedFields(before, item(updatedAt = 9_000), now = 8_000L)
+        val merged = mergeBackupItems(listOf(stamped), listOf(before)).single()
+        assertTrue(merged.seasons.isEmpty())
+    }
+
+    @Test
+    fun `season only in older backup is kept and counted ambiguous`() {
+        val local = item(
+            updatedAt = 9_000,
+            seasons = listOf(Season(1, currentEp = 2, totalEp = 12))
+        )
+        val imported = item(
+            updatedAt = 1_000,
+            seasons = listOf(
+                Season(1, currentEp = 2, totalEp = 12),
+                Season(2, currentEp = 0, totalEp = 10)
+            )
+        )
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        assertEquals(listOf(1, 2), outcome.items.single().seasons.map { it.number })
+        assertEquals(1, outcome.ambiguousKept)
+    }
+
+    @Test
+    fun `missing updatedAt is oldest and loses to local`() {
+        val local = item(updatedAt = 1_000, rating = 5)
+        val imported = item(updatedAt = 0L, rating = 2)
+        val merged = mergeBackupItems(
+            listOf(local), listOf(imported), now = 10_000L
+        ).single()
+        assertEquals(5, merged.rating)
+        assertEquals(1_000L, merged.updatedAt)
+    }
+
+    @Test
+    fun `future updatedAt is clamped and not propagated`() {
+        val now = 10_000L
+        val local = item(updatedAt = 1_000, rating = 5)
+        // Backup from a clock 7 days ahead: it may win this merge as
+        // "now", but the merged item must not stay future-dated.
+        val imported = item(updatedAt = now + 7L * 86_400_000L, rating = 2)
+        val merged = mergeBackupItems(listOf(local), listOf(imported), now = now).single()
+        assertEquals(now, merged.updatedAt)
+
+        // Both sides future-dated: clamped to a tie, local wins.
+        val futureLocal = item(updatedAt = now + 86_400_000L, rating = 5)
+        val mergedTie = mergeBackupItems(
+            listOf(futureLocal), listOf(imported), now = now
+        ).single()
+        assertEquals(5, mergedTie.rating)
+        assertEquals(now, mergedTie.updatedAt)
+
+        // Imported-only future items are clamped too.
+        val only = mergeBackupItems(
+            emptyList(), listOf(item("z", updatedAt = now + 86_400_000L)), now = now
+        ).single()
+        assertEquals(now, only.updatedAt)
+    }
+
+    @Test
+    fun `future tombstone is clamped before comparison`() {
+        val now = 10_000L
+        // Tombstone stamped "in the future" against a local copy edited
+        // at 9_500: clamped to now it still postdates 1_000, so the
+        // deletion holds, and the stored tombstone is clamped too.
+        val local = item(updatedAt = 9_500).copy(
+            deletedFields = mapOf(DeletedField.RATING to now + 86_400_000L)
+        )
+        val imported = item(updatedAt = 1_000, rating = 4)
+        val merged = mergeBackupItems(listOf(local), listOf(imported), now = now).single()
+        assertEquals(0, merged.rating)
+        assertEquals(now, merged.deletedFields[DeletedField.RATING])
+    }
+
+    @Test
+    fun `long tag tombstone key is hashed under the parser cap and matches`() {
+        val longTag = "x".repeat(300)
+        val key = DeletedField.tag(longTag)
+        assertTrue(key.length <= DeletedField.MAX_KEY_CHARS)
+        // Short values keep the legacy plain form.
+        assertEquals("tag:drama", DeletedField.tag("Drama"))
+
+        val before = item(updatedAt = 1_000, tags = listOf(longTag))
+        val stamped = stampDeletedFields(before, item(updatedAt = 9_000), now = 8_000L)
+        assertEquals(8_000L, stamped.deletedFields[key])
+        assertTrue(stamped.deletedFields.keys.all { it.length <= 200 })
+
+        val outcome = mergeBackupItemsWithSummary(listOf(stamped), listOf(before))
+        assertTrue(outcome.items.single().tags.isEmpty())
+        assertEquals(1, outcome.deletionsKept)
+    }
+
+    @Test
+    fun `legacy over-long plain tombstone key is normalised in merge`() {
+        val longTag = "y".repeat(300)
+        val local = item(updatedAt = 9_000).copy(
+            deletedFields = mapOf("tag:$longTag" to 8_000L)
+        )
+        val imported = item(updatedAt = 1_000, tags = listOf(longTag))
+        val outcome = mergeBackupItemsWithSummary(listOf(local), listOf(imported))
+        val merged = outcome.items.single()
+        assertTrue(merged.tags.isEmpty())
+        assertEquals(1, outcome.deletionsKept)
+        assertTrue(merged.deletedFields.keys.all { it.length <= 200 })
+    }
 }

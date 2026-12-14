@@ -1362,7 +1362,7 @@
     <string name="backup_password_label">Backup password</string>
     <string name="backup_password_confirm_label">Repeat password</string>
     <string name="backup_password_mismatch">Passwords do not match</string>
-    <string name="backup_password_too_short">Use at least 4 characters</string>
+    <string name="backup_password_too_short">Use at least 8 characters</string>
     <string name="backup_password_restore_title">Encrypted backup</string>
     <string name="backup_password_restore_desc">This backup is password-protected. Enter its password to restore it.</string>
     <string name="backup_password_restore_confirm">Restore</string>
@@ -1705,4 +1705,6 @@
     <string name="folder_scan_apply">Assign %1$d</string>
     <string name="folder_scan_applied">%1$d episode file(s) assigned as available offline</string>
     <string name="folder_scan_failed">Could not read that folder. Pick it again.</string>
+    <string name="restore_success_with_warning">Some theme or settings could not be applied.</string>
+    <string name="auto_backup_json_only_fallback">The last automatic backup could only save your data as JSON — posters, theme and settings were left out because the full backup is too large to restore. Remove some custom posters or theme images.</string>
 </resources>

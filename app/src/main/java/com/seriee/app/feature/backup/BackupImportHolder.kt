@@ -9,9 +9,11 @@ import androidx.compose.runtime.setValue
 import com.seriee.app.BackupImportResult
 import com.seriee.app.R
 import com.seriee.app.data.AniListListClient
+import com.seriee.app.data.AutomationConfig
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.BackupArchiveException
+import com.seriee.app.data.BackupSettingsSnapshot
 import com.seriee.app.data.BackupCrypto
 import com.seriee.app.data.BackupCryptoFormatException
 import com.seriee.app.data.BackupPasswordException
@@ -34,6 +36,7 @@ import com.seriee.app.data.SimklImportClient
 import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
 import com.seriee.app.data.WatchEvent
@@ -41,6 +44,7 @@ import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.mergeBackupItemsWithSummary
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.recoverInterruptedRestore
+import com.seriee.app.data.readBackupJsonForPreview
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.stageBackupArchive
 import com.seriee.app.data.validatePlainBackupExportSize
@@ -98,7 +102,11 @@ internal class BackupImportHolder(
         if (showBackupReminder || repo.loadPendingBackupPrompt()) return
         val sevenDaysMs = 7L * 86_400_000L
         val lastBackup = repo.loadLastBackupAt()
-        val backupIsStale = lastBackup == 0L || (System.currentTimeMillis() - lastBackup) > sevenDaysMs
+        val nowMs = System.currentTimeMillis()
+        // A future stamp (clock moved backwards) must not silence the
+        // reminder until that date either.
+        val backupIsStale = lastBackup == 0L || lastBackup > nowMs ||
+            (nowMs - lastBackup) > sevenDaysMs
         if (!backupIsStale) return
         val sinceLastPrompt = itemCount - repo.loadBackupPromptedAtCount()
         val enoughNewItems = itemCount >= 10 && sinceLastPrompt >= 10
@@ -123,6 +131,23 @@ internal class BackupImportHolder(
 
     /** Consecutive failed runs; the backup sheet warns once this repeats. */
     var autoBackupFailureCount by mutableStateOf(repo.loadAutoBackupFailureCount())
+        internal set
+
+    /**
+     * True when the latest auto-backup run could only write the JSON-only
+     * fallback (the full archive exceeded the restore limits, so posters/
+     * theme/settings were left out). Surfaced in the backup sheet instead
+     * of silently downgrading protection; cleared by a full-archive run.
+     */
+    var autoBackupJsonOnlyFallback by mutableStateOf(false)
+        internal set
+
+    /**
+     * True when the latest restore landed but a post-commit step (theme,
+     * extras, settings, in-memory swap) failed. The restore still reports
+     * success — the data is in — with this warning beside it.
+     */
+    var restorePostCommitWarning by mutableStateOf(false)
         internal set
 
     /**
@@ -198,8 +223,9 @@ internal class BackupImportHolder(
 
     fun beginImport() {
         importJob?.cancel()
-        val current = _importState.value
-        _importState.value = ImportUiState(source = current.source, mode = current.mode)
+        // Replace never persists across import sessions (same rule as the
+        // backup-restore sheet, issue #291): every session starts on Merge.
+        _importState.value = ImportUiState(source = _importState.value.source)
     }
 
     fun setImportSource(source: ImportSource) {
@@ -425,7 +451,7 @@ internal class BackupImportHolder(
 
     fun dismissImport() {
         importJob?.cancel()
-        _importState.value = ImportUiState(source = _importState.value.source, mode = _importState.value.mode)
+        _importState.value = ImportUiState(source = _importState.value.source)
     }
 
     // F2: automatic backup settings + runner (state declared above `init`).
@@ -504,11 +530,12 @@ internal class BackupImportHolder(
                     val treeUri = Uri.parse(folderUri)
                     val parentDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
                         ?: error("folder")
-                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                         .format(java.util.Date(nowMs))
                     val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
                         .toByteArray(Charsets.UTF_8)
-                    val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                    val extrasJson = extrasJsonWithSettings(snapshotExtras)
+                        .toByteArray(Charsets.UTF_8)
                     // Full archive (posters + theme) like the manual .zip
                     // backup (issue #384), planned against the restore
                     // limits before the destination file exists so an
@@ -600,7 +627,8 @@ internal class BackupImportHolder(
                     }
                     // Stamp only after the loaded library is fully written.
                     repo.saveLastAutoBackupAt(nowMs)
-                    pruneAutoBackups(parentDoc)
+                    autoBackupJsonOnlyFallback = planned == null
+                    pruneAutoBackups(parentDoc, file.name)
                 }
                 autoBackupFailureCount = 0
                 repo.saveAutoBackupFailureCount(0)
@@ -652,13 +680,97 @@ internal class BackupImportHolder(
 
     /** Best-effort: keep only the newest few auto-backups in the folder. */
     private fun pruneAutoBackups(
-        parentDoc: androidx.documentfile.provider.DocumentFile
+        parentDoc: androidx.documentfile.provider.DocumentFile,
+        justWrittenName: String? = null
     ) {
         runCatching {
             val files = parentDoc.listFiles()
             val byName = files.mapNotNull { doc -> doc.name?.let { it to doc } }.toMap()
-            AutoBackupRules.fileNamesToPrune(byName.keys.toList())
-                .forEach { name -> runCatching { byName[name]?.delete() } }
+            // Never prune the file this run just wrote, even when
+            // future-stamped files sort ahead of it (skewed clock).
+            AutoBackupRules.fileNamesToPrune(
+                byName.keys.toList(), protectName = justWrittenName
+            ).forEach { name -> runCatching { byName[name]?.delete() } }
+        }
+    }
+
+    /**
+     * Theme extras JSON plus the app-settings snapshot (automation,
+     * data saver, collection view, poster language) a full backup
+     * carries. Stored as one string value older versions ignore.
+     */
+    private fun extrasJsonWithSettings(extras: CustomThemeExtras): String {
+        val automation = repo.loadAutomationConfig()
+        val snapshot = BackupSettingsSnapshot(
+            automationMasterEnabled = automation.masterEnabled,
+            automationRules = automation.encodeRules(),
+            dataSaver = settings.dataSaver,
+            collectionView = settings.collectionView,
+            posterLanguage = settings.posterLanguage.name
+        )
+        return org.json.JSONObject(extras.toJson())
+            .put(SETTINGS_SNAPSHOT_KEY, snapshot.encode())
+            .toString()
+    }
+
+    /** Applies a carried settings snapshot; absent fields stay untouched. */
+    private fun applySettingsSnapshot(extrasJson: String?) {
+        val raw = extrasJson?.let {
+            runCatching {
+                org.json.JSONObject(it).optString(SETTINGS_SNAPSHOT_KEY, "")
+            }.getOrDefault("")
+        }
+        val snapshot = BackupSettingsSnapshot.decode(raw)
+        if (snapshot.automationMasterEnabled != null || snapshot.automationRules != null) {
+            val current = repo.loadAutomationConfig()
+            repo.saveAutomationConfig(
+                AutomationConfig(
+                    masterEnabled = snapshot.automationMasterEnabled
+                        ?: current.masterEnabled,
+                    enabledRules = snapshot.automationRules
+                        ?.let { AutomationConfig.decodeRules(it) }
+                        ?: current.enabledRules
+                )
+            )
+        }
+        snapshot.dataSaver?.let { settings.setDataSaver(it) }
+        snapshot.collectionView?.let { settings.setCollectionView(it) }
+        snapshot.posterLanguage?.let {
+            settings.setPosterLanguage(PosterLanguage.fromName(it))
+        }
+    }
+
+    /**
+     * Writes a manual export without truncating the destination first:
+     * [build] fills a temp file, and only a complete payload is copied
+     * over the picked document. A failed copy deletes the partial
+     * document instead of leaving a corrupt backup behind.
+     */
+    private fun writeExportToDestination(
+        context: Context,
+        uri: Uri,
+        build: (java.io.OutputStream) -> Unit
+    ) {
+        val temp = java.io.File.createTempFile("seriee-export-", ".bin", app.cacheDir)
+        try {
+            temp.outputStream().use(build)
+            try {
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: error(app.getString(R.string.error_open_output))
+                out.use { destination ->
+                    temp.inputStream().use { it.copyTo(destination) }
+                    destination.flush()
+                }
+            } catch (error: Throwable) {
+                runCatching {
+                    android.provider.DocumentsContract.deleteDocument(
+                        context.contentResolver, uri
+                    )
+                }
+                throw error
+            }
+        } finally {
+            temp.delete()
         }
     }
 
@@ -713,13 +825,13 @@ internal class BackupImportHolder(
                         password.fill('\u0000')
                     }
                 }
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(payload)
-                    out.flush()
-                } ?: error(app.getString(R.string.error_open_output))
+                writeExportToDestination(context, uri) { out -> out.write(payload) }
                 snapshotItems.size
             }
-        }.onFailure { if (it is CancellationException) throw it }
+        }.onFailure {
+            password?.fill('\u0000')
+            if (it is CancellationException) throw it
+        }
             .onSuccess {
                 markBackupExported()
             }
@@ -760,7 +872,7 @@ internal class BackupImportHolder(
             runCatching {
                 val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
                     .toByteArray(Charsets.UTF_8)
-                val extrasJson = snapshotExtras.toJson().toByteArray(Charsets.UTF_8)
+                val extrasJson = extrasJsonWithSettings(snapshotExtras).toByteArray(Charsets.UTF_8)
                 val themePreset = settings.themeCode().toByteArray(Charsets.UTF_8)
                 try {
                     val planned = planFullBackupExport(
@@ -768,32 +880,37 @@ internal class BackupImportHolder(
                         backupJson.size.toLong(),
                         extrasJson.size.toLong()
                     )
-                    val out = context.contentResolver.openOutputStream(uri)
-                        ?: error(app.getString(R.string.error_open_output))
-                    if (password == null || password.isEmpty()) {
-                        out.use {
-                            writeFullBackupArchive(it, backupJson, extrasJson, themePreset, planned)
-                        }
-                    } else {
-                        // Encrypt streaming from a temp file so a large
-                        // archive never sits in memory; the plain temp
-                        // copy is deleted whatever happens. The password
-                        // is never stored and is wiped after use.
-                        val temp = java.io.File.createTempFile(
-                            "seriee-backup-", ".zip", app.cacheDir
-                        )
-                        try {
-                            temp.outputStream().use {
-                                writeFullBackupArchive(
-                                    it, backupJson, extrasJson, themePreset, planned
-                                )
+                    // Build the complete archive in a temp file first:
+                    // opening the destination truncates it, so a failure
+                    // while planning/writing/encrypting must happen
+                    // before that, never leaving a partial backup where
+                    // the user's previous file was.
+                    writeExportToDestination(context, uri) { out ->
+                        if (password == null || password.isEmpty()) {
+                            writeFullBackupArchive(
+                                out, backupJson, extrasJson, themePreset, planned
+                            )
+                        } else {
+                            // Encrypt streaming from a temp file so a large
+                            // archive never sits in memory; the plain temp
+                            // copy is deleted whatever happens. The password
+                            // is never stored and is wiped after use.
+                            val temp = java.io.File.createTempFile(
+                                "seriee-backup-", ".zip", app.cacheDir
+                            )
+                            try {
+                                temp.outputStream().use {
+                                    writeFullBackupArchive(
+                                        it, backupJson, extrasJson, themePreset, planned
+                                    )
+                                }
+                                temp.inputStream().use { plain ->
+                                    BackupCrypto.encrypt(plain, out, password)
+                                }
+                            } finally {
+                                password.fill('\u0000')
+                                temp.delete()
                             }
-                            temp.inputStream().use { plain ->
-                                out.use { BackupCrypto.encrypt(plain, it, password) }
-                            }
-                        } finally {
-                            password.fill('\u0000')
-                            temp.delete()
                         }
                     }
                 } catch (error: BackupExportException) {
@@ -801,7 +918,10 @@ internal class BackupImportHolder(
                 }
                 snapshotItems.size
             }
-        }.onFailure { if (it is CancellationException) throw it }
+        }.onFailure {
+            password?.fill('\u0000')
+            if (it is CancellationException) throw it
+        }
             .onSuccess {
                 markBackupExported()
             }
@@ -933,19 +1053,17 @@ internal class BackupImportHolder(
                         stream.readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
                             .toString(Charsets.UTF_8)
                     } else {
-                        var found: String? = null
-                        java.util.zip.ZipInputStream(stream).use { zip ->
-                            while (true) {
-                                val entry = zip.nextEntry ?: break
-                                if (entry.name == "backup.json" && !entry.isDirectory) {
-                                    found = zip.readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
-                                        .toString(Charsets.UTF_8)
-                                    break
-                                }
-                                zip.closeEntry()
-                            }
+                        // Same decompression caps and duplicate-backup.json
+                        // rejection as restore: the preview must never
+                        // bless a file restore would refuse, and scanning
+                        // must not decompress unbounded skipped entries.
+                        try {
+                            readBackupJsonForPreview(stream)
+                        } catch (error: BackupArchiveException) {
+                            throw IllegalStateException(
+                                app.getString(R.string.error_read_backup), error
+                            )
                         }
-                        found ?: error(app.getString(R.string.error_read_backup))
                     }
                 }
                 repo.parseBackupJson(json).payload.items.size
@@ -974,6 +1092,7 @@ internal class BackupImportHolder(
             return
         }
         backupImportInProgress = true
+        restorePostCommitWarning = false
         backupImportJob = scope.launch {
             // Staging lives in filesDir/.restore-staging (excluded from
             // Auto Backup): the commit journal and moved-aside originals
@@ -1017,12 +1136,21 @@ internal class BackupImportHolder(
                                         stagingDir
                                     )
                                 } else {
-                                    java.io.SequenceInputStream(
+                                    val json = java.io.SequenceInputStream(
                                         java.io.ByteArrayInputStream(signature, 0, read.coerceAtLeast(0)),
                                         buffered
                                     ).readPlainBackup(MAX_PLAIN_BACKUP_BYTES.toLong())
                                         .toString(Charsets.UTF_8)
-                                        .let(StagedBackup::plain)
+                                    // Replace with a plain backup still
+                                    // quarantines stale local poster/theme
+                                    // files the backup does not carry.
+                                    if (replace) {
+                                        StagedBackup.plainForReplace(
+                                            json, stagingDir, app.filesDir
+                                        )
+                                    } else {
+                                        StagedBackup.plain(json)
+                                    }
                                 }
                                 }
                             } finally {
@@ -1073,17 +1201,18 @@ internal class BackupImportHolder(
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
                         // streak; only an explicit history replaces or merges.
-                        val restoredHistory = WatchHistoryRules.restore(
+                        val historyOutcome = WatchHistoryRules.restoreOutcome(
                             current = historyProvider(),
                             imported = prepared.parsed.payload.history,
                             replace = replace
                         )
+                        val restoredHistory = historyOutcome.events
 
                         var dataCommitted = false
                         val extras = try {
                             withContext(Dispatchers.IO) {
                                 try {
-                                    staged.commitFiles()
+                                    staged.commitFiles(replace = replace)
                                 } catch (error: BackupArchiveException) {
                                     throw IllegalStateException(
                                         app.getString(R.string.error_read_backup), error
@@ -1122,7 +1251,23 @@ internal class BackupImportHolder(
                             throw error
                         }
 
-                        onRestored(finalItems, restoredHistory)
+                        // Everything below is post-commit: the data has
+                        // landed, so a failure here (in-memory swap, theme,
+                        // extras, carried settings) must not flip the
+                        // restore to "failed" — it reports success with a
+                        // warning instead. Each step is wrapped on its own
+                        // so one failure does not skip the rest.
+                        var postCommitFailed = false
+                        fun postCommit(step: () -> Unit) {
+                            try {
+                                step()
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Throwable) {
+                                postCommitFailed = true
+                            }
+                        }
+                        postCommit { onRestored(finalItems, restoredHistory) }
                         // Apply the bundled theme snapshot (mode, style, Custom
                         // settings, accent singletons) before the extras, so
                         // theme_extras.json — which carries the restored
@@ -1130,8 +1275,26 @@ internal class BackupImportHolder(
                         // older versions have no theme entry and keep the
                         // current theme; an invalid code is ignored rather
                         // than failing the whole restore.
-                        staged.themePresetCode?.let { settings.applyThemeCode(it) }
-                        if (extras != null) settings.applyRestoredCustomExtras(extras)
+                        postCommit {
+                            staged.themePresetCode?.let { settings.applyThemeCode(it) }
+                        }
+                        postCommit {
+                            if (extras != null) {
+                                settings.applyRestoredCustomExtras(extras)
+                            } else if (replace) {
+                                // No extras in the backup: the local theme
+                                // image was quarantined with the other
+                                // stale files, so drop the now-dangling
+                                // path instead of adopting it.
+                                settings.applyRestoredCustomExtras(
+                                    settings.customExtras.copy(
+                                        imagePath = null, imageEnabled = false
+                                    )
+                                )
+                            }
+                        }
+                        postCommit { applySettingsSnapshot(staged.extrasJson) }
+                        restorePostCommitWarning = postCommitFailed
 
                         // Reminder re-arming and the backup nudge are side
                         // effects of a restore that already succeeded; their
@@ -1158,7 +1321,7 @@ internal class BackupImportHolder(
                             maybeTriggerBackupReminder(
                                 finalItems.size, importedDelta = imported.size
                             )
-                        }
+                        }.onFailure { restorePostCommitWarning = true }
 
                         Result.success(
                             BackupImportResult(
@@ -1167,7 +1330,9 @@ internal class BackupImportHolder(
                                 // salvaging an item are data the user lost
                                 // in the restore, so report them too.
                                 skippedMalformed = prepared.parsed.skippedMalformedItems +
-                                    prepared.parsed.skippedMalformedSeasonEntries,
+                                    prepared.parsed.skippedMalformedSeasonEntries +
+                                    prepared.parsed.skippedHistoryEntries +
+                                    historyOutcome.skipped,
                                 skippedDuplicates = prepared.parsed.skippedDuplicateItems,
                                 deletionsKept = mergeOutcome?.deletionsKept ?: 0,
                                 ambiguousKept = mergeOutcome?.ambiguousKept ?: 0
@@ -1197,6 +1362,8 @@ internal const val MAX_DECRYPTED_BACKUP_BYTES = 200L * 1024 * 1024
 
 /** Free-space headroom kept while decrypting a backup to a temp file. */
 internal const val DECRYPT_SPACE_MARGIN_BYTES = 1024L * 1024
+/** theme_extras.json key carrying the BackupSettingsSnapshot string. */
+internal const val SETTINGS_SNAPSHOT_KEY = "serieeSettings"
 
 internal data class PreparedBackup(
     val staged: StagedBackup,

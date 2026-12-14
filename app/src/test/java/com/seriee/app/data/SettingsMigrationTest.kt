@@ -4,7 +4,11 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,6 +70,26 @@ class SettingsMigrationTest {
         val rerun = SettingsStore.createForTest(dataStore, legacy)
         assertEquals(7, rerun.prefs.safeGetInt("streak_days", 0))
         assertEquals("dark", rerun.prefs.safeGetString("seriee_theme_mode", null))
+    }
+
+    @Test
+    fun `missing migrated flag merges instead of wiping current DataStore entries`() {
+        val dataStore = tempDataStore()
+        // Current settings with no migrated flag (flag lost / older write).
+        runBlocking {
+            dataStore.edit { it[stringPreferencesKey("seriee_theme_mode")] = "dark" }
+        }
+        val legacy = context.getSharedPreferences("seriee", Context.MODE_PRIVATE)
+        legacy.edit().clear().commit()
+        legacy.edit().putString("seriee_lang", "id").commit()
+
+        val store = SettingsStore.createForTest(dataStore, legacy)
+
+        assertEquals("dark", store.prefs.safeGetString("seriee_theme_mode", null))
+        assertEquals("id", store.prefs.safeGetString("seriee_lang", null))
+        assertTrue(legacy.all.isEmpty())
+        val persisted = runBlocking { dataStore.data.first() }
+        assertEquals("dark", persisted[stringPreferencesKey("seriee_theme_mode")])
     }
 
     @Test

@@ -68,6 +68,29 @@ dialog is generated from the `changelog_*` strings in
   last-edited time (so merge-restore and stale-watching baselines stay
   honest), and remember what they already did — undoing a rule's change
   by hand is no longer fought on the next cold start.
+- **Backup, merge and storage hardening (bug hunt round 4, package D)**:
+  structurally invalid backups (missing/non-array items or history) are
+  rejected instead of restoring as empty, malformed history entries and
+  history trimmed by retention are counted in the restore summary, and
+  backup text fields are length-capped at parse. Merge-restore no longer
+  lets empty/default fields or missing/future timestamps from a backup
+  wipe newer local data, and deliberate unpin/unlink/video/release-date/
+  season/episode-file deletions are remembered like other deletions.
+  Manual export builds the complete file before touching the chosen
+  destination (no partial file on failure), a landed restore is no
+  longer reported as failed when a theme/settings step afterwards
+  fails, stale recovery journals cannot delete current files, the ZIP
+  preview scan is size-capped and rejects duplicate backup entries,
+  auto-backup pruning is locale/clock safe and never prunes the file it
+  just wrote, a JSON-only auto-backup fallback is shown in settings,
+  replace-restore no longer adopts stale local poster/theme files, and
+  full backups now carry automation, data-saver, collection-view and
+  poster-language settings. Backup passwords need at least 8 characters
+  when set. Repository writes keep the newest snapshot for retry after
+  a failed save, flush failures are reported and retried, a first write
+  before load cannot delete unseen library rows, and secret/settings
+  migrations no longer resurrect deleted values or wipe current
+  settings.
 
 ### Added
 

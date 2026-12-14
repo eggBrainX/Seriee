@@ -192,4 +192,20 @@ class BackupExportTest {
     fun `default total cap matches the restore staging budget`() {
         assertEquals(200L * 1024 * 1024, BackupArchiveLimits().maxTotalBytes)
     }
+
+    @Test
+    fun `bundled file name cap is 255 bytes not 256 chars`() {
+        val files = filesDir()
+        write(files, "posters/" + "a".repeat(251) + ".jpg", 1) // 255 bytes
+        assertEquals(
+            1,
+            planFullBackupExport(files, 10, 2).size
+        )
+        val other = filesDir()
+        write(other, "posters/" + "a".repeat(252) + ".jpg", 1) // 256 bytes
+        assertEquals(
+            BackupExportRefusal.UNSAFE_FILE_NAME,
+            refusalOf { planFullBackupExport(other, 10, 2) }.refusal
+        )
+    }
 }

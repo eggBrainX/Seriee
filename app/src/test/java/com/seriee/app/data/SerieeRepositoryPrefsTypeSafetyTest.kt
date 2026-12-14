@@ -61,6 +61,8 @@ class SerieeRepositoryPrefsTypeSafetyTest {
             .putInt("seriee_theme_mode", 3)
             .putInt("seriee_lang", 9)
             .putInt("auto_backup_folder_uri", 5)
+            .putString("seriee_notification_permission_asked", "yes")
+            .putString("auto_backup_failure_count", "many")
             .commit()
 
         val repo = SerieeRepository(context)
@@ -82,6 +84,8 @@ class SerieeRepositoryPrefsTypeSafetyTest {
         assertEquals(AppThemeMode.System, repo.loadThemeMode())
         assertEquals(AppLanguage.fromTag(""), repo.loadLanguage())
         assertEquals("", repo.loadAutoBackupFolderUri())
+        assertFalse(repo.loadNotificationPermissionAsked())
+        assertEquals(0, repo.loadAutoBackupFailureCount())
     }
 
     @Test

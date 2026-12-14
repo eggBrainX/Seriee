@@ -22,8 +22,11 @@ object AutoBackupRules {
     // pruning recognizes both and keeps the newest across the mix.
     // A trailing `.enc` marks a password-encrypted container (#405);
     // the inner extension stays visible so the payload kind is obvious.
+    // ASCII digits only, spelled out: names are generated with Locale.US
+    // (see BackupImportHolder), and a locale that formats Arabic-Indic or
+    // other non-ASCII digits must never produce names pruning cannot see.
     private val FILE_NAME =
-        Regex("""seriee_autobackup_\d{8}_\d{6}( \(\d+\))?\.(zip|json)(\.enc)?""")
+        Regex("""seriee_autobackup_[0-9]{8}_[0-9]{6}( \([0-9]+\))?\.(zip|json)(\.enc)?""")
 
     /**
      * True only when an auto-backup may run right now. The load guards are
@@ -47,7 +50,11 @@ object AutoBackupRules {
         if (!isLoaded || hasLoadIssue) return false
         // force = the user just (re)picked the folder: retry now instead of
         // waiting out the interval (issue #294). Load guards still apply.
-        return force || nowMs - lastAutoBackupAtMs >= intervalMillis
+        // A last-run stamp in the future (clock moved backwards, restored
+        // prefs) must not suppress auto-backup silently until that date:
+        // treat it as due so a fresh stamp replaces it.
+        return force || lastAutoBackupAtMs > nowMs ||
+            nowMs - lastAutoBackupAtMs >= intervalMillis
     }
 
     /** True for files this runner created (SAF may append " (1)" on clashes). */
@@ -58,11 +65,22 @@ object AutoBackupRules {
      * Names to delete so only the [keep] newest auto-backups remain. The
      * embedded `yyyyMMdd_HHmmss` stamp sorts lexicographically, so plain
      * name order is chronological order. Non-auto-backup names are ignored.
+     *
+     * [protectName] (the file this run just wrote) is never pruned, even
+     * when future-stamped files from a skewed clock sort ahead of it and
+     * push it past [keep]: deleting the backup that was just made would
+     * leave the folder with only stale future-dated copies.
      */
-    fun fileNamesToPrune(names: List<String>, keep: Int = MAX_KEPT_FILES): List<String> =
-        names.filter { isAutoBackupFileName(it) }
-            .sortedDescending()
-            .drop(keep.coerceAtLeast(0))
+    fun fileNamesToPrune(
+        names: List<String>,
+        keep: Int = MAX_KEPT_FILES,
+        protectName: String? = null
+    ): List<String> {
+        val sorted = names.filter { isAutoBackupFileName(it) }.sortedDescending()
+        val kept = sorted.take(keep.coerceAtLeast(0)).toMutableSet()
+        if (protectName != null && protectName in sorted) kept += protectName
+        return sorted.filter { it !in kept }
+    }
 
     /** True when repeated failures should be shown to the user. */
     fun shouldSurfaceFailure(consecutiveFailures: Int): Boolean =
