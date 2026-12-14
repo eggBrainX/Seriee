@@ -51,10 +51,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -78,6 +79,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -91,6 +94,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +112,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -437,13 +442,13 @@ fun SerieeOverflowMenu(
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onAutomation: () -> Unit,
-    onSpinWheel: () -> Unit
+    onAutomation: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var page by remember { mutableStateOf(MenuPage.Root) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     // Same height cap as the Look & Feel page: on short screens
     // (landscape, split-screen, large font scale) the root page's rows
     // would otherwise clip below the dialog window with no way to reach
@@ -456,7 +461,10 @@ fun SerieeOverflowMenu(
     ).coerceAtLeast(120.dp)
 
     LaunchedEffect(expanded) {
-        if (expanded) page = MenuPage.Root
+        if (expanded) {
+            page = MenuPage.Root
+            settingsQuery = ""
+        }
     }
 
     BackHandler(enabled = expanded) {
@@ -533,299 +541,509 @@ fun SerieeOverflowMenu(
                         .fillMaxWidth()
                         .heightIn(max = maxHeight)
                         .verticalScroll(rememberScrollState())
+                        .testTag("settings-list")
                 ) {
-                    SettingRow(
-                        icon = Icons.Filled.Translate,
-                        title = stringResource(R.string.language),
-                        value = stringResource(vm.language.labelRes)
-                    ) { page = MenuPage.Language }
-                    SettingRow(
-                        icon = Icons.Filled.Image,
-                        title = stringResource(R.string.poster_language),
-                        value = stringResource(vm.posterLanguage.labelRes)
-                    ) { page = MenuPage.PosterLanguage }
-                    SettingRow(
-                        icon = Icons.Filled.Tab,
-                        title = stringResource(R.string.start_tab_title),
-                        value = stringResource(vm.startTab.labelRes)
-                    ) { page = MenuPage.StartTab }
-                    SettingRow(
-                        icon = Icons.Filled.HourglassTop,
-                        title = stringResource(R.string.countdown_widget_title),
-                        value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
-                            ?: stringResource(R.string.countdown_widget_automatic)
-                    ) { page = MenuPage.CountdownWidget }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
-                    SettingRow(
-                        icon = Icons.Filled.Casino,
-                        title = stringResource(R.string.spin_menu)
-                    ) {
-                        onDismiss()
-                        onSpinWheel()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.CloudDownload,
-                        title = stringResource(R.string.import_collection)
-                    ) {
-                        onDismiss()
-                        onImport()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Groups,
-                        title = stringResource(R.string.watch_together_title)
-                    ) {
-                        onDismiss()
-                        onWatchTogether()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.QrCode2,
-                        title = stringResource(R.string.shared_list_title)
-                    ) {
-                        onDismiss()
-                        onSharedList()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.FolderOpen,
-                        title = stringResource(R.string.folder_scan_title)
-                    ) {
-                        onDismiss()
-                        onFolderScan()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Storage,
-                        title = stringResource(R.string.backup_restore)
-                    ) {
-                        onDismiss()
-                        onBackupRestore()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.CheckCircle,
-                        title = stringResource(R.string.health_title)
-                    ) {
-                        onDismiss()
-                        onLibraryHealth()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Key,
-                        title = stringResource(R.string.api_keys),
-                        tint = if (p.isNeoBrutalist) p.text else p.primaryForeground
-                    ) {
-                        onDismiss()
-                        onApiKeys()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.SystemUpdate,
-                        title = stringResource(R.string.check_for_updates)
-                    ) {
-                        onDismiss()
-                        onCheckUpdates()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Science,
-                        title = stringResource(R.string.experimental_features)
-                    ) { page = MenuPage.Experiments }
-                    SettingRow(
-                        icon = Icons.Filled.AutoAwesome,
-                        title = stringResource(R.string.automation_title),
-                        value = stringResource(
-                            if (vm.automationConfig.masterEnabled) {
-                                R.string.automation_on
-                            } else {
-                                R.string.automation_off
+                    // Categorized Settings (Egi, 2026-12-14): the gear
+                    // menu used to mix real settings with feature actions
+                    // (Spin moved to Progress/Library). Rows keep their
+                    // current-value labels; the search field filters by
+                    // row title, group header, or keyword.
+                    Text(
+                        stringResource(R.string.settings_title),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.settings_search_hint),
+                                fontSize = 13.sp,
+                                color = p.muted
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (settingsQuery.isNotEmpty()) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { settingsQuery = "" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.clear),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
-                        )
-                    ) {
-                        onDismiss()
-                        onAutomation()
-                    }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
-                    Row(
+                        } else null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text,
+                            focusedBorderColor = p.accentForeground,
+                            unfocusedBorderColor = p.border,
+                            cursorColor = p.accentForeground
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                onDismiss()
-                                onChangelog()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Campaign, null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.changelog_title),
-                            fontSize = 14.sp,
-                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                            color = p.text,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (vm.changelogUnread) {
-                        val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
-                        Box(
-                            Modifier
-                                .clip(badgeShape)
-                                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
-                                .then(
-                                    if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, badgeShape)
-                                    else Modifier
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.new_badge),
-                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("settings-search")
+                    )
+                    val languageMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.language),
+                        stringResource(R.string.settings_group_general), "bahasa language locale"
+                    )
+                    val startTabMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.start_tab_title),
+                        stringResource(R.string.settings_group_general), "tab home awal"
+                    )
+                    val hapticsMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.settings_haptics),
+                        stringResource(R.string.settings_group_general), "haptics getaran vibration"
+                    )
+                    val posterLanguageMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.poster_language),
+                        stringResource(R.string.settings_group_appearance), "poster cover artwork"
+                    )
+                    val countdownMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.countdown_widget_title),
+                        stringResource(R.string.settings_group_appearance), "widget countdown rilis release"
+                    )
+                    val importMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.import_collection),
+                        stringResource(R.string.settings_group_library_tools), "import impor collection koleksi csv anilist trakt"
+                    )
+                    val folderScanMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.folder_scan_title),
+                        stringResource(R.string.settings_group_library_tools), "folder scan episode file saf"
+                    )
+                    val healthMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.health_title),
+                        stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair"
+                    )
+                    val watchTogetherMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.watch_together_title),
+                        stringResource(R.string.settings_group_sharing), "watch together nonton bareng sync sinkron"
+                    )
+                    val sharedListMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.shared_list_title),
+                        stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor"
+                    )
+                    val backupMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.backup_restore),
+                        stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import"
+                    )
+                    val apiKeysMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.api_keys),
+                        stringResource(R.string.settings_group_data_backup), "api keys kunci token tmdb omdb"
+                    )
+                    val appLockMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.app_lock_title),
+                        stringResource(R.string.settings_group_data_backup), "app lock kunci biometric sidik jari pin privacy privasi"
+                    )
+                    val automationMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.automation_title),
+                        stringResource(R.string.settings_group_automation), "automation rules aturan otomatis"
+                    )
+                    val experimentalMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.experimental_features),
+                        stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab"
+                    )
+                    val staleReminderMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.settings_stale_reminder),
+                        stringResource(R.string.settings_group_automation), "reminder pengingat notification notifikasi continue watching"
+                    )
+                    val updatesMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.check_for_updates),
+                        stringResource(R.string.settings_group_about), "update pembaruan version versi"
+                    )
+                    val changelogMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.changelog_title),
+                        stringResource(R.string.settings_group_about), "whats new changelog baru"
+                    )
+                    val reportBugMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.report_bug),
+                        stringResource(R.string.settings_group_about), "bug report laporan feedback"
+                    )
+                    val aboutMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.about_title),
+                        stringResource(R.string.settings_group_about), "about tentang version versi"
+                    )
+                    val showGroupGeneral = languageMatches || startTabMatches || hapticsMatches
+                    val showGroupAppearance = posterLanguageMatches || countdownMatches
+                    val showGroupLibrary = importMatches || folderScanMatches || healthMatches
+                    val showGroupSharing = watchTogetherMatches || sharedListMatches
+                    val showGroupData = backupMatches || apiKeysMatches || appLockMatches
+                    val showGroupAutomation = automationMatches || experimentalMatches || staleReminderMatches
+                    val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
+                    val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
+                        showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
+                    if (showGroupGeneral) {
+                        SectionLabel(stringResource(R.string.settings_group_general))
+                        if (languageMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Translate,
+                                title = stringResource(R.string.language),
+                                value = stringResource(vm.language.labelRes)
+                            ) { page = MenuPage.Language }
+                        }
+                        if (startTabMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Tab,
+                                title = stringResource(R.string.start_tab_title),
+                                value = stringResource(vm.startTab.labelRes)
+                            ) { page = MenuPage.StartTab }
+                        }
+                        if (hapticsMatches) {
+                            SwitchRow(
+                                title = stringResource(R.string.settings_haptics),
+                                subtitle = stringResource(R.string.settings_haptics_desc),
+                                checked = vm.hapticsEnabled,
+                                onCheckedChange = vm::setHapticsEnabled
                             )
                         }
+                    }
+                    if (showGroupAppearance) {
+                        SectionLabel(stringResource(R.string.settings_group_appearance))
+                        if (posterLanguageMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Image,
+                                title = stringResource(R.string.poster_language),
+                                value = stringResource(vm.posterLanguage.labelRes)
+                            ) { page = MenuPage.PosterLanguage }
+                        }
+                        if (countdownMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.HourglassTop,
+                                title = stringResource(R.string.countdown_widget_title),
+                                value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
+                                    ?: stringResource(R.string.countdown_widget_automatic)
+                            ) { page = MenuPage.CountdownWidget }
                         }
                     }
-                    SettingRow(
-                        icon = Icons.Filled.BugReport,
-                        title = stringResource(R.string.report_bug)
-                    ) {
-                        onDismiss()
-                        AppLogger.shareBugReport(context)
+                    if (showGroupLibrary) {
+                        SectionLabel(stringResource(R.string.settings_group_library_tools))
+                        if (importMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.CloudDownload,
+                                title = stringResource(R.string.import_collection)
+                            ) {
+                                onDismiss()
+                                onImport()
+                            }
+                        }
+                        if (folderScanMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.FolderOpen,
+                                title = stringResource(R.string.folder_scan_title)
+                            ) {
+                                onDismiss()
+                                onFolderScan()
+                            }
+                        }
+                        if (healthMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.CheckCircle,
+                                title = stringResource(R.string.health_title)
+                            ) {
+                                onDismiss()
+                                onLibraryHealth()
+                            }
+                        }
                     }
-                    SettingRow(
-                        icon = Icons.Filled.Info,
-                        title = stringResource(R.string.about_title)
-                    ) {
-                        onDismiss()
-                        onAbout()
+                    if (showGroupSharing) {
+                        SectionLabel(stringResource(R.string.settings_group_sharing))
+                        if (watchTogetherMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Groups,
+                                title = stringResource(R.string.watch_together_title)
+                            ) {
+                                onDismiss()
+                                onWatchTogether()
+                            }
+                        }
+                        if (sharedListMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.QrCode2,
+                                title = stringResource(R.string.shared_list_title)
+                            ) {
+                                onDismiss()
+                                onSharedList()
+                            }
+                        }
                     }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
-                    SwitchRow(
-                        title = stringResource(R.string.app_lock_title),
-                        // Device PIN is only offered on API 30+; below that
-                        // the copy must not promise it (issue #346).
-                        subtitle = stringResource(
-                            if (AppLock.deviceCredentialAllowed) R.string.app_lock_desc
-                            else R.string.app_lock_desc_biometric_only
-                        ),
-                        checked = vm.appLockEnabled,
-                        onCheckedChange = { enable ->
-                            val availability = AppLock.availability(context)
-                            when {
-                                enable && availability != AppLock.Availability.Available -> {
-                                    Toast.makeText(
-                                        context,
-                                        if (availability == AppLock.Availability.TemporarilyUnavailable) {
-                                            R.string.app_lock_temporarily_unavailable
-                                        } else if (AppLock.deviceCredentialAllowed) {
-                                            R.string.app_lock_unavailable
-                                        } else {
-                                            R.string.app_lock_unavailable_biometric_only
-                                        },
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
+                    if (showGroupData) {
+                        SectionLabel(stringResource(R.string.settings_group_data_backup))
+                        if (backupMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Storage,
+                                title = stringResource(R.string.backup_restore)
+                            ) {
+                                onDismiss()
+                                onBackupRestore()
+                            }
+                        }
+                        if (apiKeysMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Key,
+                                title = stringResource(R.string.api_keys),
+                                tint = if (p.isNeoBrutalist) p.text else p.primaryForeground
+                            ) {
+                                onDismiss()
+                                onApiKeys()
+                            }
+                        }
+                        if (appLockMatches) {
+                            SwitchRow(
+                                title = stringResource(R.string.app_lock_title),
+                                // Device PIN is only offered on API 30+; below that
+                                // the copy must not promise it (issue #346).
+                                subtitle = stringResource(
+                                    if (AppLock.deviceCredentialAllowed) R.string.app_lock_desc
+                                    else R.string.app_lock_desc_biometric_only
+                                ),
+                                checked = vm.appLockEnabled,
+                                onCheckedChange = { enable ->
+                                    val availability = AppLock.availability(context)
+                                    when {
+                                        enable && availability != AppLock.Availability.Available -> {
+                                            Toast.makeText(
+                                                context,
+                                                if (availability == AppLock.Availability.TemporarilyUnavailable) {
+                                                    R.string.app_lock_temporarily_unavailable
+                                                } else if (AppLock.deviceCredentialAllowed) {
+                                                    R.string.app_lock_unavailable
+                                                } else {
+                                                    R.string.app_lock_unavailable_biometric_only
+                                                },
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
 
-                                // #337: temporarily unavailable must not
-                                // fall into the unauthenticated disable
-                                // path; only permanently unavailable
-                                // (nothing enrolled) may disable without
-                                // auth, as the anti-lockout escape.
-                                !enable &&
-                                    availability == AppLock.Availability.TemporarilyUnavailable -> {
-                                    Toast.makeText(
-                                        context,
-                                        R.string.app_lock_temporarily_unavailable,
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
+                                        // #337: temporarily unavailable must not
+                                        // fall into the unauthenticated disable
+                                        // path; only permanently unavailable
+                                        // (nothing enrolled) may disable without
+                                        // auth, as the anti-lockout escape.
+                                        !enable &&
+                                            availability == AppLock.Availability.TemporarilyUnavailable -> {
+                                            Toast.makeText(
+                                                context,
+                                                R.string.app_lock_temporarily_unavailable,
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
 
-                                !enable && availability == AppLock.Availability.Available -> {
-                                    // Turning the lock off must be authorized by the same
-                                    // KeyStore-backed authentication used to unlock the app.
-                                    val activity = context.findActivity() as? FragmentActivity
-                                    if (activity == null) {
-                                        Toast.makeText(
-                                            context,
-                                            R.string.app_lock_verification_failed,
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } else {
-                                        AppLock.authenticate(
-                                            activity = activity,
-                                            title = context.getString(R.string.app_lock_disable_title),
-                                            subtitle = context.getString(R.string.app_lock_disable_subtitle),
-                                            negativeButtonText = context.getString(R.string.cancel),
-                                            onSuccess = { vm.setAppLockEnabled(false) },
-                                            onError = { message ->
-                                                if (message != null) {
-                                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                                }
+                                        !enable && availability == AppLock.Availability.Available -> {
+                                            // Turning the lock off must be authorized by the same
+                                            // KeyStore-backed authentication used to unlock the app.
+                                            val activity = context.findActivity() as? FragmentActivity
+                                            if (activity == null) {
+                                                Toast.makeText(
+                                                    context,
+                                                    R.string.app_lock_verification_failed,
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            } else {
+                                                AppLock.authenticate(
+                                                    activity = activity,
+                                                    title = context.getString(R.string.app_lock_disable_title),
+                                                    subtitle = context.getString(R.string.app_lock_disable_subtitle),
+                                                    negativeButtonText = context.getString(R.string.cancel),
+                                                    onSuccess = { vm.setAppLockEnabled(false) },
+                                                    onError = { message ->
+                                                        if (message != null) {
+                                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                        }
+                                                    }
+                                                )
                                             }
+                                        }
+
+                                        else -> vm.setAppLockEnabled(enable)
+                                    }
+                                },
+                                // Only the row click invokes the callback: the Switch must not
+                                // fire it a second time and stack two verification prompts.
+                                switchHandlesClick = false
+                            )
+                            if (vm.appLockEnabled) {
+                                AppLockTimeoutRow(
+                                    selected = vm.appLockTimeout,
+                                    onSelect = vm::setAppLockTimeout
+                                )
+                            }
+                        }
+                    }
+                    if (showGroupAutomation) {
+                        SectionLabel(stringResource(R.string.settings_group_automation))
+                        if (automationMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.AutoAwesome,
+                                title = stringResource(R.string.automation_title),
+                                value = stringResource(
+                                    if (vm.automationConfig.masterEnabled) {
+                                        R.string.automation_on
+                                    } else {
+                                        R.string.automation_off
+                                    }
+                                )
+                            ) {
+                                onDismiss()
+                                onAutomation()
+                            }
+                        }
+                        if (experimentalMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Science,
+                                title = stringResource(R.string.experimental_features)
+                            ) { page = MenuPage.Experiments }
+                        }
+                        if (staleReminderMatches) {
+                            SwitchRow(
+                                title = stringResource(R.string.settings_stale_reminder),
+                                subtitle = stringResource(
+                                    R.string.settings_stale_reminder_desc,
+                                    vm.staleWatchingReminderDays
+                                ),
+                                checked = vm.staleWatchingReminderEnabled,
+                                onCheckedChange = vm::setStaleWatchingReminderEnabled
+                            )
+                            if (vm.staleWatchingReminderEnabled) {
+                                StaleWatchingReminderDaysRow(
+                                    selected = vm.staleWatchingReminderDays,
+                                    onSelect = vm::setStaleWatchingReminderDays
+                                )
+                                if (!ReminderScheduler.notificationsEnabled(context)) {
+                                    // The runtime permission is asked only once
+                                    // in-app; a user who declined gets the system
+                                    // settings path here, never a re-prompt.
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.settings_stale_reminder_notifications_off
+                                            ),
+                                            fontSize = 11.sp,
+                                            color = p.muted,
+                                            lineHeight = 15.sp
+                                        )
+                                        Text(
+                                            stringResource(R.string.open_notification_settings),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.accentForeground,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(role = Role.Button) {
+                                                    ReminderScheduler.openNotificationSettings(context)
+                                                }
+                                                .padding(vertical = 12.dp)
                                         )
                                     }
                                 }
-
-                                else -> vm.setAppLockEnabled(enable)
-                            }
-                        },
-                        // Only the row click invokes the callback: the Switch must not
-                        // fire it a second time and stack two verification prompts.
-                        switchHandlesClick = false
-                    )
-                    if (vm.appLockEnabled) {
-                        AppLockTimeoutRow(
-                            selected = vm.appLockTimeout,
-                            onSelect = vm::setAppLockTimeout
-                        )
-                    }
-                    SwitchRow(
-                        title = stringResource(R.string.settings_haptics),
-                        subtitle = stringResource(R.string.settings_haptics_desc),
-                        checked = vm.hapticsEnabled,
-                        onCheckedChange = vm::setHapticsEnabled
-                    )
-                    SwitchRow(
-                        title = stringResource(R.string.settings_stale_reminder),
-                        subtitle = stringResource(
-                            R.string.settings_stale_reminder_desc,
-                            vm.staleWatchingReminderDays
-                        ),
-                        checked = vm.staleWatchingReminderEnabled,
-                        onCheckedChange = vm::setStaleWatchingReminderEnabled
-                    )
-                    if (vm.staleWatchingReminderEnabled) {
-                        StaleWatchingReminderDaysRow(
-                            selected = vm.staleWatchingReminderDays,
-                            onSelect = vm::setStaleWatchingReminderDays
-                        )
-                        if (!ReminderScheduler.notificationsEnabled(context)) {
-                            // The runtime permission is asked only once
-                            // in-app; a user who declined gets the system
-                            // settings path here, never a re-prompt.
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    stringResource(
-                                        R.string.settings_stale_reminder_notifications_off
-                                    ),
-                                    fontSize = 11.sp,
-                                    color = p.muted,
-                                    lineHeight = 15.sp
-                                )
-                                Text(
-                                    stringResource(R.string.open_notification_settings),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.accentForeground,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clickable(role = Role.Button) {
-                                            ReminderScheduler.openNotificationSettings(context)
-                                        }
-                                        .padding(vertical = 12.dp)
-                                )
                             }
                         }
+                    }
+                    if (showGroupAbout) {
+                        SectionLabel(stringResource(R.string.settings_group_about))
+                        if (updatesMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.SystemUpdate,
+                                title = stringResource(R.string.check_for_updates)
+                            ) {
+                                onDismiss()
+                                onCheckUpdates()
+                            }
+                        }
+                        if (changelogMatches) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        onDismiss()
+                                        onChangelog()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Campaign, null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    stringResource(R.string.changelog_title),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                                    color = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (vm.changelogUnread) {
+                                    val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
+                                    Box(
+                                        Modifier
+                                            .clip(badgeShape)
+                                            .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
+                                            .then(
+                                                if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, badgeShape)
+                                                else Modifier
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.new_badge),
+                                            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (reportBugMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.BugReport,
+                                title = stringResource(R.string.report_bug)
+                            ) {
+                                onDismiss()
+                                AppLogger.shareBugReport(context)
+                            }
+                        }
+                        if (aboutMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.Info,
+                                title = stringResource(R.string.about_title)
+                            ) {
+                                onDismiss()
+                                onAbout()
+                            }
+                        }
+                    }
+                    if (!anySettingsVisible) {
+                        Text(
+                            stringResource(R.string.settings_search_empty),
+                            fontSize = 13.sp,
+                            color = p.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                        )
                     }
                 }
 

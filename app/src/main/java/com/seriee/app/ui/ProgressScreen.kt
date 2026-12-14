@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,9 +42,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
@@ -142,6 +145,9 @@ fun ProgressScreen(
     onStartMarathon: (MediaItem, Int) -> Unit = { _, _ -> },
     onMarathonPaceChange: (Int) -> Unit = {},
     onEndMarathon: () -> Unit = {},
+    // Spin to watch lives here (and in the Library toolbar), not in
+    // the gear menu: the moment is "what should I watch tonight?".
+    onSpinWheel: () -> Unit = {},
     // Neighbour pages stay composed in the pager; only the current tab's
     // BackHandler may close transient UI (issue #349).
     isCurrentTab: Boolean = false
@@ -404,6 +410,8 @@ fun ProgressScreen(
                     fontWeight = if (p.isNeoBrutalist) FontWeight.SemiBold else FontWeight.Normal,
                     color = p.muted
                 )
+
+                SpinToWatchCard(onClick = onSpinWheel)
 
                 StreakCard(
                     streakDays = streakDays,
@@ -1849,5 +1857,57 @@ private fun StreakDays(watchDays: Set<String>, now: Long) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Spin to watch entry card in the Progress header (relocated from the
+ * gear menu, Egi 2026-12-14). Tap opens the existing Spin Wheel dialog.
+ */
+@Composable
+private fun SpinToWatchCard(onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 20.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.primary)
+            .then(
+                if (p.isNeoBrutalist) Modifier.border(2.5.dp, NeoBrutalistColors.Black, shape)
+                else Modifier
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("progress-spin-card"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Filled.Casino,
+            contentDescription = null,
+            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary,
+            modifier = Modifier.size(34.dp)
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.spin_title),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
+            )
+            Text(
+                stringResource(R.string.spin_card_subtitle),
+                fontSize = 12.sp,
+                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

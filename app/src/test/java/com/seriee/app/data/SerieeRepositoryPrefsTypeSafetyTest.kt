@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * Issue #171: a wrong-typed value under a history/settings preference key
@@ -108,7 +109,10 @@ class SerieeRepositoryPrefsTypeSafetyTest {
     @Test
     fun `correctly typed values are still read back`() {
         val repo = SerieeRepository(context)
-        repo.saveStreak(7, 21, "2026-12-10", setOf("2026-12-10"))
+        // Today, not a hardcoded date: sanitize() drops watch days
+        // older than the 7-day heat-map window.
+        val today = LocalDate.now().toString()
+        repo.saveStreak(7, 21, today, setOf(today))
         repo.saveAppLock(true)
         repo.saveUiScalePercent(110)
         repo.saveLastBackupAt(123456789L)
@@ -116,8 +120,8 @@ class SerieeRepositoryPrefsTypeSafetyTest {
         val fresh = SerieeRepository(context)
         assertEquals(7, fresh.loadStreakDays())
         assertEquals(21, fresh.loadBestStreak())
-        assertEquals("2026-12-10", fresh.loadLastWatchDay())
-        assertEquals(setOf("2026-12-10"), fresh.loadWatchDays())
+        assertEquals(today, fresh.loadLastWatchDay())
+        assertEquals(setOf(today), fresh.loadWatchDays())
         assertTrue(fresh.loadAppLock())
         assertEquals(110, fresh.loadUiScalePercent())
         assertEquals(123456789L, fresh.loadLastBackupAt())

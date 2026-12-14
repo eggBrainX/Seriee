@@ -1569,8 +1569,18 @@
     <string name="automation_log_entry">%1$s — %2$d judul berubah</string>
     <string name="automation_close">Tutup</string>
     <!-- Spin Wheel random pick -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_search_hint">Cari pengaturan</string>
+    <string name="settings_search_empty">Tidak ada pengaturan yang cocok dengan pencarianmu.</string>
+    <string name="settings_group_general">Umum</string>
+    <string name="settings_group_appearance">Tampilan</string>
+    <string name="settings_group_library_tools">Alat Pustaka</string>
+    <string name="settings_group_sharing">Berbagi</string>
+    <string name="settings_group_data_backup">Data &amp; Cadangan</string>
+    <string name="settings_group_automation">Otomatisasi</string>
+    <string name="settings_group_about">Tentang</string>
+    <string name="spin_card_subtitle">Bingung mau nonton apa? Putar saja.</string>
     <string name="spin_title">Putar buat nonton</string>
-    <string name="spin_menu">Putar buat nonton</string>
     <string name="spin_subtitle">Bingung mau nonton apa? Biar rodanya yang milih dari library kamu.</string>
     <string name="spin_button">Putar</string>
     <string name="spin_spinning">Berputar…</string>

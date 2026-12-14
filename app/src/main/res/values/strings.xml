@@ -1587,8 +1587,18 @@
     <string name="automation_log_entry">%1$s — %2$d title(s) changed</string>
     <string name="automation_close">Close</string>
     <!-- Spin Wheel random pick -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_empty">No settings match your search.</string>
+    <string name="settings_group_general">General</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_group_library_tools">Library Tools</string>
+    <string name="settings_group_sharing">Sharing</string>
+    <string name="settings_group_data_backup">Data &amp; Backup</string>
+    <string name="settings_group_automation">Automation</string>
+    <string name="settings_group_about">About</string>
+    <string name="spin_card_subtitle">Can\'t decide what to watch? Give it a spin.</string>
     <string name="spin_title">Spin to watch</string>
-    <string name="spin_menu">Spin to watch</string>
     <string name="spin_subtitle">Can\'t decide? Let the wheel pick from your library.</string>
     <string name="spin_button">Spin</string>
     <string name="spin_spinning">Spinning…</string>
