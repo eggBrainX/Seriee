@@ -702,6 +702,7 @@
     <string name="changelog_80">Mode hemat data dan pilihan bahasa poster, pengingat tontonan terbengkalai, prediksi kejar tayang dan cek kesehatan pustaka dengan perbaikan sekali ketuk</string>
     <string name="changelog_81">Pindai folder episode untuk menandai berkas unduhan tersedia luring, dan pulihkan data rusak satu per satu dari karantina</string>
     <string name="changelog_82">Penguatan besar: perbaikan cadangan, impor, kunci aplikasi, widget, seret, rotasi dan TalkBack dari perburuan bug menyeluruh</string>
+    <string name="changelog_83">Pengaturan kini berkategori dan bisa dicari, dan Putar buat nonton pindah ke header Progres dan toolbar Pustaka - pintasan aplikasi tetap berfungsi</string>
     <string name="settings_data_saver_poster_language_note">Bahasa poster bukan Original, jadi pencarian metadata membuat satu permintaan gambar TMDB ekstra per hasil, bahkan di data seluler</string>
 
     <!-- Same list as values/strings.xml; without it Indonesian users
@@ -720,6 +721,7 @@
         <item>@string/changelog_80</item>
         <item>@string/changelog_81</item>
         <item>@string/changelog_82</item>
+        <item>@string/changelog_83</item>
     </string-array>
 
     <!-- ViewModel messages -->

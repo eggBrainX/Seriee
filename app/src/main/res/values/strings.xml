@@ -709,6 +709,7 @@
     <string name="changelog_80">Data saver mode and poster language preference, a stale-watching reminder, catch-up predictions and a library health check with one-tap fixes</string>
     <string name="changelog_81">Scan an episode folder to mark downloaded files as available offline, and recover damaged data entry by entry from quarantine</string>
     <string name="changelog_82">A big hardening pass: backup, import, app lock, widget, drag, rotation and TalkBack fixes from a full bug hunt</string>
+    <string name="changelog_83">Settings is now categorized and searchable, and Spin to watch moved to the Progress header and the Library toolbar - the app shortcut still works</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -730,6 +731,7 @@
         <item>@string/changelog_80</item>
         <item>@string/changelog_81</item>
         <item>@string/changelog_82</item>
+        <item>@string/changelog_83</item>
     </string-array>
 
     <!-- ViewModel messages -->
