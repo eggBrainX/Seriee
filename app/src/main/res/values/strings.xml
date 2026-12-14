@@ -1388,6 +1388,7 @@
     <string name="calendar_episode_label">Episode %1$d</string>
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Released</string>
+    <string name="calendar_airing">Airing</string>
     <string name="calendar_export_button">Export</string>
     <string name="calendar_export_title">Export airing calendar</string>
     <string name="calendar_export_desc">Save or share an .ics file with the next episode of each selected title, then import it into Google Calendar or another calendar app. Re-exporting later updates the same events instead of duplicating them.</string>

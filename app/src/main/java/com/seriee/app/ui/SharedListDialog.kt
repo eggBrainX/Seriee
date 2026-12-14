@@ -38,11 +38,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +68,25 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
+import com.seriee.app.data.MediaItem
 import com.seriee.app.data.SharedList
 import com.seriee.app.data.readBoundedBytes
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Scanned QR chunks (index -> base64 slice) as a string-keyed map. */
+private val SharedListChunksSaver = mapSaver<Map<Int, String>>(
+    save = { chunks -> chunks.mapKeys { it.key.toString() } },
+    restore = { saved ->
+        saved.entries.mapNotNull { (key, value) ->
+            val index = key.toIntOrNull() ?: return@mapNotNull null
+            val slice = value as? String ?: return@mapNotNull null
+            index to slice
+        }.toMap()
+    },
+)
 
 /**
  * Shared watchlist (issue #441): export one custom list as QR code(s),
@@ -85,26 +101,97 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) } // 0 share, 1 import
+    // Tab/selection/import state are saveable: plain remember lost a
+    // multi-part QR import (scanned chunks, paste, preview) on rotation.
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 share, 1 import
 
     // Share state
     val listNames = remember(vm.items) { vm.customListNames() }
-    var selectedList by remember { mutableStateOf(listNames.firstOrNull()) }
-    var chunkIndex by remember { mutableIntStateOf(0) }
-    val chunks = remember(selectedList, vm.items) {
-        selectedList?.let { SharedList.encode(SharedList.payloadFor(it, vm.items)) }.orEmpty()
+    var selectedList by rememberSaveable { mutableStateOf(listNames.firstOrNull()) }
+    var chunkIndex by rememberSaveable { mutableIntStateOf(0) }
+    // A restored/late list selection can be missing (lists loaded after
+    // first composition, or the selected list was deleted): fall back to
+    // the first list instead of stranding the share tab with no code.
+    LaunchedEffect(listNames) {
+        val current = selectedList
+        if (listNames.isNotEmpty() && (current == null || current !in listNames)) {
+            selectedList = listNames.first()
+            chunkIndex = 0
+        }
     }
-    val qrBitmap = remember(chunks, chunkIndex) {
-        chunks.getOrNull(chunkIndex.coerceIn(0, (chunks.size - 1).coerceAtLeast(0)))
-            ?.takeIf { SharedList.fitsQr(chunks) }
-            ?.let { qrBitmap(it) }
+    // Encode + QR bitmap run off the main thread (deflate/base64 of up to
+    // 500 entries and a 720x720 bitmap used to run in remember during
+    // composition, on every vm.items identity change). Holders are keyed
+    // by exactly what they were computed for, so a stale code/QR for a
+    // previous list or library state is never shown or shared while the
+    // replacement is being computed.
+    // Entries the encoded code actually carries after fitting to the import
+    // cap; exported lists can be trimmed, which the dialog warns about.
+    var fittedEntryCount by remember { mutableStateOf(0) }
+    var encodedHolder by remember {
+        mutableStateOf<Pair<Pair<String?, List<MediaItem>>, Pair<List<String>, Int>>?>(null)
     }
+    LaunchedEffect(selectedList, vm.items) {
+        val list = selectedList
+        val items = vm.items
+        val encoded = withContext(Dispatchers.Default) {
+            if (list == null) {
+                Triple(emptyList<String>(), 0, 0)
+            } else {
+                val payload = SharedList.payloadFor(list, items)
+                Triple(
+                    SharedList.encode(payload),
+                    payload.entries.size,
+                    SharedList.fittedPayload(payload).entries.size
+                )
+            }
+        }
+        fittedEntryCount = encoded.third
+        encodedHolder = (list to items) to (encoded.first to encoded.second)
+        if (chunkIndex >= encoded.first.size) {
+            chunkIndex = (encoded.first.size - 1).coerceAtLeast(0)
+        }
+    }
+    val currentEncoded = encodedHolder
+        ?.takeIf { it.first.first == selectedList && it.first.second === vm.items }
+        ?.second
+    val chunks = currentEncoded?.first.orEmpty()
+    val entryCount = currentEncoded?.second ?: 0
+    val currentChunk = chunks
+        .getOrNull(chunkIndex.coerceIn(0, (chunks.size - 1).coerceAtLeast(0)))
+        ?.takeIf { SharedList.fitsQr(chunks) }
+    var qrHolder by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
+    LaunchedEffect(currentChunk) {
+        val chunk = currentChunk ?: return@LaunchedEffect
+        val bitmap = withContext(Dispatchers.Default) { qrBitmap(chunk) }
+        if (bitmap != null) qrHolder = chunk to bitmap
+    }
+    val qrBitmap = qrHolder?.takeIf { it.first == currentChunk }?.second
 
     // Import state
-    var pasteText by remember { mutableStateOf("") }
-    var scannedChunks by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var pasteText by rememberSaveable { mutableStateOf("") }
+    var scannedChunks by rememberSaveable(stateSaver = SharedListChunksSaver) {
+        mutableStateOf<Map<Int, String>>(emptyMap())
+    }
     var preview by remember { mutableStateOf<SharedList.Payload?>(null) }
-    var statusText by remember { mutableStateOf<String?>(null) }
+    // The text that completed the preview, saveable so the preview can be
+    // re-decoded (with the restored scanned chunks) after rotation
+    // instead of persisting the whole payload.
+    var previewSourceText by rememberSaveable { mutableStateOf<String?>(null) }
+    var statusText by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val source = previewSourceText
+        if (preview == null && source != null) {
+            val restored = withContext(Dispatchers.Default) {
+                SharedList.decode(source, scannedChunks)
+            }
+            if (restored is SharedList.DecodeResult.Ok) {
+                preview = restored.payload
+            } else {
+                previewSourceText = null
+            }
+        }
+    }
     val invalidText = stringResource(R.string.shared_list_invalid)
     val importedTemplate = stringResource(R.string.shared_list_imported)
     val incompleteTemplate = stringResource(R.string.shared_list_incomplete)
@@ -115,6 +202,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
         when (val result = SharedList.decode(text, merged)) {
             is SharedList.DecodeResult.Ok -> {
                 preview = result.payload
+                previewSourceText = text
                 statusText = null
             }
             is SharedList.DecodeResult.Incomplete ->
@@ -206,21 +294,14 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    val payload = selectedList?.let {
-                        SharedList.payloadFor(it, vm.items)
-                    }
-                    val count = payload?.entries?.size ?: 0
                     Text(
-                        stringResource(R.string.shared_list_count, count),
+                        stringResource(R.string.shared_list_count, entryCount),
                         color = p.muted, fontSize = 13.sp
                     )
-                    val fittedCount = payload?.let {
-                        SharedList.fittedPayload(it).entries.size
-                    } ?: 0
-                    if (fittedCount < count) {
+                    if (fittedEntryCount < entryCount) {
                         Text(
                             stringResource(
-                                R.string.shared_list_truncated, fittedCount, count
+                                R.string.shared_list_truncated, fittedEntryCount, entryCount
                             ),
                             color = p.warning, fontSize = 13.sp
                         )
@@ -362,6 +443,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         OutlinedButton(
                             onClick = {
                                 preview = null
+                                previewSourceText = null
                                 scannedChunks = emptyMap()
                                 pasteText = ""
                                 statusText = null

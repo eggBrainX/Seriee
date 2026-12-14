@@ -19,10 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
@@ -41,7 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +109,11 @@ fun DiscoverScreen(
 
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
+
+    // Duplicate (source, type, sourceId) rows would collide on the lazy
+    // key and crash; blank-id rows have no identity to dedupe on, so
+    // they are all kept and keyed by index below.
+    val displayResults = remember(results) { results.distinctDiscoverResults() }
 
     PullToRefreshBox(
         isRefreshing = if (mode == 2) chartLoading && chartResults.isNotEmpty()
@@ -228,7 +237,14 @@ fun DiscoverScreen(
                     }
                 }
             }
-            items(results, key = { "disc-${it.source}-${it.type}-${it.sourceId}" }, contentType = { "result" }) { r ->
+            itemsIndexed(
+                displayResults,
+                key = { index, r ->
+                    if (r.sourceId.isBlank()) "disc-blank-$index"
+                    else "disc-${r.source}-${r.type}-${r.sourceId}"
+                },
+                contentType = { _, _ -> "result" }
+            ) { _, r ->
                 val alreadyAdded = r.sourceId.isNotBlank() && Triple(r.source, r.sourceId, r.type) in addedKeys
                 Row(
                     modifier = Modifier
@@ -345,6 +361,27 @@ private fun SeasonalChartSection(
 ) {
     val p = LocalPalette.current
     val current = remember { SeasonalSelection.current() }
+    // The selection whose results last finished loading. While a
+    // different selection is loading, whatever is in [results] cannot
+    // be shown under the new season/year header — it may still be the
+    // previous selection's titles, tappable and addable as if they
+    // belonged to the new one — so the grid is replaced by the loading
+    // state until the new selection settles. A refresh of the settled
+    // selection itself keeps its grid (same titles, pull-to-refresh
+    // indicator covers it). Sort needs no guard: it only re-orders
+    // the same selection's results, synchronously, in the holder.
+    var settledSelection by remember { mutableStateOf<SeasonalSelection?>(null) }
+    LaunchedEffect(loading, selection) {
+        if (!loading) settledSelection = selection
+    }
+    val staleWhileLoading = loading && results.isNotEmpty() &&
+        settledSelection != selection
+    // Saveable holder (rememberLazyGridState is rememberSaveable-backed,
+    // like the pickers' rememberScrollState): grid scroll survives
+    // rotation, pager disposal, and the loading branch replacing the
+    // grid. Hoisted above the when so the spinner interlude keeps it.
+    val gridState = rememberLazyGridState()
+    val displayResults = remember(results) { results.distinctDiscoverResults() }
     Column(Modifier.fillMaxSize()) {
         Text(
             stringResource(R.string.nav_discover),
@@ -441,7 +478,7 @@ private fun SeasonalChartSection(
                 onClick = { onSort(SeasonalSort.AIRING) }
             )
         }
-        if (failed && results.isNotEmpty()) {
+        if (failed && results.isNotEmpty() && !staleWhileLoading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -459,7 +496,7 @@ private fun SeasonalChartSection(
             }
         }
         when {
-            loading && results.isEmpty() -> Row(
+            loading && (results.isEmpty() || staleWhileLoading) -> Row(
                 modifier = Modifier.fillMaxWidth().padding(24.dp),
                 horizontalArrangement = Arrangement.Center
             ) { SerieeCircularProgress() }
@@ -489,6 +526,7 @@ private fun SeasonalChartSection(
                 modifier = Modifier.padding(top = 24.dp)
             )
             else -> LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 104.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -498,11 +536,14 @@ private fun SeasonalChartSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                gridItems(
-                    results,
-                    key = { "chart-${it.source}-${it.type}-${it.sourceId}" },
-                    contentType = { "chart" }
-                ) { r ->
+                gridItemsIndexed(
+                    displayResults,
+                    key = { index, r ->
+                        if (r.sourceId.isBlank()) "chart-blank-$index"
+                        else "chart-${r.source}-${r.type}-${r.sourceId}"
+                    },
+                    contentType = { _, _ -> "chart" }
+                ) { _, r ->
                     val alreadyAdded = r.sourceId.isNotBlank() &&
                         Triple(r.source, r.sourceId, r.type) in addedKeys
                     Column(
@@ -521,7 +562,11 @@ private fun SeasonalChartSection(
                         Box {
                             Poster(
                                 r.posterUrl,
-                                Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                                Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                                // Data Saver: same metered deferral as
+                                // the Trending rows; the grid used to
+                                // fetch every poster on mobile data.
+                                deferOnMetered = true
                             )
                             if (alreadyAdded) {
                                 Row(
@@ -581,3 +626,17 @@ private fun SeasonalChartSection(
         }
     }
 }
+
+/**
+ * Drops repeated (source, type, sourceId) rows so lazy keys stay
+ * unique — a duplicate key crashes the lazy layout. Rows with a blank
+ * sourceId have no identity to dedupe on and are all kept; callers
+ * key those by index instead.
+ */
+private fun List<MetadataResult>.distinctDiscoverResults(): List<MetadataResult> =
+    withIndex()
+        .distinctBy { (index, r) ->
+            if (r.sourceId.isBlank()) "blank-$index"
+            else "${r.source}-${r.type}-${r.sourceId}"
+        }
+        .map { it.value }

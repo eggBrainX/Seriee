@@ -1355,6 +1355,7 @@
     <string name="calendar_episode_label">Episode %1$d</string>
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Rilis</string>
+    <string name="calendar_airing">Tayang</string>
     <string name="calendar_export_button">Ekspor</string>
     <string name="calendar_export_title">Ekspor kalender tayang</string>
     <string name="calendar_export_desc">Simpan atau bagikan file .ics berisi episode berikutnya dari tiap judul terpilih, lalu impor ke Google Calendar atau aplikasi kalender lain. Ekspor ulang nanti memperbarui event yang sama, bukan menggandakannya.</string>

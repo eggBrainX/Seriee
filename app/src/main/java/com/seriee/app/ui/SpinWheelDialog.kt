@@ -148,7 +148,9 @@ fun SpinWheelDialog(
     }
     var segmentIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val segments = segmentIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
-    var spinning by remember { mutableStateOf(false) }
+    // Saveable so the preview effects below stay locked out after a
+    // mid-spin recreation until the restore effect lands the winner.
+    var spinning by rememberSaveable { mutableStateOf(false) }
     var resultId by rememberSaveable { mutableStateOf<String?>(null) }
     val result = resultId?.let { rid -> items.firstOrNull { it.id == rid } }
     var pendingWinnerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -168,13 +170,28 @@ fun SpinWheelDialog(
                 recentIds.add(0, winner.id)
                 while (recentIds.size > 10) recentIds.removeAt(recentIds.lastIndex)
             }
+            spinning = false
+        } else if (spinning) {
+            // Spinning was restored but no winner was persisted (the spin
+            // coroutine died with the old composition): do not strand the
+            // dialog in the spinning state with dismissal blocked.
+            spinning = false
         }
     }
 
     // Preview wheel follows the filters until a spin locks its segments
     // in. A completed result is NOT reset by background library writes
     // (airing refresh etc.) — only a filter change starts over.
+    // LaunchedEffect also runs on first composition, where `filters` is
+    // the restored value, not a user change: clearing result/pending
+    // there erased a restored winner on every rotation. Only react to
+    // changes after the first run of this composition.
+    var filtersEffectArmed by remember { mutableStateOf(false) }
     LaunchedEffect(filters) {
+        if (!filtersEffectArmed) {
+            filtersEffectArmed = true
+            return@LaunchedEffect
+        }
         if (!spinning) {
             segmentIds = spinCandidates(items, filters, recentIds).take(12).map { it.id }
             resultId = null

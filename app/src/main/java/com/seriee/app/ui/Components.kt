@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -557,6 +559,10 @@ fun <T> DropdownField(
         if (expanded) R.string.dropdown_expanded else R.string.dropdown_collapsed
     )
     val densePadding = PaddingValues(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+    // Display size: the DropdownMenu popup is a separate window at
+    // window density, so MainActivity's scaled LocalDensity is captured
+    // here and re-provided inside the menu content.
+    val scaledDensity = LocalDensity.current
     Column(modifier) {
         if (label.isNotEmpty()) FieldLabel(label)
         Box {
@@ -650,6 +656,7 @@ fun <T> DropdownField(
                 shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
                 border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
             ) {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
                 options.forEach { option ->
                     val isSelected = selectedValue != null && option.first == selectedValue
                     DropdownMenuItem(
@@ -668,6 +675,7 @@ fun <T> DropdownField(
                             expanded = false
                         }
                     )
+                }
                 }
             }
         }

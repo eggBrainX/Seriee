@@ -27,6 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,11 +42,98 @@ import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.EpisodeFolderMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Saveable scan result as a flat string list: a header
+ * [proposalCount, unmatchedCount], then 9 fields per proposal and 4 per
+ * unmatched file. Results over [MAX_SAVED_RESULT_ROWS] rows are not
+ * persisted (empty list): stuffing thousands of paths into the saved
+ * instance state risks TransactionTooLargeException, and a rescan is
+ * one tap from the restored folder URI.
+ */
+private val EpisodeScanResultSaver =
+    listSaver<EpisodeFolderMatcher.Result?, String>(
+        save = { result ->
+            if (result == null ||
+                result.proposals.size + result.unmatched.size > MAX_SAVED_RESULT_ROWS
+            ) {
+                emptyList()
+            } else {
+                buildList {
+                    add(result.proposals.size.toString())
+                    add(result.unmatched.size.toString())
+                    result.proposals.forEach { proposal ->
+                        add(proposal.itemId)
+                        add(proposal.itemTitle)
+                        add(proposal.season.toString())
+                        add(proposal.episode.toString())
+                        add(proposal.file.uri)
+                        add(proposal.file.displayName)
+                        add(proposal.file.relativePath)
+                        add(proposal.score.toString())
+                        add(proposal.state.name)
+                    }
+                    result.unmatched.forEach { unmatched ->
+                        add(unmatched.file.uri)
+                        add(unmatched.file.displayName)
+                        add(unmatched.file.relativePath)
+                        add(unmatched.reason.name)
+                    }
+                }
+            }
+        },
+        restore = { saved ->
+            if (saved.size < 2) {
+                null
+            } else {
+                runCatching {
+                    var index = 0
+                    fun next(): String = saved[index++]
+                    val proposalCount = next().toInt()
+                    val unmatchedCount = next().toInt()
+                    val proposals = List(proposalCount) {
+                        EpisodeFolderMatcher.Proposal(
+                            itemId = next(),
+                            itemTitle = next(),
+                            season = next().toInt(),
+                            episode = next().toInt(),
+                            file = EpisodeFolderMatcher.ScannedEpisodeFile(
+                                uri = next(),
+                                displayName = next(),
+                                relativePath = next(),
+                            ),
+                            score = next().toDouble(),
+                            state = EpisodeFolderMatcher.ProposalState.valueOf(next()),
+                        )
+                    }
+                    val unmatched = List(unmatchedCount) {
+                        EpisodeFolderMatcher.Unmatched(
+                            file = EpisodeFolderMatcher.ScannedEpisodeFile(
+                                uri = next(),
+                                displayName = next(),
+                                relativePath = next(),
+                            ),
+                            reason = EpisodeFolderMatcher.UnmatchedReason.valueOf(next()),
+                        )
+                    }
+                    EpisodeFolderMatcher.Result(proposals, unmatched)
+                }.getOrNull()
+            }
+        },
+    )
+
+private val EpisodeScanCheckedSaver = listSaver<Set<String>, String>(
+    save = { if (it.size > MAX_SAVED_RESULT_ROWS) emptyList() else it.toList() },
+    restore = { it.toSet() },
+)
+
+private const val MAX_SAVED_RESULT_ROWS = 300
 
 /**
  * Library-wide offline episode folder scan (issue #408).
@@ -63,11 +152,19 @@ fun EpisodeFolderScanDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var folderUri by remember { mutableStateOf(vm.episodeScanFolderUri) }
+    // Folder/result/checkboxes survive rotation (result capped by its
+    // saver). `scanning` deliberately does not: the scan coroutine is
+    // cancelled with the old composition, and a restored true would
+    // strand the dialog on a spinner with no scan running.
+    var folderUri by rememberSaveable { mutableStateOf(vm.episodeScanFolderUri) }
     var scanning by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<EpisodeFolderMatcher.Result?>(null) }
-    var truncated by remember { mutableStateOf(false) }
-    var checked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var result by rememberSaveable(stateSaver = EpisodeScanResultSaver) {
+        mutableStateOf<EpisodeFolderMatcher.Result?>(null)
+    }
+    var truncated by rememberSaveable { mutableStateOf(false) }
+    var checked by rememberSaveable(stateSaver = EpisodeScanCheckedSaver) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
 
     val appliedMsg = stringResource(R.string.folder_scan_applied)
     val failedMsg = stringResource(R.string.folder_scan_failed)
@@ -80,7 +177,15 @@ fun EpisodeFolderScanDialog(
         scanning = true
         scope.launch {
             val scanned = withContext(Dispatchers.IO) {
-                runCatching { scanEpisodeFolder(context, Uri.parse(uriString)) }.getOrNull()
+                try {
+                    scanEpisodeFolder(context, Uri.parse(uriString))
+                } catch (e: CancellationException) {
+                    // Dismiss/rotation must actually stop the walk, not
+                    // turn into a "scan failed" toast after dispose.
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             }
             scanning = false
             if (scanned == null) {
@@ -313,11 +418,16 @@ private val VIDEO_EXTENSIONS = listOf(
 )
 
 /**
- * Recursive SAF walk with hard bounds (depth 6, 5,000 video files) so a
- * huge or cyclic provider tree cannot hang the scan. Returns the files
- * and whether a bound cut the walk short. Descendant URIs are built with
- * [DocumentsContract.buildDocumentUriUsingTree], so the persisted tree
- * grant covers playback after reboot — same rule as the form picker.
+ * Recursive SAF walk with hard bounds (depth 6, 5,000 video files,
+ * 20,000 total entries visited) so a huge or cyclic provider tree
+ * cannot hang the scan: bounding only video files left a tree of
+ * millions of non-video entries/directories walking unbounded. Returns
+ * the files and whether a bound cut the walk short. Cancellation is
+ * checked periodically in the cursor loop, so dismissing or rotating
+ * the dialog stops the IO instead of walking to completion. Descendant
+ * URIs are built with [DocumentsContract.buildDocumentUriUsingTree], so
+ * the persisted tree grant covers playback after reboot — same rule as
+ * the form picker.
  */
 internal suspend fun scanEpisodeFolder(
     context: Context,
@@ -329,7 +439,8 @@ internal suspend fun scanEpisodeFolder(
     val rootId = DocumentsContract.getTreeDocumentId(treeUri)
 
     suspend fun walk(documentId: String, relativeDir: String, depth: Int) {
-        if (out.size >= MAX_SCAN_FILES) {
+        currentCoroutineContext().ensureActive()
+        if (out.size >= MAX_SCAN_FILES || visited >= MAX_SCAN_ENTRIES) {
             truncated = true
             return
         }
@@ -344,7 +455,13 @@ internal suspend fun scanEpisodeFolder(
             null, null, null
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                if (out.size >= MAX_SCAN_FILES) {
+                visited++
+                // The cursor loop blocks on provider IO; without this
+                // check a cancelled scan kept walking the whole tree.
+                if (visited % CANCELLATION_CHECK_INTERVAL == 0) {
+                    currentCoroutineContext().ensureActive()
+                }
+                if (out.size >= MAX_SCAN_FILES || visited > MAX_SCAN_ENTRIES) {
                     truncated = true
                     return
                 }
@@ -381,3 +498,5 @@ internal suspend fun scanEpisodeFolder(
 
 private const val MAX_SCAN_DEPTH = 6
 private const val MAX_SCAN_FILES = 5_000
+private const val MAX_SCAN_ENTRIES = 20_000
+private const val CANCELLATION_CHECK_INTERVAL = 64

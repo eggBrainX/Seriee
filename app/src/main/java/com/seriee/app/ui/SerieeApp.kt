@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -142,6 +143,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.MediaType
 import com.seriee.app.data.QuarantineEntry
 import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
@@ -526,7 +528,38 @@ fun SerieeApp(
     // and until the library has loaded, like widget destinations. An
     // exact source-id match opens the existing title instead of
     // creating a duplicate; anything else opens the add form prefilled.
-    var quickAddPrefill by remember { mutableStateOf<ShareQuickAddRequest?>(null) }
+    // Saveable like shell.showForm: with a plain remember, rotation
+    // (or process death) revived the open form but dropped the shared
+    // title/link, leaving an empty add form. The request is four
+    // strings plus a MediaType, so it persists as a string list.
+    var quickAddPrefill by rememberSaveable(
+        stateSaver = listSaver<ShareQuickAddRequest?, String>(
+            save = { request ->
+                request?.let {
+                    listOf(
+                        it.source,
+                        it.sourceId,
+                        it.titleHint,
+                        it.typeHint?.name ?: "",
+                        it.url
+                    )
+                } ?: emptyList()
+            },
+            restore = { saved ->
+                if (saved.size == 5) {
+                    ShareQuickAddRequest(
+                        source = saved[0],
+                        sourceId = saved[1],
+                        titleHint = saved[2],
+                        typeHint = MediaType.entries.firstOrNull { it.name == saved[3] },
+                        url = saved[4]
+                    )
+                } else {
+                    null
+                }
+            }
+        )
+    ) { mutableStateOf<ShareQuickAddRequest?>(null) }
     val quickAddDuplicateMsg = stringResource(R.string.quick_add_already_in_library)
     LaunchedEffect(quickAdd, appLocked, vm.isLoaded) {
         if (appLocked || !vm.isLoaded) return@LaunchedEffect

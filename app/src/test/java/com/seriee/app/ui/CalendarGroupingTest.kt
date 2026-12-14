@@ -4,6 +4,7 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -64,6 +65,41 @@ class CalendarGroupingTest {
         )
         val grouped = groupCalendarEntries(listOf(item), zone, today)
         assertEquals(listOf("1"), grouped[today.plusDays(4)]?.map { it.item.id })
+    }
+
+    @Test
+    fun `stale past nextAirAt with future releaseDate is labelled a release`() {
+        val item = item(
+            "1",
+            nextAirAt = millis(today.minusDays(2)),
+            releaseDate = millis(today.plusDays(4)),
+        )
+        val entry = groupCalendarEntries(listOf(item), zone, today)
+            .values.flatten().single()
+        assertEquals(millis(today.plusDays(4)), entry.at)
+        assertTrue(entry.isRelease)
+    }
+
+    @Test
+    fun `earlier future nextAirAt wins over releaseDate and is not a release`() {
+        val item = item(
+            "1",
+            nextAirAt = millis(today.plusDays(1)),
+            releaseDate = millis(today.plusDays(4)),
+        )
+        val entry = groupCalendarEntries(listOf(item), zone, today)
+            .values.flatten().single()
+        assertEquals(millis(today.plusDays(1)), entry.at)
+        assertFalse(entry.isRelease)
+    }
+
+    @Test
+    fun `tied nextAirAt and releaseDate counts as the airing`() {
+        val at = millis(today.plusDays(2))
+        val item = item("1", nextAirAt = at, releaseDate = at)
+        val entry = groupCalendarEntries(listOf(item), zone, today)
+            .values.flatten().single()
+        assertFalse(entry.isRelease)
     }
 
     @Test

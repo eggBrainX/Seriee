@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,14 @@ fun LibraryHealthDialog(
     var pendingFix by remember { mutableStateOf<HealthIssue?>(null) }
     var pendingClear by remember { mutableStateOf<HealthIssue?>(null) }
     var refetchingId by remember { mutableStateOf<String?>(null) }
+    // Set on dispose so a refetch callback landing after the dialog was
+    // closed (or rotated away) does not toast or bump state nobody sees;
+    // the poster itself is already applied by the view model, and a
+    // reopened dialog rescans on entry.
+    var disposed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { disposed = true }
+    }
     // Bump to rescan after a fix lands.
     var scanTick by remember { mutableStateOf(0) }
 
@@ -112,6 +121,9 @@ fun LibraryHealthDialog(
             confirmButton = {
                 TextButton(onClick = {
                     pendingFix = null
+                    // One refetch at a time: a second confirm while one is
+                    // running would clobber the spinner state.
+                    if (refetchingId != null) return@TextButton
                     if (issue.kind == HealthIssueKind.MissingPoster ||
                         issue.kind == HealthIssueKind.BrokenPoster
                     ) {
@@ -119,6 +131,7 @@ fun LibraryHealthDialog(
                         // secondary action on the row itself.
                         refetchingId = issue.primaryId
                         vm.refetchPoster(issue.primaryId) { ok ->
+                            if (disposed) return@refetchPoster
                             refetchingId = null
                             if (ok) {
                                 Toast.makeText(
@@ -186,6 +199,7 @@ fun LibraryHealthDialog(
             confirmButton = {
                 TextButton(onClick = {
                     pendingClear = null
+                    if (refetchingId != null) return@TextButton
                     vm.applyHealthFix(issue.copy(kind = HealthIssueKind.BrokenPoster))
                     Toast.makeText(
                         context,
@@ -274,6 +288,12 @@ fun LibraryHealthDialog(
                                     vm = vm,
                                     issue = issue,
                                     refetching = refetchingId == issue.primaryId,
+                                    // While a refetch runs, every row's fix
+                                    // buttons lock: concurrent fixes could
+                                    // mutate the title being refetched and
+                                    // duplicate refetches clobbered the
+                                    // single spinner state.
+                                    fixEnabled = refetchingId == null,
                                     onFix = { pendingFix = issue },
                                     onClearPoster = { pendingClear = issue },
                                     onOpen = { onOpenTitle(issue.primaryId) }
@@ -297,6 +317,7 @@ private fun HealthIssueRow(
     vm: SerieeViewModel,
     issue: HealthIssue,
     refetching: Boolean,
+    fixEnabled: Boolean,
     onFix: () -> Unit,
     onClearPoster: () -> Unit,
     onOpen: () -> Unit
@@ -358,7 +379,7 @@ private fun HealthIssueRow(
                             stringResource(R.string.health_fix_refetch_poster)
                         },
                         onClick = onFix,
-                        enabled = !refetching
+                        enabled = fixEnabled && !refetching
                     )
                 }
                 HealthIssueKind.BrokenPoster -> {
@@ -369,15 +390,20 @@ private fun HealthIssueRow(
                             stringResource(R.string.health_fix_refetch_poster)
                         },
                         onClick = onFix,
-                        enabled = !refetching
+                        enabled = fixEnabled && !refetching
                     )
                     SecondaryButton(
                         text = stringResource(R.string.health_fix_clear_poster),
-                        onClick = onClearPoster
+                        onClick = onClearPoster,
+                        enabled = fixEnabled
                     )
                 }
                 else -> {
-                    PrimaryButton(text = healthFixLabel(issue.kind), onClick = onFix)
+                    PrimaryButton(
+                        text = healthFixLabel(issue.kind),
+                        onClick = onFix,
+                        enabled = fixEnabled
+                    )
                     SecondaryButton(
                         text = stringResource(R.string.health_fix_open),
                         onClick = onOpen

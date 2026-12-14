@@ -35,10 +35,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Saveable id set (selection / known candidates) as a flat string list. */
+private val WatchTogetherIdSetSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)
+
 /**
  * Watch-together sync (issue #448): exchange progress for shared
  * titles with another Seriee phone by QR code, pasted text or file.
@@ -88,9 +97,29 @@ fun WatchTogetherDialog(
             it.status == WatchStatus.Watching || it.status == WatchStatus.OnHold
         }
     }
-    var selected by remember(candidates) {
-        mutableStateOf(candidates.map { it.id }.toSet())
+    // Selection is keyed by candidate id and reconciled against the
+    // candidate ids, NOT remember(candidates): vm.items gets a new list
+    // identity on every background refresh, which used to reset the
+    // selection to all-checked and silently re-include titles the user
+    // had unchecked in the shared packet. Ids seen for the first time
+    // default to checked; known ids keep the user's toggle; ids that
+    // leave the candidate set are dropped. Both sets are saveable so
+    // rotation keeps the toggles too.
+    var selected by rememberSaveable(stateSaver = WatchTogetherIdSetSaver) {
+        mutableStateOf<Set<String>>(emptySet())
     }
+    var knownIds by rememberSaveable(stateSaver = WatchTogetherIdSetSaver) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    val candidateIds = remember(candidates) { candidates.map { it.id }.toSet() }
+    LaunchedEffect(candidateIds) {
+        val genuinelyNew = candidateIds - knownIds
+        selected = (selected intersect candidateIds) + genuinelyNew
+        knownIds = candidateIds
+    }
+    // What would actually be shared right now (reconcile effect may not
+    // have run yet for a just-changed candidate list).
+    val effectiveSelected = selected intersect candidateIds
     var showQr by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<WatchTogetherSync.Preview?>(null) }
@@ -107,7 +136,9 @@ fun WatchTogetherDialog(
 
     fun packetText(): String = WatchTogetherSync.encode(
         WatchTogetherSync.packetFrom(
-            vm.items.filter { it.id in selected },
+            // Candidates only: a title that left Watching/On Hold since
+            // it was checked must not ride along in the packet.
+            candidates.filter { it.id in effectiveSelected },
             System.currentTimeMillis()
         )
     )
@@ -347,7 +378,7 @@ fun WatchTogetherDialog(
                     }
 
                     if (showQr) {
-                        val qr = remember(selected, vm.items) {
+                        val qr = remember(effectiveSelected, candidates) {
                             runCatching { encodeQrBitmap(packetText()) }.getOrNull()
                         }
                         if (qr == null) {
@@ -386,13 +417,13 @@ fun WatchTogetherDialog(
                     }
                     PrimaryButton(
                         text = stringResource(R.string.watch_together_show_qr),
-                        enabled = selected.isNotEmpty(),
+                        enabled = effectiveSelected.isNotEmpty(),
                         onClick = { showQr = !showQr }
                     )
                     SecondaryButton(
                         text = stringResource(R.string.watch_together_share_file),
                         onClick = {
-                            if (selected.isEmpty()) return@SecondaryButton
+                            if (effectiveSelected.isEmpty()) return@SecondaryButton
                             scope.launch {
                                 val text = packetText()
                                 val file = withContext(Dispatchers.IO) {
