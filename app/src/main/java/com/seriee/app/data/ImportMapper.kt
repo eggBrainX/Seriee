@@ -2,6 +2,8 @@ package com.seriee.app.data
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.seriee.app.PosterHostPolicy
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Pure mapping and merge logic for collection imports.
@@ -18,6 +20,21 @@ object ImportMapper {
 
     // ---------------------------------------------------------------- mapping
 
+    /** Imported posters are untrusted: https + allowlisted CDN host only. */
+    internal fun safePoster(raw: String): String {
+        val url = raw.trim().take(2_048).toHttpUrlOrNull() ?: return ""
+        return if (url.isHttps && PosterHostPolicy.isAllowedHost(url.host)) {
+            url.toString()
+        } else ""
+    }
+
+    private fun yearMillis(year: Int): Long? =
+        if (year in 1900..2100) {
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                set(year, 0, 1, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        } else null
+
     fun fromAniList(entries: List<AniListEntry>): List<MediaItem> =
         entries.mapNotNull { row ->
             val title = row.title.trim().ifBlank { return@mapNotNull null }
@@ -31,18 +48,18 @@ object ImportMapper {
             val tags = row.genres.cleanTags()
             val description = stripHtml(row.description).ifBlank { row.notes.trim() }
             MediaItem(
-                id = stableId(SOURCE_ANILIST, row.id.toString(), title),
+                id = stableId(SOURCE_ANILIST, row.id.toString(), title, row.format),
                 title = title,
                 type = if (movie) MediaType.Movie else MediaType.Series,
                 status = anilistStatus(row.status),
-                poster = row.poster.trim(),
+                poster = safePoster(row.poster),
                 season = if (movie) 1 else (parseSeasonNumberFromText(title) ?: 1),
                 currentEp = if (movie) progress else progress.coerceAtMost(total),
                 totalEp = total,
                 tags = tags,
                 rating = (row.score10 / 2.0).roundToInt().coerceIn(0, 5),
                 updatedAt = System.currentTimeMillis(),
-                description = description,
+                description = description.take(4_000),
                 source = SOURCE_ANILIST,
                 sourceId = row.id.toString(),
                 // AniList entries are per-season: remember which season
@@ -65,18 +82,18 @@ object ImportMapper {
             }
             val total = if (movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, malStatus(row.status))
             MediaItem(
-                id = stableId(SOURCE_MAL, row.id, title),
+                id = stableId(SOURCE_MAL, row.id, title, row.type),
                 title = title,
                 type = if (movie) MediaType.Movie else MediaType.Series,
                 status = malStatus(row.status),
-                poster = row.image.trim(),
+                poster = safePoster(row.image),
                 season = if (movie) 1 else (parseSeasonNumberFromText(title) ?: 1),
                 currentEp = if (movie) progress else progress.coerceAtMost(total),
                 totalEp = total,
                 tags = row.tags.cleanTags(),
                 rating = (row.score / 2.0).roundToInt().coerceIn(0, 5),
                 updatedAt = System.currentTimeMillis(),
-                description = stripHtml(row.comments),
+                description = stripHtml(row.comments).take(4_000),
                 source = SOURCE_MAL,
                 sourceId = row.id
             )
@@ -93,7 +110,7 @@ object ImportMapper {
             }
             val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
             MediaItem(
-                id = stableId(SOURCE_TRAKT, row.id.toString(), title),
+                id = stableId(SOURCE_TRAKT, row.id.toString(), title, "${row.movie}:${row.year}"),
                 title = title,
                 type = if (row.movie) MediaType.Movie else MediaType.Series,
                 status = status,
@@ -101,10 +118,11 @@ object ImportMapper {
                 season = 1,
                 currentEp = if (row.movie) progress else progress.coerceAtMost(total),
                 totalEp = total,
+                releaseDate = yearMillis(row.year),
                 tags = row.genres.cleanTags(),
                 rating = (row.score10 / 2.0).roundToInt().coerceIn(0, 5),
                 updatedAt = System.currentTimeMillis(),
-                description = stripHtml(row.description),
+                description = stripHtml(row.description).take(4_000),
                 source = SOURCE_TRAKT,
                 sourceId = row.id.toString(),
                 rewatchCount = row.rewatchCount.coerceAtLeast(0)
@@ -122,14 +140,15 @@ object ImportMapper {
             }
             val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
             MediaItem(
-                id = stableId(SOURCE_SIMKL, row.id.toString(), title),
+                id = stableId(SOURCE_SIMKL, row.id.toString(), title, "${row.movie}:${row.year}"),
                 title = title,
                 type = if (row.movie) MediaType.Movie else MediaType.Series,
                 status = status,
-                poster = row.poster.trim(),
+                poster = safePoster(row.poster),
                 season = if (row.movie) 1 else (parseSeasonNumberFromText(title) ?: 1),
                 currentEp = if (row.movie) progress else progress.coerceAtMost(total),
                 totalEp = total,
+                releaseDate = yearMillis(row.year),
                 rating = (row.score10 / 2.0).roundToInt().coerceIn(0, 5),
                 updatedAt = System.currentTimeMillis(),
                 source = SOURCE_SIMKL,
@@ -323,6 +342,11 @@ object ImportMapper {
             ) imported.linkedSeason ?: local.linkedSeason else local.linkedSeason,
             rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
             altTitles = (local.altTitles + imported.altTitles).distinctBy { it.lowercase() },
+            rewatchCount = maxOf(local.rewatchCount, imported.rewatchCount),
+            releaseDate = local.releaseDate ?: imported.releaseDate,
+            episodeDurationMin = if (local.episodeDurationMin > 0) {
+                local.episodeDurationMin
+            } else imported.episodeDurationMin,
             updatedAt = now
         )
     }
@@ -595,23 +619,71 @@ object ImportMapper {
         return normalize(stripped)
     }
 
-    private fun stableId(source: String, sourceId: String, title: String): String {
+    private fun stableId(
+        source: String,
+        sourceId: String,
+        title: String,
+        discriminator: String = ""
+    ): String {
         val prefix = when (source) {
             SOURCE_ANILIST -> "anilist"
             SOURCE_TRAKT -> "trakt"
             SOURCE_SIMKL -> "simkl"
             else -> "mal"
         }
-        // abs(Int.MIN_VALUE) is still negative, so widen before taking the
-        // absolute value; otherwise one title would yield a "-" id.
-        val key = sourceId.trim().ifBlank { abs(title.lowercase().hashCode().toLong()).toString() }
+        // Missing/zero ids must not collapse every row onto e.g.
+        // "trakt-0": fall back to a title+discriminator hash so remakes
+        // and id-less rows stay distinct.
+        val key = sourceId.trim().takeIf { it.isNotEmpty() && it != "0" } ?: run {
+            val seed = listOf(title.lowercase(), discriminator).joinToString("|")
+            val h1 = abs(seed.hashCode().toLong())
+            val h2 = abs(seed.reversed().hashCode().toLong())
+            "h$h1-$h2"
+        }
         return "$prefix-$key"
     }
 
+    /**
+     * Drops exact duplicate rows, but keeps distinct titles that happen
+     * to share a fallback id (renamed with a deterministic suffix)
+     * instead of silently discarding them — fatal in Replace mode.
+     */
     private fun uniqueById(items: List<MediaItem>): List<MediaItem> {
-        val seen = HashSet<String>()
-        return items.filter { seen.add(it.id) }
+        val seen = HashMap<String, MediaItem>()
+        val out = ArrayList<MediaItem>(items.size)
+        for (item in items) {
+            val existing = seen[item.id]
+            when {
+                existing == null -> {
+                    seen[item.id] = item
+                    out.add(item)
+                }
+                sameIdentity(existing, item) -> Unit // exact duplicate row
+                else -> {
+                    val seed = listOf(
+                        normalize(item.title), item.type.name,
+                        item.source, item.sourceId, item.releaseDate?.toString().orEmpty()
+                    ).joinToString("|")
+                    var candidate = "${item.id}-h${abs(seed.hashCode().toLong())}"
+                    var n = 2
+                    while (candidate in seen && !sameIdentity(seen.getValue(candidate), item)) {
+                        candidate = "${item.id}-h${abs(seed.hashCode().toLong())}-${n++}"
+                    }
+                    if (candidate !in seen) {
+                        val renamed = item.copy(id = candidate)
+                        seen[candidate] = renamed
+                        out.add(renamed)
+                    }
+                }
+            }
+        }
+        return out
     }
+
+    private fun sameIdentity(a: MediaItem, b: MediaItem): Boolean =
+        normalize(a.title) == normalize(b.title) && a.type == b.type &&
+            a.source.equals(b.source, ignoreCase = true) &&
+            a.sourceId == b.sourceId && a.releaseDate == b.releaseDate
 
     private fun splitTags(raw: String): List<String> =
         raw.split(',', ';', '|').map { it.trim() }.filter { it.isNotEmpty() }

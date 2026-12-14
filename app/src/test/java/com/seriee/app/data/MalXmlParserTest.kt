@@ -333,4 +333,29 @@ class MalXmlParserTest {
 
         assertEquals("Attributed", MalXmlParser.parseBytes(xml.toByteArray()).single().title)
     }
+
+    @Test
+    fun `field lengths are capped`() {
+        val longTitle = "T".repeat(5_000)
+        val longComment = "C".repeat(20_000)
+        val xml = """
+            <myanimelist><anime>
+            <series_animedb_id>1</series_animedb_id>
+            <series_title>$longTitle</series_title>
+            <series_type>TV</series_type>
+            <series_episodes>12</series_episodes>
+            <my_watched_episodes>1</my_watched_episodes>
+            <my_score>8</my_score><my_status>1</my_status>
+            <series_image>https://cdn.myanimelist.net/${"x".repeat(5_000)}.jpg</series_image>
+            <my_tags>${(1..50).joinToString(",") { "tag$it" }}</my_tags>
+            <my_comments>$longComment</my_comments>
+            </anime></myanimelist>
+        """.trimIndent()
+        val entry = MalXmlParser.parseBytes(xml.toByteArray(Charsets.UTF_8)).single()
+        assertEquals(500, entry.title.length)
+        assertEquals(4_000, entry.comments.length)
+        assertEquals(2_048, entry.image.length)
+        assertEquals(20, entry.tags.size)
+    }
+
 }

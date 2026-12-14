@@ -75,6 +75,23 @@ object EpisodeFolderMatcher {
     private val nxm = Regex("""(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?:[^0-9]|$)""", RegexOption.IGNORE_CASE)
     private val explicitEpisode =
         Regex("""(?:^|[^A-Za-z])E(?:P|PISODE)?\s*0*(\d{1,5})""", RegexOption.IGNORE_CASE)
+    // "Season 2 Episode 7", "Season 2 - 07", "S02 - 07", "2nd Season EP7"
+    private val seasonWordEpisode = Regex(
+        """(?:season|series)\s*0*(\d{1,3})\b[^0-9]{0,12}?(?:e(?:p|pisode)?\s*)?0*(\d{1,5})\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ordinalSeasonEpisode = Regex(
+        """(\d{1,3})(?:st|nd|rd|th)\s*(?:season|series)\b[^0-9]{0,12}?(?:e(?:p|pisode)?\s*)?0*(\d{1,5})\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val sDashEpisode = Regex(
+        """(?:^|[^A-Za-z0-9])S0*(\d{1,3})\s*[-._ ]\s*(?:E(?:P|PISODE)?\s*)?0*(\d{1,5})\b""",
+        RegexOption.IGNORE_CASE
+    )
+    // Multi-episode tail after SxxEyy: E06, -E06, -06 (bounded range)
+    private val multiEpisodeTail = Regex(
+        """^\s*(?:[-._ ]\s*)?(?:E\s*)?0*(\d{1,5})\b""", RegexOption.IGNORE_CASE
+    )
     private val seasonFolder =
         Regex("""^(?:season|series|s)\s*0*(\d{1,3})$""", RegexOption.IGNORE_CASE)
     private val bracketGroup = Regex("""\[[^\]]*]|\([^)]*\)""")
@@ -86,17 +103,42 @@ object EpisodeFolderMatcher {
     )
 
     /** Season/episode parsed from a file name + its relative path, or null. */
-    internal fun parseSeasonEpisode(file: ScannedEpisodeFile): Pair<Int, Int>? {
+    internal fun parseSeasonEpisode(file: ScannedEpisodeFile): Pair<Int, Int>? =
+        parseSeasonEpisodes(file).firstOrNull()
+
+    /** All episodes a file covers (multi-episode files yield several). */
+    internal fun parseSeasonEpisodes(file: ScannedEpisodeFile): List<Pair<Int, Int>> {
         val name = file.displayName
         sxe.find(name)?.let { m ->
-            val s = m.groupValues[1].toIntOrNull() ?: return@let
-            val e = m.groupValues[2].toIntOrNull() ?: return@let
-            if (s >= 1 && e >= 1) return s to e
+            val season = m.groupValues[1].toIntOrNull() ?: return@let
+            val first = m.groupValues[2].toIntOrNull() ?: return@let
+            if (season >= 1 && first >= 1) {
+                val episodes = mutableListOf(first)
+                // S01E05E06 / S01E05-E06 / S01E05-06: consume a short
+                // chain of further episode numbers right after the marker.
+                var rest = name.substring(m.range.last + 1)
+                while (episodes.size < 4) {
+                    val tail = multiEpisodeTail.find(rest) ?: break
+                    val next = tail.groupValues[1].toIntOrNull() ?: break
+                    // Only a plausible continuation, not a year/quality.
+                    if (next !in (first + 1)..(first + 4)) break
+                    episodes += next
+                    rest = rest.substring(tail.range.last + 1)
+                }
+                return episodes.map { season to it }
+            }
+        }
+        for (pattern in listOf(seasonWordEpisode, ordinalSeasonEpisode, sDashEpisode)) {
+            pattern.find(name)?.let { m ->
+                val season = m.groupValues[1].toIntOrNull() ?: return@let
+                val episode = m.groupValues[2].toIntOrNull() ?: return@let
+                if (season >= 1 && episode >= 1) return listOf(season to episode)
+            }
         }
         nxm.find(name)?.let { m ->
-            val s = m.groupValues[1].toIntOrNull() ?: return@let
-            val e = m.groupValues[2].toIntOrNull() ?: return@let
-            if (s >= 1 && e >= 1) return s to e
+            val season = m.groupValues[1].toIntOrNull() ?: return@let
+            val episode = m.groupValues[2].toIntOrNull() ?: return@let
+            if (season >= 1 && episode >= 1) return listOf(season to episode)
         }
         val folderSeason = file.relativePath.split('/')
             .dropLast(1)
@@ -106,8 +148,8 @@ object EpisodeFolderMatcher {
             }
         val episode = explicitEpisode.find(name)?.groupValues?.get(1)?.toIntOrNull()
             ?: trailingNumber(name)
-        if (episode == null || episode < 1) return null
-        return (folderSeason ?: 1) to episode
+        if (episode == null || episode < 1) return emptyList()
+        return listOf((folderSeason ?: 1) to episode)
     }
 
     /** Last standalone number token, ignoring years/resolutions/codecs. */
@@ -139,6 +181,9 @@ object EpisodeFolderMatcher {
     private fun candidateTokens(file: ScannedEpisodeFile): List<String> {
         val cleaned = file.displayName
             .replace(sxe, " ")
+            .replace(seasonWordEpisode, " ")
+            .replace(ordinalSeasonEpisode, " ")
+            .replace(sDashEpisode, " ")
             .replace(nxm, " ")
             .replace(explicitEpisode, " ")
         val parents = file.relativePath.split('/').dropLast(1)
@@ -156,7 +201,12 @@ object EpisodeFolderMatcher {
      */
     internal fun titleTokensOf(title: String): List<String> {
         val raw = tokenize(title)
-        return raw.filter { it.toIntOrNull() == null || it.length > 4 }.ifEmpty { raw }
+        // Keep numeric tokens: dropping them collapsed "Show 2" and
+        // "Show 3" onto the same title. Only year-like tokens are noise.
+        return raw.filter {
+            val n = it.toIntOrNull()
+            n == null || n !in 1900..2100
+        }.ifEmpty { raw }
     }
 
     /** 0..1 similarity between a library title and the file's tokens. */
@@ -165,10 +215,30 @@ object EpisodeFolderMatcher {
 
     internal fun titleScoreTokens(titleTokens: List<String>, fileTokens: List<String>): Double {
         if (titleTokens.isEmpty() || fileTokens.isEmpty()) return 0.0
+        // A numeric title token that disagrees with a numeric file
+        // token is a sequel mismatch ("Show 2" file, "Show 3" title).
+        val titleNumbers = titleTokens.mapNotNull { it.toIntOrNull() }.toSet()
+        val fileNumbers = fileTokens.mapNotNull { it.toIntOrNull() }.toSet()
+        if (titleNumbers.isNotEmpty() && fileNumbers.isNotEmpty() &&
+            titleNumbers.intersect(fileNumbers).isEmpty()
+        ) return 0.0
         // Exact contiguous run of the whole title inside the file tokens.
         if (titleTokens.size <= fileTokens.size) {
             for (start in 0..(fileTokens.size - titleTokens.size)) {
-                if (fileTokens.subList(start, start + titleTokens.size) == titleTokens) return 1.0
+                if (fileTokens.subList(start, start + titleTokens.size) == titleTokens) {
+                    // A one-word title inside a longer name is usually a
+                    // different show ("Dark" in "Dark Matter"): only a
+                    // clean/near-clean token set scores as a match.
+                    val extra = fileTokens.filterIndexed { index, token ->
+                        index !in start until start + titleTokens.size &&
+                            token.toIntOrNull() == null
+                    }
+                    return when {
+                        extra.isEmpty() -> 1.0
+                        titleTokens.size == 1 -> 0.5
+                        else -> 0.92
+                    }
+                }
             }
         }
         val titleSet = titleTokens.toSet()
@@ -191,12 +261,11 @@ object EpisodeFolderMatcher {
         val proposals = mutableListOf<Proposal>()
         val unmatched = mutableListOf<Unmatched>()
         for (file in files) {
-            val parsed = parseSeasonEpisode(file)
-            if (parsed == null) {
+            val parsedList = parseSeasonEpisodes(file)
+            if (parsedList.isEmpty()) {
                 unmatched += Unmatched(file, UnmatchedReason.NoEpisodeNumber)
                 continue
             }
-            val (season, episode) = parsed
             val tokens = candidateTokens(file)
             val scored = series.map { item ->
                 val best = titleTokensByItem[item.id].orEmpty()
@@ -214,15 +283,19 @@ object EpisodeFolderMatcher {
                 continue
             }
             val item = best.first
-            val existing = item.effectiveSeasons
-                .firstOrNull { it.number == season }
-                ?.episodes?.firstOrNull { it.number == episode }
-            val state = when {
-                existing == null -> ProposalState.New
-                existing.uri == file.uri -> ProposalState.AlreadyAssigned
-                else -> ProposalState.Conflict
+            for ((season, episode) in parsedList) {
+                val existing = item.effectiveSeasons
+                    .firstOrNull { it.number == season }
+                    ?.episodes?.firstOrNull { it.number == episode }
+                val state = when {
+                    existing == null -> ProposalState.New
+                    existing.uri == file.uri -> ProposalState.AlreadyAssigned
+                    else -> ProposalState.Conflict
+                }
+                proposals += Proposal(
+                    item.id, item.title, season, episode, file, best.second, state
+                )
             }
-            proposals += Proposal(item.id, item.title, season, episode, file, best.second, state)
         }
         // One proposal per episode: duplicate files (720p + 1080p copies)
         // must not both default-check as New with apply() silently picking
@@ -266,7 +339,13 @@ object EpisodeFolderMatcher {
         var changed = 0
         val updated = items.map { item ->
             val mine = byItem[item.id] ?: return@map item
-            var seasons = item.effectiveSeasons
+            // Flat (no season list) counters are whole-show totals.
+            // Materialising them as the active season and then adding
+            // another season double-counted progress, so a flat item
+            // starts from proposal seasons only and keeps its flat
+            // counters as the floor below.
+            val wasFlat = item.seasons.isEmpty()
+            var seasons = if (wasFlat) emptyList() else item.effectiveSeasons
             for (proposal in mine) {
                 val episodeFile = EpisodeFile(
                     number = proposal.episode,
@@ -295,14 +374,17 @@ object EpisodeFolderMatcher {
                 changed++
             }
             val sorted = seasons.sortedBy { it.number }
-            val watched = sorted.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
-            val total = sorted.sumOf { it.totalEp.coerceAtLeast(1) }
+            val seasonWatched =
+                sorted.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }
+            val seasonTotal = sorted.sumOf { it.totalEp.coerceAtLeast(1) }
             val active = sorted.firstOrNull { it.currentEp < it.totalEp } ?: sorted.lastOrNull()
             item.copy(
                 seasons = sorted,
-                season = active?.number ?: item.season,
-                currentEp = watched,
-                totalEp = total.coerceAtLeast(1),
+                season = if (wasFlat) item.season else active?.number ?: item.season,
+                currentEp = if (wasFlat) maxOf(item.currentEp, seasonWatched) else seasonWatched,
+                totalEp = if (wasFlat) {
+                    maxOf(item.totalEp, seasonTotal).coerceAtLeast(1)
+                } else seasonTotal.coerceAtLeast(1),
                 updatedAt = System.currentTimeMillis()
             )
         }

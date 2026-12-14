@@ -46,7 +46,10 @@ object ScreenshotTitles {
     /** Normalized form used for dedupe and library duplicate checks. */
     fun normalize(title: String): String =
         title.lowercase()
-            .replace(Regex("""[^a-z0-9]+"""), " ")
+            // Unicode letters/marks/numbers: Japanese/Chinese/Korean
+            // titles must survive normalization instead of collapsing
+            // to "" (which deduped them away / read as already-owned).
+            .replace(Regex("""[^\p{L}\p{M}\p{N}]+"""), " ")
             .trim()
             .replace(Regex("""\s+"""), " ")
 
@@ -105,12 +108,23 @@ object ScreenshotTitles {
         val aTokens = a.split(' ').toSet()
         val bTokens = b.split(' ').toSet()
         val overlap = aTokens.intersect(bTokens).size.toDouble()
-        val union = aTokens.union(bTokens).size.toDouble()
-        var score = if (union == 0.0) 0.0 else overlap / union
-        if (b.startsWith(a) || a.startsWith(b)) score = maxOf(score, 0.85)
-        return score
+        if (overlap == 0.0) return 0.0
+        // Coverage of the larger token set: "Naruto" vs "Naruto
+        // Shippuden" and "Dark" vs "Dark Matter" score 0.5, below the
+        // match threshold — a shared prefix word is not the same show.
+        // No raw string-prefix bonus ("Star" must not match "Stargate").
+        return overlap / maxOf(aTokens.size, bTokens.size)
     }
 
     /** Minimum [similarity] for a metadata hit to count as a match. */
-    const val MATCH_THRESHOLD = 0.5
+    const val MATCH_THRESHOLD = 0.6
+
+    /**
+     * A hit is only auto-added when it clears [MATCH_THRESHOLD] and
+     * beats the runner-up clearly; two equally good hits (remake vs
+     * original, same title different year) are left unmatched for the
+     * user instead of guessed.
+     */
+    fun isConfidentMatch(best: Double, runnerUp: Double): Boolean =
+        best >= MATCH_THRESHOLD && best - runnerUp >= 0.08
 }

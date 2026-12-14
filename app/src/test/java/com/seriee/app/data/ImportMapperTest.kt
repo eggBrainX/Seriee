@@ -363,4 +363,37 @@ class ImportMapperTest {
         val merged = ImportMapper.merge(imported, listOf(local)).first.single()
         assertTrue(merged.sourceTrusted)
     }
+    fun `merge copies rewatch release date and duration`() {
+        val local = sourcedItem("a", "Show A")
+        val imported = sourcedItem("anilist-21", "Show A").copy(
+            rewatchCount = 3,
+            releaseDate = 1_700_000_000_000L,
+            episodeDurationMin = 24
+        )
+        val (items, _) = ImportMapper.merge(listOf(imported), listOf(local))
+        assertEquals(3, items.single().rewatchCount)
+        assertEquals(1_700_000_000_000L, items.single().releaseDate)
+        assertEquals(24, items.single().episodeDurationMin)
+    }
+
+    @Test
+    fun `distinct titles sharing fallback id are both kept`() {
+        val a = sourcedItem("trakt-0", "Remake", source = "Trakt", sourceId = "")
+        val b = sourcedItem("trakt-0", "Other Film", source = "Trakt", sourceId = "")
+            .copy(type = MediaType.Movie)
+        val (items, result) = ImportMapper.replace(listOf(a, b, a))
+        assertEquals(2, result.added)
+        assertEquals(2, items.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun `imported poster must be https on allowlisted host`() {
+        assertEquals("", ImportMapper.safePoster("http://cdn.myanimelist.net/x.jpg"))
+        assertEquals("", ImportMapper.safePoster("https://192.168.1.10/x.jpg"))
+        assertEquals(
+            "https://cdn.myanimelist.net/x.jpg",
+            ImportMapper.safePoster("https://cdn.myanimelist.net/x.jpg")
+        )
+    }
+
 }

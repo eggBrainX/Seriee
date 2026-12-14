@@ -170,4 +170,49 @@ class EpisodeFolderMatcherTest {
         val result = EpisodeFolderMatcher.match(listOf(file("Frieren.S01E01.mkv")), listOf(movie))
         assertTrue(result.proposals.isEmpty())
     }
+
+    @Test
+    fun `season word and multi episode patterns parse`() {
+        val items = listOf(item("1", "Frieren"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("Frieren Season 2 Episode 7.mkv"),
+                file("Frieren S02 - 08.mkv"),
+                file("Frieren.S01E05E06.mkv")
+            ),
+            items
+        )
+        assertEquals(
+            listOf(2 to 7, 2 to 8, 1 to 5, 1 to 6).sortedBy { it.second },
+            result.proposals.map { it.season to it.episode }.sortedBy { it.second }
+        )
+    }
+
+    @Test
+    fun `one word title does not claim longer show and sequel numbers differ`() {
+        val dark = EpisodeFolderMatcher.match(
+            listOf(file("Dark.Matter.S01E01.mkv")),
+            listOf(item("1", "Dark"))
+        )
+        assertTrue(dark.proposals.isEmpty())
+        val sequel = EpisodeFolderMatcher.match(
+            listOf(file("Show 2 - 07.mkv")),
+            listOf(item("1", "Show 3"), item("2", "Show 2"))
+        )
+        assertEquals(listOf("2"), sequel.proposals.map { it.itemId })
+    }
+
+    @Test
+    fun `apply on flat item does not double count progress`() {
+        val flat = item("1", "Frieren", seasons = emptyList()).copy(
+            season = 2, currentEp = 24, totalEp = 24
+        )
+        val matched = EpisodeFolderMatcher.match(
+            listOf(file("Frieren.S01E01.mkv")), listOf(flat)
+        )
+        val (updated, _) = EpisodeFolderMatcher.apply(listOf(flat), matched.proposals)
+        assertEquals(24, updated[0].currentEp)
+        assertEquals(24, updated[0].totalEp)
+    }
+
 }

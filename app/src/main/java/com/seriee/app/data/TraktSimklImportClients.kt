@@ -32,6 +32,11 @@ private const val MAX_ENTRIES = 10_000
 /** Trakt page size: its list endpoints paginate (max limit 1000). */
 private const val TRAKT_PAGE_SIZE = 1000
 
+/** Hard page ceiling per endpoint: a server claiming a huge page count
+ *  (or returning 1 row/page despite limit=1000) cannot force thousands
+ *  of authenticated requests. 20 pages x 1000 = 2x MAX_ENTRIES. */
+private const val TRAKT_MAX_PAGES = 20
+
 private fun String?.trimmed(): String = this?.trim().orEmpty()
 
 /** Shared bounded GET with import error mapping. */
@@ -161,6 +166,12 @@ class TraktImportClient(
     private val baseUrl: String = "https://api.trakt.tv"
 ) {
     suspend fun fetch(username: String, clientId: String): List<TraktEntry> =
+        fetchResult(username, clientId).entries
+
+    suspend fun fetchResult(
+        username: String,
+        clientId: String
+    ): ImportFetchResult<TraktEntry> =
         withContext(Dispatchers.IO) {
             val user = username.trim()
             val key = clientId.trim()
@@ -176,6 +187,7 @@ class TraktImportClient(
             // by MAX_ENTRIES) so large libraries are not silently cut to
             // the first page — fatal in Replace mode. Enrichment reads
             // keep the pages already fetched when a later page fails.
+            var truncated = false
             fun <T> getList(
                 path: String,
                 keepPartial: Boolean = false,
@@ -197,14 +209,20 @@ class TraktImportClient(
                         }
                         decoded to count
                     } catch (e: ImportException) {
-                        if (keepPartial && result.isNotEmpty()) return result
+                        if (keepPartial && result.isNotEmpty()) {
+                            // Partial enrichment must not look complete,
+                            // especially before a Replace.
+                            truncated = true
+                            return result
+                        }
                         throw e
                     }
                     result += rows
                     if (rows.isEmpty()) break
                     if (pageCount != null && page >= pageCount) break
                     if (pageCount == null && rows.size < TRAKT_PAGE_SIZE) break
-                    if (result.size >= MAX_ENTRIES) break
+                    if (result.size >= MAX_ENTRIES) { truncated = true; break }
+                    if (page >= TRAKT_MAX_PAGES) { truncated = true; break }
                     page++
                 }
                 return result
@@ -218,26 +236,38 @@ class TraktImportClient(
             }
             // Watchlist/ratings are enrichment: a profile can hide them
             // while watched stays public, so failure there is not fatal.
-            val watchlist = runCatching {
+            fun <T> enrichment(block: () -> List<T>): List<T> =
+                runCatching(block).getOrElse {
+                    // Hidden/failed enrichment is partial data, not a
+                    // complete list: flag it so Replace warns.
+                    truncated = true
+                    emptyList()
+                }
+            val watchlist = enrichment {
                 getList("watchlist/shows,movies", keepPartial = true) {
                     decodeNetworkJsonList<TraktWatchlistDto>(it)
                 }
-            }.getOrDefault(emptyList())
-            val showRatings = runCatching {
+            }
+            val showRatings = enrichment {
                 getList("ratings/shows", keepPartial = true) {
                     decodeNetworkJsonList<TraktRatingDto>(it)
                 }
-            }.getOrDefault(emptyList())
-            val movieRatings = runCatching {
+            }
+            val movieRatings = enrichment {
                 getList("ratings/movies", keepPartial = true) {
                     decodeNetworkJsonList<TraktRatingDto>(it)
                 }
-            }.getOrDefault(emptyList())
+            }
 
             val entries = LinkedHashMap<String, TraktEntry>()
             fun put(entry: TraktEntry) {
-                if (entry.title.isBlank() || entries.size >= MAX_ENTRIES) return
-                entries.putIfAbsent("${entry.movie}:${entry.id}:${entry.title.lowercase()}", entry)
+                if (entry.title.isBlank()) return
+                val key = "${entry.movie}:${entry.id}:${entry.title.lowercase()}:${entry.year}"
+                if (key !in entries && entries.size >= MAX_ENTRIES) {
+                    truncated = true
+                    return
+                }
+                entries.putIfAbsent(key, entry)
             }
 
             for (row in watchedShows) {
@@ -306,7 +336,7 @@ class TraktImportClient(
                     media ?: continue
                     val rating = (row.rating ?: 0).coerceIn(0, 10).toDouble()
                     if (rating <= 0.0) continue
-                    val key = "$movie:${media.ids?.trakt ?: 0L}:${media.title.trimmed().lowercase()}"
+                    val key = "$movie:${media.ids?.trakt ?: 0L}:${media.title.trimmed().lowercase()}:${media.year ?: 0}"
                     val existing = entries[key]
                     if (existing != null) {
                         entries[key] = existing.copy(score10 = rating)
@@ -332,7 +362,7 @@ class TraktImportClient(
             applyRatings(movieRatings, movie = true)
 
             if (entries.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-            entries.values.toList()
+            ImportFetchResult(entries.values.toList(), truncated)
         }
 }
 
@@ -386,18 +416,28 @@ class SimklImportClient(
     private val baseUrl: String = "https://api.simkl.com"
 ) {
     suspend fun fetch(clientId: String, accessToken: String): List<SimklEntry> =
+        fetchResult(clientId, accessToken).entries
+
+    suspend fun fetchResult(
+        clientId: String,
+        accessToken: String
+    ): ImportFetchResult<SimklEntry> =
         withContext(Dispatchers.IO) {
             val key = clientId.trim()
             val token = accessToken.trim()
             if (key.isBlank() || token.isBlank()) {
                 throw ImportException(ImportError.MissingCredentials)
             }
-            val url = "$baseUrl/sync/all-items" +
-                "?client_id=${URLEncoder.encode(key, "UTF-8")}" +
-                "&app-name=seriee&app-version=0.7.0"
+            // client_id travels in the simkl-api-key header (documented
+            // alternative) instead of the URL, so it stays out of
+            // server/proxy request logs.
+            val url = "$baseUrl/sync/all-items?app-name=seriee&app-version=0.7.0"
             val text = importGet(
                 url,
-                mapOf("Authorization" to "Bearer $token"),
+                mapOf(
+                    "Authorization" to "Bearer $token",
+                    "simkl-api-key" to key
+                ),
                 notFound = ImportError.ListPrivateOrEmpty
             )
             val parsed = try {
@@ -407,9 +447,10 @@ class SimklImportClient(
             }
 
             val entries = ArrayList<SimklEntry>()
+            var truncated = false
             fun add(rows: List<SimklRowDto>, anime: Boolean) {
                 for (row in rows) {
-                    if (entries.size >= MAX_ENTRIES) return
+                    if (entries.size >= MAX_ENTRIES) { truncated = true; return }
                     val media = row.movie ?: row.show ?: continue
                     val title = media.title.trimmed()
                     if (title.isBlank()) continue
@@ -440,7 +481,7 @@ class SimklImportClient(
             add(parsed.movies, anime = false)
 
             if (entries.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
-            entries
+            ImportFetchResult(entries, truncated)
         }
 
     companion object {
