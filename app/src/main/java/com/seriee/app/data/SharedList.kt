@@ -192,19 +192,22 @@ object SharedList {
     private data class Chunk(val id: String, val index: Int, val total: Int, val slice: String)
 
     private fun parseChunks(text: String): List<Chunk> {
+        // Chunk-count cap must cover a full-size payload:
+        // MAX_PAYLOAD_CHARS / CHUNK_CHARS = 250 chunks. The old cap of
+        // 64 silently rejected every legitimately large file code.
         val v2 = Regex("""seriee-list:2:([0-9a-f]{8}):(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
         val v1 = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
         val chunks = mutableListOf<Chunk>()
         for (match in v2.findAll(text)) {
             val index = match.groupValues[2].toIntOrNull() ?: continue
             val count = match.groupValues[3].toIntOrNull() ?: continue
-            if (count !in 1..64 || index !in 1..count) continue
+            if (count !in 1..512 || index !in 1..count) continue
             chunks += Chunk(match.groupValues[1], index, count, match.groupValues[4])
         }
         for (match in v1.findAll(text)) {
             val index = match.groupValues[1].toIntOrNull() ?: continue
             val count = match.groupValues[2].toIntOrNull() ?: continue
-            if (count !in 1..64 || index !in 1..count) continue
+            if (count !in 1..512 || index !in 1..count) continue
             chunks += Chunk("", index, count, match.groupValues[3])
         }
         return chunks
