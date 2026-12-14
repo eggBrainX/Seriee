@@ -155,16 +155,15 @@ class SharedListTest {
 
     @Test
     fun `chunks from different lists cannot be spliced`() {
-        val a = SharedList.encode(
-            SharedList.Payload("A", (1..40).map {
-                SharedList.Entry("Alpha title number $it with padding", MediaType.Series)
-            })
-        )
-        val b = SharedList.encode(
-            SharedList.Payload("B", (1..40).map {
-                SharedList.Entry("Beta title number $it with padding", MediaType.Series)
-            })
-        )
+        fun noisy(seed: String) = (1..60).map {
+            SharedList.Entry(
+                "$seed ${(it * 2654435761L % 1000000007L).toString(36)} " +
+                    "${(it * 40503L % 999999937L).toString(36)} title $it",
+                MediaType.Series
+            )
+        }
+        val a = SharedList.encode(SharedList.Payload("A", noisy("Alpha")))
+        val b = SharedList.encode(SharedList.Payload("B", noisy("Beta")))
         assertTrue(a.size > 1 && b.size > 1)
         val spliced = (listOf(a.first()) + b.drop(1)).joinToString("\n")
         assertTrue(SharedList.decode(spliced) is SharedList.DecodeResult.Invalid)
@@ -209,10 +208,15 @@ class SharedListTest {
         val payload = SharedList.Payload(
             "Huge",
             (1..500).map {
+                // Incompressible-ish fields: repeated characters would
+                // deflate away and never reach the cap.
+                val noise = (0..24).joinToString("") { n ->
+                    ((it * 2654435761L + n * 40503L) % 1000000007L).toString(36)
+                }
                 SharedList.Entry(
-                    "A very long title to inflate the payload $it " + "x".repeat(150),
+                    "Title $it $noise",
                     MediaType.Series, "TMDB", "$it", 12, 2024,
-                    "https://image.tmdb.org/t/p/w500/" + "y".repeat(400) + ".jpg"
+                    "https://image.tmdb.org/t/p/w500/$noise.jpg"
                 )
             }
         )
