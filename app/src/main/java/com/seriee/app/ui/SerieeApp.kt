@@ -6,7 +6,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -422,7 +425,11 @@ fun SerieeApp(
         }
     }
     // Keep the "last used" start-shell.tab target current.
-    LaunchedEffect(shell.tab) { vm.noteTabVisited(shell.tab) }
+    LaunchedEffect(shell.tab) {
+        vm.noteTabVisited(shell.tab)
+        // A tab switch always lands on the full tab bar (#480).
+        shell.tabsCollapsed = false
+    }
 
     // The pager keeps only the neighbouring pages composed
     // (beyondViewportPageCount = 1 below). It used to widen to all five
@@ -549,15 +556,30 @@ fun SerieeApp(
     // ~24dp of accumulated downward scroll hides the top bar, while any
     // upward scroll brings it straight back.
     val topBarHideThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val tabCollapseThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+    val tabAutoHide = remember { TabAutoHideController(tabCollapseThresholdPx) }
+    // Turning the setting off expands at once; the controller also refuses
+    // to accrue travel while disabled.
+    LaunchedEffect(vm.hideTabsWhileScrolling) {
+        if (!vm.hideTabsWhileScrolling) shell.tabsCollapsed = tabAutoHide.expand()
+    }
     val scrollConnection = remember {
         object : NestedScrollConnection {
             var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < -6f) shell.fabVisible = false
+                    // With tab auto-hide on, the + FAB stays: the collapsed
+                    // tab button stacks under it (#480). Off, the FAB keeps
+                    // its scroll-hide behaviour.
+                    if (available.y < -6f && !vm.hideTabsWhileScrolling) shell.fabVisible = false
                     else if (available.y > 6f) shell.fabVisible = true
                     if (available.y != 0f) {
                         shell.scrollPulse.tryEmit(Unit)
+                        shell.tabsCollapsed = tabAutoHide.onScroll(
+                            deltaY = available.y,
+                            collapsed = shell.tabsCollapsed,
+                            enabled = vm.hideTabsWhileScrolling
+                        )
                         if (available.y < 0f) {
                             downAccumPx += -available.y
                             if (downAccumPx >= topBarHideThresholdPx) shell.topBarVisible = false
@@ -566,6 +588,19 @@ fun SerieeApp(
                             shell.topBarVisible = true
                         }
                     }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // Unconsumed upward scroll means the list is already at
+                // its top: the full tab bar belongs there (#480).
+                if (available.y > 1f && shell.tabsCollapsed) {
+                    shell.tabsCollapsed = tabAutoHide.expand()
                 }
                 return Offset.Zero
             }
@@ -580,6 +615,15 @@ fun SerieeApp(
             shell.chromeScrolling = true
             delay(300)
             shell.chromeScrolling = false
+        }
+    }
+
+    // A collapsed tab bar re-expands ~1.5 s after scrolling stops (#480);
+    // collectLatest restarts the wait on every new delta.
+    LaunchedEffect(Unit) {
+        shell.scrollPulse.collectLatest {
+            delay(1500)
+            if (shell.tabsCollapsed) shell.tabsCollapsed = tabAutoHide.expand()
         }
     }
 
@@ -1010,6 +1054,18 @@ fun SerieeApp(
         // Reserve the FAB slot only while the FAB is actually on screen:
         // scroll-hiding it used to leave a dead 72dp gap beside the bar
         // (#386). Insights (tab 2) never shows the FAB.
+        // While the tab bar is collapsed to one button (#480), the + FAB
+        // lifts above it; both stay bottom-right as in the approved mockup.
+        val fabLift by animateDpAsState(
+            targetValue = if (shell.tabsCollapsed) 72.dp else 0.dp,
+            animationSpec = motionSpec(
+                tween(
+                    durationMillis = SerieeMotion.standard,
+                    easing = SerieeMotion.EaseOutExpo
+                )
+            ),
+            label = "fabLift"
+        )
         val navBarEndReserve by animateDpAsState(
             targetValue = if (shell.tab != 2 && shell.fabVisible) 72.dp else 0.dp,
             animationSpec = motionSpec(
@@ -1037,24 +1093,64 @@ fun SerieeApp(
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 }
         ) {
-            SerieeNavBar(
-                pagerPositionProvider = {
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction
-                },
-                onSelect = goToTab,
-                onTabPressed = { page ->
-                    shell.tapTargetPage = page
-                    tickForPage(page)
-                },
+            AnimatedContent(
+                targetState = shell.tabsCollapsed,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .padding(end = navBarEndReserve)
-            )
+                    .fillMaxWidth(),
+                transitionSpec = {
+                    val spec = motionSpecOrSnap(
+                        reduceMotion,
+                        tween<Float>(
+                            durationMillis = SerieeMotion.standard,
+                            easing = SerieeMotion.EaseOutExpo
+                        )
+                    )
+                    (fadeIn(spec) + scaleIn(initialScale = 0.92f, animationSpec = spec))
+                        .togetherWith(
+                            fadeOut(spec) + scaleOut(targetScale = 0.92f, animationSpec = spec)
+                        )
+                        .using(SizeTransform(clip = false) { _, _ ->
+                            motionSpecOrSnap(
+                                reduceMotion,
+                                tween(
+                                    durationMillis = SerieeMotion.standard,
+                                    easing = SerieeMotion.EaseOutExpo
+                                )
+                            )
+                        })
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "tabAutoHide"
+            ) { collapsed ->
+                if (collapsed) {
+                    CollapsedTabButton(
+                        activeTab = shell.tab,
+                        onExpand = { shell.tabsCollapsed = tabAutoHide.expand() },
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                } else {
+                    SerieeNavBar(
+                        pagerPositionProvider = {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        },
+                        onSelect = goToTab,
+                        onTabPressed = { page ->
+                            shell.tapTargetPage = page
+                            tickForPage(page)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = navBarEndReserve)
+                    )
+                }
+            }
 
             AnimatedVisibility(
                 visible = shell.fabVisible && shell.tab != 2,
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(bottom = fabLift),
                 enter = scaleIn(
                     initialScale = 0.78f,
                     animationSpec = motionSpec(MotionTokens.DialogPop)
@@ -2073,6 +2169,76 @@ private fun NavSlots(
                 x += widths[i]
             }
         }
+    }
+}
+
+/**
+ * The collapsed tab bar (#480): one round button showing the active tab,
+ * bottom-right under the + FAB. Tapping expands back to the full bar.
+ * Colours mirror the active pill in [SerieeNavBar] per theme family.
+ */
+@Composable
+private fun CollapsedTabButton(
+    activeTab: Int,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    val items = listOf(
+        Icons.Filled.Timeline to stringResource(R.string.nav_progress),
+        Icons.Filled.VideoLibrary to stringResource(R.string.nav_library),
+        Icons.Filled.Insights to stringResource(R.string.nav_insights),
+        Icons.Filled.CalendarMonth to stringResource(R.string.nav_calendar),
+        Icons.Filled.Explore to stringResource(R.string.nav_discover)
+    )
+    val (icon, label) = items[activeTab.coerceIn(0, items.lastIndex)]
+    val shape = when {
+        p.isMetro -> RectangleShape
+        p.isNeoBrutalist -> RoundedCornerShape(10.dp)
+        p.isCyber -> RoundedCornerShape(18.dp)
+        else -> CircleShape
+    }
+    val container = when {
+        p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+        p.isLiquidGlass && p.isLight -> Color(0xFFDCE6F2)
+        p.isGlass -> p.primary.copy(alpha = 0.85f)
+        else -> p.primary
+    }
+    val content = when {
+        p.isNeoBrutalist -> NeoBrutalistColors.Black
+        p.isLiquidGlass && p.isLight -> p.text
+        else -> p.onPrimary
+    }
+    val description = stringResource(R.string.nav_show_tabs_current, label)
+    Column(
+        modifier = modifier
+            .testTag("nav_collapsed_button")
+            .size(width = 64.dp, height = 56.dp)
+            .glassChrome(p, shape)
+            .clip(shape)
+            .background(container)
+            .then(
+                if (p.isNeoBrutalist) Modifier.border(2.dp, p.border, shape)
+                else Modifier
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                role = Role.Button
+            }
+            .clickable { onExpand() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+        Text(
+            if (p.isMetro) label.lowercase() else label,
+            maxLines = 1,
+            softWrap = false,
+            fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = content
+        )
     }
 }
 

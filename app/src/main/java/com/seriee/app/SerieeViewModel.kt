@@ -323,6 +323,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val hapticsEnabled: Boolean get() = settings.hapticsEnabled
     val reduceMotion: Boolean get() = settings.reduceMotion
     val animatedPoster: Boolean get() = settings.animatedPoster
+    val hideTabsWhileScrolling: Boolean get() = settings.hideTabsWhileScrolling
     val dataSaver: Boolean get() = settings.dataSaver
     val posterAccentEnabled: Boolean get() = settings.posterAccent
 
@@ -376,6 +377,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (!value) updatePosterAccent(null)
     }
     fun setAnimatedPoster(value: Boolean) = settings.setAnimatedPoster(value)
+    fun setHideTabsWhileScrolling(value: Boolean) = settings.setHideTabsWhileScrolling(value)
     fun setDataSaver(value: Boolean) = settings.setDataSaver(value)
     val language: AppLanguage get() = settings.language
     val posterLanguage: com.seriee.app.data.PosterLanguage get() = settings.posterLanguage

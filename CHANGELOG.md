@@ -94,6 +94,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Tab bar auto-hide while scrolling**: scrolling down in the main tabs
+  collapses the tab bar into one round button showing the active tab
+  (bottom-right, under the + button); tap it, scroll back up, stop
+  scrolling, switch tabs, or reach the top to expand it again. The
+  transition animates smoothly (instant under Reduce Motion) and can be
+  turned off in Look & Feel (**Hide tabs while scrolling**, on by
+  default).
 - **New share templates**: Insights gains **Just finished** and
   **Top 5 this month** cards next to Share stats. Just finished celebrates
   the most recently completed title (poster, rating, episodes, finish

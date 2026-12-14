@@ -49,6 +49,9 @@ internal class SerieeShellCoordinator(
     var showSpinWheel by mutableStateOf(false)
 
     var fabVisible by mutableStateOf(true)
+    // Tab bar collapsed to the single active-tab button (#480). Transient
+    // chrome state like fabVisible: resets on process death.
+    var tabsCollapsed by mutableStateOf(false)
     var topBarVisible by mutableStateOf(true)
     var chromeScrolling by mutableStateOf(false)
     val scrollPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -65,6 +68,7 @@ internal class SerieeShellCoordinator(
         tapTargetPage = index
         fabVisible = true
         topBarVisible = true
+        tabsCollapsed = false
         scope.launch(exceptionHandler) {
             if (reduceMotion) {
                 // Reduce motion: land on the tab instantly, no teleport
