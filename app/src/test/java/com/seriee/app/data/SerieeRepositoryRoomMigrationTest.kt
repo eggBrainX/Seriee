@@ -97,7 +97,13 @@ class SerieeRepositoryRoomMigrationTest {
 
         val repo = SerieeRepository(context)
         assertEquals(listOf("1"), repo.loadItems().map { it.id })
-        assertEquals(mixed, prefs.getString("seriee_data_v2", null))
+        // The legacy file itself is cleared by the settings migration;
+        // the retained key lives in the settings facade the repository
+        // reads through.
+        assertEquals(
+            mixed,
+            SettingsStore.get(context).prefs.getString("seriee_data_v2", null)
+        )
     }
 
     @Test
