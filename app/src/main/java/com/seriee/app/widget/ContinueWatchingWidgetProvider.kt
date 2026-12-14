@@ -77,7 +77,7 @@ class ContinueWatchingWidgetProvider : SerieeWidgetBase() {
         views.setOnClickPendingIntent(R.id.continue_content, detailPendingIntent(context, item.id))
         views.setContentDescription(
             R.id.continue_content,
-            context.getString(R.string.widget_continue_description, item.title, sub),
+            context.getString(R.string.widget_continue_row_description, item.title, sub),
         )
 
         val canIncrement = EpisodeProgressRules.canIncrement(item)

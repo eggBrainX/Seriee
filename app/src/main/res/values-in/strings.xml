@@ -504,7 +504,7 @@
     <string name="widget_random_locked">Buka kunci Seriee untuk mengacak lagi</string>
     <string name="widget_random_only_one">Hanya ada satu judul di Rencana Tontonmu — tambah lagi untuk memutar ulang</string>
 
-    <string name="widget_continue_description">Lanjutkan judul yang terakhir kamu tonton</string>
+    <string name="widget_continue_row_description">Lanjutkan judul yang terakhir kamu tonton</string>
     <string name="widget_continue_title">Lanjut menonton</string>
     <string name="widget_last_watched">Terakhir ditonton %1$s</string>
 
@@ -1545,8 +1545,8 @@
     <string name="list_export_share_failed">Tidak bisa membuka menu berbagi.</string>
     <string name="poster_preview_open">Lihat poster %1$s</string>
     <string name="poster_preview_close">Tutup pratinjau poster</string>
-    <string name="widget_countdown_description">%1$s, %2$s</string>
-    <string name="widget_continue_description">Lanjutkan menonton %1$s, %2$s</string>
+    <string name="widget_countdown_row_description">%1$s, %2$s</string>
+    <string name="widget_continue_row_description">Lanjutkan menonton %1$s, %2$s</string>
     <string name="list_export_footer">via Seriee</string>
     <!-- Aturan otomatis -->
     <string name="automation_title">Aturan otomatis</string>

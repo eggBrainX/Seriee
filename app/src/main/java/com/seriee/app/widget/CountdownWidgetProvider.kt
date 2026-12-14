@@ -85,7 +85,7 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         views.setOnClickPendingIntent(R.id.countdown_content, detailPendingIntent(context, item.id))
         views.setContentDescription(
             R.id.countdown_content,
-            context.getString(R.string.widget_countdown_description, item.title, subText),
+            context.getString(R.string.widget_countdown_row_description, item.title, subText),
         )
         return views
     }
