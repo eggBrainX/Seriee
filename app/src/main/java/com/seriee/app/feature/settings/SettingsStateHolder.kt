@@ -169,6 +169,10 @@ internal class SettingsStateHolder(
     private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
     val animatedPoster: Boolean get() = _animatedPoster.value
 
+    private val _hideTabsWhileScrolling =
+        mutableStateOf(repo.loadHideTabsWhileScrolling())
+    val hideTabsWhileScrolling: Boolean get() = _hideTabsWhileScrolling.value
+
     private val _dataSaver = mutableStateOf(repo.loadDataSaver())
     val dataSaver: Boolean get() = _dataSaver.value
 
@@ -234,6 +238,12 @@ internal class SettingsStateHolder(
         if (_animatedPoster.value == value) return
         _animatedPoster.value = value
         repo.saveAnimatedPoster(value)
+    }
+
+    fun setHideTabsWhileScrolling(value: Boolean) {
+        if (_hideTabsWhileScrolling.value == value) return
+        _hideTabsWhileScrolling.value = value
+        repo.saveHideTabsWhileScrolling(value)
     }
 
     fun setDataSaver(value: Boolean) {
@@ -352,6 +362,7 @@ internal class SettingsStateHolder(
         _reduceMotion.value = repo.loadReduceMotion()
         _posterAccent.value = repo.loadPosterAccent()
         _animatedPoster.value = repo.loadAnimatedPoster()
+        _hideTabsWhileScrolling.value = repo.loadHideTabsWhileScrolling()
         _uiScalePercent.value = repo.loadUiScalePercent()
         com.seriee.app.ui.MetroColors.setPosterOverride(null)
         com.seriee.app.ui.CyberColors.setPosterOverride(null)

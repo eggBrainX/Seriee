@@ -825,6 +825,10 @@
     <string name="settings_poster_accent_desc">Saat judul dibuka, aksen aplikasi mengikuti warna posternya</string>
     <string name="settings_animated_poster">Poster beranimasi</string>
     <string name="settings_animated_poster_desc">Zoom dan geser perlahan pada poster di detail judul</string>
+    <string name="settings_hide_tabs_scrolling">Sembunyikan tab saat scroll</string>
+    <string name="settings_hide_tabs_scrolling_desc">Tab bar disembunyikan saat scroll dan muncul lagi setelah 2 detik</string>
+    <string name="tabs_shown">Tab ditampilkan</string>
+    <string name="tabs_hidden">Tab disembunyikan saat scroll</string>
     <string name="settings_data_saver">Hemat data</string>
     <string name="settings_data_saver_desc">Poster resolusi rendah; refresh latar belakang dan gambar Discover menunggu Wi-Fi</string>
     <string name="app_lock_timeout_title">Kunci lagi setelah</string>

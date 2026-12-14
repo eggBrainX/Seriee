@@ -835,6 +835,10 @@
     <string name="settings_poster_accent_desc">While a title is open, the app accent follows its poster colour</string>
     <string name="settings_animated_poster">Animated poster</string>
     <string name="settings_animated_poster_desc">Slow zoom and drift on the poster in title details</string>
+    <string name="settings_hide_tabs_scrolling">Hide tabs while scrolling</string>
+    <string name="settings_hide_tabs_scrolling_desc">The tab bar hides while you scroll and returns after 2 seconds</string>
+    <string name="tabs_shown">Tabs shown</string>
+    <string name="tabs_hidden">Tabs hidden while scrolling</string>
     <string name="settings_data_saver">Data saver</string>
     <string name="settings_data_saver_desc">Low-resolution posters; background refresh and Discover images wait for Wi-Fi</string>
     <string name="app_lock_timeout_title">Re-lock after</string>

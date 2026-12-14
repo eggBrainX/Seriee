@@ -2134,6 +2134,14 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_ANIMATED_POSTER, value).apply()
     }
 
+    /** Hide the bottom tab bar while scrolling; it returns after 2s idle. */
+    fun loadHideTabsWhileScrolling(): Boolean =
+        prefs.safeGetBoolean(KEY_HIDE_TABS_WHILE_SCROLLING, true)
+
+    fun saveHideTabsWhileScrolling(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_TABS_WHILE_SCROLLING, value).apply()
+    }
+
     /** Data saver (#18): low-res posters, Wi-Fi-only background refresh. */
     fun loadDataSaver(): Boolean = prefs.safeGetBoolean(KEY_DATA_SAVER, false)
 
@@ -2391,6 +2399,7 @@ class SerieeRepository(context: Context) {
             .remove(KEY_POSTER_ACCENT)
             .remove(KEY_POSTER_ACCENT_COLOR)
             .remove(KEY_ANIMATED_POSTER)
+            .remove(KEY_HIDE_TABS_WHILE_SCROLLING)
             .remove(KEY_UI_SCALE_PERCENT)
             .remove(KEY_BATTERY_AMOLED)
             .commit()
@@ -3221,6 +3230,7 @@ class SerieeRepository(context: Context) {
         const val KEY_POSTER_ACCENT = "seriee_poster_accent"
         const val KEY_POSTER_ACCENT_COLOR = "seriee_poster_accent_color"
         const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
+        const val KEY_HIDE_TABS_WHILE_SCROLLING = "seriee_hide_tabs_while_scrolling"
         const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
