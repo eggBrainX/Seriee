@@ -847,6 +847,7 @@ fun SerieeApp(
                                 onStartMarathon = vm::startMarathon,
                                 onMarathonPaceChange = vm::setMarathonPace,
                                 onEndMarathon = vm::endMarathon,
+                                onSpinWheel = { shell.showSpinWheel = true },
                                 isCurrentTab = shell.tab == 0
                             )
                             1 -> LibraryScreen(
@@ -871,7 +872,8 @@ fun SerieeApp(
                                 onAdd = {
                                     shell.editingId = null
                                     shell.showForm = true
-                                }
+                                },
+                                onSpinWheel = { shell.showSpinWheel = true }
                             )
                             2 -> InsightsScreen(
                                 list = vm.items,
@@ -984,8 +986,7 @@ fun SerieeApp(
                 // Calendar icon + "Schedule" label: open the Calendar tab
                 // they promise, not the Progress Coming Soon filter
                 // (issue #348).
-                onSchedule = { goToTab(3) },
-                onOpenSpinWheel = { shell.showSpinWheel = true }
+                onSchedule = { goToTab(3) }
             )
         }
 
@@ -1907,8 +1908,7 @@ private fun SerieeTopBar(
     onOpenThemeStudio: () -> Unit,
     onOpenAutomation: () -> Unit,
     onOpenFolderScan: () -> Unit,
-    onSchedule: () -> Unit,
-    onOpenSpinWheel: () -> Unit
+    onSchedule: () -> Unit
 ) {
     val p = LocalPalette.current
     var optionsMenu by remember { mutableStateOf(false) }
@@ -2079,8 +2079,7 @@ private fun SerieeTopBar(
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates,
-                    onAutomation = onOpenAutomation,
-                    onSpinWheel = onOpenSpinWheel
+                    onAutomation = onOpenAutomation
                 )
             }
         }

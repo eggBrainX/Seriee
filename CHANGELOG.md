@@ -8,6 +8,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Categorized Settings and Spin relocation**: the gear menu is now a
+  Settings sheet grouped into General, Appearance, Library Tools,
+  Sharing, Data & Backup, Automation, and About, with a search field
+  that filters rows by title, group, or keyword. Spin to watch moved
+  out of the gear menu to a card in the Progress header plus a dice
+  button in the Library toolbar next to Share; the app shortcut still
+  opens it.
 - **Hide tabs while scrolling**: scrolling down now hides the bottom tab
   bar completely for a full-screen list; it slides back when you scroll
   up, reach the top, switch tabs, or stop scrolling for 2 seconds. The

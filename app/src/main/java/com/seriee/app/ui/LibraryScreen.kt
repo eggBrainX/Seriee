@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -255,7 +256,10 @@ fun LibraryScreen(
     onSearchHandled: () -> Unit = {},
     // Franchise/collection grouping (issue #430); off = plain cards.
     collectionView: Boolean = false,
-    onSetCollectionView: (Boolean) -> Unit = {}
+    onSetCollectionView: (Boolean) -> Unit = {},
+    // Spin to watch dice button next to Share (relocated from the
+    // gear menu, Egi 2026-12-14).
+    onSpinWheel: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -727,6 +731,23 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
                     }
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.card)
+                        .clickable(role = Role.Button) { onSpinWheel() }
+                        .testTag("library-spin"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Casino,
+                        contentDescription = stringResource(R.string.spin_title),
+                        modifier = Modifier.size(20.dp),
+                        tint = p.text
+                    )
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(

@@ -51,8 +51,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Tab
@@ -78,6 +79,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -91,6 +94,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,6 +113,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -437,13 +442,13 @@ fun SerieeOverflowMenu(
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onAutomation: () -> Unit,
-    onSpinWheel: () -> Unit
+    onAutomation: () -> Unit
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     var page by remember { mutableStateOf(MenuPage.Root) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     // Same height cap as the Look & Feel page: on short screens
     // (landscape, split-screen, large font scale) the root page's rows
     // would otherwise clip below the dialog window with no way to reach
@@ -456,7 +461,10 @@ fun SerieeOverflowMenu(
     ).coerceAtLeast(120.dp)
 
     LaunchedEffect(expanded) {
-        if (expanded) page = MenuPage.Root
+        if (expanded) {
+            page = MenuPage.Root
+            settingsQuery = ""
+        }
     }
 
     BackHandler(enabled = expanded) {
@@ -534,35 +542,121 @@ fun SerieeOverflowMenu(
                         .heightIn(max = maxHeight)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    // Categorized Settings (Egi, 2026-12-14): the gear
+                    // menu used to mix real settings with feature actions
+                    // (Spin moved to Progress/Library). Rows keep their
+                    // current-value labels; the search field filters by
+                    // row title, group header, or keyword.
+                    Text(
+                        stringResource(R.string.settings_title),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.settings_search_hint),
+                                fontSize = 13.sp,
+                                color = p.muted
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (settingsQuery.isNotEmpty()) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { settingsQuery = "" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.clear),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = p.text,
+                            unfocusedTextColor = p.text,
+                            focusedBorderColor = p.accentForeground,
+                            unfocusedBorderColor = p.border,
+                            cursorColor = p.accentForeground
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("settings-search")
+                    )
+                    val showGroup_general = settingsRowMatches(settingsQuery, stringResource(R.string.language), stringResource(R.string.settings_group_general), "bahasa language locale") || settingsRowMatches(settingsQuery, stringResource(R.string.start_tab_title), stringResource(R.string.settings_group_general), "tab home awal") || settingsRowMatches(settingsQuery, stringResource(R.string.settings_haptics), stringResource(R.string.settings_group_general), "haptics getaran vibration")
+                    val showGroup_appearance = settingsRowMatches(settingsQuery, stringResource(R.string.poster_language), stringResource(R.string.settings_group_appearance), "poster cover artwork") || settingsRowMatches(settingsQuery, stringResource(R.string.countdown_widget_title), stringResource(R.string.settings_group_appearance), "widget countdown rilis release")
+                    val showGroup_library = settingsRowMatches(settingsQuery, stringResource(R.string.import_collection), stringResource(R.string.settings_group_library_tools), "import impor collection koleksi csv anilist trakt") || settingsRowMatches(settingsQuery, stringResource(R.string.folder_scan_title), stringResource(R.string.settings_group_library_tools), "folder scan episode file saf") || settingsRowMatches(settingsQuery, stringResource(R.string.health_title), stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair")
+                    val showGroup_sharing = settingsRowMatches(settingsQuery, stringResource(R.string.watch_together_title), stringResource(R.string.settings_group_sharing), "watch together nonton bareng sync sinkron") || settingsRowMatches(settingsQuery, stringResource(R.string.shared_list_title), stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor")
+                    val showGroup_data = settingsRowMatches(settingsQuery, stringResource(R.string.backup_restore), stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import") || settingsRowMatches(settingsQuery, stringResource(R.string.api_keys), stringResource(R.string.settings_group_data_backup), "api keys kunci token tmdb omdb") || settingsRowMatches(settingsQuery, stringResource(R.string.app_lock_title), stringResource(R.string.settings_group_data_backup), "app lock kunci biometric sidik jari pin privacy privasi")
+                    val showGroup_automation = settingsRowMatches(settingsQuery, stringResource(R.string.automation_title), stringResource(R.string.settings_group_automation), "automation rules aturan otomatis") || settingsRowMatches(settingsQuery, stringResource(R.string.experimental_features), stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab") || settingsRowMatches(settingsQuery, stringResource(R.string.settings_stale_reminder), stringResource(R.string.settings_group_automation), "reminder pengingat notification notifikasi continue watching")
+                    val showGroup_about = settingsRowMatches(settingsQuery, stringResource(R.string.check_for_updates), stringResource(R.string.settings_group_about), "update pembaruan version versi") || settingsRowMatches(settingsQuery, stringResource(R.string.changelog_title), stringResource(R.string.settings_group_about), "whats new changelog baru") || settingsRowMatches(settingsQuery, stringResource(R.string.report_bug), stringResource(R.string.settings_group_about), "bug report laporan feedback") || settingsRowMatches(settingsQuery, stringResource(R.string.about_title), stringResource(R.string.settings_group_about), "about tentang version versi")
+                    val anySettingsVisible = showGroup_general || showGroup_appearance || showGroup_library || showGroup_sharing || showGroup_data || showGroup_automation || showGroup_about
+                    if (showGroup_general) {
+                        SectionLabel(stringResource(R.string.settings_group_general))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.language), stringResource(R.string.settings_group_general), "bahasa language locale")) {
                     SettingRow(
                         icon = Icons.Filled.Translate,
                         title = stringResource(R.string.language),
                         value = stringResource(vm.language.labelRes)
                     ) { page = MenuPage.Language }
-                    SettingRow(
-                        icon = Icons.Filled.Image,
-                        title = stringResource(R.string.poster_language),
-                        value = stringResource(vm.posterLanguage.labelRes)
-                    ) { page = MenuPage.PosterLanguage }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.start_tab_title), stringResource(R.string.settings_group_general), "tab home awal")) {
                     SettingRow(
                         icon = Icons.Filled.Tab,
                         title = stringResource(R.string.start_tab_title),
                         value = stringResource(vm.startTab.labelRes)
                     ) { page = MenuPage.StartTab }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.settings_haptics), stringResource(R.string.settings_group_general), "haptics getaran vibration")) {
+                    SwitchRow(
+                        title = stringResource(R.string.settings_haptics),
+                        subtitle = stringResource(R.string.settings_haptics_desc),
+                        checked = vm.hapticsEnabled,
+                        onCheckedChange = vm::setHapticsEnabled
+                    )
+                        }
+                    }
+                    if (showGroup_appearance) {
+                        SectionLabel(stringResource(R.string.settings_group_appearance))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.poster_language), stringResource(R.string.settings_group_appearance), "poster cover artwork")) {
+                    SettingRow(
+                        icon = Icons.Filled.Image,
+                        title = stringResource(R.string.poster_language),
+                        value = stringResource(vm.posterLanguage.labelRes)
+                    ) { page = MenuPage.PosterLanguage }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.countdown_widget_title), stringResource(R.string.settings_group_appearance), "widget countdown rilis release")) {
                     SettingRow(
                         icon = Icons.Filled.HourglassTop,
                         title = stringResource(R.string.countdown_widget_title),
                         value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
                             ?: stringResource(R.string.countdown_widget_automatic)
                     ) { page = MenuPage.CountdownWidget }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
-                    SettingRow(
-                        icon = Icons.Filled.Casino,
-                        title = stringResource(R.string.spin_menu)
-                    ) {
-                        onDismiss()
-                        onSpinWheel()
+                        }
                     }
+                    if (showGroup_library) {
+                        SectionLabel(stringResource(R.string.settings_group_library_tools))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.import_collection), stringResource(R.string.settings_group_library_tools), "import impor collection koleksi csv anilist trakt")) {
                     SettingRow(
                         icon = Icons.Filled.CloudDownload,
                         title = stringResource(R.string.import_collection)
@@ -570,20 +664,8 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onImport()
                     }
-                    SettingRow(
-                        icon = Icons.Filled.Groups,
-                        title = stringResource(R.string.watch_together_title)
-                    ) {
-                        onDismiss()
-                        onWatchTogether()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.QrCode2,
-                        title = stringResource(R.string.shared_list_title)
-                    ) {
-                        onDismiss()
-                        onSharedList()
-                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.folder_scan_title), stringResource(R.string.settings_group_library_tools), "folder scan episode file saf")) {
                     SettingRow(
                         icon = Icons.Filled.FolderOpen,
                         title = stringResource(R.string.folder_scan_title)
@@ -591,13 +673,8 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onFolderScan()
                     }
-                    SettingRow(
-                        icon = Icons.Filled.Storage,
-                        title = stringResource(R.string.backup_restore)
-                    ) {
-                        onDismiss()
-                        onBackupRestore()
-                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.health_title), stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair")) {
                     SettingRow(
                         icon = Icons.Filled.CheckCircle,
                         title = stringResource(R.string.health_title)
@@ -605,6 +682,41 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onLibraryHealth()
                     }
+                        }
+                    }
+                    if (showGroup_sharing) {
+                        SectionLabel(stringResource(R.string.settings_group_sharing))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.watch_together_title), stringResource(R.string.settings_group_sharing), "watch together nonton bareng sync sinkron")) {
+                    SettingRow(
+                        icon = Icons.Filled.Groups,
+                        title = stringResource(R.string.watch_together_title)
+                    ) {
+                        onDismiss()
+                        onWatchTogether()
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.shared_list_title), stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor")) {
+                    SettingRow(
+                        icon = Icons.Filled.QrCode2,
+                        title = stringResource(R.string.shared_list_title)
+                    ) {
+                        onDismiss()
+                        onSharedList()
+                    }
+                        }
+                    }
+                    if (showGroup_data) {
+                        SectionLabel(stringResource(R.string.settings_group_data_backup))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.backup_restore), stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import")) {
+                    SettingRow(
+                        icon = Icons.Filled.Storage,
+                        title = stringResource(R.string.backup_restore)
+                    ) {
+                        onDismiss()
+                        onBackupRestore()
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.api_keys), stringResource(R.string.settings_group_data_backup), "api keys kunci token tmdb omdb")) {
                     SettingRow(
                         icon = Icons.Filled.Key,
                         title = stringResource(R.string.api_keys),
@@ -613,89 +725,8 @@ fun SerieeOverflowMenu(
                         onDismiss()
                         onApiKeys()
                     }
-                    SettingRow(
-                        icon = Icons.Filled.SystemUpdate,
-                        title = stringResource(R.string.check_for_updates)
-                    ) {
-                        onDismiss()
-                        onCheckUpdates()
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Science,
-                        title = stringResource(R.string.experimental_features)
-                    ) { page = MenuPage.Experiments }
-                    SettingRow(
-                        icon = Icons.Filled.AutoAwesome,
-                        title = stringResource(R.string.automation_title),
-                        value = stringResource(
-                            if (vm.automationConfig.masterEnabled) {
-                                R.string.automation_on
-                            } else {
-                                R.string.automation_off
-                            }
-                        )
-                    ) {
-                        onDismiss()
-                        onAutomation()
-                    }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                onDismiss()
-                                onChangelog()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Campaign, null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.changelog_title),
-                            fontSize = 14.sp,
-                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-                            color = p.text,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (vm.changelogUnread) {
-                        val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
-                        Box(
-                            Modifier
-                                .clip(badgeShape)
-                                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
-                                .then(
-                                    if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, badgeShape)
-                                    else Modifier
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.new_badge),
-                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
-                            )
                         }
-                        }
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.BugReport,
-                        title = stringResource(R.string.report_bug)
-                    ) {
-                        onDismiss()
-                        AppLogger.shareBugReport(context)
-                    }
-                    SettingRow(
-                        icon = Icons.Filled.Info,
-                        title = stringResource(R.string.about_title)
-                    ) {
-                        onDismiss()
-                        onAbout()
-                    }
-                    HorizontalDivider(color = p.border, thickness = if (p.isNeoBrutalist) 2.dp else 1.dp)
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.app_lock_title), stringResource(R.string.settings_group_data_backup), "app lock kunci biometric sidik jari pin privacy privasi")) {
                     SwitchRow(
                         title = stringResource(R.string.app_lock_title),
                         // Device PIN is only offered on API 30+; below that
@@ -775,12 +806,33 @@ fun SerieeOverflowMenu(
                             onSelect = vm::setAppLockTimeout
                         )
                     }
-                    SwitchRow(
-                        title = stringResource(R.string.settings_haptics),
-                        subtitle = stringResource(R.string.settings_haptics_desc),
-                        checked = vm.hapticsEnabled,
-                        onCheckedChange = vm::setHapticsEnabled
-                    )
+                        }
+                    }
+                    if (showGroup_automation) {
+                        SectionLabel(stringResource(R.string.settings_group_automation))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.automation_title), stringResource(R.string.settings_group_automation), "automation rules aturan otomatis")) {
+                    SettingRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = stringResource(R.string.automation_title),
+                        value = stringResource(
+                            if (vm.automationConfig.masterEnabled) {
+                                R.string.automation_on
+                            } else {
+                                R.string.automation_off
+                            }
+                        )
+                    ) {
+                        onDismiss()
+                        onAutomation()
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.experimental_features), stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab")) {
+                    SettingRow(
+                        icon = Icons.Filled.Science,
+                        title = stringResource(R.string.experimental_features)
+                    ) { page = MenuPage.Experiments }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.settings_stale_reminder), stringResource(R.string.settings_group_automation), "reminder pengingat notification notifikasi continue watching")) {
                     SwitchRow(
                         title = stringResource(R.string.settings_stale_reminder),
                         subtitle = stringResource(
@@ -826,6 +878,90 @@ fun SerieeOverflowMenu(
                                 )
                             }
                         }
+                    }
+                        }
+                    }
+                    if (showGroup_about) {
+                        SectionLabel(stringResource(R.string.settings_group_about))
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.check_for_updates), stringResource(R.string.settings_group_about), "update pembaruan version versi")) {
+                    SettingRow(
+                        icon = Icons.Filled.SystemUpdate,
+                        title = stringResource(R.string.check_for_updates)
+                    ) {
+                        onDismiss()
+                        onCheckUpdates()
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.changelog_title), stringResource(R.string.settings_group_about), "whats new changelog baru")) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                onDismiss()
+                                onChangelog()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Campaign, null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(R.string.changelog_title),
+                            fontSize = 14.sp,
+                            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (vm.changelogUnread) {
+                        val badgeShape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 5.dp)
+                        Box(
+                            Modifier
+                                .clip(badgeShape)
+                                .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.accent)
+                                .then(
+                                    if (p.isNeoBrutalist) Modifier.border(1.5.dp, NeoBrutalistColors.Black, badgeShape)
+                                    else Modifier
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.new_badge),
+                                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onAccent
+                            )
+                        }
+                        }
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.report_bug), stringResource(R.string.settings_group_about), "bug report laporan feedback")) {
+                    SettingRow(
+                        icon = Icons.Filled.BugReport,
+                        title = stringResource(R.string.report_bug)
+                    ) {
+                        onDismiss()
+                        AppLogger.shareBugReport(context)
+                    }
+                        }
+                        if (settingsRowMatches(settingsQuery, stringResource(R.string.about_title), stringResource(R.string.settings_group_about), "about tentang version versi")) {
+                    SettingRow(
+                        icon = Icons.Filled.Info,
+                        title = stringResource(R.string.about_title)
+                    ) {
+                        onDismiss()
+                        onAbout()
+                    }
+                        }
+                    }
+                    if (!anySettingsVisible) {
+                        Text(
+                            stringResource(R.string.settings_search_empty),
+                            fontSize = 13.sp,
+                            color = p.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                        )
                     }
                 }
 
