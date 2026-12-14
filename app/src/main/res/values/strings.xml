@@ -702,7 +702,7 @@
     <string name="changelog_73">Safer backups: optional password-encrypted backups, automatic backups now include your posters and theme, and merge-restore respects things you deliberately deleted</string>
     <string name="changelog_74">Spin to watch, app shortcuts and a Quick Settings tile: pick a random title, jump straight to Add/Search/Tonight, or mark the next episode watched from the tile</string>
     <string name="changelog_75">Theme gallery with QR sharing, poster-following accent and animated posters - share your look as a QR code or import one by scanning</string>
-    <string name="changelog_76">New widgets: Tonight lists today's unwatched episodes with one-tap +1 EP, and the Countdown widget can pin the release you are waiting for</string>
+    <string name="changelog_76">New widgets: Tonight lists unwatched episodes airing today with one-tap +1 EP, and the Countdown widget can pin the release you are waiting for</string>
     <string name="changelog_77">Insights grows up: yearly Wrapped, watch journal, monthly challenges and badges, and Just finished / Top 5 share cards</string>
     <string name="changelog_78">Automation rules with on/off toggles, marathon focus mode, collection view, manual drag reorder and Smart Continue Watching order</string>
     <string name="changelog_79">Share and sync without a server: calendar .ics export, poster-grid and PDF catalog exports, shared lists and watch-together sync by QR or file</string>
