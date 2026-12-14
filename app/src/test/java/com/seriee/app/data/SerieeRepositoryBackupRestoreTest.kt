@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * Issue #89: one malformed item entry in a backup must not fail the whole
@@ -312,7 +313,12 @@ class SerieeRepositoryBackupRestoreTest {
     fun `saveRestoredData lands items history streak and extras together`() {
         val items = listOf(mediaItem("1", 3), mediaItem("2", 5))
         val history = listOf(WatchEvent("1", "T1", MediaType.Series, 1, 3, 1, 1_000L))
-        val streak = BackupStreak(4, 9, "2026-12-09", setOf("2026-12-08", "2026-12-09"))
+        // Relative to today: sanitize() drops watch days older than the
+        // 7-day heat-map window, so hardcoded dates expire (2026-12-08
+        // fell out of the window on 2026-12-15 and failed this test).
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+        val streak = BackupStreak(4, 9, today.toString(), setOf(yesterday.toString(), today.toString()))
         val extras = CustomThemeExtras(text = 0xFF112233L)
 
         assertTrue(repo.saveRestoredData(items, history, streak, extras))
@@ -323,8 +329,8 @@ class SerieeRepositoryBackupRestoreTest {
         assertEquals(history, fresh.loadHistory())
         assertEquals(4, fresh.loadStreakDays())
         assertEquals(9, fresh.loadBestStreak())
-        assertEquals("2026-12-09", fresh.loadLastWatchDay())
-        assertEquals(setOf("2026-12-08", "2026-12-09"), fresh.loadWatchDays())
+        assertEquals(today.toString(), fresh.loadLastWatchDay())
+        assertEquals(setOf(yesterday.toString(), today.toString()), fresh.loadWatchDays())
         assertEquals(0xFF112233L, fresh.loadCustomExtras().text)
     }
 
