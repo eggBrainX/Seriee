@@ -1513,6 +1513,8 @@
     <string name="shared_list_no_lists">You have no custom lists yet. Add a title to a list from its detail page first.</string>
     <string name="shared_list_pick">List to share</string>
     <string name="shared_list_count">%1$d titles</string>
+    <string name="shared_list_truncated">Only the first %1$d of %2$d titles fit in one code — the rest will not be shared.</string>
+    <string name="watch_together_truncated">Only the first %1$d of %2$d selected titles fit in one sync packet — the rest will not be sent.</string>
     <string name="shared_list_qr_desc">QR code for the shared list</string>
     <string name="shared_list_qr_part">QR %1$d of %2$d</string>
     <string name="shared_list_qr_parts_hint">Your friend scans or pastes every part; order does not matter.</string>
@@ -1524,7 +1526,7 @@
     <string name="shared_list_share_file">Share file</string>
     <string name="shared_list_share_text">My Seriee list: %1$s. Open it in Seriee under Share a list, Import.</string>
     <string name="shared_list_paste_label">Paste a list code</string>
-    <string name="shared_list_paste_hint">seriee-list:1:1/1:…</string>
+    <string name="shared_list_paste_hint">seriee-list:2:…:1/1:…</string>
     <string name="shared_list_preview_button">Preview list</string>
     <string name="shared_list_scan_image">Scan QR image</string>
     <string name="shared_list_open_file">Open file</string>

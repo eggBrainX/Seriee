@@ -46,12 +46,28 @@ object LibraryMerge {
         for (item in remote) {
             if (item.id !in baseById && item.id !in localIds) merged.add(item)
         }
+        // Order is an edit too: a remote reorder used to be silently
+        // lost because the merged list always followed local order.
+        // When the local side did not reorder relative to base, adopt
+        // the remote order (local-only additions keep their relative
+        // place at the end); a local reorder wins as before.
+        val baseOrder = base.map { it.id }
+        val localCommon = local.map { it.id }.filter { it in baseById }
+        val baseCommonLocal = baseOrder.filter { it in localIds }
+        val remoteIds = remote.mapTo(HashSet()) { it.id }
+        val remoteCommon = remote.map { it.id }.filter { it in baseById }
+        val baseCommonRemote = baseOrder.filter { it in remoteIds }
+        if (localCommon == baseCommonLocal && remoteCommon != baseCommonRemote) {
+            val remoteRank = remote.withIndex().associate { (i, item) -> item.id to i }
+            return merged.sortedBy { remoteRank[it.id] ?: Int.MAX_VALUE }
+        }
         return merged
     }
 
     /**
      * History merge: the local list plus events the remote side appended
-     * since [base] (count-aware, so duplicate-valued events are handled).
+     * since [base] (count-aware, so duplicate-valued events are handled),
+     * plus remote edits/removals of events the local side left untouched.
      * Local removals relative to [base] stay removed. Explicit whole-history
      * operations (clear, restore) do not go through here.
      */
@@ -60,14 +76,33 @@ object LibraryMerge {
         local: List<WatchEvent>,
         remote: List<WatchEvent>,
     ): List<WatchEvent> {
+        // Remote edits to existing events (count changed by an undo
+        // jump, or the event removed) used to be lost: only remote
+        // additions were merged, and a changed count read as an
+        // addition that dedupe then dropped in favour of local.
+        // Events are keyed by their identity tuple; a remote change
+        // applies only where the local side left the event untouched.
+        fun keyOf(e: WatchEvent) = listOf(e.itemId, e.season, e.episode, e.watchedAt)
+        val baseByKey = base.groupBy { keyOf(it) }
+        val localByKey = local.groupBy { keyOf(it) }
+        val remoteByKey = remote.groupBy { keyOf(it) }
+        var result = local
+        for ((key, baseEvents) in baseByKey) {
+            val localEvents = localByKey[key].orEmpty()
+            if (localEvents != baseEvents) continue // local touched it: local wins
+            val remoteEvents = remoteByKey[key].orEmpty()
+            if (remoteEvents == baseEvents) continue
+            result = result.filter { keyOf(it) != key } + remoteEvents
+        }
         val baseCounts = base.groupingBy { it }.eachCount().toMutableMap()
         val remoteAdditions = ArrayList<WatchEvent>()
         for (event in remote) {
+            if (keyOf(event) in baseByKey) continue // handled above
             val remaining = baseCounts[event] ?: 0
             if (remaining > 0) baseCounts[event] = remaining - 1
             else remoteAdditions.add(event)
         }
-        if (remoteAdditions.isEmpty()) return local
-        return WatchHistoryRules.trim(local + remoteAdditions)
+        if (remoteAdditions.isEmpty() && result == local) return local
+        return WatchHistoryRules.trim(result + remoteAdditions)
     }
 }

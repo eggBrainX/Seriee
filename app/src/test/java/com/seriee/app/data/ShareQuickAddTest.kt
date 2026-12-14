@@ -116,6 +116,7 @@ class ShareQuickAddTest {
     }
 
     @Test
+<<<<<<< HEAD
     fun mangaLinksKeepOnlyTitleHint() {
         val ani = ShareQuickAdd.parse("https://anilist.co/manga/30002/Berserk")!!
         assertEquals("", ani.source)
@@ -156,4 +157,17 @@ class ShareQuickAddTest {
         // Non-AniList read-only linkage keeps trusted-by-default.
         assertEquals(true, ShareQuickAdd.isLinkageTrusted("TMDB", "1", null, null, false, false))
     }
+=======
+    fun duplicateRequiresSameTypeWhenLinkCarriesOne() {
+        val series = MediaItem(
+            id = "s", title = "Show", type = MediaType.Series,
+            status = WatchStatus.Watching, poster = "", source = "TMDB", sourceId = "123",
+        )
+        val movieReq = ShareQuickAdd.parse("https://www.themoviedb.org/movie/123-some-film")!!
+        assertEquals(null, ShareQuickAdd.findDuplicate(movieReq, listOf(series)))
+        val tvReq = ShareQuickAdd.parse("https://www.themoviedb.org/tv/123-some-show")!!
+        assertEquals(series, ShareQuickAdd.findDuplicate(tvReq, listOf(series)))
+    }
+
+>>>>>>> e89f7de3 (fix(sync): harden sync packets, shared lists and misc data merges)
 }

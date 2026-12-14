@@ -1479,6 +1479,8 @@
     <string name="shared_list_no_lists">Kamu belum punya daftar kustom. Tambahkan judul ke daftar dari halaman detailnya dulu.</string>
     <string name="shared_list_pick">Daftar yang dibagikan</string>
     <string name="shared_list_count">%1$d judul</string>
+    <string name="shared_list_truncated">Hanya %1$d dari %2$d judul pertama yang muat dalam satu kode — sisanya tidak ikut dibagikan.</string>
+    <string name="watch_together_truncated">Hanya %1$d dari %2$d judul terpilih pertama yang muat dalam satu paket sinkron — sisanya tidak terkirim.</string>
     <string name="shared_list_qr_desc">Kode QR untuk daftar bersama</string>
     <string name="shared_list_qr_part">QR %1$d dari %2$d</string>
     <string name="shared_list_qr_parts_hint">Temanmu memindai atau menempel semua bagian; urutannya bebas.</string>
@@ -1490,7 +1492,7 @@
     <string name="shared_list_share_file">Bagikan file</string>
     <string name="shared_list_share_text">Daftar Seriee-ku: %1$s. Buka di Seriee lewat Bagikan daftar, Impor.</string>
     <string name="shared_list_paste_label">Tempel kode daftar</string>
-    <string name="shared_list_paste_hint">seriee-list:1:1/1:…</string>
+    <string name="shared_list_paste_hint">seriee-list:2:…:1/1:…</string>
     <string name="shared_list_preview_button">Lihat daftar</string>
     <string name="shared_list_scan_image">Pindai gambar QR</string>
     <string name="shared_list_open_file">Buka file</string>

@@ -119,7 +119,12 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
             }
             is SharedList.DecodeResult.Incomplete ->
                 statusText = incompleteTemplate.format(result.have, result.total)
-            SharedList.DecodeResult.Invalid -> statusText = invalidText
+            SharedList.DecodeResult.Invalid -> {
+                // Drop accumulated chunks: keeping them wedged every
+                // later import behind the bad/mismatched parts.
+                scannedChunks = emptyMap()
+                statusText = invalidText
+            }
         }
     }
 
@@ -201,13 +206,25 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    val count = selectedList?.let {
-                        SharedList.payloadFor(it, vm.items).entries.size
-                    } ?: 0
+                    val payload = selectedList?.let {
+                        SharedList.payloadFor(it, vm.items)
+                    }
+                    val count = payload?.entries?.size ?: 0
                     Text(
                         stringResource(R.string.shared_list_count, count),
                         color = p.muted, fontSize = 13.sp
                     )
+                    val fittedCount = payload?.let {
+                        SharedList.fittedPayload(it).entries.size
+                    } ?: 0
+                    if (fittedCount < count) {
+                        Text(
+                            stringResource(
+                                R.string.shared_list_truncated, fittedCount, count
+                            ),
+                            color = p.warning, fontSize = 13.sp
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     if (SharedList.fitsQr(chunks) && qrBitmap != null) {
                         Box(

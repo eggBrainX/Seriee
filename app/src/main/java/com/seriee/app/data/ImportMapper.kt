@@ -13,6 +13,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 object ImportMapper {
 
+    /**
+     * Sanity cap for imported progress/totals. Uncapped, a crafted
+     * progress of Int.MAX_VALUE overflowed knownOrOpenTotal's
+     * progress + 1 into a negative total.
+     */
+    const val MAX_PROGRESS = 100_000
+
     const val SOURCE_ANILIST = "AniList"
     const val SOURCE_MAL = "MyAnimeList"
     const val SOURCE_TRAKT = "Trakt"
@@ -42,7 +49,7 @@ object ImportMapper {
             val progress = if (movie) {
                 if (row.progress > 0) 1 else 0
             } else {
-                row.progress.coerceAtLeast(0)
+                row.progress.coerceIn(0, MAX_PROGRESS)
             }
             val total = if (movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, anilistStatus(row.status))
             val tags = row.genres.cleanTags()
@@ -78,7 +85,7 @@ object ImportMapper {
             val progress = if (movie) {
                 if (row.watchedEpisodes > 0) 1 else 0
             } else {
-                row.watchedEpisodes.coerceAtLeast(0)
+                row.watchedEpisodes.coerceIn(0, MAX_PROGRESS)
             }
             val total = if (movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, malStatus(row.status))
             MediaItem(
@@ -106,7 +113,7 @@ object ImportMapper {
             val progress = if (row.movie) {
                 if (row.progress > 0) 1 else 0
             } else {
-                row.progress.coerceAtLeast(0)
+                row.progress.coerceIn(0, MAX_PROGRESS)
             }
             val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
             MediaItem(
@@ -136,7 +143,7 @@ object ImportMapper {
             val progress = if (row.movie) {
                 if (row.progress > 0) 1 else 0
             } else {
-                row.progress.coerceAtLeast(0)
+                row.progress.coerceIn(0, MAX_PROGRESS)
             }
             val total = if (row.movie) 1 else knownOrOpenTotal(row.totalEpisodes, progress, status)
             MediaItem(
@@ -203,10 +210,13 @@ object ImportMapper {
      * final count for this user. A later import that knows the real total
      * (or a Completed entry) corrects the placeholder; see [mergeSeasons].
      */
-    private fun knownOrOpenTotal(reportedTotal: Int, progress: Int, status: WatchStatus): Int =
-        reportedTotal.takeIf { it > 0 }
-            ?: if (status == WatchStatus.Completed) progress.coerceAtLeast(1)
-               else progress.coerceAtLeast(1) + if (progress > 0) 1 else 0
+    private fun knownOrOpenTotal(reportedTotal: Int, progress: Int, status: WatchStatus): Int {
+        val safeProgress = progress.coerceIn(0, MAX_PROGRESS)
+        return reportedTotal.takeIf { it > 0 }?.coerceAtMost(MAX_PROGRESS)
+            ?: if (status == WatchStatus.Completed) safeProgress.coerceAtLeast(1)
+               else (safeProgress.coerceAtLeast(1) + if (safeProgress > 0) 1 else 0)
+                   .coerceAtMost(MAX_PROGRESS)
+    }
 
     // ------------------------------------------------------------------ merge
 
@@ -390,7 +400,7 @@ object ImportMapper {
         var settledPlaceholder = false
         contributions.forEach { (number, importedCurrent, importedTotal) ->
             val seasonNumber = number.coerceAtLeast(1)
-            val total = importedTotal.coerceAtLeast(1)
+            val total = importedTotal.coerceIn(1, MAX_PROGRESS)
             val current = importedCurrent.coerceIn(0, total)
             val index = merged.indexOfFirst { it.number == seasonNumber }
             if (index >= 0) {
@@ -416,7 +426,7 @@ object ImportMapper {
                 // so it is not born finished (see knownOrOpenTotal).
                 val newTotal = if (imported.status != WatchStatus.Completed &&
                     current > 0 && current >= total
-                ) total + 1 else total
+                ) (total + 1).coerceAtMost(MAX_PROGRESS) else total
                 merged.add(Season(number = seasonNumber, currentEp = current, totalEp = newTotal))
             }
         }

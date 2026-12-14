@@ -319,6 +319,20 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Sync packets and shared lists hardened** (bug hunt round 4): a
+  watch-together packet's export time no longer overrides a newer local
+  rating, and future timestamps cannot poison a title's edit time;
+  source-id matching now requires the same media type everywhere, so a
+  TMDB movie can never land on the series sharing its numeric id (and
+  vice versa); shared-list codes carry a payload identity hash, so
+  chunks from two lists cannot be spliced and tampered codes are
+  rejected (old codes still import); exports that exceed the import
+  limits now say so instead of truncating silently; flat legacy
+  progress no longer double-counts against real seasons; corrupt
+  negative history counts are dropped; a remote reorder and remote
+  history edits survive the three-way save merge; crafted import
+  progress cannot overflow episode totals; and the secret store is
+  keyed by file path like the other stores.
 - **Clipping and touch-target polish**: nav and segmented labels no longer
   hard-clip at large font sizes, theme style names wrap to two lines, the
   episode-editor and share dialogs scroll on short screens, Detail/Form

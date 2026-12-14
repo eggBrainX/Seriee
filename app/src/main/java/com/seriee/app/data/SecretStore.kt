@@ -105,6 +105,12 @@ internal object SecretStore {
 
     @Volatile
     private var secretsDataStore: DataStore<Preferences>? = null
+     * DataStores keyed by canonical file path — the same discipline
+     * as the database/settings stores. A single process-wide instance
+     * meant a second filesDir in the same process (tests, multi-user)
+     * read and wrote the first location's secrets file.
+     */
+    private val secretsDataStores = HashMap<String, DataStore<Preferences>>()
 
     /** True when [plain] resolved to the unencrypted fallback store. */
     internal fun isPlaintextFallback(plain: SharedPreferences): Boolean =
@@ -146,15 +152,16 @@ internal object SecretStore {
     }
 
     private fun dataStore(context: Context): DataStore<Preferences> {
-        secretsDataStore?.let { return it }
-        return synchronized(this) {
-            secretsDataStore ?: PreferenceDataStoreFactory.create(
-                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-            ) {
-                File(context.filesDir, "datastore/secrets.preferences_pb").apply {
-                    parentFile?.mkdirs()
+        val file = File(context.filesDir, "datastore/secrets.preferences_pb")
+        val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+        return synchronized(secretsDataStores) {
+            secretsDataStores.getOrPut(key) {
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                ) {
+                    file.apply { parentFile?.mkdirs() }
                 }
-            }.also { secretsDataStore = it }
+            }
         }
     }
 

@@ -333,4 +333,20 @@ class WatchHistoryRulesTest {
         val groups = WatchHistoryRules.groupByDay(events, java.time.ZoneId.of("UTC"))
         assertEquals(listOf(2), groups.flatMap { it.events }.map { it.episode })
     }
+
+    @Test
+    fun negativeCountIsDroppedAndNeverAmplifiesRemoveForJump() {
+        val corrupt = event(episode = 5, count = -10, watchedAt = now)
+        val good = event(episode = 4, count = 3, watchedAt = now - day)
+        assertEquals(
+            listOf(good),
+            WatchHistoryRules.trim(listOf(corrupt, good), now)
+        )
+        val result = WatchHistoryRules.removeForJump(
+            listOf(corrupt, good), itemId = "a", season = 1, count = 2
+        )
+        assertEquals(1, result.size)
+        assertEquals(1, result.single().count)
+    }
+
 }
