@@ -32,6 +32,8 @@ private data class AniListListRowDto(
     val status: String? = null,
     @Serializable(with = LenientIntSerializer::class)
     val progress: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val repeat: Int? = null,
     val score: Double? = null,
     val notes: String? = null,
     val media: AniListListMediaDto? = null,
@@ -92,9 +94,12 @@ class AniListListClient(
         val seenIds = HashSet<Long>()
         var page = 1
         var hasNext = true
-        var retried = false
 
         while (hasNext && page <= MAX_PAGES) {
+            // One rate-limit retry per page: a long import can hit 429
+            // on several pages, and a single whole-import retry made
+            // the second one fail everything already fetched.
+            var retried = false
             val payload = requestBody(user, page)
             val json = try {
                 post(payload)
@@ -134,7 +139,8 @@ class AniListListClient(
                         poster = media.coverImage?.large.trimmed(),
                         genres = media.genres.map { it.trim() }.filter { it.isNotEmpty() },
                         description = media.description.trimmed(),
-                        notes = row.notes.trimmed()
+                        notes = row.notes.trimmed(),
+                        repeatCount = (row.repeat ?: 0).coerceAtLeast(0)
                     )
                 )
             }

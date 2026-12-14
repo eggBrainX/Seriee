@@ -1,6 +1,9 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AniListSyncProgressTest {
@@ -59,9 +62,44 @@ class AniListSyncProgressTest {
     )
 
     @Test
-    fun `stale linked season falls back to the active season`() {
+    fun `stale linked season yields no progress to push`() {
+        // Season 9 was deleted: pushing the active season's progress
+        // would write it to the season-9 AniList entry.
         val stale = item().copy(linkedSeason = 9)
-        assertEquals(5, AniListSyncClient.progressFor(stale))
+        assertNull(AniListSyncClient.progressFor(stale))
+        assertFalse(AniListSyncClient.pushItem("token", stale))
+    }
+
+    @Test
+    fun `unknown season total keeps raw progress`() {
+        val unknown = item(seasons = listOf(Season(1, 12, 0))).copy(linkedSeason = 1)
+        assertEquals(12, AniListSyncClient.progressFor(unknown))
+    }
+
+    @Test
+    fun `unrated push sends no score at all`() {
+        assertNull(AniListSyncClient.scoreForPush(0))
+        assertEquals(8.0, AniListSyncClient.scoreForPush(4)!!, 0.0)
+        val unrated = AniListSyncClient.pushRequestBody(42, 5, WatchStatus.Watching, 0)
+        assertFalse(unrated.contains("score"))
+        val rated = AniListSyncClient.pushRequestBody(42, 5, WatchStatus.Watching, 4)
+        assertTrue(rated.contains("score"))
+    }
+
+    @Test
+    fun `completed item never downgrades to planning via linked season`() {
+        val done = item(
+            seasons = listOf(Season(1, 12, 12), Season(2, 0, 0)),
+            currentEp = 12, totalEp = 12,
+        ).copy(linkedSeason = 2, status = WatchStatus.Completed)
+        assertEquals(WatchStatus.Completed, AniListSyncClient.statusForItem(done))
+    }
+
+    @Test
+    fun `pushItem guards untrusted and foreign linkage`() {
+        assertFalse(AniListSyncClient.pushItem("", item()))
+        assertFalse(AniListSyncClient.pushItem("token", item().copy(sourceTrusted = false)))
+        assertFalse(AniListSyncClient.pushItem("token", item().copy(source = "TMDB")))
     }
 
     @Test

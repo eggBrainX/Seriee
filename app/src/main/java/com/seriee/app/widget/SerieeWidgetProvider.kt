@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.MainActivity
 import com.seriee.app.R
+import com.seriee.app.data.AniListSyncClient
 import com.seriee.app.data.EpisodeIncrement
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
@@ -150,6 +151,10 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                         now,
                     )
                 }
+                // Widget/QS-tile progress pushes to AniList exactly like
+                // the in-app steppers; pushItem applies the trust and
+                // stale-season guards. Already off the main thread here.
+                AniListSyncClient.pushItem(repo.loadAniListToken(), updated)
                 IncrementResult(
                     title = updated.title,
                     season = increment.season,

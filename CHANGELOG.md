@@ -17,6 +17,21 @@ dialog is generated from the `changelog_*` strings in
   now fails the run instead of silently writing a plaintext backup; and
   encrypted auto-backups stream instead of buffering the whole archive in
   memory.
+- **AniList sync, library health, and linkage fixes** (bug hunt round 4):
+  a stale linked season no longer pushes the active season's progress to
+  the wrong AniList entry, unknown season totals keep their progress
+  instead of clamping to 1, unrated titles no longer send a score that
+  deletes the AniList score, Completed never downgrades to Planning via
+  an untouched linked season, and progress from widgets/QS tile,
+  automation rules, and watch-together merges now pushes to AniList too.
+  AniList list import retries rate limits per page and maps the repeat
+  count to rewatches. Library health no longer calls symbol-only titles
+  duplicates or restored (untrusted) linkage orphaned, duplicate groups
+  union transitively, duplicate merges keep reminder/mute/collection/
+  poster-language, and season repair preserves progress and episode
+  files. Half-empty linkage can no longer become a trusted identity
+  through import, and AniList/MyAnimeList manga share links keep only a
+  title hint instead of an anime-namespace id.
 
 ### Added
 

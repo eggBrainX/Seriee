@@ -23,6 +23,15 @@ private data class AniListSyncVariables(
     val score: Double,
 )
 
+/** Score-less twin: an unrated title must not send score at all, or a
+ *  progress-only push would overwrite (0.0 = delete) the AniList score. */
+@Serializable
+private data class AniListSyncVariablesNoScore(
+    val mediaId: Int,
+    val progress: Int,
+    val status: String,
+)
+
 /** Only the presence of `errors` matters: AniList success responses omit the key. */
 @Serializable
 private data class AniListSyncResponseDto(val errors: List<JsonElement>? = null)
@@ -36,17 +45,31 @@ object AniListSyncClient {
      * overflow the linked entry or mark it completed incorrectly.
      */
     /** The season the linked AniList entry represents: the stored
-     *  [MediaItem.linkedSeason] when set and still tracked, else the
-     *  active season (libraries from before the field existed). */
-    fun linkedSeasonOf(item: MediaItem): Season? =
-        item.linkedSeason?.let { n -> item.effectiveSeasons.firstOrNull { it.number == n } }
-            ?: item.effectiveSeasons.firstOrNull { it.number == item.season }
+     *  [MediaItem.linkedSeason] when set, else the active season
+     *  (libraries from before the field existed). A stored season that
+     *  is no longer tracked is stale and returns null — falling back
+     *  to the active season would push that season's progress to the
+     *  wrong AniList entry, so callers must skip the push instead. */
+    fun linkedSeasonOf(item: MediaItem): Season? {
+        val linked = item.linkedSeason
+        if (linked != null) {
+            return item.effectiveSeasons.firstOrNull { it.number == linked }
+        }
+        return item.effectiveSeasons.firstOrNull { it.number == item.season }
             ?: item.effectiveSeasons.firstOrNull()
+    }
 
-    fun progressFor(item: MediaItem): Int {
+    /** Progress to push, or null when the linked season is stale and
+     *  no push may happen. An unknown season total (0) keeps the raw
+     *  progress instead of clamping it to 1. */
+    fun progressFor(item: MediaItem): Int? {
         if (item.type == MediaType.Movie) return item.watchedEpisodes
-        val season = linkedSeasonOf(item) ?: return item.watchedEpisodes
-        return season.currentEp.coerceIn(0, season.totalEp.coerceAtLeast(1))
+        val season = linkedSeasonOf(item) ?: return null
+        return if (season.totalEp > 0) {
+            season.currentEp.coerceIn(0, season.totalEp)
+        } else {
+            season.currentEp.coerceAtLeast(0)
+        }
     }
 
     /**
@@ -69,6 +92,12 @@ object AniListSyncClient {
         return when {
             season.totalEp > 0 && season.currentEp >= season.totalEp -> WatchStatus.Completed
             season.currentEp > 0 -> WatchStatus.Watching
+            // An untouched linked season on an item that is complete as
+            // a whole means the counters disagree, not that the entry
+            // went back to planning: never downgrade Completed here.
+            item.status == WatchStatus.Completed &&
+                item.totalEpisodes > 0 && item.watchedEpisodes >= item.totalEpisodes ->
+                WatchStatus.Completed
             else -> WatchStatus.PlanToWatch
         }
     }
@@ -82,24 +111,83 @@ object AniListSyncClient {
         WatchStatus.Dropped -> "DROPPED"
     }
 
+    /**
+     * Score to send for a local 1..5 star rating, or null to leave the
+     * AniList score untouched. Unrated (0) must never send 0.0, which
+     * deletes the AniList score on a progress-only push. A rated title
+     * maps stars onto AniList's 10-point scale (x2); the local rating
+     * is coarser than AniList decimals, so rating in Seriee is the
+     * user opting into that mapping.
+     */
+    fun scoreForPush(rating: Int): Double? =
+        if (rating in 1..5) rating * 2.0 else null
+
+    /** GraphQL request body for one push; score-less when unrated. */
+    internal fun pushRequestBody(
+        mediaId: Int,
+        progress: Int,
+        status: WatchStatus,
+        rating: Int,
+    ): String {
+        val score = scoreForPush(rating)
+        return if (score != null) {
+            encodeGraphQlRequest(
+                """
+                    mutation (${'$'}mediaId: Int, ${'$'}progress: Int, ${'$'}status: MediaListStatus, ${'$'}score: Float) {
+                      SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress, status: ${'$'}status, score: ${'$'}score) {
+                        id progress status
+                      }
+                    }
+                    """.trimIndent(),
+                AniListSyncVariables(
+                    mediaId = mediaId,
+                    progress = progress.coerceAtLeast(0),
+                    status = statusFor(status),
+                    score = score,
+                ),
+            )
+        } else {
+            encodeGraphQlRequest(
+                """
+                    mutation (${'$'}mediaId: Int, ${'$'}progress: Int, ${'$'}status: MediaListStatus) {
+                      SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress, status: ${'$'}status) {
+                        id progress status
+                      }
+                    }
+                    """.trimIndent(),
+                AniListSyncVariablesNoScore(
+                    mediaId = mediaId,
+                    progress = progress.coerceAtLeast(0),
+                    status = statusFor(status),
+                ),
+            )
+        }
+    }
+
+    /**
+     * Pushes [item] when it is AniList-linked and the linkage is
+     * trusted. The single entry point for every progress-changing
+     * path (in-app steppers, widget/QS-tile +1, automation rules,
+     * watch-together merge) so none of them can silently skip sync
+     * or bypass the trust/stale-season guards. Blocking; call off
+     * the main thread. Returns true when AniList accepted the entry.
+     */
+    fun pushItem(token: String, item: MediaItem): Boolean {
+        if (token.isBlank()) return false
+        if (!item.source.equals("AniList", ignoreCase = true)) return false
+        // Linkage that arrived inside a backup file is untrusted: never
+        // let it write to the user's AniList account until re-confirmed
+        // by an in-app AniList list import.
+        if (!item.sourceTrusted) return false
+        val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return false
+        val progress = progressFor(item) ?: return false
+        return pushProgress(token, mediaId, progress, statusForItem(item), item.rating)
+    }
+
     /** Returns true when AniList accepted the entry. */
     fun pushProgress(token: String, mediaId: Int, progress: Int, status: WatchStatus, score: Int): Boolean {
         if (token.isBlank() || mediaId <= 0) return false
-        val body = encodeGraphQlRequest(
-            """
-                mutation (${'$'}mediaId: Int, ${'$'}progress: Int, ${'$'}status: MediaListStatus, ${'$'}score: Float) {
-                  SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress, status: ${'$'}status, score: ${'$'}score) {
-                    id progress status
-                  }
-                }
-                """.trimIndent(),
-            AniListSyncVariables(
-                mediaId = mediaId,
-                progress = progress.coerceAtLeast(0),
-                status = statusFor(status),
-                score = if (score in 1..5) score * 2.0 else 0.0,
-            ),
-        )
+        val body = pushRequestBody(mediaId, progress, status, score)
         return runCatching {
             val conn = URL("https://graphql.anilist.co").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"

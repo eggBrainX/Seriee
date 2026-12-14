@@ -60,6 +60,16 @@ object ShareQuickAdd {
                 val kind = seg(0).lowercase()
                 val id = numericId(seg(1)) ?: return null
                 if (kind != "anime" && kind != "manga") return null
+                if (kind == "manga") {
+                    // Manga ids live in a different namespace from anime
+                    // ids; storing one as a Series linkage would point
+                    // sync/refresh at an unrelated anime. Keep only the
+                    // title hint so the user can search manually.
+                    return ShareQuickAddRequest(
+                        titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
+                        url = url,
+                    )
+                }
                 ShareQuickAddRequest(
                     source = ImportMapper.SOURCE_ANILIST, sourceId = id,
                     titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
@@ -70,6 +80,13 @@ object ShareQuickAdd {
                 val kind = seg(0).lowercase()
                 val id = numericId(seg(1)) ?: return null
                 if (kind != "anime" && kind != "manga") return null
+                if (kind == "manga") {
+                    // Same namespace guard as AniList above.
+                    return ShareQuickAddRequest(
+                        titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
+                        url = url,
+                    )
+                }
                 ShareQuickAddRequest(
                     source = ImportMapper.SOURCE_MAL, sourceId = id,
                     titleHint = deslug(seg(2)).ifEmpty { cleanTitle(subject.orEmpty()) },
@@ -145,7 +162,10 @@ object ShareQuickAdd {
         if (request.source.isBlank() || request.sourceId.isBlank()) return null
         return items.firstOrNull {
             it.source.equals(request.source, ignoreCase = true) &&
-                it.sourceId == request.sourceId
+                it.sourceId == request.sourceId &&
+                // Sources like TMDB share one numeric id space across
+                // movies and series; type must agree when known.
+                (request.typeHint == null || it.type == request.typeHint)
         }
     }
 

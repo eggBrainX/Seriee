@@ -273,18 +273,10 @@ internal class SettingsStateHolder(
     fun pushProgressToAniList(item: MediaItem) {
         val token = _anilistToken.value
         if (token.isBlank()) return
-        if (!item.source.equals("AniList", ignoreCase = true)) return
-        // Linkage that arrived inside a backup file is untrusted: never let
-        // it write to the user's AniList account until re-confirmed by an
-        // in-app AniList list import.
-        if (!item.sourceTrusted) return
-        val mediaId = item.sourceId.toIntOrNull()?.takeIf { it > 0 } ?: return
-        val progress = com.seriee.app.data.AniListSyncClient.progressFor(item)
-        val status = com.seriee.app.data.AniListSyncClient.statusForItem(item)
-        val score = item.rating
         scope.launch {
             withContext(Dispatchers.IO) {
-                com.seriee.app.data.AniListSyncClient.pushProgress(token, mediaId, progress, status, score)
+                // pushItem owns the linkage/trust/stale-season guards.
+                com.seriee.app.data.AniListSyncClient.pushItem(token, item)
             }
         }
     }

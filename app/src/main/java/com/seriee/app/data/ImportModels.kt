@@ -38,7 +38,9 @@ data class AniListEntry(
     val poster: String,
     val genres: List<String>,
     val description: String,
-    val notes: String
+    val notes: String,
+    /** AniList `repeat`: completed rewatches of this entry. */
+    val repeatCount: Int = 0
 )
 
 /** One `<anime>` row from a MyAnimeList XML export. */

@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -302,5 +303,64 @@ class ImportMapperTest {
 
         assertEquals(0, result.added)
         assertEquals(7, items.single().currentEp)
+    }
+
+    @Test
+    fun `anilist repeat maps to rewatch count`() {
+        val item = ImportMapper.fromAniList(
+            listOf(
+                AniListEntry(
+                    id = 21L, title = "One Piece", format = "TV",
+                    totalEpisodes = 1000, progress = 42, score10 = 8.0,
+                    status = "CURRENT", poster = "", genres = emptyList(),
+                    description = "", notes = "", repeatCount = 3
+                )
+            )
+        ).single()
+        assertEquals(3, item.rewatchCount)
+    }
+
+    @Test
+    fun `half-empty linkage does not become trusted through merge`() {
+        // Local copy claims AniList but has no id; a MAL row matched by
+        // title must not fill the id half and mint a trusted identity.
+        val local = MediaItem(
+            id = "local", title = "Frieren", type = MediaType.Series,
+            status = WatchStatus.Watching, poster = "",
+            source = "AniList", sourceId = "", sourceTrusted = false
+        )
+        val imported = ImportMapper.fromMal(
+            listOf(
+                MalEntry(
+                    id = "52991", title = "Frieren", type = "TV",
+                    totalEpisodes = 28, watchedEpisodes = 5, score = 9,
+                    status = "Watching", image = "", tags = emptyList(),
+                    comments = ""
+                )
+            )
+        )
+        val merged = ImportMapper.merge(imported, listOf(local)).first.single()
+        assertFalse(merged.sourceTrusted)
+    }
+
+    @Test
+    fun `confirmed linkage re-establishes trust through merge`() {
+        val local = MediaItem(
+            id = "local", title = "Frieren", type = MediaType.Series,
+            status = WatchStatus.Watching, poster = "",
+            source = "AniList", sourceId = "154587", sourceTrusted = false
+        )
+        val imported = ImportMapper.fromAniList(
+            listOf(
+                AniListEntry(
+                    id = 154587L, title = "Frieren", format = "TV",
+                    totalEpisodes = 28, progress = 5, score10 = 9.0,
+                    status = "CURRENT", poster = "", genres = emptyList(),
+                    description = "", notes = ""
+                )
+            )
+        )
+        val merged = ImportMapper.merge(imported, listOf(local)).first.single()
+        assertTrue(merged.sourceTrusted)
     }
 }
