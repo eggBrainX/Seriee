@@ -57,6 +57,14 @@ jobs:
       - name: Compile macrobenchmark and benchmark build
         run: ./gradlew --no-daemon :macrobenchmark:assemble :app:assembleBenchmark
 
+      # The release variant itself (signing config shape, shrink
+      # resources, R8 keep rules for ML Kit/CameraX/ZXing) was never
+      # assembled in CI, so release-only breakage waited for a manual
+      # release. Unsigned is fine: this verifies the build, the real
+      # signing keys never enter CI (hunt4-I).
+      - name: Assemble release (unsigned verification)
+        run: ./gradlew --no-daemon :app:assembleRelease
+
       - name: Stage debug APK artifact
         run: |
           set -euo pipefail
@@ -69,7 +77,9 @@ jobs:
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Seriee-${{ github.event.pull_request.number || github.ref_name }}-debug-apk
+          # ref_name contains '/' on feature branches, which upload-artifact
+          # rejects; run_id is always slash-free (hunt4-I).
+          name: Seriee-${{ github.event.pull_request.number || github.run_id }}-debug-apk
           if-no-files-found: error
           path: dist/*
 

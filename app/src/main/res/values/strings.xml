@@ -95,7 +95,7 @@
     <string name="episode_progress">Episode %1$d / %2$d</string>
     <string name="movie_watched">Watched</string>
     <string name="movie_not_watched">Not watched</string>
-    <string name="catchup_estimate">Est. catch-up %1$s · %2$d behind · ~%3$s/day</string>
+    <string name="catchup_estimate">Est. catch-up %1$s at your recent pace · %2$d behind · ~%3$s/day</string>
     <string name="catchup_never">At ~%1$s/day you won\'t catch up while it airs · %2$d behind</string>
     <string name="add_one_episode">Add 1 episode</string>
     <string name="remove_one_episode">Remove one episode</string>
@@ -134,7 +134,6 @@
     <string name="reset_streak_confirm">Reset your streak?</string>
 
     <!-- Media form -->
-    <string name="back_again_to_cancel">Press back again to cancel</string>
     <string name="discard_changes_title">Discard changes?</string>
     <string name="discard_changes_message">Everything you have filled in will be lost.</string>
     <string name="discard">Discard</string>
@@ -281,7 +280,6 @@
     <string name="airing_today_body">%1$s "%2$s" is now airing. Open Seriee to start watching!</string>
     <string name="airing_episode_today_title">🔔 Ep %1$d airs today!</string>
     <string name="airing_episode_today_body">%1$s "%2$s" has a new episode.</string>
-    <string name="default_series_title">Series Airing</string>
     <string name="date_not_set">Not set</string>
     <string name="no_schedule">No schedule</string>
     <string name="already_aired">Already aired</string>
@@ -309,8 +307,6 @@
 
     <!-- Backup & restore -->
     <string name="current_data">📦 Current data: %1$d items saved</string>
-    <string name="backup_to_json">Back up to JSON file</string>
-    <string name="backup_description">Save your full list of series, episodes, and release schedules to a JSON file on your device storage. Poster images are not included - use the full ZIP backup for those.</string>
     <string name="save_backup_file">Save backup file (.json)</string>
     <string name="restore_from_json">Restore from backup file</string>
     <string name="restore_description">Import a backup file (.json, a full .zip backup with images, or a password-encrypted .enc backup) from your device storage. You can merge it with existing data or replace it.</string>
@@ -636,7 +632,6 @@
     <string name="report_bug_subject">Seriee bug report</string>
     <string name="report_bug_body">Describe what happened and attach this file. It contains app logs and basic device info, but none of your library.</string>
     <string name="report_bug_failed">Could not create the bug report</string>
-    <string name="debug_overlay">Debug Logs Overlay</string>
     <string name="debug_overlay_title">Debug Log Overlay</string>
     <string name="debug_clear_logs">Clear</string>
     <string name="debug_clear_logs_message">Delete all captured debug logs? This cannot be undone.</string>
@@ -662,8 +657,6 @@
     <string name="all_tags">All Tags</string>
 
     <!-- Season actions and reminders -->
-    <string name="jump_to_episode">Jump to Episode</string>
-    <string name="mark_season_complete">Finish Season</string>
     <string name="watched_prompt_title">Finished watching S%1$d E%2$d?</string>
     <string name="watched_prompt_action">Mark Watched</string>
     <string name="exact_alarm_disabled_hint">Exact alarms are disabled by Android. Enable for on-time reminders.</string>
@@ -676,35 +669,7 @@
     <string name="changelog_version">Version %1$s</string>
     <string name="changelog_got_it">Got it</string>
     <string name="changelog_close">Close changelog</string>
-    <string name="changelog_15">Seven themes in a new two-level menu — Follow system, Dark, AMOLED, Frost Glass, Liquid Glass, Light, and a Custom theme with your own accent and solid or gradient background</string>
-    <string name="changelog_16">On Hold and Dropped are now real statuses, so you can filter and colour-code paused and abandoned titles everywhere</string>
-    <string name="changelog_17">Swipe left or right to move between Progress and Library, with a floating navigation pill that follows your drag</string>
-    <string name="changelog_18">Import your collection from AniList or a MyAnimeList export, preview the result, and choose merge (never lowers progress) or replace</string>
-    <string name="changelog_19">Redesigned header, filled search pill, gradient progress bars, and detail, edit, and backup screens that open as bottom sheets</string>
-    <string name="changelog_20">System default language option, plus localised import errors and empty states</string>
-    <string name="changelog_21">Fixed: the FAB hides while scrolling, and Progress and Library swipes no longer fight the filter chips</string>
-    <string name="changelog_22">Themes now have two independent axes: appearance (Follow system, Light, Dark) and style (Classic, AMOLED, Frost Glass, Liquid Glass, Material You, Custom)</string>
-    <string name="changelog_23">Every style ships both a light and a dark variant, so Frost Glass and Liquid Glass work in daylight too</string>
-    <string name="changelog_24">New Material You style follows your wallpaper palette on Android 12 and newer</string>
-    <string name="changelog_25">Custom theme: pick any two-stop gradient, grab an accent from a poster’s artwork, and copy or paste a theme code to share it</string>
-    <string name="changelog_26">New Reduce transparency switch, plus an optional AMOLED mode that turns on with battery saver</string>
-    <string name="changelog_27">Dialogs, text fields, switches and gradients now all follow the active palette, with a complete Material 3 colour scheme</string>
-    <string name="changelog_28">Fixed: light themes no longer flash a dark window while the app starts</string>
-    <string name="changelog_29">A new Insights tab shows episodes watched, estimated watch time, completion rate, and average rating at a glance</string>
-    <string name="changelog_30">Status breakdown, star ratings, and top genres come as accessible, theme-aware charts</string>
-    <string name="changelog_31">A 12-week activity heatmap and a recent watch timeline, including titles you have since deleted</string>
-    <string name="changelog_32">Watch history is logged automatically when you advance or jump episodes, and backups now use format version 4 with history included</string>
-    <string name="changelog_33">Clear watch history from Insights without touching your library, progress, or streak</string>
-    <string name="changelog_34">Pin Seriee\'s home-screen widget to see up to three active shows and tap +1 without opening the app</string>
-    <string name="changelog_35">Backup reminders now nudge you after adding or importing titles, so a lost phone no longer means a lost library</string>
-    <string name="changelog_36">A friendlier crash screen keeps the app open, copies the error, shares logs, and can reset the theme or export a backup</string>
-    <string name="changelog_37">A short welcome tour now greets first-time users, with notification permission asked only after it finishes</string>
-    <string name="changelog_38">Theme Studio turns Custom into a full editor: recolor every token, add a background photo with overlay and blur, and share the result as a theme code</string>
-    <string name="changelog_39">Neo-Brutalism now comes in six pop tones — yellow, orange, pink, purple, blue, or mint — and the widget follows your choice</string>
-    <string name="changelog_40">Report Bug in the overflow menu bundles the app logs and device details into a zip you can attach to an issue</string>
-    <string name="changelog_41">Episode lists start collapsed in the edit form, and a second back press protects a new title from being discarded by accident</string>
     <string name="changelog_42">Metro theme: a Windows Phone-inspired style with flat tiles and square corners, in twenty accent colours — now the default on first install</string>
-    <string name="changelog_43">Theme Studio turns Custom into a full editor: recolour every token, add a background photo with overlay and blur, and share your theme with a code</string>
     <string name="changelog_44">Meet Mungkis, the clapperboard mascot who greets empty libraries, plus a new animated splash logo</string>
     <string name="changelog_45">A new app icon — a leaf and clapperboard — and fresh Material 3 illustrations on the welcome tour</string>
     <string name="changelog_46">Full backup (.zip) packs your data and images into one file, and restore now accepts both .json and .zip backups</string>
@@ -731,6 +696,7 @@
     <string name="changelog_67">Imports are sturdier: real MyAnimeList exports parse, season merges never move you off your active season, and a re-import recognises renamed titles</string>
     <string name="changelog_68">The add/edit form confirms destructive actions, validates episode counts and dates, and keeps drafts across rotation</string>
     <string name="changelog_69">CSV, PDF and stats-card exports run off the main thread and format independently of your locale</string>
+    <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
          release-notes generator in .github/workflows/build-apk.yml both read
@@ -798,7 +764,6 @@
     <string name="theme_tone_blue">Blue</string>
     <string name="theme_tone_mint">Mint</string>
     <string name="theme_customize">Customize Theme…</string>
-    <string name="customize_theme_title">Customize</string>
     <string name="accent">Accent</string>
     <string name="theme_accent_from_artwork">From artwork</string>
     <string name="theme_accent_low_contrast">Low contrast — pick a brighter accent</string>
@@ -930,8 +895,6 @@
     <string name="share_template_none_this_month">Nothing watched yet this month.</string>
     <string name="insights_stat_episodes">Episodes watched</string>
     <string name="insights_stat_movies_watched">Movies watched</string>
-    <string name="insights_stat_hours">Estimated hours</string>
-    <string name="insights_stat_completion">Completed</string>
     <string name="insights_stat_series">Series</string>
     <string name="insights_stat_movies">Movies</string>
     <string name="insights_stat_avg_rating">Average rating</string>
@@ -972,7 +935,6 @@
     <string name="insights_clear_history_message">This removes every recorded watch event. Your library, progress, and streak stay untouched.</string>
     <string name="insights_clear_history_confirm">Clear</string>
     <string name="insights_event_season_episode">S%1$d E%2$d</string>
-    <string name="insights_heatmap_cell">%1$s: %2$d episodes</string>
     <string name="insights_status_row">%1$s: %2$d titles, %3$d%%</string>
     <string name="insights_rating_row">%1$d stars: %2$d titles</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
@@ -1190,9 +1152,6 @@
     <string name="vetro_section_title">Sharing</string>
     <string name="detail_notifications_muted">Notifications muted for this title</string>
     <string name="detail_notifications_on">Notifications on for this title</string>
-    <string name="detail_notifications_desc">Muted titles are skipped by reminders and the notification centre.</string>
-    <string name="detail_mute_notifications">Mute</string>
-    <string name="detail_unmute_notifications">Unmute</string>
     <string name="countdown_next_episode">Next episode countdown</string>
     <string name="share_card_comment_hint">Thought bubble (max 52 characters)</string>
     <string name="share_card_full">Full</string>
@@ -1318,7 +1277,6 @@
     <string name="metro_accent_taupe">Taupe</string>
 
     <!-- Localized UI text that used to be hardcoded. -->
-    <string name="detail_episode_rating_title">Episode ratings • Season %1$d</string>
     <string name="episodes_section_title">Episodes</string>
     <string name="detail_note_short">Note</string>
     <string name="detail_note_saved">Note ✓</string>
@@ -1328,8 +1286,6 @@
     <string name="detail_my_lists">My Lists</string>
     <string name="add_to_list">Add to list</string>
     <string name="detail_new_list_short">+ New</string>
-    <string name="detail_create_list">+ Create List</string>
-    <string name="detail_note_dialog_title">Note S%1$dE%2$d</string>
     <string name="detail_note_label">Episode note</string>
     <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
     <string name="detail_episode_your_rating">Your rating</string>
@@ -1543,7 +1499,7 @@
     <string name="marathon_invite">Pick a title and a daily pace — Seriee counts down the finish.</string>
     <string name="marathon_days_left">%1$d days left</string>
     <string name="marathon_remaining">%1$d episodes left · watch %2$d today</string>
-    <string name="marathon_finish_estimate">Finish by %1$s at this pace</string>
+    <string name="marathon_finish_estimate">Finish by %1$s at your marathon pace</string>
     <string name="marathon_pace_value">%1$d/day</string>
     <string name="marathon_on_pace">On pace</string>
     <string name="marathon_ahead">%1$d ahead</string>

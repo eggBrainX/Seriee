@@ -6,20 +6,17 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    # androidx.core 1.17+ requires AGP 9.1 and compileSdk 37, which this project
-    # does not use yet. Remove these ignores as part of the AGP 9 migration;
-    # until then Dependabot would only open PRs that cannot build.
+    # The project is on AGP 9.5.3 / compileSdk 37 / Compose BOM
+    # 2026.12.00, so the old androidx.core and compose-bom ignores
+    # (which existed only because they required AGP 9.1 + SDK 37)
+    # are gone: Dependabot may offer those updates again (hunt4-I).
     ignore:
-      - dependency-name: "androidx.core:core"
-      - dependency-name: "androidx.core:core-ktx"
-      # Compose 1.10+ (BOM 2025.xx+) requires AGP 9.1 and compileSdk 37.
-      - dependency-name: "androidx.compose:compose-bom"
-      # AGP 9 is a breaking migration (built-in Kotlin, new DSL).
+      # AGP 10 is the next breaking migration; hold it for a deliberate
+      # upgrade instead of a weekly PR.
       - dependency-name: "com.android.application"
-        versions: [">= 9.0.0"]
-      # Gradle 9.6 removed a Gradle internal API that AGP 8.13 still uses.
-      - dependency-name: "gradle-wrapper"
-        versions: [">= 9.6.0"]
+        versions: [">= 10.0.0"]
+      - dependency-name: "com.android.test"
+        versions: [">= 10.0.0"]
     groups:
       androidx:
         patterns:

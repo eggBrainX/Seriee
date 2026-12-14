@@ -119,4 +119,25 @@ class PosterAccentTest {
         assertEquals(1f, result.primary.alpha, 0.001f)
         assertEquals(1f, result.accent.alpha, 0.001f)
     }
+
+    @Test
+    fun metroAndCyberSingletonsFollowPosterOverride() {
+        // Tiles/glows read the singletons, not the palette (hunt4-I).
+        val poster = Color(0xFFE11D48)
+        try {
+            MetroColors.setAccent(MetroAccent.Cyan)
+            CyberColors.setAccent(CyberAccent.Cyan)
+            MetroColors.setPosterOverride(poster)
+            CyberColors.setPosterOverride(poster)
+            assertEquals(poster, MetroColors.accent)
+            assertEquals(poster, CyberColors.accent)
+            // The Cyber duotone pair stays the chosen neon partner.
+            assertEquals(CyberAccent.Cyan.pair, CyberColors.pair)
+        } finally {
+            MetroColors.setPosterOverride(null)
+            CyberColors.setPosterOverride(null)
+        }
+        assertEquals(MetroAccent.Cyan.color, MetroColors.accent)
+        assertEquals(CyberAccent.Cyan.color, CyberColors.accent)
+    }
 }

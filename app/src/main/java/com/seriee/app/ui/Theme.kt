@@ -140,52 +140,65 @@ data class SeriePalette(
     // value; palettes are also read off the main thread (widget rendering).
 
     /** Text/icon colour readable on the [primary] fill (WCAG AA). */
-    val onPrimary: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(primary) }
+    private val onPrimaryCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(primary) }
+    val onPrimary: Color get() = derivedTokenSource?.onPrimary ?: onPrimaryCache
 
     /** Text/icon colour readable on the [accent] fill (WCAG AA). */
-    val onAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(accent) }
+    private val onAccentCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) { fillTextOn(accent) }
+    val onAccent: Color get() = derivedTokenSource?.onAccent ?: onAccentCache
 
     /** Single text colour for a primary-to-accent gradient fill. */
-    val onPrimaryAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    private val onPrimaryAccentCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         contrastOnAll(listOf(primary, accent), fillTextCandidates())
     }
+    val onPrimaryAccent: Color get() = derivedTokenSource?.onPrimaryAccent ?: onPrimaryAccentCache
 
     /**
      * Gradient stops adjusted just enough that [onPrimaryAccent] clears AA on
      * both ends. Solid fills keep using [primary] / [accent] unchanged.
      */
-    val primaryGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    private val primaryGradientFillCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(primary, listOf(onPrimaryAccent))
     }
-    val accentGradientFill: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val primaryGradientFill: Color get() = derivedTokenSource?.primaryGradientFill ?: primaryGradientFillCache
+    private val accentGradientFillCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(accent, listOf(onPrimaryAccent))
     }
+    val accentGradientFill: Color get() = derivedTokenSource?.accentGradientFill ?: accentGradientFillCache
 
     // Foreground (text/icon) variants of the fill hues, AA on palette surfaces.
-    val primaryForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    private val primaryForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(primary, foregroundBackgrounds())
     }
-    val accentForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val primaryForeground: Color get() = derivedTokenSource?.primaryForeground ?: primaryForegroundCache
+    private val accentForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(accent, foregroundBackgrounds())
     }
-    val successForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val accentForeground: Color get() = derivedTokenSource?.accentForeground ?: accentForegroundCache
+    private val successForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(success, foregroundBackgrounds())
     }
-    val warningForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val successForeground: Color get() = derivedTokenSource?.successForeground ?: successForegroundCache
+    private val warningForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(warning, foregroundBackgrounds())
     }
-    val dangerForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val warningForeground: Color get() = derivedTokenSource?.warningForeground ?: warningForegroundCache
+    private val dangerForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(danger, foregroundBackgrounds())
     }
-    val infoForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val dangerForeground: Color get() = derivedTokenSource?.dangerForeground ?: dangerForegroundCache
+    private val infoForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(info, foregroundBackgrounds())
     }
-    val reminderForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val infoForeground: Color get() = derivedTokenSource?.infoForeground ?: infoForegroundCache
+    private val reminderForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(reminder, foregroundBackgrounds())
     }
-    val starForeground: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val reminderForeground: Color get() = derivedTokenSource?.reminderForeground ?: reminderForegroundCache
+    private val starForegroundCache: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
         accessibleForeground(star, foregroundBackgrounds())
     }
+    val starForeground: Color get() = derivedTokenSource?.starForeground ?: starForegroundCache
 
     private fun fillTextCandidates(): List<Color> = when {
         isCyber -> listOf(CyberColors.Void, Color.White)
@@ -206,7 +219,8 @@ data class SeriePalette(
         computeForegroundBackgrounds()
     }
 
-    internal fun foregroundBackgrounds(): List<Color> = cachedForegroundBackgrounds
+    internal fun foregroundBackgrounds(): List<Color> =
+        derivedTokenSource?.foregroundBackgrounds() ?: cachedForegroundBackgrounds
 
     private fun computeForegroundBackgrounds(): List<Color> {
         val stops = gradient?.takeIf { it.isNotEmpty() } ?: listOf(bg)
@@ -245,6 +259,7 @@ data class SeriePalette(
 
     /** AA foreground variant of [color] for text/icons on a tint of itself. */
     internal fun foregroundOnTint(color: Color, alpha: Float): Color {
+        derivedTokenSource?.let { return it.foregroundOnTint(color, alpha) }
         val key = color to alpha
         synchronized(foregroundOnTintCache) {
             foregroundOnTintCache[key]?.let { return it }
@@ -260,6 +275,29 @@ data class SeriePalette(
         }
         return result
     }
+
+    /**
+     * During a colour cross-fade, derived tokens are served from the
+     * target palette instead of being re-derived (24-step binary search
+     * over every background) for every animation frame (hunt4-I). The
+     * frame colours themselves still lerp; only the AA text adjustments
+     * snap to the target's, which is imperceptible over 340 ms.
+     */
+    internal var derivedTokenSource: SeriePalette? = null
+
+    internal fun animatedCopy(
+        bg: Color, card: Color, surface: Color, elevated: Color,
+        chip: Color, border: Color, primary: Color, accent: Color,
+        accentSoft: Color, text: Color, muted: Color, success: Color,
+        warning: Color, danger: Color, info: Color, reminder: Color,
+        star: Color, gradient: List<Color>?
+    ): SeriePalette = copy(
+        bg = bg, card = card, surface = surface, elevated = elevated,
+        chip = chip, border = border, primary = primary, accent = accent,
+        accentSoft = accentSoft, text = text, muted = muted,
+        success = success, warning = warning, danger = danger,
+        info = info, reminder = reminder, star = star, gradient = gradient
+    ).also { it.derivedTokenSource = this }
 }
 
 /** User-controlled colours and surface treatment for [AppThemeStyle.Custom]. */
@@ -1221,11 +1259,35 @@ private fun SeriePalette.animatedColors(reduceMotion: Boolean): SeriePalette {
     val aReminder = anim(reminder)
     val aStar = anim(star)
 
+    // Fixed slot count (hunt4-I): anim() calls must not appear/disappear
+    // when a gradient turns on/off or changes stop count, or Compose
+    // reuses animation state for the wrong stop. Four slots cover every
+    // built-in gradient; missing stops animate from bg, extra stops
+    // (none today) snap.
+    val stops = gradient.orEmpty()
+    val g0 = anim(stops.getOrElse(0) { bg })
+    val g1 = anim(stops.getOrElse(1) { stops.lastOrNull() ?: bg })
+    val g2 = anim(stops.getOrElse(2) { stops.lastOrNull() ?: bg })
+    val g3 = anim(stops.getOrElse(3) { stops.lastOrNull() ?: bg })
     val animatedGradient = gradient?.let { colors ->
-        colors.map { anim(it) }
+        listOf(g0, g1, g2, g3).take(colors.size) +
+            colors.drop(4)
     }
 
-    return copy(
+    // Settled: hand back the target itself so derived-token caches and
+    // palette identity survive steady-state recompositions.
+    if (aBg == bg && aCard == card && aSurface == surface &&
+        aElevated == elevated && aChip == chip && aBorder == border &&
+        aPrimary == primary && aAccent == accent &&
+        aAccentSoft == accentSoft && aText == text && aMuted == muted &&
+        aSuccess == success && aWarning == warning && aDanger == danger &&
+        aInfo == info && aReminder == reminder && aStar == star &&
+        animatedGradient == gradient
+    ) {
+        return this
+    }
+
+    return animatedCopy(
         bg = aBg,
         card = aCard,
         surface = aSurface,
@@ -1411,6 +1473,17 @@ fun SerieeTheme(
             withFrameNanos { }
             applied = AppliedTheme(target, pendingBackdrop, pendingKey)
         }
+    }
+
+    // Metro/Cyber tiles and glows read their accent singletons, not the
+    // palette, so the poster accent must reach them too (hunt4-I).
+    SideEffect {
+        MetroColors.setPosterOverride(
+            if (effectiveStyle == AppThemeStyle.Metro) posterAccent else null
+        )
+        CyberColors.setPosterOverride(
+            if (effectiveStyle == AppThemeStyle.Cyber) posterAccent else null
+        )
     }
 
     val p = effective.palette.animatedColors(reduceMotion)

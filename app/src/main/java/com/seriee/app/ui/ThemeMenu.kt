@@ -1371,7 +1371,17 @@ private fun ThemePage(
         )
         SwitchRow(
             title = stringResource(R.string.settings_data_saver),
-            subtitle = stringResource(R.string.settings_data_saver_desc),
+            subtitle = if (vm.dataSaver &&
+                vm.posterLanguage != PosterLanguage.Original
+            ) {
+                // Poster-language search spends an extra TMDB image
+                // request per hit even on metered data; say so where
+                // the user turned data saver on (hunt4-I).
+                stringResource(R.string.settings_data_saver_desc) + "\n" +
+                    stringResource(R.string.settings_data_saver_poster_language_note)
+            } else {
+                stringResource(R.string.settings_data_saver_desc)
+            },
             checked = vm.dataSaver,
             onCheckedChange = vm::setDataSaver,
             compact = true

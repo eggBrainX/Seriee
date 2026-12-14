@@ -346,7 +346,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (!posterAccentEnabled || poster.isNullOrBlank()) {
             posterAccentJob?.cancel()
             posterAccentSource = null
-            _posterAccentColor.value = null
+            if (_posterAccentColor.value != null) {
+                _posterAccentColor.value = null
+                repo.savePosterAccentColor(null)
+                scheduleWidgetThemeRefresh()
+            }
             return
         }
         if (poster == posterAccentSource) return
@@ -356,6 +360,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             val color = com.seriee.app.ui.accentFromPoster(getApplication(), poster)
             if (posterAccentSource == poster && posterAccentEnabled) {
                 _posterAccentColor.value = color
+                repo.savePosterAccentColor(
+                    color?.toArgb()
+                )
+                scheduleWidgetThemeRefresh()
             }
         }
     }

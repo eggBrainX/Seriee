@@ -51,9 +51,12 @@ object DataSaverPolicy {
             // TMDB: .../t/p/w500/<file> (also w780/original) -> w185.
             url.contains("image.tmdb.org/t/p/") ->
                 url.replace(Regex("/t/p/(w\\d+|original)/"), "/t/p/w185/")
-            // AniList: .../cover/<type>/large/<file> -> medium.
-            url.contains("anilist.co") && url.contains("/large/") ->
-                url.replace("/large/", "/medium/")
+            // AniList covers only: s4.anilist.co/.../cover/large/<file>
+            // -> medium. Banner/extraLarge and other anilist.co paths
+            // have no guaranteed medium variant, so rewriting them
+            // would 404 into a placeholder (hunt4-I).
+            url.contains("s4.anilist.co/") && url.contains("/cover/large/") ->
+                url.replace("/cover/large/", "/cover/medium/")
             // TVMaze: original_untouched -> medium_portrait.
             url.contains("static.tvmaze.com") && url.contains("original_untouched") ->
                 url.replace("original_untouched", "medium_portrait")

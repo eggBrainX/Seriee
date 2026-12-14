@@ -75,7 +75,7 @@
     <string name="episode_progress">Episode %1$d / %2$d</string>
     <string name="movie_watched">Sudah ditonton</string>
     <string name="movie_not_watched">Belum ditonton</string>
-    <string name="catchup_estimate">Perkiraan mengejar %1$s · tertinggal %2$d · ~%3$s/hari</string>
+    <string name="catchup_estimate">Perkiraan mengejar %1$s dengan ritme terakhirmu · tertinggal %2$d · ~%3$s/hari</string>
     <string name="catchup_never">Dengan ~%1$s/hari belum bisa mengejar selama masih tayang · tertinggal %2$d</string>
     <string name="add_one_episode">Tambah 1 episode</string>
     <string name="remove_one_episode">Kurangi satu episode</string>
@@ -114,7 +114,6 @@
     <string name="reset_streak_confirm">Reset streak kamu?</string>
 
     <!-- Media form -->
-    <string name="back_again_to_cancel">Tekan kembali lagi untuk membatalkan</string>
     <string name="discard_changes_title">Buang perubahan?</string>
     <string name="discard_changes_message">Semua yang sudah kamu isi akan hilang.</string>
     <string name="discard">Buang</string>
@@ -253,7 +252,6 @@
     <string name="settings_stale_reminder_notifications_off">Notifikasi untuk Seriee dimatikan, jadi pengingat ini tidak akan tampil.</string>
     <string name="airing_today_title">🔔 %1$s Tayang Hari Ini!</string>
     <string name="airing_today_body">%1$s "%2$s" sudah mulai tayang. Buka Seriee untuk mulai menonton!</string>
-    <string name="default_series_title">Serial Tayang</string>
     <string name="date_not_set">Belum diatur</string>
     <string name="no_schedule">Belum ada jadwal</string>
     <string name="already_aired">Sudah tayang</string>
@@ -281,8 +279,6 @@
 
     <!-- Backup & restore -->
     <string name="current_data">📦 Data Saat Ini: %1$d item tersimpan</string>
-    <string name="backup_to_json">Cadangkan ke File JSON</string>
-    <string name="backup_description">Simpan seluruh daftar serial, episode, dan jadwal tayang ke file JSON di penyimpanan perangkat Anda. Gambar poster tidak termasuk - gunakan backup ZIP lengkap untuk itu.</string>
     <string name="save_backup_file">Simpan File Backup (.json)</string>
     <string name="restore_from_json">Pulihkan dari File Backup</string>
     <string name="restore_description">Impor kembali file cadangan (.json, backup lengkap .zip beserta gambar, atau backup terenkripsi password .enc) dari memori HP. Anda dapat menggabungkan dengan data yang ada atau menimpanya.</string>
@@ -629,7 +625,6 @@
     <string name="report_bug_subject">Laporan bug Seriee</string>
     <string name="report_bug_body">Ceritakan apa yang terjadi dan lampirkan file ini. Isinya log aplikasi dan info dasar perangkat, tanpa data koleksimu.</string>
     <string name="report_bug_failed">Gagal membuat laporan bug</string>
-    <string name="debug_overlay">Overlay Log Debug</string>
     <string name="debug_overlay_title">Overlay Log Debug</string>
     <string name="debug_clear_logs">Hapus</string>
     <string name="debug_clear_logs_message">Hapus semua log debug yang terekam? Tindakan ini tidak dapat dibatalkan.</string>
@@ -655,8 +650,6 @@
     <string name="all_tags">Semua Tag</string>
 
     <!-- Aksi musim dan pengingat -->
-    <string name="jump_to_episode">Lompat ke Episode</string>
-    <string name="mark_season_complete">Selesaikan Musim</string>
     <string name="watched_prompt_title">Sudah selesai menonton S%1$d E%2$d?</string>
     <string name="watched_prompt_action">Tandai Ditonton</string>
     <string name="exact_alarm_disabled_hint">Alarm tepat waktu dinonaktifkan oleh Android. Aktifkan agar pengingat akurat.</string>
@@ -669,35 +662,7 @@
     <string name="changelog_version">Versi %1$s</string>
     <string name="changelog_got_it">Mengerti</string>
     <string name="changelog_close">Tutup changelog</string>
-    <string name="changelog_15">Tujuh tema di menu dua tingkat baru — Ikuti sistem, Gelap, AMOLED, Kaca Buram, Kaca Cair, Terang, dan tema Kustom dengan aksen serta latar solid atau gradien pilihanmu</string>
-    <string name="changelog_16">Ditunda dan Dihentikan kini menjadi status sungguhan, jadi judul yang dijeda atau ditinggalkan bisa difilter dan diberi warna di mana saja</string>
-    <string name="changelog_17">Geser ke kiri atau kanan untuk berpindah antara Progres dan Pustaka, dengan pil navigasi mengambang yang mengikuti geseranmu</string>
-    <string name="changelog_18">Impor koleksimu dari AniList atau ekspor MyAnimeList, lihat pratinjaunya, lalu pilih gabungkan (tidak menurunkan progres) atau ganti</string>
-    <string name="changelog_19">Header baru, kolom pencarian terisi, bilah progres gradien, serta layar detail, edit, dan cadangan yang terbuka sebagai bottom sheet</string>
-    <string name="changelog_20">Opsi bahasa ikuti sistem, plus pesan kesalahan impor dan empty state yang dilokalkan</string>
-    <string name="changelog_21">Perbaikan: tombol tambah sembunyi saat menggulir, dan geseran Progres–Pustaka tidak lagi bentrok dengan chip filter</string>
-    <string name="changelog_22">Tema kini punya dua sumbu terpisah: tampilan (Ikuti sistem, Terang, Gelap) dan gaya (Klasik, AMOLED, Kaca Buram, Kaca Cair, Material You, Kustom)</string>
-    <string name="changelog_23">Setiap gaya punya versi terang dan gelap, jadi Kaca Buram dan Kaca Cair tetap nyaman di siang hari</string>
-    <string name="changelog_24">Gaya Material You baru mengikuti palet wallpaper di Android 12 ke atas</string>
-    <string name="changelog_25">Tema Kustom: pilih gradien dua warna, ambil aksen dari sampul judul, dan salin atau tempel kode tema untuk dibagikan</string>
-    <string name="changelog_26">Sakelar Kurangi transparansi baru, plus mode AMOLED opsional yang aktif saat penghemat baterai menyala</string>
-    <string name="changelog_27">Dialog, kolom teks, sakelar, dan gradien kini mengikuti palet aktif, dengan skema warna Material 3 yang lengkap</string>
-    <string name="changelog_28">Perbaikan: tema terang tidak lagi berkedip gelap saat aplikasi dibuka</string>
-    <string name="changelog_29">Tab Wawasan baru menampilkan episode ditonton, perkiraan waktu menonton, tingkat penyelesaian, dan rata-rata rating secara sekilas</string>
-    <string name="changelog_30">Rincian status, rating bintang, dan genre teratas hadir sebagai grafik yang aksesibel dan mengikuti tema</string>
-    <string name="changelog_31">Peta aktivitas 12 minggu dan linimasa tontonan terbaru, termasuk judul yang sudah kamu hapus</string>
-    <string name="changelog_32">Riwayat tontonan tercatat otomatis saat kamu menambah atau melompati episode, dan cadangan kini memakai format versi 4 dengan riwayat</string>
-    <string name="changelog_33">Hapus riwayat tontonan dari Wawasan tanpa mengubah pustaka, progres, atau streak</string>
-    <string name="changelog_34">Sematkan widget layar utama Seriee untuk melihat hingga tiga tayangan aktif dan ketuk +1 tanpa membuka aplikasi</string>
-    <string name="changelog_35">Pengingat cadangan kini muncul setelah menambah atau mengimpor judul, jadi ponsel hilang tidak berarti pustaka hilang</string>
-    <string name="changelog_36">Layar crash yang lebih ramah menjaga aplikasi tetap terbuka, menyalin error, membagikan log, serta dapat mereset tema atau mengekspor cadangan</string>
-    <string name="changelog_37">Tur singkat kini menyambut pengguna baru, dan izin notifikasi baru diminta setelahnya</string>
-    <string name="changelog_38">Theme Studio menjadikan Kustom sebagai editor penuh: ubah warna setiap token, tambahkan foto latar dengan overlay dan blur, lalu bagikan sebagai kode tema</string>
-    <string name="changelog_39">Neo-Brutalism kini punya enam warna pop — kuning, oranye, merah muda, ungu, biru, atau mint — dan widget mengikuti pilihanmu</string>
-    <string name="changelog_40">Laporkan Bug di menu tambahan membungkus log aplikasi dan detail perangkat menjadi zip yang bisa dilampirkan ke issue</string>
-    <string name="changelog_41">Daftar episode mulai tertutup di formulir edit, dan tekan kembali dua kali melindungi judul baru dari terbuang tanpa sengaja</string>
     <string name="changelog_42">Tema Metro: gaya terinspirasi Windows Phone dengan ubin datar dan sudut tegas, dalam dua puluh warna aksen — kini jadi bawaan saat pertama kali memasang</string>
-    <string name="changelog_43">Theme Studio menjadikan tema Custom editor penuh: ubah semua warna, tambah foto latar dengan overlay dan blur, dan bagikan tema Anda lewat kode</string>
     <string name="changelog_44">Kenalan dengan Mungkis, maskot papan clapper yang menyapa perpustakaan kosong, plus logo splash animasi baru</string>
     <string name="changelog_45">Ikon aplikasi baru — daun dan papan clapper — dan ilustrasi Material 3 baru di tur selamat datang</string>
     <string name="changelog_46">Cadangan penuh (.zip) mengemas data dan gambar Anda dalam satu file, dan pemulihan kini menerima cadangan .json maupun .zip</string>
@@ -724,6 +689,23 @@
     <string name="changelog_67">Impor lebih kokoh: ekspor MyAnimeList asli terbaca, penggabungan musim tidak memindahkanmu dari musim aktif, dan impor ulang mengenali judul yang berganti nama</string>
     <string name="changelog_68">Formulir tambah/edit meminta konfirmasi tindakan berbahaya, memvalidasi jumlah episode dan tanggal, serta menyimpan draf saat rotasi</string>
     <string name="changelog_69">Ekspor CSV, PDF, dan kartu statistik berjalan di luar thread utama dan memformat tanpa bergantung lokal</string>
+    <string name="settings_data_saver_poster_language_note">Bahasa poster bukan Original, jadi pencarian metadata membuat satu permintaan gambar TMDB ekstra per hasil, bahkan di data seluler</string>
+
+    <!-- Same list as values/strings.xml; without it Indonesian users
+         fell back to the English What's New (hunt4-I). -->
+    <string-array name="changelog_current">
+        <item>@string/changelog_59</item>
+        <item>@string/changelog_60</item>
+        <item>@string/changelog_61</item>
+        <item>@string/changelog_62</item>
+        <item>@string/changelog_63</item>
+        <item>@string/changelog_64</item>
+        <item>@string/changelog_65</item>
+        <item>@string/changelog_66</item>
+        <item>@string/changelog_67</item>
+        <item>@string/changelog_68</item>
+        <item>@string/changelog_69</item>
+    </string-array>
 
     <!-- ViewModel messages -->
     <string name="reminder_test_message">Pengingat aktif untuk %1$s "%2$s"!</string>
@@ -772,7 +754,6 @@
     <string name="theme_tone_blue">Biru</string>
     <string name="theme_tone_mint">Mint</string>
     <string name="theme_customize">Sesuaikan Tema…</string>
-    <string name="customize_theme_title">Sesuaikan</string>
     <string name="accent">Aksen</string>
     <string name="theme_accent_from_artwork">Dari sampul</string>
     <string name="theme_accent_low_contrast">Kontras rendah — pilih aksen lebih terang</string>
@@ -904,8 +885,6 @@
     <string name="share_template_none_this_month">Belum ada yang ditonton bulan ini.</string>
     <string name="insights_stat_episodes">Episode ditonton</string>
     <string name="insights_stat_movies_watched">Film ditonton</string>
-    <string name="insights_stat_hours">Perkiraan jam</string>
-    <string name="insights_stat_completion">Selesai</string>
     <string name="insights_stat_series">Serial</string>
     <string name="insights_stat_movies">Film</string>
     <string name="insights_stat_avg_rating">Rata-rata rating</string>
@@ -946,7 +925,6 @@
     <string name="insights_clear_history_message">Semua peristiwa menonton yang tercatat akan dihapus. Pustaka, progres, dan streak-mu tetap aman.</string>
     <string name="insights_clear_history_confirm">Hapus</string>
     <string name="insights_event_season_episode">S%1$d E%2$d</string>
-    <string name="insights_heatmap_cell">%1$s: %2$d episode</string>
     <string name="insights_status_row">%1$s: %2$d judul, %3$d%%</string>
     <string name="insights_rating_row">%1$d bintang: %2$d judul</string>
     <string name="insights_tag_chip">#%1$s %2$d</string>
@@ -1157,9 +1135,6 @@
     <string name="vetro_section_title">Berbagi</string>
     <string name="detail_notifications_muted">Notifikasi judul ini dibisukan</string>
     <string name="detail_notifications_on">Notifikasi judul ini aktif</string>
-    <string name="detail_notifications_desc">Judul yang dibisukan dilewati pengingat dan pusat notifikasi.</string>
-    <string name="detail_mute_notifications">Bisukan</string>
-    <string name="detail_unmute_notifications">Aktifkan</string>
     <string name="countdown_next_episode">Hitung mundur episode berikutnya</string>
     <string name="share_card_comment_hint">Gelembung pikiran (maks 52 karakter)</string>
     <string name="share_card_full">Penuh</string>
@@ -1285,7 +1260,6 @@
     <string name="metro_accent_taupe">Taupe</string>
 
     <!-- Teks UI yang dulu ditulis langsung di kode. -->
-    <string name="detail_episode_rating_title">Rating Episode • Season %1$d</string>
     <string name="episodes_section_title">Episode</string>
     <string name="detail_note_short">Catatan</string>
     <string name="detail_note_saved">Catatan ✓</string>
@@ -1295,8 +1269,6 @@
     <string name="detail_my_lists">Daftar Saya</string>
     <string name="add_to_list">Tambah ke list</string>
     <string name="detail_new_list_short">+ Baru</string>
-    <string name="detail_create_list">+ Buat Daftar</string>
-    <string name="detail_note_dialog_title">Catatan S%1$dE%2$d</string>
     <string name="detail_note_label">Catatan episode</string>
     <string name="detail_episode_editor_title">Episode S%1$dE%2$d</string>
     <string name="detail_episode_your_rating">Rating kamu</string>
@@ -1509,7 +1481,7 @@
     <string name="marathon_invite">Pilih judul dan tempo harian — Seriee menghitung mundur sampai tamat.</string>
     <string name="marathon_days_left">%1$d hari lagi</string>
     <string name="marathon_remaining">Sisa %1$d episode · tonton %2$d hari ini</string>
-    <string name="marathon_finish_estimate">Tamat sekitar %1$s dengan tempo ini</string>
+    <string name="marathon_finish_estimate">Tamat %1$s dengan tempo maratonmu</string>
     <string name="marathon_pace_value">%1$d/hari</string>
     <string name="marathon_on_pace">Sesuai tempo</string>
     <string name="marathon_ahead">%1$d di depan</string>

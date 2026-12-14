@@ -95,11 +95,17 @@ enum class MetroAccent(val color: Color) {
  */
 object MetroColors {
     private val accentState = mutableStateOf(MetroAccent.Cyan.color)
+    private val posterOverrideState = mutableStateOf<Color?>(null)
 
-    val accent: Color get() = accentState.value
+    /** Poster-following accent wins while a detail is open (hunt4-I). */
+    val accent: Color get() = posterOverrideState.value ?: accentState.value
 
     fun setAccent(accent: MetroAccent) {
         accentState.value = accent.color
+    }
+
+    fun setPosterOverride(color: Color?) {
+        posterOverrideState.value = color?.copy(alpha = 1f)
     }
 
     val Green = Color(0xFF60A917)

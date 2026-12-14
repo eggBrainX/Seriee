@@ -61,4 +61,16 @@ class DataSaverPolicyTest {
         val other = "https://example.com/t/p/w500/abc.jpg"
         assertEquals(other, DataSaverPolicy.posterUrl(other, true))
     }
+
+    @Test
+    fun anilistNonCoverUrlsAreNotRewritten() {
+        // Banner/extraLarge paths have no guaranteed medium variant;
+        // rewriting them would 404 into a placeholder (hunt4-I).
+        val banner = "https://s4.anilist.co/file/anilistcdn/media/anime/banner/large/1.jpg"
+        assertEquals(banner, DataSaverPolicy.posterUrl(banner, true))
+        val extra = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/extraLarge/bx1.jpg"
+        assertEquals(extra, DataSaverPolicy.posterUrl(extra, true))
+        val lookalike = "https://example.com/cover/large/bx1.jpg"
+        assertEquals(lookalike, DataSaverPolicy.posterUrl(lookalike, true))
+    }
 }
