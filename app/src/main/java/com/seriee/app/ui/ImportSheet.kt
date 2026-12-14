@@ -116,10 +116,15 @@ fun ImportSheet(
     }
 
     if (confirmReplace) {
+        val replaceMessage = stringResource(
+            R.string.import_replace_confirm_message, vm.items.size
+        ) + if (state.preview?.truncated == true) {
+            "\n\n" + stringResource(R.string.import_replace_truncated_warning)
+        } else ""
         if (p.isNeoBrutalist) {
             NeoBrutalistConfirmDialog(
                 title = stringResource(R.string.import_replace_confirm_title),
-                message = stringResource(R.string.import_replace_confirm_message, vm.items.size),
+                message = replaceMessage,
                 confirmLabel = stringResource(R.string.import_replace_confirm),
                 dismissLabel = stringResource(R.string.cancel),
                 confirmColor = NeoBrutalistColors.CoralRed,
@@ -133,7 +138,7 @@ fun ImportSheet(
             AlertDialog(
                 onDismissRequest = { confirmReplace = false },
                 title = { Text(stringResource(R.string.import_replace_confirm_title)) },
-                text = { Text(stringResource(R.string.import_replace_confirm_message, vm.items.size)) },
+                text = { Text(replaceMessage) },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmReplace = false

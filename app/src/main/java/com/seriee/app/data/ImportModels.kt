@@ -96,6 +96,12 @@ data class SimklEntry(
     val poster: String
 )
 
+/** Imported rows plus whether a cap/partial fetch cut the source short. */
+data class ImportFetchResult<T>(
+    val entries: List<T>,
+    val truncated: Boolean = false
+)
+
 data class ImportPreview(
     val entries: List<MediaItem>,
     val total: Int,

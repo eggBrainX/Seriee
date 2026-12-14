@@ -60,11 +60,33 @@ class ScreenshotTitlesTest {
     @Test
     fun similarityScoresExactContainmentAndUnrelated() {
         assertEquals(1.0, ScreenshotTitles.similarity("One Piece", "one piece!"), 0.001)
-        assertTrue(ScreenshotTitles.similarity("Frieren", "Frieren: Beyond Journey's End") >= 0.85)
+        assertTrue(ScreenshotTitles.similarity("Frieren", "Frieren: Beyond Journey's End") < ScreenshotTitles.MATCH_THRESHOLD)
         assertTrue(ScreenshotTitles.similarity("Naruto", "One Piece") < ScreenshotTitles.MATCH_THRESHOLD)
         assertTrue(
             ScreenshotTitles.similarity("The Apothecary Diaries", "Apothecary Diaries") >=
                 ScreenshotTitles.MATCH_THRESHOLD
         )
     }
+
+    @Test
+    fun nonLatinTitlesSurviveExtractionAndSimilarity() {
+        val extracted = ScreenshotTitles.extract(listOf("進撃の巨人", "나의 아저씨"))
+        assertEquals(listOf("進撃の巨人", "나의 아저씨"), extracted)
+        assertEquals(1.0, ScreenshotTitles.similarity("進撃の巨人", "進撃の巨人"), 0.001)
+    }
+
+    @Test
+    fun prefixTitlesDoNotAutoMatch() {
+        assertTrue(
+            ScreenshotTitles.similarity("Star", "Stargate") <
+                ScreenshotTitles.MATCH_THRESHOLD
+        )
+        assertTrue(
+            ScreenshotTitles.similarity("Naruto", "Naruto Shippuden") <
+                ScreenshotTitles.MATCH_THRESHOLD
+        )
+        assertTrue(!ScreenshotTitles.isConfidentMatch(1.0, 1.0))
+        assertTrue(ScreenshotTitles.isConfidentMatch(1.0, 0.5))
+    }
+
 }

@@ -257,12 +257,14 @@ internal class BackupImportHolder(
         )
         importJob = scope.launch {
             try {
-                val entries = traktClient.fetch(username, repo.loadTraktClientId())
-                val mapped = ImportMapper.fromTrakt(entries)
+                val fetched = traktClient.fetchResult(username, repo.loadTraktClientId())
+                val mapped = ImportMapper.fromTrakt(fetched.entries)
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(mapped, itemsProvider())
+                    preview = ImportMapper.preview(
+                        mapped, itemsProvider(), truncated = fetched.truncated
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -284,12 +286,16 @@ internal class BackupImportHolder(
         )
         importJob = scope.launch {
             try {
-                val entries = simklClient.fetch(repo.loadSimklClientId(), repo.loadSimklToken())
-                val mapped = ImportMapper.fromSimkl(entries)
+                val fetched = simklClient.fetchResult(
+                    repo.loadSimklClientId(), repo.loadSimklToken()
+                )
+                val mapped = ImportMapper.fromSimkl(fetched.entries)
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(mapped, itemsProvider())
+                    preview = ImportMapper.preview(
+                        mapped, itemsProvider(), truncated = fetched.truncated
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -357,21 +363,25 @@ internal class BackupImportHolder(
                     } ?: throw ImportException(ImportError.FileInvalid)
                     when (source) {
                         ImportSource.MyAnimeList ->
-                            ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                            com.seriee.app.data.ImportFetchResult(
+                                ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
+                            )
                         ImportSource.Letterboxd ->
-                            FileImportParsers.parseLetterboxd(bytes, displayName)
+                            FileImportParsers.parseLetterboxdResult(bytes, displayName)
                         ImportSource.IMDb ->
-                            FileImportParsers.parseImdb(bytes)
+                            FileImportParsers.parseImdbResult(bytes)
                         ImportSource.MyDramaList ->
-                            FileImportParsers.parseMyDramaList(bytes, displayName)
+                            FileImportParsers.parseMyDramaListResult(bytes, displayName)
                         ImportSource.AniList, ImportSource.Trakt, ImportSource.Simkl ->
                             throw ImportException(ImportError.FileInvalid)
                     }
                 }
-                if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
+                if (result.entries.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
-                    preview = ImportMapper.preview(result, itemsProvider())
+                    preview = ImportMapper.preview(
+                        result.entries, itemsProvider(), truncated = result.truncated
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e

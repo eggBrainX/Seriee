@@ -32,6 +32,24 @@ dialog is generated from the `changelog_*` strings in
   files. Half-empty linkage can no longer become a trusted identity
   through import, and AniList/MyAnimeList manga share links keep only a
   title hint instead of an anime-namespace id.
+- **Import parsers hardened**: CSV column floods are capped while
+  scanning; MyDramaList HTML parsing is bounded (no quadratic row
+  scans) and reads status/score without mistaking dates for progress;
+  Letterboxd zip sheets in different folders no longer overwrite each
+  other and unknown CSVs are not guessed as watched; imports that hit
+  a cap or read partially (Letterboxd/IMDb/MyDramaList/Trakt/Simkl)
+  now say so in the preview and warn again before Replace; Trakt
+  pagination has a hard page ceiling; MAL fields are length-capped and
+  imported posters must be HTTPS on an allowlisted CDN host; id-less
+  rows and same-title remakes no longer collapse onto one fallback id;
+  merges keep rewatch count, release date (incl. Trakt/Simkl year) and
+  episode duration; screenshot matching no longer auto-adds prefix
+  titles, keeps non-Latin titles, requires a clear winner, and cannot
+  add the same title twice; episode folder matching understands
+  "Season 2 Episode 7" / "S02 - 08" / multi-episode files, does not
+  claim a longer show for a one-word title or confuse sequel numbers,
+  and assigning files to a flat item no longer double-counts progress;
+  the Simkl client ID now travels in a header instead of the URL.
 
 ### Added
 

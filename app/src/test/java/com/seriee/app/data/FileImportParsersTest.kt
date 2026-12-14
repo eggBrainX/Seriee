@@ -221,4 +221,68 @@ class FileImportParsersTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun csvColumnFloodIsCappedAndFlaggedTruncated() {
+        val result = FileImportParsers.parseCsvResult(
+            "Title" + ",".repeat(200_000) + "\nFilm" + ",".repeat(200_000)
+        )
+        assertTrue(result.truncated)
+        assertTrue(result.entries.all { it.size <= 64 })
+    }
+
+    @Test
+    fun letterboxdZipSameBasenameInDifferentFoldersBothImport() {
+        val header = "Date,Name,Year,Letterboxd URI\n"
+        val bytes = zipOf(
+            "a/watched.csv" to header + "2024-01-01,Film A,2000,https://boxd.it/film/a/\n",
+            "b/watched.csv" to header + "2024-01-01,Film B,2001,https://boxd.it/film/b/\n"
+        )
+        val titles = FileImportParsers.parseLetterboxd(bytes, "export.zip")
+            .map { it.title }.toSet()
+        assertEquals(setOf("Film A", "Film B"), titles)
+    }
+
+    @Test
+    fun letterboxdUnknownCsvIsNotGuessedAsWatched() {
+        val csv = "Name,Year\nSome Film,2000\n"
+        assertTrue(
+            FileImportParsers.parseLetterboxd(csv.toByteArray(), "mystery.csv").isEmpty()
+        )
+    }
+
+    @Test
+    fun mdlHtmlStatusScoreAndDateAreNotProgress() {
+        val html = """
+            <table>
+            <tr><td><a href="/111-dropped-show">Dropped Show</a></td>
+            <td>Dropped</td><td>12/05</td><td>Score 7.5</td></tr>
+            <tr><td><a href="/222-held-show">Held Show</a></td>
+            <td>On Hold</td><td>3/16</td><td>8.0</td></tr>
+            </table>
+        """.trimIndent()
+        val items = FileImportParsers.parseMyDramaList(
+            html.toByteArray(Charsets.UTF_8), "dramalist.html"
+        )
+        val dropped = items.first { it.title == "Dropped Show" }
+        assertEquals(WatchStatus.Dropped, dropped.status)
+        assertEquals(4, dropped.rating)
+        val held = items.first { it.title == "Held Show" }
+        assertEquals(WatchStatus.OnHold, held.status)
+        assertEquals(3, held.currentEp)
+        assertEquals(4, held.rating)
+    }
+
+    @Test
+    fun imdbOverCapIsFlaggedTruncated() {
+        val rows = (1..20_005).joinToString("\n") {
+            "tt$it,8,2024-01-01,Film $it,https://x,movie,7,90,2020,Drama,1,2020,D"
+        }
+        val csv = "Const,Your Rating,Date Rated,Title,URL,Title Type,IMDb Rating," +
+            "Runtime (mins),Year,Genres,Num Votes,Release Date,Directors\n" + rows
+        val result = FileImportParsers.parseImdbResult(csv.toByteArray(Charsets.UTF_8))
+        assertTrue(result.truncated)
+        assertEquals(20_000, result.entries.size)
+    }
+
 }

@@ -1062,7 +1062,7 @@
     <string name="import_preview_title">Ready to import</string>
     <string name="import_preview_counts">%1$d entries · %2$d series · %3$d movies</string>
     <string name="import_preview_breakdown">%1$d new · %2$d updated · %3$d unchanged</string>
-    <string name="import_preview_truncated">Your AniList list is longer than the import limit — only the first entries above will be imported.</string>
+    <string name="import_preview_truncated">This list is longer than the import limit (or part of it could not be read) — only the entries above will be imported.</string>
     <string name="import_result_title">Import complete</string>
     <string name="import_result_added">%1$d added</string>
     <string name="import_result_updated">%1$d updated</string>
@@ -1070,6 +1070,7 @@
     <string name="import_view_library">View library</string>
     <string name="import_replace_confirm_title">Replace library?</string>
     <string name="import_replace_confirm_message">Replace your current %1$d-item library with the imported list? This cannot be undone.</string>
+    <string name="import_replace_truncated_warning">Warning: this import is incomplete (truncated or partially read). Replacing will delete titles that are missing from it.</string>
     <string name="import_replace_confirm">Replace</string>
     <string name="import_username_required">Enter your AniList username</string>
     <string name="import_error_user_not_found">AniList user not found</string>

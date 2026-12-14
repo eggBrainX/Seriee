@@ -321,4 +321,63 @@ class TraktSimklImportTest {
             assertEquals(ImportError.MissingCredentials, e.error)
         }
     }
+
+    @Test
+    fun `Trakt pagination is page capped and flagged truncated`() = runBlocking {
+        var watchedRequests = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val body: String
+            if (path.endsWith("/watched/shows")) {
+                watchedRequests++
+                exchange.responseHeaders.add("X-Pagination-Page-Count", "100000")
+                body = """[{"plays":1,"show":{"title":"Show $watchedRequests","year":2020,
+                    "ids":{"trakt":$watchedRequests},"status":"ended","aired_episodes":10},
+                    "seasons":[]}]"""
+            } else {
+                body = "[]"
+            }
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val result = TraktImportClient(base).fetchResult("someuser", "client-id")
+            assertTrue(result.truncated)
+            assertEquals(20, watchedRequests)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `Simkl client id travels in header not url`() = runBlocking {
+        var seenQuery: String? = null
+        var seenHeader: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            seenQuery = exchange.requestURI.rawQuery
+            seenHeader = exchange.requestHeaders.getFirst("simkl-api-key")
+            val body = """{"shows":[{"status":"watching","watched_episodes_count":1,
+                "total_episodes_count":12,"show":{"title":"Show","year":2020,
+                "ids":{"simkl":1}}}],"movies":[],"anime":[]}"""
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val entries = SimklImportClient(base).fetch("secret-client", "token")
+            assertEquals(1, entries.size)
+            assertEquals("secret-client", seenHeader)
+            assertTrue(seenQuery.orEmpty().contains("client_id").not())
+        } finally {
+            server.stop(0)
+        }
+    }
+
 }

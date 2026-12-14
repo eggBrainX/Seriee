@@ -125,33 +125,39 @@ fun ScreenshotImportDialog(
         if (selected.isEmpty()) return
         phase = ScreenshotPhase.Matching
         scope.launch {
-            val existingKeys = vm.items.map { it.source to it.sourceId }.toSet()
-            val existingTitles = vm.items.map { ScreenshotTitles.normalize(it.title) }.toSet()
+            // Mutable: updated after every add so the same title twice
+            // in one screenshot (or edited to match) is not added twice.
+            val existingKeys = vm.items.map { it.source to it.sourceId }.toMutableSet()
+            val existingTitles = vm.items
+                .map { ScreenshotTitles.normalize(it.title) }.toMutableSet()
+            val seenCandidates = mutableSetOf<String>()
             var added = 0
             var skipped = 0
             val unmatched = mutableListOf<String>()
             for (candidate in selected) {
-                if (ScreenshotTitles.normalize(candidate) in existingTitles) {
+                val normalized = ScreenshotTitles.normalize(candidate)
+                if (!seenCandidates.add(normalized) || normalized in existingTitles) {
                     skipped++
                     continue
                 }
                 val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
-                val best = hits.maxByOrNull { hit ->
-                    (listOf(hit.title) + hit.altTitles).maxOf {
+                val scored = hits.map { hit ->
+                    hit to (listOf(hit.title) + hit.altTitles).maxOf {
                         ScreenshotTitles.similarity(candidate, it)
                     }
-                }
-                val bestScore = best?.let { hit ->
-                    (listOf(hit.title) + hit.altTitles).maxOf {
-                        ScreenshotTitles.similarity(candidate, it)
-                    }
-                } ?: 0.0
+                }.sortedByDescending { it.second }
+                val best = scored.firstOrNull()?.first
+                val bestScore = scored.firstOrNull()?.second ?: 0.0
+                val runnerUp = scored.getOrNull(1)?.second ?: 0.0
                 when {
-                    best == null || bestScore < ScreenshotTitles.MATCH_THRESHOLD ->
+                    best == null ||
+                        !ScreenshotTitles.isConfidentMatch(bestScore, runnerUp) ->
                         unmatched += candidate
                     (best.source to best.sourceId) in existingKeys -> skipped++
                     else -> {
                         vm.addFromMetadata(best)
+                        existingKeys += best.source to best.sourceId
+                        existingTitles += ScreenshotTitles.normalize(best.title)
                         added++
                     }
                 }

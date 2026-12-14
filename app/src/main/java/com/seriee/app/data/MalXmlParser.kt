@@ -87,21 +87,25 @@ object MalXmlParser {
             if (title.isNotBlank()) {
                 entries.add(
                     MalEntry(
-                        id = tag(block, "series_animedb_id"),
-                        title = title,
-                        type = tag(block, "series_type"),
+                        id = tag(block, "series_animedb_id").take(64),
+                        title = title.take(500),
+                        type = tag(block, "series_type").take(64),
                         totalEpisodes = tag(block, "series_episodes").toIntOrNull() ?: 0,
                         watchedEpisodes = tag(block, "my_watched_episodes").toIntOrNull() ?: 0,
                         // Newer exports can write a decimal score ("8.50").
                         score = tag(block, "my_score").toDoubleOrNull()
                             ?.roundToInt() ?: 0,
-                        status = tag(block, "my_status"),
-                        image = tag(block, "series_image"),
-                        tags = tag(block, "my_tags")
+                        status = tag(block, "my_status").take(64),
+                        image = tag(block, "series_image").take(2_048),
+                        // Per-field caps: one entry must not store a
+                        // multi-MB title/comment/tag list in the DB and
+                        // every future backup.
+                        tags = tag(block, "my_tags").take(4_000)
                             .split(',')
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() },
-                        comments = tag(block, "my_comments")
+                            .map { it.trim().take(100) }
+                            .filter { it.isNotEmpty() }
+                            .take(20),
+                        comments = tag(block, "my_comments").take(4_000)
                     )
                 )
             }

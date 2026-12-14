@@ -37,6 +37,7 @@ object FileImportParsers {
      */
     private const val MAX_TOTAL_DECOMPRESSED_BYTES = 64L * 1024 * 1024
     private const val MAX_FIELD_CHARS = 4_000
+    private const val MAX_COLUMNS = 64
 
     // ------------------------------------------------------------------ CSV
 
@@ -46,42 +47,61 @@ object FileImportParsers {
      * (plus header) are dropped so a crafted file cannot force unbounded
      * work; fields are truncated to [MAX_FIELD_CHARS].
      */
-    fun parseCsv(text: String): List<List<String>> {
+    fun parseCsv(text: String): List<List<String>> = parseCsvResult(text).entries
+
+    /**
+     * [parseCsv] plus whether rows/columns beyond the caps were dropped.
+     * Column and field-builder caps are enforced while scanning, so a
+     * comma flood cannot allocate millions of empty strings first.
+     */
+    fun parseCsvResult(text: String): ImportFetchResult<List<String>> {
         val src = text.removePrefix("\uFEFF")
         val rows = ArrayList<List<String>>()
         var row = ArrayList<String>()
         val field = StringBuilder()
         var inQuotes = false
+        var truncated = false
         var i = 0
+        fun append(c: Char) {
+            if (field.length < MAX_FIELD_CHARS) field.append(c) else truncated = true
+        }
         fun endField() {
-            row.add(field.toString().take(MAX_FIELD_CHARS))
+            if (row.size < MAX_COLUMNS) row.add(field.toString()) else truncated = true
             field.setLength(0)
         }
         fun endRow() {
             endField()
-            if (row.any { it.isNotBlank() }) rows.add(row)
+            if (row.any { it.isNotBlank() }) {
+                if (rows.size <= MAX_ENTRIES) rows.add(row) else truncated = true
+            }
             row = ArrayList()
         }
-        while (i < src.length && rows.size <= MAX_ENTRIES) {
+        while (i < src.length) {
             val c = src[i]
             when {
                 inQuotes -> when {
                     c == '"' && i + 1 < src.length && src[i + 1] == '"' -> {
-                        field.append('"'); i++
+                        append('"'); i++
                     }
                     c == '"' -> inQuotes = false
-                    else -> field.append(c)
+                    else -> append(c)
                 }
                 c == '"' && field.isEmpty() -> inQuotes = true
                 c == ',' -> endField()
                 c == '\n' -> endRow()
-                c == '\r' -> Unit // CRLF: the \n ends the row
-                else -> field.append(c)
+                c == '\r' -> Unit
+                else -> append(c)
             }
             i++
+            // Once past the row cap we only need to know more data exists;
+            // stop scanning instead of walking a hostile multi-MB tail.
+            if (rows.size > MAX_ENTRIES) {
+                truncated = true
+                break
+            }
         }
-        if (field.isNotEmpty() || row.isNotEmpty()) endRow()
-        return rows
+        if (!truncated && (field.isNotEmpty() || row.isNotEmpty())) endRow()
+        return ImportFetchResult(rows, truncated)
     }
 
     /** Header lookup by normalised name (lowercase, alphanumerics only). */
@@ -107,9 +127,19 @@ object FileImportParsers {
     private fun List<String>.at(idx: Int): String =
         if (idx in indices) this[idx].trim() else ""
 
-    private fun stableId(prefix: String, key: String, title: String): String {
-        val k = key.trim().ifBlank {
-            abs(title.lowercase().hashCode().toLong()).toString()
+    private fun stableId(
+        prefix: String,
+        key: String,
+        title: String,
+        discriminator: String = ""
+    ): String {
+        val k = key.trim().takeIf { it.isNotEmpty() && it != "0" } ?: run {
+            val seed = listOf(title.lowercase(), discriminator).joinToString("|")
+            // Two independent hashes: same-title remakes/rows without an
+            // id must not collapse onto one fallback id.
+            val h1 = abs(seed.hashCode().toLong())
+            val h2 = abs(seed.reversed().hashCode().toLong())
+            "h$h1-$h2"
         }
         return "$prefix-$k"
     }
@@ -129,7 +159,13 @@ object FileImportParsers {
      * rewatch flags become [MediaItem.rewatchCount]) or any single one of
      * those CSVs (kind inferred from the file name, then the headers).
      */
-    fun parseLetterboxd(bytes: ByteArray, fileName: String): List<MediaItem> {
+    fun parseLetterboxd(bytes: ByteArray, fileName: String): List<MediaItem> =
+        parseLetterboxdResult(bytes, fileName).entries
+
+    fun parseLetterboxdResult(
+        bytes: ByteArray,
+        fileName: String
+    ): ImportFetchResult<MediaItem> {
         val csvs = LinkedHashMap<String, String>()
         if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
@@ -143,7 +179,9 @@ object FileImportParsers {
                     if (++count > MAX_ZIP_ENTRIES) {
                         throw IllegalArgumentException("Too many entries in archive")
                     }
-                    val name = entry.name.substringAfterLast('/').lowercase()
+                    // Key by full path: a/watched.csv and b/watched.csv
+                    // are different sheets, not overwrites of each other.
+                    val name = entry.name.replace('\\', '/').lowercase()
                     if (!entry.isDirectory && name.endsWith(".csv")) {
                         val data = zip.readBounded(MAX_ZIP_ENTRY_BYTES)
                             ?: throw IllegalArgumentException("Archive entry too large: $name")
@@ -157,7 +195,7 @@ object FileImportParsers {
                 }
             }
         } else {
-            csvs[fileName.substringAfterLast('/').lowercase()] =
+            csvs[fileName.replace('\\', '/').lowercase()] =
                 bytes.toString(Charsets.UTF_8)
         }
 
@@ -173,13 +211,19 @@ object FileImportParsers {
             var tags: List<String> = emptyList()
         )
         val films = LinkedHashMap<String, Film>()
-        fun filmFor(uri: String, title: String, year: Int): Film {
-            val key = uri.ifBlank { "${norm(title)}-$year" }
-            return films.getOrPut(key) { Film(title = title, year = year, uri = uri) }
-        }
+        fun filmForKey(uri: String, title: String, year: Int): String =
+            uri.ifBlank { "${norm(title)}-$year" }
+        fun filmFor(uri: String, title: String, year: Int): Film =
+            films.getOrPut(filmForKey(uri, title, year)) {
+                Film(title = title, year = year, uri = uri)
+            }
+        var truncated = false
         // Diary first so rewatch counts land before watched marks the film.
-        for ((name, text) in csvs.entries.sortedBy { if (it.key.contains("diary")) 0 else 1 }) {
-            val table = Table(parseCsv(text))
+        for ((path, text) in csvs.entries.sortedBy { if (it.key.contains("diary")) 0 else 1 }) {
+            val name = path.substringAfterLast('/')
+            val parsedCsv = parseCsvResult(text)
+            if (parsedCsv.truncated) truncated = true
+            val table = Table(parsedCsv.entries)
             val nameCol = table.col("Name", "Title")
             if (nameCol < 0) continue
             val yearCol = table.col("Year")
@@ -191,11 +235,19 @@ object FileImportParsers {
                 name.contains("watchlist") -> "watchlist"
                 name.contains("diary") || table.has("Watched Date") -> "diary"
                 name.contains("rating") || ratingCol >= 0 -> "ratings"
-                else -> "watched"
+                name.contains("watched") -> "watched"
+                // Unknown CSV: do not guess "watched" (a generic
+                // Name/Year list would mark everything completed).
+                else -> continue
             }
             for (row in table.body) {
-                if (films.size >= MAX_ENTRIES) break
                 val title = row.at(nameCol)
+                if (films.size >= MAX_ENTRIES &&
+                    filmForKey(row.at(uriCol), title, row.at(yearCol).toIntOrNull() ?: 0) !in films
+                ) {
+                    if (title.isNotBlank()) truncated = true
+                    continue
+                }
                 if (title.isBlank()) continue
                 val year = row.at(yearCol).toIntOrNull() ?: 0
                 val film = filmFor(row.at(uriCol), title, year)
@@ -221,10 +273,10 @@ object FileImportParsers {
                 }
             }
         }
-        return films.values.map { film ->
+        return ImportFetchResult(films.values.map { film ->
             val slug = film.uri.substringAfter("/film/").trim('/')
             MediaItem(
-                id = stableId("letterboxd", slug, film.title),
+                id = stableId("letterboxd", slug, film.title, film.year.toString()),
                 title = film.title,
                 type = MediaType.Movie,
                 status = if (film.watched) WatchStatus.Completed else WatchStatus.PlanToWatch,
@@ -238,7 +290,7 @@ object FileImportParsers {
                 source = SOURCE_LETTERBOXD,
                 sourceId = slug
             )
-        }
+        }, truncated)
     }
 
     // ------------------------------------------------------------------ IMDb
@@ -250,10 +302,13 @@ object FileImportParsers {
      * watchlist rows as Plan to Watch. TV episodes are skipped (the
      * parent series is the trackable unit).
      */
-    fun parseImdb(bytes: ByteArray): List<MediaItem> {
-        val table = Table(parseCsv(bytes.toString(Charsets.UTF_8)))
+    fun parseImdb(bytes: ByteArray): List<MediaItem> = parseImdbResult(bytes).entries
+
+    fun parseImdbResult(bytes: ByteArray): ImportFetchResult<MediaItem> {
+        val parsedCsv = parseCsvResult(bytes.toString(Charsets.UTF_8))
+        val table = Table(parsedCsv.entries)
         val titleCol = table.col("Title", "Original Title")
-        if (titleCol < 0) return emptyList()
+        if (titleCol < 0) return ImportFetchResult(emptyList(), parsedCsv.truncated)
         val constCol = table.col("Const", "IMDb ID", "ID")
         val typeCol = table.col("Title Type", "Type")
         val yearCol = table.col("Year")
@@ -262,10 +317,11 @@ object FileImportParsers {
         val runtimeCol = table.col("Runtime (mins)", "Runtime")
         val isWatchlist = table.has("Position") || table.has("Created")
         val out = ArrayList<MediaItem>()
+        var truncated = parsedCsv.truncated
         for (row in table.body) {
-            if (out.size >= MAX_ENTRIES) break
             val title = row.at(titleCol)
             if (title.isBlank()) continue
+            if (out.size >= MAX_ENTRIES) { truncated = true; break }
             val typeRaw = row.at(typeCol).lowercase()
             if (typeRaw.contains("episode")) continue
             // IMDb Title Types: tvSeries/tvMiniSeries are series; tvMovie
@@ -276,7 +332,7 @@ object FileImportParsers {
             val constId = row.at(constCol)
             out.add(
                 MediaItem(
-                    id = stableId("imdb", constId, title),
+                    id = stableId("imdb", constId, title, "${row.at(yearCol)}:${row.at(typeCol)}"),
                     title = title,
                     type = if (series) MediaType.Series else MediaType.Movie,
                     status = if (completed) WatchStatus.Completed else WatchStatus.PlanToWatch,
@@ -297,7 +353,7 @@ object FileImportParsers {
                 )
             )
         }
-        return out
+        return ImportFetchResult(out, truncated)
     }
 
     // ----------------------------------------------------------- MyDramaList
@@ -310,7 +366,13 @@ object FileImportParsers {
      *    (`/<id>-<slug>`), "watched/total" progress and score.
      * Nothing is fetched from MDL and no credentials are involved.
      */
-    fun parseMyDramaList(bytes: ByteArray, fileName: String): List<MediaItem> {
+    fun parseMyDramaList(bytes: ByteArray, fileName: String): List<MediaItem> =
+        parseMyDramaListResult(bytes, fileName).entries
+
+    fun parseMyDramaListResult(
+        bytes: ByteArray,
+        fileName: String
+    ): ImportFetchResult<MediaItem> {
         val text = bytes.toString(Charsets.UTF_8)
         val looksHtml = fileName.lowercase().endsWith(".html") ||
             fileName.lowercase().endsWith(".htm") ||
@@ -332,10 +394,11 @@ object FileImportParsers {
         }
     }
 
-    private fun parseMdlCsv(text: String): List<MediaItem> {
-        val table = Table(parseCsv(text))
+    private fun parseMdlCsv(text: String): ImportFetchResult<MediaItem> {
+        val parsedCsv = parseCsvResult(text)
+        val table = Table(parsedCsv.entries)
         val titleCol = table.col("Title", "Name", "Drama", "Show")
-        if (titleCol < 0) return emptyList()
+        if (titleCol < 0) return ImportFetchResult(emptyList(), parsedCsv.truncated)
         val statusCol = table.col("Status", "List", "Watch Status")
         val watchedCol = table.col(
             "Episodes Watched", "Watched", "Progress", "Episode", "Current Episode"
@@ -346,10 +409,11 @@ object FileImportParsers {
         val yearCol = table.col("Year")
         val idCol = table.col("MDL ID", "ID", "MyDramaList ID")
         val out = ArrayList<MediaItem>()
+        var truncated = parsedCsv.truncated
         for (row in table.body) {
-            if (out.size >= MAX_ENTRIES) break
             val title = row.at(titleCol)
             if (title.isBlank()) continue
+            if (out.size >= MAX_ENTRIES) { truncated = true; break }
             // Progress may arrive as "5/16" in a single column.
             var watched = row.at(watchedCol).substringBefore('/')
                 .filter { it.isDigit() }.toIntOrNull() ?: 0
@@ -375,7 +439,7 @@ object FileImportParsers {
             val mdlId = row.at(idCol)
             out.add(
                 MediaItem(
-                    id = stableId("mdl", mdlId, title),
+                    id = stableId("mdl", mdlId, title, "${row.at(yearCol)}:${row.at(typeCol)}"),
                     title = title,
                     type = if (movie) MediaType.Movie else MediaType.Series,
                     status = status,
@@ -390,7 +454,7 @@ object FileImportParsers {
                 )
             )
         }
-        return out
+        return ImportFetchResult(out, truncated)
     }
 
     private val MDL_LINK = Regex(
@@ -400,23 +464,34 @@ object FileImportParsers {
     private val MDL_PROGRESS = Regex("""(\d{1,4})\s*/\s*(\d{1,4})""")
     private val TAG = Regex("""<[^>]+>""")
 
-    private fun parseMdlHtml(html: String): List<MediaItem> {
-        // Row-scoped extraction: progress/score are read from the same
-        // <tr> as the title link when the saved page has table rows,
-        // otherwise from a small window after the link.
+    private val MDL_SCORE = Regex(
+        """(?i)(?:score|rating)[^0-9]{0,24}(\d{1,2}(?:\.\d)?)"""
+    )
+    private val MDL_STATUS = Regex(
+        """(?i)currently watching|completed|on hold|dropped|plan to watch"""
+    )
+
+    private fun parseMdlHtml(html: String): ImportFetchResult<MediaItem> {
+        // Row-scoped extraction with bounded windows only: searching the
+        // whole document backwards/forwards per link was quadratic on a
+        // saved page with many links and no table rows.
         val out = LinkedHashMap<String, MediaItem>()
+        var truncated = false
+        var scanned = 0
         for (match in MDL_LINK.findAll(html)) {
-            if (out.size >= MAX_ENTRIES) break
+            if (++scanned > MAX_ENTRIES * 2) { truncated = true; break }
             val mdlId = match.groupValues[1]
+            if (mdlId in out) continue
             val title = ImportMapper.stripHtml(match.groupValues[2])
                 .replace(Regex("""\s+"""), " ").trim()
-            // Navigation/genre links also match /<id>-<slug>; drama rows
-            // carry a progress or score nearby, chrome links do not.
             if (title.isBlank() || title.length > 200) continue
-            val rowStart = html.lastIndexOf("<tr", match.range.first)
-                .takeIf { it >= 0 && match.range.first - it < 4_000 }
-            val rowEnd = html.indexOf("</tr>", match.range.last)
-                .takeIf { it >= 0 && it - match.range.last < 4_000 }
+            val windowStart = maxOf(0, match.range.first - 4_000)
+            val before = html.substring(windowStart, match.range.first)
+            val rowStartRel = before.lastIndexOf("<tr")
+            val rowStart = if (rowStartRel >= 0) windowStart + rowStartRel else null
+            val windowEnd = minOf(html.length, match.range.last + 4_001)
+            val rowEndRel = html.substring(match.range.last, windowEnd).indexOf("</tr>")
+            val rowEnd = if (rowEndRel >= 0) match.range.last + rowEndRel else null
             val inRow = rowStart != null && rowEnd != null
             val scope = if (inRow) {
                 html.substring(rowStart, rowEnd)
@@ -427,29 +502,50 @@ object FileImportParsers {
                 )
             }
             val scopeText = TAG.replace(scope, " ")
-            val progress = MDL_PROGRESS.find(scopeText)
+            // A date like 12/05 is not progress: watched cannot exceed
+            // total, and episode totals are far below date-like values.
+            val progress = MDL_PROGRESS.findAll(scopeText).firstOrNull { m ->
+                val w = m.groupValues[1].toIntOrNull() ?: -1
+                val t = m.groupValues[2].toIntOrNull() ?: -1
+                t in 1..2_000 && w in 0..t
+            }
+            val statusText = MDL_STATUS.find(scopeText)?.value.orEmpty()
+            val score = (MDL_SCORE.find(scopeText)?.groupValues?.get(1)
+                ?: Regex(""">\s*(\d{1,2}\.\d)\s*<""").find(scope)
+                    ?.groupValues?.get(1))
+                ?.toDoubleOrNull()?.takeIf { it in 0.0..10.0 } ?: 0.0
+            if (progress == null && !inRow && statusText.isBlank()) continue
+            if (out.size >= MAX_ENTRIES) { truncated = true; break }
             val watched = progress?.groupValues?.get(1)?.toIntOrNull() ?: 0
             var total = progress?.groupValues?.get(2)?.toIntOrNull() ?: 0
-            if (progress == null && !inRow) continue
-            if (total <= 0) total = maxOf(watched, 1)
-            val status = mdlStatus("", watched, total)
-            out.putIfAbsent(
-                mdlId,
-                MediaItem(
-                    id = stableId("mdl", mdlId, title),
-                    title = title,
-                    type = MediaType.Series,
-                    status = status,
-                    poster = "",
-                    season = 1,
-                    currentEp = watched.coerceIn(0, total),
-                    totalEp = total,
-                    source = SOURCE_MDL,
-                    sourceId = mdlId
-                )
+            val movie = Regex("""(?i)>\s*movie\s*<""").containsMatchIn(scope)
+            val status = mdlStatus(statusText, watched, total)
+            if (movie) {
+                total = 1
+            } else if (total <= 0) {
+                total = maxOf(watched, 1)
+            }
+            val current = when {
+                movie -> if (status == WatchStatus.Completed || watched > 0) 1 else 0
+                status == WatchStatus.Completed -> total
+                else -> watched.coerceIn(0, total)
+            }
+            out[mdlId] = MediaItem(
+                id = stableId("mdl", mdlId, title),
+                title = title,
+                type = if (movie) MediaType.Movie else MediaType.Series,
+                status = status,
+                poster = "",
+                season = 1,
+                currentEp = current,
+                totalEp = total,
+                rating = if (score <= 0) 0
+                    else (score / 2.0).roundToInt().coerceIn(0, 5),
+                source = SOURCE_MDL,
+                sourceId = mdlId
             )
         }
-        return out.values.toList()
+        return ImportFetchResult(out.values.toList(), truncated)
     }
 
     private fun ZipInputStream.readBounded(maxBytes: Long): ByteArray? {
