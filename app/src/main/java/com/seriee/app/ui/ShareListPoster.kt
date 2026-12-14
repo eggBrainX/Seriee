@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,7 @@ import kotlinx.coroutines.withContext
 fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val listNames = remember(items) { listExportListNames(items) }
     val tagNames = remember(items) { listExportTagNames(items) }
@@ -173,7 +175,7 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
                             items = selected,
                             footer = footer,
                             truncatedNote = { omitted ->
-                                context.getString(
+                                resources.getString(
                                     R.string.list_export_text_truncated, omitted
                                 )
                             }
