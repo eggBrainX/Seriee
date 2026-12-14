@@ -40,6 +40,10 @@ class QuickActionsWidgetProvider : SerieeWidgetBase() {
             Triple(R.id.action_calendar, R.id.action_calendar_bg, "calendar"),
             Triple(R.id.action_stats, R.id.action_stats_bg, "stats"),
         )
+        val labelRes = intArrayOf(
+            R.string.widget_actions_search, R.string.widget_actions_add,
+            R.string.widget_actions_calendar, R.string.widget_actions_stats,
+        )
         val labelIds = intArrayOf(
             R.id.action_search_label, R.id.action_add_label,
             R.id.action_calendar_label, R.id.action_stats_label,
@@ -54,6 +58,8 @@ class QuickActionsWidgetProvider : SerieeWidgetBase() {
             // The "+" glyph is a text glyph (not an emoji), so tint it too.
             if (action.third == "add") views.setTextColor(glyphIds[index], palette.text.toArgb())
             views.setOnClickPendingIntent(action.first, openAppPendingIntent(context, dest = action.third))
+            // Hunt4 H: explicit TalkBack label on the tap target.
+            views.setContentDescription(action.first, context.getString(labelRes[index]))
         }
         return views
     }

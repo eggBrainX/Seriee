@@ -34,7 +34,8 @@ class AiringTodayWidgetProvider : SerieeWidgetBase() {
         )
         views.setOnClickPendingIntent(R.id.airing_header, openAppPendingIntent(context))
 
-        val rows = WidgetData.airingToday(snapshot.items, System.currentTimeMillis()).take(3)
+        val rows = WidgetData.airingToday(snapshot.items, System.currentTimeMillis())
+            .take(rowCapacity(appWidgetManager, appWidgetId, rowDp = 52))
         val rowIds = intArrayOf(R.id.airing_row_0, R.id.airing_row_1, R.id.airing_row_2)
         val bgIds = intArrayOf(R.id.airing_row_bg_0, R.id.airing_row_bg_1, R.id.airing_row_bg_2)
         val posterIds = intArrayOf(R.id.airing_poster_0, R.id.airing_poster_1, R.id.airing_poster_2)

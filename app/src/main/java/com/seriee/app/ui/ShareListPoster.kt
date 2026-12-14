@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,7 @@ import kotlinx.coroutines.withContext
 fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val listNames = remember(items) { listExportListNames(items) }
     val tagNames = remember(items) { listExportTagNames(items) }
@@ -94,6 +96,7 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
     }
     val countText = stringResource(R.string.list_export_count, selected.size)
     val footer = stringResource(R.string.list_export_footer)
+    val shareFailed = stringResource(R.string.list_export_share_failed)
     val chooserTitle = stringResource(R.string.list_export_title)
 
     AlertDialog(
@@ -170,14 +173,25 @@ fun ListPosterExportDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
                         val text = buildListExportText(
                             heading = "$heading (${selected.size})",
                             items = selected,
-                            footer = footer
+                            footer = footer,
+                            truncatedNote = { omitted ->
+                                resources.getString(
+                                    R.string.list_export_text_truncated, omitted
+                                )
+                            }
                         )
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, text)
                         }
-                        context.startActivity(Intent.createChooser(intent, chooserTitle))
-                        onDismiss()
+                        // Hunt4 H: a huge EXTRA_TEXT (now capped) or a
+                        // missing receiver must toast, not crash.
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, chooserTitle))
+                        }.onSuccess { onDismiss() }
+                            .onFailure {
+                                Toast.makeText(context, shareFailed, Toast.LENGTH_LONG).show()
+                            }
                     }
                 ) { Text(stringResource(R.string.list_export_share_text)) }
                 TextButton(

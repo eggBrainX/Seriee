@@ -42,7 +42,8 @@ class TonightWidgetProvider : SerieeWidgetBase() {
         )
         views.setOnClickPendingIntent(R.id.tonight_header, openAppPendingIntent(context))
 
-        val rows = WidgetData.tonight(snapshot.items, System.currentTimeMillis()).take(3)
+        val rows = WidgetData.tonight(snapshot.items, System.currentTimeMillis())
+            .take(rowCapacity(appWidgetManager, appWidgetId, rowDp = 56))
         val rowIds = intArrayOf(R.id.tonight_row_0, R.id.tonight_row_1, R.id.tonight_row_2)
         val bgIds = intArrayOf(R.id.tonight_row_bg_0, R.id.tonight_row_bg_1, R.id.tonight_row_bg_2)
         val posterIds = intArrayOf(R.id.tonight_poster_0, R.id.tonight_poster_1, R.id.tonight_poster_2)

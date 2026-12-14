@@ -298,6 +298,10 @@ private suspend fun buildCatalogPdf(
         rowCost = ROW_COST
     )
     val document = PdfDocument()
+    // Hunt4 H: the caller can only close the document on success, so a
+    // cancellation/failure mid-build must close it here or the native
+    // PdfDocument (and every finished page) leaks.
+    try {
     pages.forEachIndexed { pageIndex, elements ->
         currentCoroutineContext().ensureActive()
         // Load this page's thumbnails only (bounded parallelism), so a
@@ -342,6 +346,10 @@ private suspend fun buildCatalogPdf(
             footerPaint
         )
         document.finishPage(page)
+    }
+    } catch (e: Throwable) {
+        runCatching { document.close() }
+        throw e
     }
     return document
 }

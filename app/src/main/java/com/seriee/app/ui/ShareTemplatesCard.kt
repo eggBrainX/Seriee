@@ -154,15 +154,33 @@ private suspend fun loadTemplatePoster(context: Context, poster: String): Bitmap
         if (PosterStore.isLocalPath(poster)) PosterStore.fileFor(context, poster) else null
     ) ?: return null
     if (source is File) {
-        BitmapFactory.decodeFile(source.absolutePath)?.let { return it }
+        // Hunt4 H: bounds-first sampled decode. Legacy/restored local
+        // posters can be multi-megapixel; a full decode for a 360x540
+        // panel could OOM the share render.
+        decodeSampledTemplatePoster(source)?.let { return it }
     }
     return runCatching {
         val request = ImageRequest.Builder(context)
             .data(source)
             .allowHardware(false)
+            // Panel is 360x540; 2x headroom, never the full remote size.
+            .size(720, 1080)
             .build()
         (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
     }.getOrNull()
+}
+
+/** Sampled local decode sized for the 360x540 poster panel (2x headroom). */
+private fun decodeSampledTemplatePoster(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 720 && bounds.outHeight / (sample * 2) >= 540) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(file.absolutePath, opts)
 }
 
 private fun paint(color: Int, size: Float, bold: Boolean = false) = TextPaint().apply {

@@ -31,7 +31,7 @@ class CatchUpWidgetProvider : SerieeWidgetBase() {
         views.setOnClickPendingIntent(R.id.catchup_header, openAppPendingIntent(context))
 
         val all = WidgetData.catchUp(snapshot.items, System.currentTimeMillis())
-        val rows = all.take(3)
+        val rows = all.take(rowCapacity(appWidgetManager, appWidgetId, rowDp = 52))
         views.setTextViewText(
             R.id.catchup_count,
             context.resources.getQuantityString(R.plurals.widget_episode_count, all.size, all.size),

@@ -121,13 +121,42 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
     protected fun enqueueUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         val appContext = context.applicationContext
+        // Hunt4 H: coalesce bursts (resize steps, repeated broadcasts)
+        // per provider class — provider instances are recreated per
+        // broadcast, so the queue lives in a static registry. Ids that
+        // arrive while a pass runs merge into one follow-up pass with a
+        // fresh snapshot instead of queueing a full reload each.
+        val coalescer = WidgetEnqueueCoalescer.forKey(javaClass.name)
+        val first = coalescer.offer(appWidgetIds) ?: return
         widgetExecutor.execute {
-            runCatching {
-                renderAll(appContext, appWidgetManager, appWidgetIds, loadWidgetSnapshot(appContext))
-            }.onFailure { err ->
-                AppLogger.w("Widget", "Failed to refresh ${javaClass.simpleName}", err)
+            var batch: IntArray? = first
+            while (batch != null) {
+                runCatching {
+                    renderAll(appContext, appWidgetManager, batch, loadWidgetSnapshot(appContext))
+                }.onFailure { err ->
+                    AppLogger.w("Widget", "Failed to refresh ${javaClass.simpleName}", err)
+                }
+                batch = coalescer.drain()
             }
         }
+    }
+
+    /**
+     * How many [rowDp]-tall rows fit this widget's current height
+     * (hunt4 H): the 3-row widgets clipped their last row (and its +1
+     * target) at their 110dp minimum height. Unknown height (launcher
+     * reports none) keeps the full 3 rows.
+     */
+    protected fun rowCapacity(
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        rowDp: Int,
+    ): Int {
+        val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+        val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            .takeIf { it > 0 }
+            ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+        return widgetRowsForHeight(heightDp, rowDp)
     }
 
     /**
@@ -142,7 +171,12 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         snapshot: WidgetSnapshot,
     ) {
         for (id in appWidgetIds) {
-            appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
+            // Hunt4 H: one bad id must not cancel its siblings.
+            runCatching {
+                appWidgetManager.updateAppWidget(id, render(appContext, appWidgetManager, id, snapshot))
+            }.onFailure { err ->
+                AppLogger.w("Widget", "Failed to render ${javaClass.simpleName} id=$id", err)
+            }
         }
     }
 
@@ -458,10 +492,17 @@ internal object WidgetFanout {
         }
     }
 
+    // Hunt4 H: bursts of data changes coalesce into at most one
+    // running pass plus one follow-up, instead of a full snapshot +
+    // render of every widget per change.
+    private val coalescer = WidgetFanoutCoalescer()
+
     fun notifyChanged(context: Context) {
+        if (!coalescer.request()) return
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
         widgetExecutor.execute {
+            do {
             runCatching {
                 // Check placement first: with no feature widget on the
                 // launcher (the common case) there is nothing to render,
@@ -493,7 +534,95 @@ internal object WidgetFanout {
             }.onFailure { err ->
                 AppLogger.w("Widget", "Fan-out failed to load snapshot", err)
             }
+            } while (coalescer.finish())
         }
+    }
+}
+
+/**
+ * Rows of [rowDp] (plus [gapDp] between them) that fit under a
+ * [headerDp] header in [heightDp]; at least 1, at most [maxRows].
+ * heightDp <= 0 (unknown) yields [maxRows].
+ */
+internal fun widgetRowsForHeight(
+    heightDp: Int,
+    rowDp: Int,
+    headerDp: Int = 56,
+    gapDp: Int = 4,
+    maxRows: Int = 3,
+): Int {
+    if (heightDp <= 0) return maxRows
+    val available = heightDp - headerDp
+    if (available < rowDp) return 1
+    return ((available + gapDp) / (rowDp + gapDp)).coerceIn(1, maxRows)
+}
+
+/**
+ * Coalesces widget update requests for one provider: the first offer
+ * runs now, offers during a pass merge their ids into a single
+ * follow-up batch returned by [drain].
+ */
+internal class WidgetUpdateCoalescer {
+    private var running = false
+    private val pending = linkedSetOf<Int>()
+
+    /** Ids to run immediately, or null when merged into the next pass. */
+    @Synchronized
+    fun offer(ids: IntArray): IntArray? {
+        if (running) {
+            pending.addAll(ids.toList())
+            return null
+        }
+        running = true
+        return ids
+    }
+
+    /** Next merged batch, or null when idle (marks the coalescer free). */
+    @Synchronized
+    fun drain(): IntArray? {
+        if (pending.isEmpty()) {
+            running = false
+            return null
+        }
+        val next = pending.toIntArray()
+        pending.clear()
+        return next
+    }
+}
+
+/** Static per-provider coalescers (provider instances are per-broadcast). */
+internal object WidgetEnqueueCoalescer {
+    private val byKey = mutableMapOf<String, WidgetUpdateCoalescer>()
+
+    @Synchronized
+    fun forKey(key: String): WidgetUpdateCoalescer = byKey.getOrPut(key) { WidgetUpdateCoalescer() }
+}
+
+/** Boolean dirty-flag coalescer for the all-widget fan-out. */
+internal class WidgetFanoutCoalescer {
+    private var running = false
+    private var dirty = false
+
+    /** True when the caller should start a pass now. */
+    @Synchronized
+    fun request(): Boolean {
+        if (running) {
+            dirty = true
+            return false
+        }
+        running = true
+        return true
+    }
+
+    /** True when another pass is owed (changes arrived mid-pass). */
+    @Synchronized
+    fun finish(): Boolean {
+        if (dirty) {
+            dirty = false
+            return true
+        }
+        running = false
+        return false
     }
 }
 

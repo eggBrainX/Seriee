@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -115,7 +116,19 @@ fun Poster(
     // renders the placeholder instead of reaching Coil's mappers.
     // Observable connectivity: re-evaluates when the network changes
     // instead of sampling isUnmeteredNetwork() once at composition.
-    val unmetered by UnmeteredNetwork.unmetered.collectAsState()
+    // Hunt4 H: only posters that actually defer subscribe to network
+    // state; every other poster collects a constant flow, so a
+    // connectivity change no longer recomposes the whole grid.
+    val unmeteredFlow = remember(deferOnMetered) {
+        if (deferOnMetered) UnmeteredNetwork.unmetered
+        else kotlinx.coroutines.flow.flowOf(true)
+    }
+    // Seed with the StateFlow's current value so a deferred poster
+    // never starts a metered fetch before the first emission lands.
+    val initialUnmetered = remember(deferOnMetered) {
+        if (deferOnMetered) UnmeteredNetwork.unmetered.value else true
+    }
+    val unmetered by unmeteredFlow.collectAsState(initial = initialUnmetered)
     val deferred = deferOnMetered && com.seriee.app.data.DataSaverPolicy
         .discoverImagesDeferred(dataSaver, unmetered)
     val model: Any? = remember(url, dataSaver, deferred) {
@@ -161,15 +174,33 @@ fun Poster(
                 .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                 .build()
         }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        // Hunt4 H: a 404 / decode failure shows the same placeholder
+        // icon as a missing poster instead of an empty box.
+        var loadFailed by remember(url) { mutableStateOf(false) }
+        Box(
             modifier = modifier
                 .clip(effectiveShape)
                 .background(p.chip)
-                .then(borderMod)
-        )
+                .then(borderMod),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loadFailed = false },
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (loadFailed) {
+                Icon(
+                    imageVector = Icons.Filled.Movie,
+                    contentDescription = null,
+                    tint = if (p.isNeoBrutalist) p.text else p.muted.copy(alpha = 0.5f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
     } else {
         Box(
             modifier = modifier

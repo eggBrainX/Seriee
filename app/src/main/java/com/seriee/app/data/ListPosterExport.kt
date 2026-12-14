@@ -23,6 +23,14 @@ sealed interface ListExportSource {
 const val LIST_POSTER_MAX = 24
 
 /**
+ * Hard cap for the plain-text share (hunt4 H): the whole text rides in
+ * Intent.EXTRA_TEXT through Binder (~1 MB transaction limit, UTF-16),
+ * so an uncapped library crashed with TransactionTooLargeException.
+ * 100k chars stays far below the limit even with long titles.
+ */
+const val LIST_EXPORT_TEXT_MAX_CHARS = 100_000
+
+/**
  * Titles for [source], best first: pinned, then highest rating, then most
  * recently updated, then title — deterministic for equal inputs so the
  * same list always exports the same grid.
@@ -69,13 +77,32 @@ fun listPosterColumns(count: Int): Int = when {
  * stars when rated, and a footer. [heading] and [footer] are localised by
  * the caller; titles are never altered.
  */
-fun buildListExportText(heading: String, items: List<MediaItem>, footer: String): String {
+fun buildListExportText(
+    heading: String,
+    items: List<MediaItem>,
+    footer: String,
+    truncatedNote: (Int) -> String = { "" },
+    maxChars: Int = LIST_EXPORT_TEXT_MAX_CHARS,
+): String {
     val lines = mutableListOf(heading, "")
-    items.forEachIndexed { index, item ->
+    var length = heading.length + 2
+    var included = 0
+    for ((index, item) in items.withIndex()) {
         val stars = if (item.rating > 0) " " + "★".repeat(item.rating.coerceIn(1, 5)) else ""
-        lines += "${index + 1}. ${item.title}$stars"
+        // A single hostile title must not blow the cap on its own.
+        val line = "${index + 1}. ${item.title}$stars".take(maxChars)
+        // Reserve room for the truncation note + footer.
+        if (length + line.length + 1 > maxChars - 200) break
+        lines += line
+        length += line.length + 1
+        included++
+    }
+    val omitted = items.size - included
+    if (omitted > 0) {
+        val note = truncatedNote(omitted)
+        if (note.isNotBlank()) lines += note.take(200)
     }
     lines += ""
     lines += footer
-    return lines.joinToString("\n")
+    return lines.joinToString("\n").take(maxChars)
 }
