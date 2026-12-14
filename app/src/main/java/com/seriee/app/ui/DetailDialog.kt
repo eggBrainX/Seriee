@@ -111,6 +111,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -217,6 +218,8 @@ fun DetailDialog(
     var reminderPopupOpen by remember { mutableStateOf(false) }
     var episodeSeasonMenuOpen by remember { mutableStateOf(false) }
     var posterPreviewOpen by rememberSaveable(item.id) { mutableStateOf(false) }
+    val posterPreviewLabel = stringResource(R.string.poster_preview_open, item.title)
+    val posterPreviewCloseLabel = stringResource(R.string.poster_preview_close)
     // Poster on-screen gate (#453): the sheet scrolls, and an off-screen
     // poster must not keep its infinite transition invalidating frames.
     var posterVisible by remember(item.id) { mutableStateOf(true) }
@@ -413,7 +416,11 @@ fun DetailDialog(
                                     posterVisible =
                                         rect.bottom > 0f && rect.top < posterWindowHeightPx
                                 }
-                                .clickable { posterPreviewOpen = true }
+                                // Hunt4 H: labelled button for TalkBack.
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = posterPreviewLabel
+                                }
+                                .clickable(role = Role.Button) { posterPreviewOpen = true }
                         ) {
                             Poster(
                                 item.poster,
@@ -502,6 +509,11 @@ fun DetailDialog(
                                         ) {
                                         WatchStatus.entries.forEach { status ->
                                             DropdownMenuItem(
+                                                // Hunt4 H: selected state for TalkBack,
+                                                // not just the check icon.
+                                                modifier = Modifier.semantics {
+                                                    selected = status == item.status
+                                                },
                                                 text = { Text(stringResource(status.labelRes)) },
                                                 onClick = {
                                                     onUpdateStatus(status)
@@ -599,6 +611,9 @@ fun DetailDialog(
                                         ) {
                                         item.effectiveSeasons.forEach { s ->
                                             DropdownMenuItem(
+                                                modifier = Modifier.semantics {
+                                                    selected = s.number == item.linkedSeason
+                                                },
                                                 text = {
                                                     Text(
                                                         stringResource(
@@ -623,6 +638,9 @@ fun DetailDialog(
                                             )
                                         }
                                         DropdownMenuItem(
+                                            modifier = Modifier.semantics {
+                                                selected = item.linkedSeason == null
+                                            },
                                             text = {
                                                 Text(
                                                     stringResource(
@@ -696,6 +714,9 @@ fun DetailDialog(
                                         LocalDensity provides scaledDensity
                                     ) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.semantics {
+                                            selected = item.posterLanguage == null
+                                        },
                                         text = {
                                             Text(
                                                 stringResource(
@@ -720,6 +741,9 @@ fun DetailDialog(
                                     )
                                     PosterLanguage.entries.forEach { option ->
                                         DropdownMenuItem(
+                                            modifier = Modifier.semantics {
+                                                selected = item.posterLanguage == option
+                                            },
                                             text = { Text(stringResource(option.labelRes)) },
                                             onClick = {
                                                 onUpdatePosterLanguage(option)
@@ -2477,7 +2501,10 @@ fun DetailDialog(
                         .fillMaxWidth()
                         .heightIn(max = posterMaxHeight)
                         .aspectRatio(0.7f)
-                        .clickable { posterPreviewOpen = false }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = posterPreviewCloseLabel
+                        }
+                        .clickable(role = Role.Button) { posterPreviewOpen = false }
                 )
                 Box(
                     Modifier
@@ -2486,12 +2513,15 @@ fun DetailDialog(
                         .size(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(p.chip)
-                        .clickable { posterPreviewOpen = false },
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = posterPreviewCloseLabel
+                        }
+                        .clickable(role = Role.Button) { posterPreviewOpen = false },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.close),
+                        contentDescription = null,
                         tint = p.muted,
                         modifier = Modifier.size(18.dp)
                     )

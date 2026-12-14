@@ -11,7 +11,7 @@ class PosterMotionTest {
     fun `starts at rest so opening the sheet never jumps`() {
         val frame = PosterMotion.frameAt(0f)
         assertEquals(1f, frame.scale, 0.0001f)
-        assertEquals(-PosterMotion.MAX_DRIFT_X, frame.translationXFraction, 0.0001f)
+        assertEquals(0f, frame.translationXFraction, 0.0001f)
         assertEquals(0f, frame.translationYFraction, 0.0001f)
     }
 
@@ -30,7 +30,9 @@ class PosterMotionTest {
             val frame = PosterMotion.frameAt(step / 20f)
             assertTrue(frame.scale >= previous.scale)
             assertTrue(frame.scale <= PosterMotion.MAX_SCALE)
-            assertTrue(kotlin.math.abs(frame.translationXFraction) <= PosterMotion.MAX_DRIFT_X)
+            assertTrue(frame.translationXFraction in 0f..PosterMotion.MAX_DRIFT_X)
+            // Drift never outruns the zoom headroom: no edge gap.
+            assertTrue(frame.translationXFraction <= (frame.scale - 1f) / 2f + 0.0001f)
             assertTrue(kotlin.math.abs(frame.translationYFraction) <= PosterMotion.MAX_DRIFT_Y)
             previous = frame
         }

@@ -1570,11 +1570,17 @@
     <string name="list_export_no_lists">No custom lists yet. Add a title to a list first.</string>
     <string name="list_export_no_tags">No tags yet.</string>
     <string name="list_export_count">%1$d titles</string>
-    <string name="list_export_capped">The image shows the first %1$d; text includes all.</string>
+    <string name="list_export_capped">The image shows the first %1$d.</string>
     <string name="list_export_empty">No titles match this selection.</string>
     <string name="list_export_share_image">Share image</string>
     <string name="list_export_image_failed">Could not create the poster image.</string>
     <string name="list_export_share_text">Share text</string>
+    <string name="list_export_text_truncated">…and %1$d more titles (text share limit).</string>
+    <string name="list_export_share_failed">Could not open the share sheet.</string>
+    <string name="poster_preview_open">View poster of %1$s</string>
+    <string name="poster_preview_close">Close poster preview</string>
+    <string name="widget_countdown_description">%1$s, %2$s</string>
+    <string name="widget_continue_description">Continue watching %1$s, %2$s</string>
     <string name="list_export_footer">via Seriee</string>
     <!-- Automation rules -->
     <string name="automation_title">Automation rules</string>

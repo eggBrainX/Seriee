@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -303,13 +304,16 @@ private fun MarathonSetupDialog(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    // Hunt4 H: merged semantics on the
+                                    // clickable node, with selected state.
+                                    .semantics(mergeDescendants = true) {
+                                        this.selected = selected
+                                        contentDescription = candidate.title
+                                    }
                                     .clickable(role = Role.RadioButton) {
                                         pickedId = candidate.id
                                     }
-                                    .padding(vertical = 6.dp)
-                                    .semantics {
-                                        contentDescription = candidate.title
-                                    },
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Poster(
@@ -442,8 +446,8 @@ private fun PaceStepButton(
     Box(
         Modifier
             .size(48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(

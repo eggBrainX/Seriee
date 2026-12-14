@@ -93,4 +93,33 @@ class ListPosterExportTest {
         assertTrue(text.contains("\n2. Beta\n"))
         assertTrue(text.endsWith("via Seriee"))
     }
+
+    @Test
+    fun textExportIsCappedForBinderWithTruncationNote() {
+        // Hunt4 H: an uncapped EXTRA_TEXT crashed share with
+        // TransactionTooLargeException on large libraries.
+        val items = (1..5_000).map { item("id$it", title = "Title number $it with padding") }
+        val text = buildListExportText(
+            heading = "Big (5000)",
+            items = items,
+            footer = "via Seriee",
+            truncatedNote = { omitted -> "...and $omitted more" },
+            maxChars = 2_000,
+        )
+        assertTrue(text.length <= 2_000)
+        assertTrue(text.contains("more"))
+        assertTrue(text.endsWith("via Seriee"))
+        assertTrue(text.contains("1. Title number 1"))
+    }
+
+    @Test
+    fun textExportCapsSingleHostileTitle() {
+        val text = buildListExportText(
+            heading = "H",
+            items = listOf(item("a", title = "x".repeat(50_000))),
+            footer = "via Seriee",
+            maxChars = 1_000,
+        )
+        assertTrue(text.length <= 1_000)
+    }
 }

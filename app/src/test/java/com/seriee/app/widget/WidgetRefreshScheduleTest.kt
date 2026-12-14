@@ -40,6 +40,46 @@ class WidgetRefreshScheduleTest {
     }
 
     @Test
+    fun `countdown under a day refreshes hourly, then at target`() {
+        val zone = "Asia/Jakarta"
+        val now = at(zone, 2026, 12, 11, 21) // 21:30 local
+        val target = now + 5L * 60 * 60 * 1000 // +5h, past midnight
+        val next = WidgetRefreshSchedule.nextRefreshMillis(
+            now, target, Calendar.getInstance(TimeZone.getTimeZone(zone)),
+        )
+        // Next hour boundary (22:00), not midnight and not the target.
+        assertEquals(now + 30 * 60_000L, next)
+        // Inside the last hour the target itself wins.
+        val nearTarget = target - 10 * 60_000L
+        assertEquals(
+            target,
+            WidgetRefreshSchedule.nextRefreshMillis(
+                nearTarget, target, Calendar.getInstance(TimeZone.getTimeZone(zone)),
+            ),
+        )
+    }
+
+    @Test
+    fun `countdown beyond a day keeps midnight unless target is sooner`() {
+        val zone = "Asia/Jakarta"
+        val now = at(zone, 2026, 12, 11, 21)
+        val cal = { Calendar.getInstance(TimeZone.getTimeZone(zone)) }
+        val far = now + 3L * 24 * 60 * 60 * 1000
+        assertEquals(
+            WidgetRefreshSchedule.nextMidnightMillis(now, cal()),
+            WidgetRefreshSchedule.nextRefreshMillis(now, far, cal()),
+        )
+        val soon = now + 60 * 60_000L // before midnight, under a day
+        // Hourly tick (22:00) lands before the 22:30 target.
+        assertEquals(now + 30 * 60_000L, WidgetRefreshSchedule.nextRefreshMillis(now, soon, cal()))
+        // No countdown: plain midnight.
+        assertEquals(
+            WidgetRefreshSchedule.nextMidnightMillis(now, cal()),
+            WidgetRefreshSchedule.nextRefreshMillis(now, 0L, cal()),
+        )
+    }
+
+    @Test
     fun `fall back day is 25 hours`() {
         val zone = "America/New_York"
         val start = next(zone, at(zone, 2026, 10, 31, 12))

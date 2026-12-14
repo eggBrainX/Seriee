@@ -103,7 +103,11 @@ fun ChallengesCard(list: List<MediaItem>, history: List<WatchEvent>) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = description },
+                        // Hunt4 H: merge so TalkBack reads the summary
+                        // once instead of summary + every child text.
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = description
+                        },
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
@@ -210,7 +214,7 @@ private fun BadgeChip(badge: EarnedBadge) {
             .background(if (p.isGlass) p.chip.copy(alpha = 0.55f) else p.chip)
             .border(1.dp, p.border, shape)
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 contentDescription = "$title, $monthLabel"
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),

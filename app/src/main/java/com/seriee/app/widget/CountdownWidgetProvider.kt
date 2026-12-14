@@ -11,6 +11,13 @@ import java.util.Date
 /** Widget 2 — countdown to the soonest upcoming release. */
 class CountdownWidgetProvider : SerieeWidgetBase() {
 
+    override fun onDisabled(context: Context) {
+        // No countdown widget left: drop the noted target so the
+        // shared alarm returns to plain midnight.
+        SerieeWidgetProvider.noteCountdownTarget(0L)
+        super.onDisabled(context)
+    }
+
     override fun render(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -25,9 +32,12 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         views.setTextColor(R.id.widget_empty, palette.muted.toArgb())
 
         val data = WidgetData.countdown(snapshot.items, System.currentTimeMillis(), pinnedId = snapshot.countdownItemId)
-        // Let the shared refresh arm at the countdown target when it
-        // lands before midnight (see SerieeWidgetProvider.scheduleRefresh).
+        // Hunt4 H: record the target AND re-arm immediately — the
+        // shared scheduleRefresh callers run before render, so without
+        // this the alarm stayed at midnight and the hours readout
+        // never ticked. Under a day the alarm also fires hourly.
         SerieeWidgetProvider.noteCountdownTarget(data?.targetAt ?: 0L)
+        SerieeWidgetProvider.scheduleRefresh(context)
         setEmpty(views, data == null, R.id.widget_empty, R.id.countdown_content)
         if (data == null) {
             views.setOnClickPendingIntent(R.id.widget_empty, openAppPendingIntent(context))
@@ -45,14 +55,12 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
         views.setTextViewText(R.id.countdown_title, item.title)
         val dateText = DateFormat.getDateFormat(context).format(Date(data.targetAt))
         val season = item.nextEpisodeSeason
-        views.setTextViewText(
-            R.id.countdown_sub,
-            if (season != null) {
-                context.getString(R.string.widget_countdown_season, season, dateText)
-            } else {
-                dateText
-            },
-        )
+        val subText = if (season != null) {
+            context.getString(R.string.widget_countdown_season, season, dateText)
+        } else {
+            dateText
+        }
+        views.setTextViewText(R.id.countdown_sub, subText)
         val days = data.daysLeft.toInt()
         val hours = data.hoursLeft.toInt()
         if (days >= 1) {
@@ -75,6 +83,10 @@ class CountdownWidgetProvider : SerieeWidgetBase() {
             )
         }
         views.setOnClickPendingIntent(R.id.countdown_content, detailPendingIntent(context, item.id))
+        views.setContentDescription(
+            R.id.countdown_content,
+            context.getString(R.string.widget_countdown_description, item.title, subText),
+        )
         return views
     }
 }

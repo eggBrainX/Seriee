@@ -256,11 +256,14 @@ private fun YearChip(year: Int, selected: Boolean, onClick: () -> Unit) {
             .clip(shape)
             .background(if (selected) p.primary else p.chip)
             .border(1.dp, if (selected) p.primary else p.border, shape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics {
+            // Hunt4 H: semantics must merge INTO the clickable node;
+            // after clickable it was a separate node and TalkBack
+            // never heard the selected state on the radio button.
+            .semantics(mergeDescendants = true) {
                 this.selected = selected
                 contentDescription = description
             }
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {

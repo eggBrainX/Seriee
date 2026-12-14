@@ -128,6 +128,20 @@ dialog is generated from the `changelog_*` strings in
   of presented as current; Calendar rows label releases vs episodes by
   the date that actually won; Insights heatmap labels no longer overlap
   at large font/display sizes.
+- **Widget/share/accessibility hardening (bug hunt round 4, package H)**:
+  sharing a very large list as text no longer crashes (capped with a
+  truncation note); the Just finished card decodes posters sampled
+  instead of full-size; the Countdown widget re-arms its refresh after
+  render and ticks hourly under a day; Tonight/Airing/CatchUp widgets
+  fit their rows to the widget height instead of clipping at minimum
+  size; widget refresh bursts coalesce and one bad widget no longer
+  cancels its siblings; the animated poster no longer shows an edge
+  gap at rest; posters only subscribe to network state when deferring
+  and broken posters show a placeholder; TalkBack selected states and
+  labels fixed on Wrapped/Marathon/Challenges, detail menus, the
+  poster preview, and widget tap targets; PDF catalog builds close
+  their document on cancel/failure; the screenshot OCR recognizer
+  closes exactly once.
 
 ### Added
 

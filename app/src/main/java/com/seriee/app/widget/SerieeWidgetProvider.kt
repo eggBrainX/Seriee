@@ -202,14 +202,19 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         internal var nextCountdownTargetAt: Long = 0L
 
         internal fun noteCountdownTarget(atMillis: Long) {
-            nextCountdownTargetAt = atMillis
+            // Keep the earliest future target when several countdown
+            // widgets are placed; a stale (past) note is replaced.
+            val current = nextCountdownTargetAt
+            nextCountdownTargetAt = when {
+                atMillis <= 0L -> atMillis
+                current <= System.currentTimeMillis() -> atMillis
+                else -> minOf(current, atMillis)
+            }
         }
 
         fun scheduleRefresh(context: Context) {
             val now = System.currentTimeMillis()
-            val midnight = WidgetRefreshSchedule.nextMidnightMillis(now)
-            val countdownAt = nextCountdownTargetAt
-            val target = if (countdownAt > now && countdownAt < midnight) countdownAt else midnight
+            val target = WidgetRefreshSchedule.nextRefreshMillis(now, nextCountdownTargetAt)
             if (target == scheduledRefreshTarget) return
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching {
@@ -281,18 +286,31 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         ) {
             if (appWidgetIds.isEmpty()) return
             val appContext = context.applicationContext
+            // Hunt4 H: coalesce bursts like the feature widgets; ids
+            // arriving mid-pass merge into one follow-up pass.
+            val coalescer = WidgetEnqueueCoalescer.forKey(SerieeWidgetProvider::class.java.name)
+            val first = coalescer.offer(appWidgetIds) ?: return
             executor.execute {
-                runCatching {
-                    // Issue #102: same app-lock redaction as the shared
-                    // snapshot — a locked app shows the widget's empty state.
-                    val repo = SerieeRepository(appContext)
-                    val items = WidgetData.visibleItems(repo.loadItems(), repo.loadAppLock())
-                    val palette = loadWidgetPalette(appContext)
-                    for (id in appWidgetIds) {
-                        updateWidget(appContext, appWidgetManager, id, items, palette)
+                var batch: IntArray? = first
+                while (batch != null) {
+                    runCatching {
+                        // Issue #102: same app-lock redaction as the shared
+                        // snapshot — a locked app shows the widget's empty state.
+                        val repo = SerieeRepository(appContext)
+                        val items = WidgetData.visibleItems(repo.loadItems(), repo.loadAppLock())
+                        val palette = loadWidgetPalette(appContext)
+                        for (id in batch) {
+                            // One bad id must not cancel its siblings.
+                            runCatching {
+                                updateWidget(appContext, appWidgetManager, id, items, palette)
+                            }.onFailure { err ->
+                                AppLogger.w("Widget", "Failed to render widget id=$id", err)
+                            }
+                        }
+                    }.onFailure { err ->
+                        AppLogger.w("Widget", "Failed to refresh widget", err)
                     }
-                }.onFailure { err ->
-                    AppLogger.w("Widget", "Failed to refresh widget", err)
+                    batch = coalescer.drain()
                 }
             }
         }
@@ -594,6 +612,30 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
 
 /** Next local midnight after [nowMillis]; pure so DST behaviour is testable. */
 internal object WidgetRefreshSchedule {
+
+    /**
+     * When the shared widget alarm should fire next (hunt4 H): the
+     * earliest of next midnight, the countdown target, and — while the
+     * countdown is under a day away — the next hour boundary, so the
+     * "hours left" readout actually ticks instead of going stale until
+     * midnight. Pure for tests.
+     */
+    fun nextRefreshMillis(
+        nowMillis: Long,
+        countdownTargetAt: Long,
+        calendar: Calendar = Calendar.getInstance(),
+    ): Long {
+        var target = nextMidnightMillis(nowMillis, calendar)
+        if (countdownTargetAt > nowMillis) {
+            if (countdownTargetAt < target) target = countdownTargetAt
+            if (countdownTargetAt - nowMillis <= 24L * 60 * 60 * 1000) {
+                val nextHour = (nowMillis / 3_600_000L + 1) * 3_600_000L
+                if (nextHour in (nowMillis + 1) until target) target = nextHour
+            }
+        }
+        return target
+    }
+
     fun nextMidnightMillis(nowMillis: Long, calendar: Calendar = Calendar.getInstance()): Long {
         calendar.timeInMillis = nowMillis
         calendar.set(Calendar.HOUR_OF_DAY, 0)

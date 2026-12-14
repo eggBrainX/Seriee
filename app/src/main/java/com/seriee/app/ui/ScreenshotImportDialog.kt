@@ -363,16 +363,22 @@ fun ScreenshotImportDialog(
 private suspend fun recognizeText(bitmap: Bitmap, rotationDegrees: Int = 0): String =
     suspendCancellableCoroutine { cont ->
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        // Hunt4 H: cancellation can race the ML Kit callbacks; close
+        // exactly once whichever path wins.
+        val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun closeOnce() {
+            if (closed.compareAndSet(false, true)) recognizer.close()
+        }
         recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees))
             .addOnSuccessListener { result ->
-                recognizer.close()
+                closeOnce()
                 if (cont.isActive) cont.resume(result.text)
             }
             .addOnFailureListener { e ->
-                recognizer.close()
+                closeOnce()
                 if (cont.isActive) cont.resumeWithException(e)
             }
-        cont.invokeOnCancellation { recognizer.close() }
+        cont.invokeOnCancellation { closeOnce() }
     }
 
 /**

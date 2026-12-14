@@ -75,6 +75,10 @@ class ContinueWatchingWidgetProvider : SerieeWidgetBase() {
             progressBitmap(WidgetData.seasonFraction(item), palette, dpPx(context, 300f), dpPx(context, 8f)),
         )
         views.setOnClickPendingIntent(R.id.continue_content, detailPendingIntent(context, item.id))
+        views.setContentDescription(
+            R.id.continue_content,
+            context.getString(R.string.widget_continue_description, item.title, sub),
+        )
 
         val canIncrement = EpisodeProgressRules.canIncrement(item)
         views.setViewVisibility(R.id.continue_inc, if (canIncrement) View.VISIBLE else View.GONE)

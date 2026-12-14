@@ -55,7 +55,11 @@ object PosterMotion {
         val eased = t * t * (3f - 2f * t)
         return PosterMotionFrame(
             scale = 1f + (MAX_SCALE - 1f) * eased,
-            translationXFraction = MAX_DRIFT_X * (eased * 2f - 1f),
+            // Drift grows with the zoom (never ahead of it): at rest
+            // there is no offset, so no background strip shows at the
+            // edge (hunt4 H). The scale headroom (4% per side at full
+            // zoom) always covers the 3% drift.
+            translationXFraction = MAX_DRIFT_X * eased,
             translationYFraction = -MAX_DRIFT_Y * eased
         )
     }

@@ -1536,11 +1536,17 @@
     <string name="list_export_no_lists">Belum ada daftar khusus. Tambahkan judul ke daftar dulu.</string>
     <string name="list_export_no_tags">Belum ada tag.</string>
     <string name="list_export_count">%1$d judul</string>
-    <string name="list_export_capped">Gambar menampilkan %1$d pertama; teks mencakup semua.</string>
+    <string name="list_export_capped">Gambar menampilkan %1$d pertama.</string>
     <string name="list_export_empty">Tidak ada judul yang cocok.</string>
     <string name="list_export_share_image">Bagikan gambar</string>
     <string name="list_export_image_failed">Tidak dapat membuat gambar poster.</string>
     <string name="list_export_share_text">Bagikan teks</string>
+    <string name="list_export_text_truncated">…dan %1$d judul lagi (batas berbagi teks).</string>
+    <string name="list_export_share_failed">Tidak bisa membuka menu berbagi.</string>
+    <string name="poster_preview_open">Lihat poster %1$s</string>
+    <string name="poster_preview_close">Tutup pratinjau poster</string>
+    <string name="widget_countdown_description">%1$s, %2$s</string>
+    <string name="widget_continue_description">Lanjutkan menonton %1$s, %2$s</string>
     <string name="list_export_footer">via Seriee</string>
     <!-- Aturan otomatis -->
     <string name="automation_title">Aturan otomatis</string>
