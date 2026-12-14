@@ -6,20 +6,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.movedOrder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Long-press drag reorder for lazy lists (issue #440).
@@ -39,16 +48,26 @@ internal class DragReorderState {
     var offsetY by mutableFloatStateOf(0f)
         private set
 
+    /** -1/0/+1: finger held in the top/bottom edge zone (#462). */
+    var edgeScrollDirection by mutableIntStateOf(0)
+        private set
+
     fun begin(id: String, currentOrder: List<String>) {
         draggingId = id
         order = currentOrder
         offsetY = 0f
+        edgeScrollDirection = 0
     }
 
     fun reset() {
         draggingId = null
         order = null
         offsetY = 0f
+        edgeScrollDirection = 0
+    }
+
+    fun updateEdgeScrollDirection(direction: Int) {
+        edgeScrollDirection = direction.coerceIn(-1, 1)
     }
 
     /**
@@ -82,6 +101,26 @@ internal class DragReorderState {
     }
 }
 
+/**
+ * Edge auto-scroll direction for a drag pointer at [pointerY] within a
+ * viewport spanning [viewportStart]..[viewportEnd]: -1 in the top
+ * [edgePx] zone, +1 in the bottom one, 0 elsewhere (#462). A viewport
+ * no taller than both zones never auto-scrolls.
+ */
+internal fun dragEdgeScrollDirection(
+    pointerY: Float,
+    viewportStart: Int,
+    viewportEnd: Int,
+    edgePx: Float,
+): Int {
+    if (edgePx <= 0f || viewportEnd - viewportStart <= edgePx * 2) return 0
+    return when {
+        pointerY < viewportStart + edgePx -> -1
+        pointerY > viewportEnd - edgePx -> 1
+        else -> 0
+    }
+}
+
 @Composable
 internal fun rememberDragReorderState(): DragReorderState = remember { DragReorderState() }
 
@@ -98,8 +137,11 @@ internal fun List<MediaItem>.inDragOrder(order: List<String>?): List<MediaItem> 
  * [dragEnabled] turns on long-press drag (list layouts);
  * [actionsEnabled] adds Move up/down custom actions (also used by the
  * Library grid, where 2-D dragging is not offered). [currentOrder]
- * supplies the visible id order at gesture/action time; [onCommit]
- * receives the new visible order on drop or accessibility move.
+ * supplies the id order at gesture time; [onCommit] receives the new
+ * order on drop. Accessibility moves can use a different [moveOrder]
+ * (e.g. only the rows actually rendered, excluding members hidden in
+ * a collapsed collection, #462); its result goes to [onMoveCommit],
+ * which defaults to [onCommit].
  */
 @Composable
 internal fun Modifier.dragReorderItem(
@@ -112,11 +154,21 @@ internal fun Modifier.dragReorderItem(
     moveUpLabel: String,
     moveDownLabel: String,
     currentOrder: () -> List<String>,
-    onCommit: (List<String>) -> Unit
+    onCommit: (List<String>) -> Unit,
+    moveOrder: () -> List<String> = currentOrder,
+    onMoveCommit: (List<String>) -> Unit = onCommit
 ): Modifier {
     val haptic = LocalHapticFeedback.current
+    val edgePx = with(LocalDensity.current) { 72.dp.toPx() }
+    val autoScrollStepPx = with(LocalDensity.current) { 14.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    // Edge auto-scroll job (#462), owned by the drag gesture below:
+    // only the dragged card runs it, never every card in the list.
+    val autoScrollJob = remember { mutableStateOf<Job?>(null) }
     val latestOrder by rememberUpdatedState(currentOrder)
     val latestCommit by rememberUpdatedState(onCommit)
+    val latestMoveOrder by rememberUpdatedState(moveOrder)
+    val latestMoveCommit by rememberUpdatedState(onMoveCommit)
     val dragging = state.draggingId == id
 
     var modifier = this
@@ -124,18 +176,18 @@ internal fun Modifier.dragReorderItem(
         modifier = modifier.semantics {
             customActions = listOf(
                 CustomAccessibilityAction(moveUpLabel) {
-                    val order = latestOrder()
+                    val order = latestMoveOrder()
                     val index = order.indexOf(id)
                     if (index > 0) {
-                        latestCommit(movedOrder(order, index, index - 1))
+                        latestMoveCommit(movedOrder(order, index, index - 1))
                         true
                     } else false
                 },
                 CustomAccessibilityAction(moveDownLabel) {
-                    val order = latestOrder()
+                    val order = latestMoveOrder()
                     val index = order.indexOf(id)
                     if (index in 0 until order.lastIndex) {
-                        latestCommit(movedOrder(order, index, index + 1))
+                        latestMoveCommit(movedOrder(order, index, index + 1))
                         true
                     } else false
                 }
@@ -159,12 +211,47 @@ internal fun Modifier.dragReorderItem(
                     onDragStart = {
                         state.begin(id, latestOrder())
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        // Edge auto-scroll (#462): while the finger is
+                        // held in an edge zone, scroll the list and feed
+                        // the scrolled distance into the drag so swaps
+                        // keep happening as new neighbours arrive. Only
+                        // the distance actually scrolled is fed in, so
+                        // hitting the list end stops swapping instead of
+                        // running blind.
+                        autoScrollJob.value?.cancel()
+                        autoScrollJob.value = scope.launch {
+                            while (isActive && state.draggingId == id) {
+                                val direction = state.edgeScrollDirection
+                                if (direction == 0) {
+                                    delay(16)
+                                    continue
+                                }
+                                val scrolled = listState.scrollBy(direction * autoScrollStepPx)
+                                if (scrolled != 0f) {
+                                    state.dragBy(scrolled, spacingPx, { key ->
+                                        listState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key == key }?.size
+                                    }) {
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
+                                    }
+                                }
+                                delay(16)
+                            }
+                        }
                     },
                     onDragEnd = {
+                        autoScrollJob.value?.cancel()
+                        autoScrollJob.value = null
                         state.order?.let { latestCommit(it) }
                         state.reset()
                     },
-                    onDragCancel = { state.reset() },
+                    onDragCancel = {
+                        autoScrollJob.value?.cancel()
+                        autoScrollJob.value = null
+                        state.reset()
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         state.dragBy(dragAmount.y, spacingPx, { key ->
@@ -172,6 +259,22 @@ internal fun Modifier.dragReorderItem(
                                 .firstOrNull { it.key == key }?.size
                         }) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        // Pointer position in viewport coordinates: the
+                        // item's layout offset plus the finger position
+                        // inside it, shifted by the visual drag offset.
+                        val layout = listState.layoutInfo
+                        val itemInfo = layout.visibleItemsInfo
+                            .firstOrNull { it.key == id }
+                        if (itemInfo != null) {
+                            state.updateEdgeScrollDirection(
+                                dragEdgeScrollDirection(
+                                    pointerY = itemInfo.offset + change.position.y + state.offsetY,
+                                    viewportStart = layout.viewportStartOffset,
+                                    viewportEnd = layout.viewportEndOffset,
+                                    edgePx = edgePx,
+                                )
+                            )
                         }
                     }
                 )

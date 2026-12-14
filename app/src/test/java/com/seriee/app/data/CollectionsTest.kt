@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,5 +112,29 @@ class CollectionsTest {
         assertTrue(groupIntoCollections(emptyList()).isEmpty())
         val entries = groupIntoCollections(listOf(item("1", "A"), item("2", "B")))
         assertTrue(entries.all { it is LibraryEntry.Single })
+    }
+
+    @Test
+    fun movedCollectionOrderTravelsAsOneBlock() {
+        // Issue #462: a collection moves among entries as one block.
+        val entries = groupIntoCollections(
+            listOf(
+                item("1", "Alpha"),
+                item("2", "Frieren"),
+                item("3", "Frieren Season 2"),
+                item("4", "Beta"),
+            )
+        )
+        val key = (entries[1] as LibraryEntry.Group).collection.key
+        assertEquals(listOf("2", "3", "1", "4"), movedCollectionOrder(entries, key, -1))
+        assertEquals(listOf("1", "4", "2", "3"), movedCollectionOrder(entries, key, 1))
+        // Ends and unknown keys do not move.
+        val first = groupIntoCollections(
+            listOf(item("2", "Frieren"), item("3", "Frieren Season 2"), item("1", "Alpha"))
+        )
+        val firstKey = (first[0] as LibraryEntry.Group).collection.key
+        assertNull(movedCollectionOrder(first, firstKey, -1))
+        assertNull(movedCollectionOrder(entries, "auto:nope", 1))
+        assertNull(movedCollectionOrder(entries, key, 0))
     }
 }

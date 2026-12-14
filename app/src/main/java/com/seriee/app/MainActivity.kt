@@ -43,6 +43,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.ShareQuickAdd
+import com.seriee.app.data.MediaType
 import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.safeGetString
 import com.seriee.app.ui.CustomThemeColors
@@ -77,12 +78,36 @@ class MainActivity : AppCompatActivity() {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(savedTag))
         }
         super.onCreate(savedInstanceState)
-        pendingWidgetItem.value = widgetItemFrom(intent)
-        pendingWidgetDest.value = widgetDestFrom(intent)
+        if (savedInstanceState == null) {
+            // Fresh launch: read the launch intent once. A later
+            // recreation (rotation, fold, locale) must not replay the
+            // widget/share request and reopen the detail or add form
+            // (#462), so recreation restores the still-pending values
+            // from saved state instead (see onSaveInstanceState) and
+            // never re-reads the intent.
+            pendingWidgetItem.value = widgetItemFrom(intent)
+            pendingWidgetDest.value = widgetDestFrom(intent)
+            pendingQuickAdd.value = quickAddFrom(intent)
+        } else {
+            pendingWidgetItem.value = savedInstanceState.getString(STATE_PENDING_WIDGET_ITEM)
+            pendingWidgetDest.value = savedInstanceState.getString(STATE_PENDING_WIDGET_DEST)
+            pendingQuickAdd.value = savedInstanceState
+                .getStringArray(STATE_PENDING_QUICK_ADD)
+                ?.takeIf { it.size == 5 }
+                ?.let { fields ->
+                    ShareQuickAddRequest(
+                        source = fields[0],
+                        sourceId = fields[1],
+                        titleHint = fields[2],
+                        typeHint = fields[3].takeIf { it.isNotEmpty() }
+                            ?.let { runCatching { MediaType.valueOf(it) }.getOrNull() },
+                        url = fields[4],
+                    )
+                }
+        }
         // Launcher shortcuts carry the launch token, so they are
         // (re)published from here where the token is available (#420).
         runCatching { com.seriee.app.shortcut.AppShortcuts.publish(this) }
-        pendingQuickAdd.value = quickAddFrom(intent)
         runCatching { applyWindowBackground() }
         enableEdgeToEdge()
         runCatching { applyPreferredRefreshRate(enabled = SerieeRepository.shared(this).loadExperimental120Hz()) }
@@ -343,6 +368,26 @@ class MainActivity : AppCompatActivity() {
         quickAddFrom(intent)?.let { pendingQuickAdd.value = it }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Only still-unconsumed launch requests survive recreation;
+        // consumed ones are null here and stay consumed (#462).
+        outState.putString(STATE_PENDING_WIDGET_ITEM, pendingWidgetItem.value)
+        outState.putString(STATE_PENDING_WIDGET_DEST, pendingWidgetDest.value)
+        pendingQuickAdd.value?.let { request ->
+            outState.putStringArray(
+                STATE_PENDING_QUICK_ADD,
+                arrayOf(
+                    request.source,
+                    request.sourceId,
+                    request.titleHint,
+                    request.typeHint?.name ?: "",
+                    request.url,
+                )
+            )
+        }
+    }
+
     /**
      * True only for intents our own widget PendingIntents created
      * (#336): MainActivity is exported, so any app could otherwise
@@ -458,6 +503,11 @@ class MainActivity : AppCompatActivity() {
 
         /** Intent extra carrying the title a reminder notification tap opens. */
         const val EXTRA_OPEN_MEDIA_ID = "open_media_id"
+
+        // Saved-state keys for launch requests not yet consumed (#462).
+        private const val STATE_PENDING_WIDGET_ITEM = "pending_widget_item"
+        private const val STATE_PENDING_WIDGET_DEST = "pending_widget_dest"
+        private const val STATE_PENDING_QUICK_ADD = "pending_quick_add"
     }
 
 }

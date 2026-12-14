@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.UseCase
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -589,7 +590,16 @@ internal fun ThemeQrScanDialog(
                 QrCameraPreview(
                     onPayload = { payload ->
                         val code = extractThemeCode(payload)
-                        if (code != null) onCode(code) else invalidSeen = true
+                        if (code != null) {
+                            onCode(code)
+                            true
+                        } else {
+                            // Foreign QR: show the hint and KEEP
+                            // scanning (#462) — returning false leaves
+                            // the scanner armed for the next code.
+                            invalidSeen = true
+                            false
+                        }
                     }
                 )
             }
@@ -673,13 +683,30 @@ internal fun ThemeQrScanDialog(
 }
 
 @Composable
-private fun QrCameraPreview(onPayload: (String) -> Unit) {
+private fun QrCameraPreview(onPayload: (String) -> Boolean) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
+    // Only an ACCEPTED payload stops the scanner (#462): a foreign QR
+    // used to set delivered=true before the theme-code check, killing
+    // the scanner for the rest of the dialog despite the hint.
     var delivered by remember { mutableStateOf(false) }
+    var lastRejected by remember { mutableStateOf<String?>(null) }
+    // CameraX handles for disposal: bound use cases must be unbound
+    // when the dialog leaves composition, and a provider future that
+    // resolves after disposal must not bind a camera with no UI.
+    val camera = remember { QrCameraHandles() }
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            camera.disposed = true
+            camera.analysis?.clearAnalyzer()
+            val provider = camera.provider
+            val useCases = camera.useCases
+            if (provider != null && useCases.isNotEmpty()) {
+                runCatching { provider.unbind(*useCases.toTypedArray()) }
+            }
+            executor.shutdown()
+        }
     }
     AndroidView(
         factory = { ctx ->
@@ -689,21 +716,30 @@ private fun QrCameraPreview(onPayload: (String) -> Unit) {
             val future = ProcessCameraProvider.getInstance(ctx)
             future.addListener({
                 val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                if (camera.disposed) return@addListener
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
+                camera.provider = provider
+                camera.analysis = analysis
+                camera.useCases = listOf(preview, analysis)
                 analysis.setAnalyzer(executor) { proxy ->
                     try {
                         if (!delivered) {
                             val payload = decodeImageProxy(proxy)
-                            if (payload != null) {
-                                delivered = true
+                            if (payload != null && payload != lastRejected) {
                                 // Analyzer thread -> main for the callback.
                                 ContextCompat.getMainExecutor(ctx).execute {
-                                    onPayload(payload)
+                                    if (!delivered && !camera.disposed) {
+                                        if (onPayload(payload)) {
+                                            delivered = true
+                                        } else {
+                                            lastRejected = payload
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -725,6 +761,14 @@ private fun QrCameraPreview(onPayload: (String) -> Unit) {
         },
         modifier = Modifier.fillMaxSize()
     )
+}
+
+/** Mutable CameraX handles shared between bind callback and disposal. */
+private class QrCameraHandles {
+    @Volatile var disposed: Boolean = false
+    var provider: ProcessCameraProvider? = null
+    var analysis: ImageAnalysis? = null
+    var useCases: List<UseCase> = emptyList()
 }
 
 /** Decodes one camera frame (Y plane), trying the frame rotation too. */

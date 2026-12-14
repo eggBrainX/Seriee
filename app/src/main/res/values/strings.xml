@@ -103,6 +103,7 @@
     <string name="unlock_progress">Unlock progress buttons</string>
     <string name="smart_order_on">Turn on smart order</string>
     <string name="smart_order_off">Turn off smart order</string>
+    <string name="smart_order_reorder_hint">Smart order is on — turn it off to drag titles into your own order.</string>
     <string name="smart_reason_new_episode">New episode</string>
     <string name="smart_reason_watched_today">Watched today</string>
     <string name="smart_reason_watched_yesterday">Watched yesterday</string>

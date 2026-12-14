@@ -280,8 +280,11 @@ fun ProgressScreen(
         }
     }
     val baseDisplayed = if (smartOrder) smartRanked.map { it.item } else filtered
-    // Drag order applies on top of whichever base order is showing.
-    val displayed = baseDisplayed.inDragOrder(dragState.order)
+    // Drag order applies only to the manual order (#462): under Smart
+    // Order reorder is disabled, because committing a drag there would
+    // persist the smart ranking as the user's manual order.
+    val displayed = if (smartOrder) baseDisplayed
+        else baseDisplayed.inDragOrder(dragState.order)
     val smartReasons = remember(smartRanked) {
         smartRanked.associate { it.item.id to it.reason }
     }
@@ -646,6 +649,17 @@ fun ProgressScreen(
             }
         }
 
+        if (smartOrder && displayed.isNotEmpty()) {
+            item(key = "progress-smart-hint", contentType = "hint") {
+                Text(
+                    stringResource(R.string.smart_order_reorder_hint),
+                    fontSize = 12.sp,
+                    color = p.muted,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+
         if (displayed.isEmpty()) {
             item(key = "progress-empty", contentType = "empty") {
                 if (query.isBlank() && list.isEmpty()) {
@@ -712,8 +726,8 @@ fun ProgressScreen(
                     ).dragReorderItem(
                         state = dragState,
                         id = item.id,
-                        dragEnabled = true,
-                        actionsEnabled = true,
+                        dragEnabled = !smartOrder,
+                        actionsEnabled = !smartOrder,
                         listState = listState,
                         spacingPx = reorderSpacingPx,
                         moveUpLabel = moveUpLabel,

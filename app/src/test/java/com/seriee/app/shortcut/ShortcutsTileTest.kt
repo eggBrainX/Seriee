@@ -67,6 +67,28 @@ class ShortcutsTileTest {
     }
 
     @Test
+    fun tileRedactsUnderEitherLock() {
+        // Issue #462: device lock redacts exactly like the app lock,
+        // even when a candidate exists.
+        assertEquals(
+            NextEpisodeTileLogic.TileMode.Locked,
+            NextEpisodeTileLogic.tileMode(appLocked = false, deviceLocked = true, hasCandidate = true),
+        )
+        assertEquals(
+            NextEpisodeTileLogic.TileMode.Locked,
+            NextEpisodeTileLogic.tileMode(appLocked = true, deviceLocked = false, hasCandidate = true),
+        )
+        assertEquals(
+            NextEpisodeTileLogic.TileMode.NothingToContinue,
+            NextEpisodeTileLogic.tileMode(appLocked = false, deviceLocked = false, hasCandidate = false),
+        )
+        assertEquals(
+            NextEpisodeTileLogic.TileMode.Ready,
+            NextEpisodeTileLogic.tileMode(appLocked = false, deviceLocked = false, hasCandidate = true),
+        )
+    }
+
+    @Test
     fun randomPickOnlyChoosesTitlesWithSomethingToWatch() {
         val items = listOf(
             item("done", status = WatchStatus.Completed, currentEp = 12),

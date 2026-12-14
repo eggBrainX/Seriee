@@ -110,7 +110,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +127,7 @@ import com.seriee.app.data.LibraryEntry
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.TitleCollection
 import com.seriee.app.data.groupIntoCollections
+import com.seriee.app.data.movedCollectionOrder
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
@@ -366,16 +369,24 @@ fun LibraryScreen(
     // Collection grouping (issue #430) runs over the already-filtered,
     // already-sorted list, so search/filters/sort keep their meaning and
     // a collection appears at its first matching member's position.
-    val entries = remember(filtered, collectionView) {
-        if (collectionView) groupIntoCollections(filtered)
-        else filtered.map { LibraryEntry.Single(it) }
+    // It must run over [displayed], not [filtered] (#462): during a
+    // manual drag the live order is what renders, otherwise the dragged
+    // card floats over static neighbours and jumps on drop.
+    val entries = remember(displayed, collectionView) {
+        if (collectionView) groupIntoCollections(displayed)
+        else displayed.map { LibraryEntry.Single(it) }
     }
-    var expandedCollections by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Saveable so rotation / pager disposal does not collapse every
+    // collection the user opened (#462).
+    var expandedCollectionKeys by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    val expandedCollections = expandedCollectionKeys.toSet()
     fun toggleCollection(key: String) {
-        expandedCollections = if (key in expandedCollections) {
-            expandedCollections - key
+        expandedCollectionKeys = if (key in expandedCollections) {
+            expandedCollectionKeys - key
         } else {
-            expandedCollections + key
+            expandedCollectionKeys + key
         }
     }
     // Flattened rows: collection card, then its members when expanded.
@@ -390,6 +401,14 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    // Ids of the single-title rows actually rendered, in row order.
+    // Accessibility Move up/down operate on this list (#462) so a move
+    // always swaps with a visible neighbour, never with a member hidden
+    // inside a collapsed collection; hidden titles keep their slots via
+    // applyVisibleOrder in the holder.
+    val visibleRowOrder = remember(rows) {
+        rows.filterIsInstance<LibraryEntry.Single>().map { it.item.id }
     }
 
     val topInset = padding.calculateTopPadding()
@@ -928,6 +947,14 @@ fun LibraryScreen(
                                     fadeInSpec = null,
                                     placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                     fadeOutSpec = null
+                                ).collectionMoveActions(
+                                    enabled = manualSort,
+                                    moveUpLabel = moveUpLabel,
+                                    moveDownLabel = moveDownLabel,
+                                    onMove = { direction ->
+                                        movedCollectionOrder(entries, row.collection.key, direction)
+                                            ?.let(onReorder) != null
+                                    }
                                 )
                             )
                         } else {
@@ -959,7 +986,8 @@ fun LibraryScreen(
                                 moveUpLabel = moveUpLabel,
                                 moveDownLabel = moveDownLabel,
                                 currentOrder = { displayed.map { it.id } },
-                                onCommit = onReorder
+                                onCommit = onReorder,
+                                moveOrder = { visibleRowOrder }
                             )
                         )
                         }
@@ -992,6 +1020,14 @@ fun LibraryScreen(
                                     fadeInSpec = null,
                                     placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                     fadeOutSpec = null
+                                ).collectionMoveActions(
+                                    enabled = manualSort,
+                                    moveUpLabel = moveUpLabel,
+                                    moveDownLabel = moveDownLabel,
+                                    onMove = { direction ->
+                                        movedCollectionOrder(entries, row.collection.key, direction)
+                                            ?.let(onReorder) != null
+                                    }
                                 )
                             )
                         } else {
@@ -1019,7 +1055,8 @@ fun LibraryScreen(
                                 moveUpLabel = moveUpLabel,
                                 moveDownLabel = moveDownLabel,
                                 currentOrder = { displayed.map { it.id } },
-                                onCommit = onReorder
+                                onCommit = onReorder,
+                                moveOrder = { visibleRowOrder }
                             )
                         )
                         }
@@ -1844,6 +1881,23 @@ private fun ListItem(
         QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
         }
     }
+}
+
+/**
+ * Move up/down accessibility actions for a whole collection (#462):
+ * in Manual sort the group travels as one block among the entries,
+ * matching what the user sees. [onMove] returns false at either end.
+ */
+private fun Modifier.collectionMoveActions(
+    enabled: Boolean,
+    moveUpLabel: String,
+    moveDownLabel: String,
+    onMove: (Int) -> Boolean
+): Modifier = if (!enabled) this else semantics {
+    customActions = listOf(
+        CustomAccessibilityAction(moveUpLabel) { onMove(-1) },
+        CustomAccessibilityAction(moveDownLabel) { onMove(1) }
+    )
 }
 
 /**

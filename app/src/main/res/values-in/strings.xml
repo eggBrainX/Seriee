@@ -83,6 +83,7 @@
     <string name="unlock_progress">Buka kunci tombol progres</string>
     <string name="smart_order_on">Aktifkan urutan pintar</string>
     <string name="smart_order_off">Matikan urutan pintar</string>
+    <string name="smart_order_reorder_hint">Urutan pintar aktif — matikan untuk menyeret judul ke urutanmu sendiri.</string>
     <string name="smart_reason_new_episode">Episode baru</string>
     <string name="smart_reason_watched_today">Ditonton hari ini</string>
     <string name="smart_reason_watched_yesterday">Ditonton kemarin</string>

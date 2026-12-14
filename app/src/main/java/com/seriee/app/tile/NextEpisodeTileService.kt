@@ -18,6 +18,7 @@ import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.widget.SerieeWidgetProvider
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pure selection logic for the Quick Settings tile (issue #420), split
@@ -45,6 +46,25 @@ object NextEpisodeTileLogic {
             }
     }
 
+    /** What the tile may show/do given the two locks (issue #462). */
+    enum class TileMode {
+        /** App lock or device lock on: generic label only, tap unlocks. */
+        Locked,
+
+        /** Unlocked but nothing to continue: generic label, tap opens app. */
+        NothingToContinue,
+
+        /** Unlocked with a candidate: title subtitle, tap advances. */
+        Ready,
+    }
+
+    fun tileMode(appLocked: Boolean, deviceLocked: Boolean, hasCandidate: Boolean): TileMode =
+        when {
+            appLocked || deviceLocked -> TileMode.Locked
+            !hasCandidate -> TileMode.NothingToContinue
+            else -> TileMode.Ready
+        }
+
     /** (season, episode) a tap would mark watched, without mutating [item]. */
     fun nextEpisode(item: MediaItem): Pair<Int, Int>? =
         EpisodeProgressRules.increment(item)?.let { it.season to it.episode }
@@ -54,10 +74,13 @@ object NextEpisodeTileLogic {
  * Quick Settings tile: one tap marks the next episode of the most
  * recently watched title as watched (issue #420).
  *
- * Lock-aware like the widgets (#102/#172): while the app lock is on the
- * tile shows only a generic label — never a title — and a tap opens
- * Seriee for unlock instead of mutating progress. The increment itself
- * reuses the widget path, which re-checks the lock and writes atomically.
+ * Lock-aware like the widgets (#102/#172) and the device lockscreen
+ * (#462): while the app lock OR the device lock is on the tile shows
+ * only a generic label — never a title — and a tap goes through
+ * [unlockAndRun] (device) / opens Seriee for unlock (app) instead of
+ * mutating progress from the lockscreen. The increment itself reuses
+ * the widget path, which re-checks the app lock and writes atomically.
+ * An in-flight guard makes a double-tap advance one episode, not two.
  */
 class NextEpisodeTileService : TileService() {
 
@@ -68,35 +91,55 @@ class NextEpisodeTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        // Device locked: never mutate (or name a title) from the
+        // lockscreen. unlockAndRun prompts for the device credential
+        // and only then runs the tap; cancelling does nothing.
+        if (isLocked) {
+            unlockAndRun { advance() }
+        } else {
+            advance()
+        }
+    }
+
+    private fun advance() {
+        if (!tapInFlight.compareAndSet(false, true)) return
         executor.execute {
-            val repo = SerieeRepository(this)
-            if (repo.loadAppLock()) {
-                openAppForUnlock()
-                return@execute
-            }
-            val candidate = NextEpisodeTileLogic.candidate(repo.loadItems(), repo.loadHistory())
-            if (candidate == null) {
-                openAppForUnlock()
-                return@execute
-            }
-            val result = SerieeWidgetProvider.incrementFromWidget(this, candidate.id)
-            SerieeWidgetProvider.notifyChanged(this)
-            if (result != null) {
-                val message = when {
-                    result.finished -> getString(R.string.widget_finished, result.title)
-                    result.movie -> getString(R.string.widget_movie_watched, result.title)
-                    else -> getString(
-                        R.string.widget_episode_watched,
-                        result.title,
-                        result.season,
-                        result.episode,
-                    )
+            try {
+                val repo = SerieeRepository(this)
+                if (repo.loadAppLock()) {
+                    openAppForUnlock()
+                    return@execute
                 }
-                mainHandler.post {
-                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                val candidate = NextEpisodeTileLogic.candidate(repo.loadItems(), repo.loadHistory())
+                if (candidate == null) {
+                    openAppForUnlock()
+                    return@execute
                 }
+                val result = SerieeWidgetProvider.incrementFromWidget(this, candidate.id)
+                SerieeWidgetProvider.notifyChanged(this)
+                if (result != null) {
+                    // The device may have re-locked while the write ran;
+                    // never toast a title onto the lockscreen.
+                    val message = if (isLocked) {
+                        getString(R.string.tile_locked)
+                    } else when {
+                        result.finished -> getString(R.string.widget_finished, result.title)
+                        result.movie -> getString(R.string.widget_movie_watched, result.title)
+                        else -> getString(
+                            R.string.widget_episode_watched,
+                            result.title,
+                            result.season,
+                            result.episode,
+                        )
+                    }
+                    mainHandler.post {
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                requestListeningState(this, ComponentName(this, NextEpisodeTileService::class.java))
+            } finally {
+                tapInFlight.set(false)
             }
-            requestListeningState(this, ComponentName(this, NextEpisodeTileService::class.java))
         }
     }
 
@@ -104,7 +147,10 @@ class NextEpisodeTileService : TileService() {
         val tile = qsTile ?: return
         executor.execute {
             val repo = SerieeRepository(this)
-            val locked = repo.loadAppLock()
+            // Device lock redacts exactly like the app lock (#462): QS
+            // is reachable from the lockscreen, so the subtitle must
+            // not name the next episode there.
+            val locked = repo.loadAppLock() || isLocked
             val candidate = if (locked) {
                 null
             } else {
@@ -175,6 +221,8 @@ class NextEpisodeTileService : TileService() {
     }
 
     private companion object {
+        /** One tap at a time: a double-tap advances one episode (#462). */
+        val tapInFlight = AtomicBoolean(false)
         val executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "seriee-tile").apply { isDaemon = true }
         }
