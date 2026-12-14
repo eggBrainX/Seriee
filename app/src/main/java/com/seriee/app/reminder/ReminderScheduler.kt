@@ -11,7 +11,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.seriee.app.MainActivity
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.WatchStatus
@@ -161,8 +160,10 @@ object ReminderScheduler {
             createNotificationChannel(context)
             channelEnsured = true
         }
-        // Drop the legacy (no data URI) alarm from before reminders were
-        // data-qualified, so an upgrade cannot leave a duplicate behind.
+        // Drop legacy alarm armings so an upgrade cannot leave a duplicate
+        // behind: the pre-data-URI arming, and the data-qualified arming
+        // under the old bare-hash request code (the request code is now
+        // namespaced, so setExact would no longer replace that alarm).
         // A changed alarm also drops its previous arming first; a first
         // arming in this process relies on setExact replacing any alarm
         // with the same PendingIntent identity atomically.
@@ -171,9 +172,15 @@ object ReminderScheduler {
                 context,
                 alarmManager,
                 Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(item.id) },
-                item.id.hashCode(),
+                reminderAlarmRequestCode(REMINDER_NS_AIRING, item.id),
             )
         }
+        cancelPending(
+            context,
+            alarmManager,
+            Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(item.id) },
+            item.id.hashCode(),
+        )
         cancelPending(
             context,
             alarmManager,
@@ -191,7 +198,7 @@ object ReminderScheduler {
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            item.id.hashCode(),
+            reminderAlarmRequestCode(REMINDER_NS_AIRING, item.id),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -212,7 +219,7 @@ object ReminderScheduler {
     private fun existingReminderPendingIntent(context: Context, itemId: String): PendingIntent? =
         PendingIntent.getBroadcast(
             context,
-            itemId.hashCode(),
+            reminderAlarmRequestCode(REMINDER_NS_AIRING, itemId),
             Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(itemId) },
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -220,8 +227,15 @@ object ReminderScheduler {
     fun cancelReminder(context: Context, itemId: String) {
         armedReminders.remove(itemId)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        // Cancel the current (data-qualified) alarm and the legacy one scheduled
-        // before reminders carried a data URI, so upgrades don't leave stale alarms.
+        // Cancel the current alarm plus both legacy armings (data-qualified
+        // under the old bare-hash request code, and pre-data-URI), so
+        // upgrades don't leave stale alarms.
+        cancelPending(
+            context,
+            alarmManager,
+            Intent(context, ReminderReceiver::class.java).apply { data = reminderUri(itemId) },
+            reminderAlarmRequestCode(REMINDER_NS_AIRING, itemId),
+        )
         cancelPending(
             context,
             alarmManager,
@@ -259,16 +273,7 @@ object ReminderScheduler {
     /** Returns true only when the notification was actually posted (issue #363). */
     fun sendImmediateNotification(context: Context, title: String, message: String, itemId: String): Boolean {
         createNotificationChannel(context)
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, itemId)
-        }
-        val tapPending = PendingIntent.getActivity(
-            context,
-            itemId.hashCode(),
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val tapPending = reminderTapPendingIntent(context, REMINDER_NS_AIRING, itemId)
 
         // Issue #178: redact title/message while the app lock is on.
         val content = reminderNotificationContent(
@@ -295,7 +300,7 @@ object ReminderScheduler {
         val channel = manager.getNotificationChannel(CHANNEL_ID)
         if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
         return try {
-            manager.notify(itemId.hashCode(), notification)
+            manager.notify(reminderNotificationId(REMINDER_NS_AIRING, itemId), notification)
             true
         } catch (e: SecurityException) {
             // Permission revoked between the check and the post.

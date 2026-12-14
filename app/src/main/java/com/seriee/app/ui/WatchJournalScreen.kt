@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -178,6 +179,7 @@ fun WatchJournalView(
                                 type = "text/markdown"
                                 putExtra(Intent.EXTRA_STREAM, uri)
                                 putExtra(Intent.EXTRA_SUBJECT, exportHeading)
+                                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching {

@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.seriee.app.MainActivity
 import com.seriee.app.R
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.SerieeRepository
@@ -265,7 +264,11 @@ object StaleWatchingReminderScheduler {
             putExtra(StaleWatchingReminderReceiver.EXTRA_ID, itemId)
         }
 
-    /** Distinct from the airing reminder's request/notification ids. */
+    /**
+     * Alarm request code, distinct from the airing reminder's. The
+     * notification id and tap PendingIntent use the namespaced helpers in
+     * ReminderNotification.kt instead.
+     */
     internal fun requestCode(itemId: String): Int = "stale:$itemId".hashCode()
 }
 
@@ -348,16 +351,7 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             return false
         }
 
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, item.id)
-        }
-        val tapPending = PendingIntent.getActivity(
-            context,
-            StaleWatchingReminderScheduler.requestCode(item.id),
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val tapPending = reminderTapPendingIntent(context, REMINDER_NS_STALE, item.id)
         val pausedDays = StaleWatchingReminderRules.daysSinceActivity(item, history, now)
         // Issue #178 pattern: while the app lock is on, the posted content
         // is generic and VISIBILITY_SECRET — no title on the lockscreen.
@@ -388,7 +382,7 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             .build()
         return try {
             manager.notify(
-                StaleWatchingReminderScheduler.requestCode(item.id),
+                reminderNotificationId(REMINDER_NS_STALE, item.id),
                 notification,
             )
             true

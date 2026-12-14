@@ -56,7 +56,14 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        enqueueUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        // Exported like onUpdate: a spoofed OPTIONS_CHANGED for an
+        // unplaced id must not trigger a render, and bursts coalesce.
+        // A distinct guard key keeps a real resize from being dropped
+        // just because an update ran within the guard window.
+        val placed = placedWidgetIds(context, appWidgetManager, javaClass, intArrayOf(appWidgetId))
+        if (placed.isEmpty()) return
+        if (!WidgetUpdateGuard.tryAcquire(javaClass.name + "#options")) return
+        enqueueUpdate(context, appWidgetManager, placed)
     }
 
     override fun onEnabled(context: Context) {

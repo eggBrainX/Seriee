@@ -1,12 +1,10 @@
 package com.seriee.app.reminder
 
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.seriee.app.MainActivity
 import com.seriee.app.R
 import com.seriee.app.data.AiringApply
 import com.seriee.app.data.AiringRefresher
@@ -57,16 +55,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         ReminderScheduler.createNotificationChannel(context)
 
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra(MainActivity.EXTRA_OPEN_MEDIA_ID, item.id)
-        }
-        val tapPending = PendingIntent.getActivity(
-            context,
-            item.id.hashCode(),
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val tapPending = reminderTapPendingIntent(context, REMINDER_NS_AIRING, item.id)
 
         // Issue #178: redact title/episode/type while the app lock is on.
         val content = reminderNotificationContent(
@@ -89,7 +78,8 @@ class ReminderReceiver : BroadcastReceiver() {
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(item.id.hashCode(), notification)
+            NotificationManagerCompat.from(context)
+                .notify(reminderNotificationId(REMINDER_NS_AIRING, item.id), notification)
         } catch (e: SecurityException) {
             // Notification permission might be revoked
         }

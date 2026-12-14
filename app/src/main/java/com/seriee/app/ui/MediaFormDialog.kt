@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.EpisodeFile
+import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.FetchScheduleRules
 import com.seriee.app.data.MediaItem
@@ -343,6 +344,13 @@ fun MediaFormDialog(
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
     var source by rememberSaveable { mutableStateOf(initial?.source ?: prefill?.source ?: "") }
     var sourceId by rememberSaveable { mutableStateOf(initial?.sourceId ?: prefill?.sourceId ?: "") }
+    // Linkage an in-app metadata fetch actually confirmed (set in
+    // applyFetch). A quick-add prefill alone never confirms anything:
+    // with an empty title hint no fetch runs at all, and a failed or
+    // non-matching fetch leaves the shared id unverified, so saving
+    // must store it untrusted (see ShareQuickAdd.isLinkageTrusted).
+    var fetchConfirmedSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var fetchConfirmedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
     // Season the linked AniList entry represents (#388); -1 = unset.
     var linkedSeason by rememberSaveable { mutableIntStateOf(initial?.linkedSeason ?: -1) }
     // A YouTube trailer share keeps its link as the streaming URL (#404).
@@ -632,6 +640,11 @@ fun MediaFormDialog(
         if (r.description.isNotBlank()) description = r.description
         source = r.source
         sourceId = r.sourceId
+        // Applying a fetched result is what confirms this linkage for
+        // sourceTrusted purposes — including the quick-add auto-apply
+        // of the exact source-id match, which lands here too.
+        fetchConfirmedSource = r.source
+        fetchConfirmedSourceId = r.sourceId
         if (r.altTitles.isNotEmpty()) {
             altTitles = (altTitles + r.altTitles)
                 .map { it.trim() }
@@ -858,6 +871,21 @@ fun MediaFormDialog(
                         description = description.trim(),
                         source = source,
                         sourceId = sourceId,
+                        // Unconfirmed quick-add AniList linkage (empty
+                        // title hint / no fetch / no exact match) saves
+                        // untrusted until a fetch or list import
+                        // confirms it; unchanged linkage keeps the
+                        // edited item's stored trust flag.
+                        sourceTrusted = ShareQuickAdd.isLinkageTrusted(
+                            source = source,
+                            sourceId = sourceId,
+                            confirmedSource = fetchConfirmedSource,
+                            confirmedSourceId = fetchConfirmedSourceId,
+                            unchangedFromInitial = initial != null &&
+                                initial.source.equals(source, ignoreCase = true) &&
+                                initial.sourceId == sourceId,
+                            initialTrusted = initial?.sourceTrusted ?: true,
+                        ),
                         linkedSeason = linkedSeason.takeIf {
                             it >= 1 && source.equals("AniList", ignoreCase = true) &&
                                 type == MediaType.Series &&

@@ -249,7 +249,16 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val current = automationConfig
         val rules = if (enabled) current.enabledRules + rule
         else current.enabledRules - rule
-        val updated = current.copy(enabledRules = rules)
+        // Explicitly (re-)enabling a rule re-arms it: forget what it
+        // acted on before, so the next run/preview applies it afresh
+        // instead of honouring overrides from before it was switched
+        // off. Toggling the master switch alone does not clear this.
+        val acted = if (enabled && rule !in current.enabledRules) {
+            current.acted.filterNot { it.rule == rule }.toSet()
+        } else {
+            current.acted
+        }
+        val updated = current.copy(enabledRules = rules, acted = acted)
         _automationConfig.value = updated
         repo.saveAutomationConfig(updated)
     }
@@ -266,13 +275,23 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun runAutomationNow(): Int {
         val now = System.currentTimeMillis()
-        val (updated, actions) = AutomationRules.apply(items, automationConfig, now)
+        val currentConfig = automationConfig
+        val result = AutomationRules.applyTracked(items, currentConfig, now)
+        val actions = result.actions
+        if (actions.isNotEmpty()) commit(result.items)
+        // Persist the acted records even on an action-free run: pruning
+        // records whose trigger lapsed is what lets a later re-trigger
+        // act, and losing the new records would let the next cold start
+        // redo changes the user manually undid.
+        if (result.config != currentConfig) {
+            _automationConfig.value = result.config
+            repo.saveAutomationConfig(result.config)
+        }
         if (actions.isEmpty()) return 0
-        commit(updated)
         // Status changes from rules (e.g. finale -> On Hold) sync to
         // AniList like manual edits do.
         val changedIds = actions.map { it.itemId }.toSet()
-        updated.filter { it.id in changedIds }
+        result.items.filter { it.id in changedIds }
             .forEach { settings.pushProgressToAniList(it) }
         val entry = AutomationLogEntry(
             atMillis = now,
@@ -995,6 +1014,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // airing refresh settles (chained in startAiringRefresh): rules
         // read airing fields, and firing them on the pre-refresh snapshot
         // could act on episodes that aired while the app was closed.
+        // When data saver defers the refresh, startAiringRefresh still
+        // runs automation locally on the stored snapshot — the rules are
+        // not network work — and the post-refresh run still happens once
+        // unmetered connectivity lets the refresh through.
         downscaleOldPostersOnce(app)
         // Auto-backup runs only once the library is actually in memory
         // (#154): firing at first composition raced this async load and
@@ -1023,6 +1046,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * repaired items get their pending alarms cancelled.
      */
     private var automationRanThisStart = false
+    private var automationRanWhileRefreshDeferred = false
 
     /** Runs automation once per cold start, after the airing refresh settles. */
     private fun runAutomationOnceAfterRefresh() {
@@ -1040,7 +1064,21 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 settings.dataSaver,
                 UnmeteredNetwork.unmetered.value
             )
-        ) return
+        ) {
+            // Automation is local housekeeping, not network work, so a
+            // deferred refresh must not defer it too: run it once on
+            // the stored snapshot. This deliberately does not consume
+            // the once-per-start post-refresh run — when unmetered
+            // connectivity returns and the refresh lands, automation
+            // runs again on the fresh airing fields (acted records keep
+            // that second pass from redoing anything, including manual
+            // overrides made in between).
+            if (!automationRanThisStart && !automationRanWhileRefreshDeferred) {
+                automationRanWhileRefreshDeferred = true
+                runAutomationNow()
+            }
+            return
+        }
         airingRefreshStarted = true
         if (items.isEmpty()) {
             runAutomationOnceAfterRefresh()

@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -166,6 +167,7 @@ suspend fun shareCollectionCsv(context: Context, items: List<MediaItem>): Result
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, context.getString(R.string.csv_share_text))
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))

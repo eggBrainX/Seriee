@@ -55,14 +55,17 @@ private fun importGetWithHeaders(
     headers: Map<String, String>,
     notFound: ImportError = ImportError.UserNotFound
 ): Pair<String, Int?> {
-    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        setRequestProperty("Accept", "application/json")
-        setRequestProperty("User-Agent", "Seriee/0.7.0")
-        headers.forEach { (name, value) -> setRequestProperty(name, value) }
-    }
+    // Headers carry the Trakt client id / Simkl Bearer token: a 3xx
+    // must surface as an error, never replay them at a redirect target.
+    val connection = (URL(url).openConnection() as HttpURLConnection)
+        .disableRedirects().apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "Seriee/0.7.0")
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
+        }
     try {
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream

@@ -30,15 +30,16 @@ import kotlin.random.Random
 class RandomPickWidgetProvider : SerieeWidgetBase() {
 
     /**
-     * Drop removed instances' persisted picks. #336: a spoofed
-     * APPWIDGET_DELETED for an id that is still placed is ignored —
-     * only ids the system no longer lists lose their pick.
+     * Drop removed instances' persisted picks. The provider is
+     * exported, so a spoofed APPWIDGET_DELETED must not clear state
+     * for arbitrary ids: only ids the system still lists as placed
+     * for this provider lose their pick.
      */
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         val placed = android.appwidget.AppWidgetManager.getInstance(context)
             .getAppWidgetIds(android.content.ComponentName(context, javaClass)).toSet()
-        appWidgetIds.filter { it !in placed }
+        appWidgetIds.filter { it in placed }
             .forEach { writePick(context.applicationContext, it, null) }
     }
 

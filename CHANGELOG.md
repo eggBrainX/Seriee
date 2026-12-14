@@ -50,6 +50,24 @@ dialog is generated from the `changelog_*` strings in
   claim a longer show for a one-word title or confuse sequel numbers,
   and assigning files to a flat item no longer double-counts progress;
   the Simkl client ID now travels in a header instead of the URL.
+- **App lock and deep-link hardening**: reminder taps now carry the
+  per-install launch token (a bare `open_media_id` extra from another
+  app no longer opens a title) and no longer clear the back stack;
+  enabling app lock no longer locks you out instantly, rotation no
+  longer counts as backgrounding for the "Immediately" relock, turning
+  lock on clears titled notifications and refreshes the tile, and the
+  biometric prompt waits for the splash to finish. Notification and
+  alarm identities are namespaced so titles cannot collide, widget
+  callbacks ignore spoofed broadcasts, shared files carry proper URI
+  grants, copied share packets are marked sensitive, log messages are
+  sanitized, credential-bearing requests no longer follow redirects,
+  and AniList linkage from a shared link is only trusted after an
+  in-app fetch confirms it.
+- **Automation respects you**: rules now run on metered networks even
+  with Data saver on (they are local), no longer bump a title's
+  last-edited time (so merge-restore and stale-watching baselines stay
+  honest), and remember what they already did — undoing a rule's change
+  by hand is no longer fought on the next cold start.
 
 ### Added
 

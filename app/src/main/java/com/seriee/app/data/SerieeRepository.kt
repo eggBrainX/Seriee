@@ -1620,11 +1620,18 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, value).apply()
     }
 
-    /** Automation rules (#426): master switch + per-rule toggles. Off by default. */
+    /**
+     * Automation rules (#426): master switch + per-rule toggles, plus the
+     * acted records that keep rules from redoing manually undone changes
+     * across cold starts. Off by default.
+     */
     fun loadAutomationConfig(): AutomationConfig = AutomationConfig(
         masterEnabled = prefs.safeGetBoolean(KEY_AUTOMATION_MASTER, false),
         enabledRules = AutomationConfig.decodeRules(
             prefs.safeGetString(KEY_AUTOMATION_RULES, null)
+        ),
+        acted = AutomationConfig.decodeActed(
+            prefs.safeGetString(KEY_AUTOMATION_ACTED, null)
         ),
     )
 
@@ -1632,6 +1639,7 @@ class SerieeRepository(context: Context) {
         prefs.edit()
             .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
             .putString(KEY_AUTOMATION_RULES, config.encodeRules())
+            .putString(KEY_AUTOMATION_ACTED, config.encodeActed())
             .apply()
     }
 
@@ -2929,6 +2937,7 @@ class SerieeRepository(context: Context) {
         const val KEY_EXPERIMENTAL_120HZ = "seriee_experimental_120hz"
         const val KEY_AUTOMATION_MASTER = "seriee_automation_master"
         const val KEY_AUTOMATION_RULES = "seriee_automation_rules"
+        const val KEY_AUTOMATION_ACTED = "seriee_automation_acted"
         const val KEY_AUTOMATION_LOG = "seriee_automation_log"
         const val KEY_HIDE_STATUS_BAR = "seriee_hide_status_bar"
         const val KEY_HIDE_NAV_BAR = "seriee_hide_nav_bar"

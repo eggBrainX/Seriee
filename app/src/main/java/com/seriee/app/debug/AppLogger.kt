@@ -1,5 +1,6 @@
 package com.seriee.app.debug
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -277,6 +278,7 @@ object AppLogger {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.debug_share_title))
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, context.getString(R.string.debug_share_title)))
@@ -332,6 +334,7 @@ object AppLogger {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.report_bug_subject))
                 putExtra(Intent.EXTRA_TEXT, context.getString(R.string.report_bug_body))
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, context.getString(R.string.report_bug_subject)))
@@ -348,7 +351,9 @@ object AppLogger {
                 timestampMs = System.currentTimeMillis(),
                 level = level,
                 tag = tag,
-                message = message,
+                // Same redaction as the stack trace: messages can embed
+                // URLs/paths/credentials and end up in shared bug reports.
+                message = sanitizeForLog(message),
                 stackTrace = stack,
             )
             if (!logsLoaded) {
@@ -455,7 +460,9 @@ object AppLogger {
                 timestampMs = o.optLong("ts", 0L),
                 level = lvl,
                 tag = o.optString("tag", ""),
-                message = o.optString("msg", ""),
+                // Entries stored before message sanitization are
+                // redacted on load so they cannot leak via export.
+                message = sanitizeForLog(o.optString("msg", "")),
                 stackTrace = o.optString("st", ""),
             )
         }

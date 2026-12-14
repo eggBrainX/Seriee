@@ -14,6 +14,22 @@ import com.seriee.app.R
  * change without touching the library, and [apply] returns the updated
  * library plus the actions taken. The clock is injected so tests are
  * deterministic.
+ *
+ * Two invariants keep automation from fighting the user or the merge
+ * logic:
+ * - Automation changes never bump [MediaItem.updatedAt]. That stamp is
+ *   the user's edit recency: backup merge picks scalars from the newer
+ *   side, stale reminders and "recent" sorting read it, so a housekeeping
+ *   pass stamping it would poison all three. The acted record below is
+ *   automation's own stamp, read by nothing else.
+ * - Every action is remembered as an [AutomationActedRecord] (rule +
+ *   item + trigger fingerprint) in the persisted config. If the user
+ *   manually undoes a change, the same rule does not redo it while the
+ *   trigger facts are unchanged; it acts again only when the trigger
+ *   materially changes (a newer episode, a different rating, …) or the
+ *   trigger lapses and later re-arms. [applyTracked] returns the config
+ *   carrying the updated records for the caller to persist; [apply]
+ *   keeps its original signature and simply discards them.
  */
 enum class AutomationRule(
     @StringRes val titleRes: Int,
@@ -46,10 +62,27 @@ enum class AutomationRule(
     }
 }
 
+/**
+ * Memory of one automation action: [rule] already acted on [itemId] for
+ * the trigger facts captured in [fingerprint] (the value the rule set
+ * plus the external fact that triggered it, e.g. the stale episode's
+ * air time). While a record with the same fingerprint exists, the rule
+ * must not re-apply that change — if the item no longer shows it, the
+ * user undid it by hand and that decision stands.
+ */
+data class AutomationActedRecord(
+    val rule: AutomationRule,
+    val itemId: String,
+    val fingerprint: String,
+    val actedAtMillis: Long = 0L,
+)
+
 /** Persisted automation configuration: master switch + per-rule toggles. */
 data class AutomationConfig(
     val masterEnabled: Boolean = false,
     val enabledRules: Set<AutomationRule> = emptySet(),
+    /** Actions already taken, so manual overrides are not fought. */
+    val acted: Set<AutomationActedRecord> = emptySet(),
 ) {
     fun isActive(rule: AutomationRule): Boolean =
         masterEnabled && rule in enabledRules
@@ -57,11 +90,74 @@ data class AutomationConfig(
     /** Stable storage form: comma-separated rule names. */
     fun encodeRules(): String = enabledRules.joinToString(",") { it.name }
 
+    /**
+     * Storage form for [acted]: one `RuleName|itemId|fingerprint|atMillis`
+     * line per record, oldest first. Item ids are percent-escaped for the
+     * separators so imported ids cannot corrupt the format.
+     */
+    fun encodeActed(): String =
+        acted.sortedWith(ACTED_ORDER).joinToString("\n") { record ->
+            listOf(
+                record.rule.name,
+                escapeActedField(record.itemId),
+                record.fingerprint,
+                record.actedAtMillis.toString(),
+            ).joinToString("|")
+        }
+
     companion object {
+        /** Bound on remembered actions; the oldest are forgotten first. */
+        const val MAX_ACTED_RECORDS = 2000
+
+        private val ACTED_ORDER = compareBy<AutomationActedRecord>(
+            { it.actedAtMillis },
+            { it.rule.name },
+            { it.itemId },
+        )
+
         fun decodeRules(raw: String?): Set<AutomationRule> =
             raw.orEmpty().split(',')
                 .mapNotNull { AutomationRule.fromName(it.trim()) }
                 .toSet()
+
+        fun decodeActed(raw: String?): Set<AutomationActedRecord> =
+            raw.orEmpty().lines()
+                .mapNotNull { line ->
+                    val parts = line.trim().split('|')
+                    if (parts.size != 4) return@mapNotNull null
+                    val rule = AutomationRule.fromName(parts[0]) ?: return@mapNotNull null
+                    val itemId = unescapeActedField(parts[1])
+                    val fingerprint = parts[2]
+                    if (itemId.isEmpty() || fingerprint.isEmpty()) {
+                        return@mapNotNull null
+                    }
+                    AutomationActedRecord(
+                        rule = rule,
+                        itemId = itemId,
+                        fingerprint = fingerprint,
+                        actedAtMillis = parts[3].toLongOrNull() ?: 0L,
+                    )
+                }
+                // One record per rule+item; keep the newest if a stored
+                // value somehow carries duplicates.
+                .groupBy { it.rule to it.itemId }
+                .values
+                .map { records -> records.maxWith(ACTED_ORDER) }
+                .sortedWith(ACTED_ORDER)
+                .takeLast(MAX_ACTED_RECORDS)
+                .toSet()
+
+        private fun escapeActedField(value: String): String = value
+            .replace("%", "%25")
+            .replace("|", "%7C")
+            .replace("\n", "%0A")
+            .replace("\r", "%0D")
+
+        private fun unescapeActedField(value: String): String = value
+            .replace("%7C", "|")
+            .replace("%0A", "\n")
+            .replace("%0D", "\r")
+            .replace("%25", "%")
     }
 }
 
@@ -136,104 +232,217 @@ object AutomationRules {
      * Applies every active rule once. Rules see the result of earlier
      * rules, so a title is never double-counted for the same change.
      * Returns the (possibly unchanged) library and the actions taken.
+     * Acted records in [config] are honoured (a manually undone change
+     * is not redone), but the updated records are discarded — callers
+     * that persist config should use [applyTracked] instead.
      */
     fun apply(
         items: List<MediaItem>,
         config: AutomationConfig,
         nowMillis: Long,
     ): Pair<List<MediaItem>, List<AutomationAction>> {
+        val result = applyTracked(items, config, nowMillis)
+        return result.items to result.actions
+    }
+
+    /**
+     * [apply] plus the config carrying the updated acted records. The
+     * caller must persist [AutomationRunResult.config] whenever it
+     * differs from the input — including runs that took no action but
+     * pruned records whose trigger had lapsed, or a later re-trigger
+     * would still be blocked by the stale record.
+     */
+    fun applyTracked(
+        items: List<MediaItem>,
+        config: AutomationConfig,
+        nowMillis: Long,
+    ): AutomationRunResult {
         if (!config.masterEnabled || config.enabledRules.isEmpty()) {
-            return items to emptyList()
+            return AutomationRunResult(items, emptyList(), config)
         }
         var current = items
         val actions = mutableListOf<AutomationAction>()
+        var acted = config.acted
         for (rule in AutomationRule.entries) {
             if (!config.isActive(rule)) continue
+            // A record whose trigger inputs have lapsed (rating dropped,
+            // a new episode got scheduled, the title left Completed…)
+            // no longer describes a standing manual override: forget it
+            // so a later re-trigger is treated as fresh. Records for
+            // items not in this list are kept — apply() may be handed a
+            // subset, and forgetting them would re-arm overridden rules.
+            val byId = current.associateBy { it.id }
+            acted = acted.filterNot { record ->
+                record.rule == rule &&
+                    byId[record.itemId]?.let { item ->
+                        !triggerInputsHold(rule, item, nowMillis)
+                    } == true
+            }.toSet()
             current = current.map { item ->
                 val updated = applyRule(rule, item, nowMillis)
-                if (updated != item) {
-                    actions += AutomationAction(rule, item.id, item.title)
-                    updated.copy(updatedAt = nowMillis)
-                } else {
+                if (updated == item) {
                     item
+                } else {
+                    val fingerprint = fingerprint(rule, item)
+                    val alreadyActed = acted.any { record ->
+                        record.rule == rule &&
+                            record.itemId == item.id &&
+                            record.fingerprint == fingerprint
+                    }
+                    if (alreadyActed) {
+                        // The rule already made this exact change and the
+                        // item no longer shows it: the user undid it.
+                        // Their override stands until the trigger facts
+                        // in the fingerprint materially change.
+                        item
+                    } else {
+                        actions += AutomationAction(rule, item.id, item.title)
+                        acted = acted.filterNot { record ->
+                            record.rule == rule && record.itemId == item.id
+                        }.toSet() + AutomationActedRecord(
+                            rule = rule,
+                            itemId = item.id,
+                            fingerprint = fingerprint,
+                            actedAtMillis = nowMillis,
+                        )
+                        // Deliberately no updatedAt bump: that stamp is
+                        // the user's edit recency for merge/stale/sort,
+                        // and the acted record above is automation's
+                        // own bookkeeping.
+                        updated
+                    }
                 }
             }
         }
-        return current to actions
+        if (acted.size > AutomationConfig.MAX_ACTED_RECORDS) {
+            acted = acted
+                .sortedWith(
+                    compareBy<AutomationActedRecord>(
+                        { it.actedAtMillis },
+                        { it.rule.name },
+                        { it.itemId },
+                    )
+                )
+                .takeLast(AutomationConfig.MAX_ACTED_RECORDS)
+                .toSet()
+        }
+        return AutomationRunResult(current, actions, config.copy(acted = acted))
     }
+
+    /**
+     * The trigger facts of [rule] for [item], ignoring the field the
+     * rule itself sets. While these hold, an acted record stays in
+     * force; when they lapse, the record is pruned (see [applyTracked]).
+     */
+    private fun triggerInputsHold(
+        rule: AutomationRule,
+        item: MediaItem,
+        nowMillis: Long,
+    ): Boolean = when (rule) {
+        AutomationRule.StaleFinaleOnHold -> {
+            // Episodes still unwatched, the last aired episode is over
+            // a week old and nothing newer is scheduled: the finale (or
+            // latest drop) has been sitting unwatched. An overdue
+            // nextAirAt means an episode aired and is pending refresh —
+            // that is "something scheduled (just aired)", not nothing
+            // scheduled. Only a missing next airing qualifies.
+            val lastAired = item.lastAiredAt
+            item.watchedEpisodes < item.totalEpisodes &&
+                lastAired != null &&
+                nowMillis - lastAired > STALE_FINALE_MS &&
+                item.nextAirAt == null
+        }
+
+        AutomationRule.TopRatedFavorites -> item.rating >= 5
+
+        AutomationRule.CompletedLeavesWatchlist ->
+            item.status == WatchStatus.Completed
+
+        AutomationRule.NewEpisodePin -> {
+            val lastAired = item.lastAiredAt
+            (item.status == WatchStatus.Watching ||
+                item.status == WatchStatus.OnHold ||
+                item.status == WatchStatus.PlanToWatch) &&
+                item.watchedEpisodes < item.totalEpisodes &&
+                lastAired != null &&
+                lastAired <= nowMillis &&
+                nowMillis - lastAired <= NEW_EPISODE_WINDOW_MS
+        }
+
+        AutomationRule.ComingSoonAired ->
+            item.airingStarted || (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis
+    }
+
+    /**
+     * What [rule] acted on for [item]: the value it sets plus the
+     * external trigger fact. A different fingerprint means the
+     * condition materially changed (e.g. a newer episode aired), so
+     * acting again does not fight the earlier manual override. User
+     * progress alone is deliberately excluded — watching an episode
+     * after unpinning / moving back to Watching must not re-trigger.
+     */
+    private fun fingerprint(rule: AutomationRule, item: MediaItem): String =
+        when (rule) {
+            AutomationRule.StaleFinaleOnHold ->
+                "onhold:${item.lastAiredAt}"
+            AutomationRule.TopRatedFavorites ->
+                "favorites:${item.rating}"
+            AutomationRule.CompletedLeavesWatchlist ->
+                "watchlist:${item.status.name}"
+            AutomationRule.NewEpisodePin ->
+                "pinned:${item.lastAiredAt}"
+            AutomationRule.ComingSoonAired ->
+                "plantowatch:${item.airingStarted}:${item.lastAiredAt}"
+        }
 
     private fun applyRule(
         rule: AutomationRule,
         item: MediaItem,
         nowMillis: Long,
-    ): MediaItem = when (rule) {
-        AutomationRule.StaleFinaleOnHold -> {
-            // Watching, episodes still unwatched, the last aired episode
-            // is over a week old and nothing newer is scheduled: the
-            // finale (or latest drop) has been sitting unwatched.
-            val lastAired = item.lastAiredAt
-            // An overdue nextAirAt means an episode aired and is pending
-            // refresh — that is "something scheduled (just aired)", not
-            // nothing scheduled. Only a missing next airing qualifies.
-            val nothingScheduled = item.nextAirAt == null
-            if (item.status == WatchStatus.Watching &&
-                item.watchedEpisodes < item.totalEpisodes &&
-                lastAired != null &&
-                nowMillis - lastAired > STALE_FINALE_MS &&
-                nothingScheduled
-            ) {
-                item.copy(status = WatchStatus.OnHold)
-            } else {
-                item
-            }
+    ): MediaItem {
+        if (!triggerInputsHold(rule, item, nowMillis)) return item
+        return when (rule) {
+            AutomationRule.StaleFinaleOnHold ->
+                if (item.status == WatchStatus.Watching) {
+                    item.copy(status = WatchStatus.OnHold)
+                } else {
+                    item
+                }
+
+            AutomationRule.TopRatedFavorites ->
+                if (item.lists.none { it.equals(FAVORITES_LIST, ignoreCase = true) }) {
+                    item.copy(lists = item.lists + FAVORITES_LIST)
+                } else {
+                    item
+                }
+
+            AutomationRule.CompletedLeavesWatchlist ->
+                if (item.lists.any { it.equals(WATCHLIST_LIST, ignoreCase = true) }) {
+                    item.copy(
+                        lists = item.lists.filterNot {
+                            it.equals(WATCHLIST_LIST, ignoreCase = true)
+                        }
+                    )
+                } else {
+                    item
+                }
+
+            AutomationRule.NewEpisodePin ->
+                if (!item.pinned) item.copy(pinned = true) else item
+
+            AutomationRule.ComingSoonAired ->
+                if (item.status == WatchStatus.ComingSoon) {
+                    item.copy(status = WatchStatus.PlanToWatch)
+                } else {
+                    item
+                }
         }
-
-        AutomationRule.TopRatedFavorites ->
-            if (item.rating >= 5 &&
-                item.lists.none { it.equals(FAVORITES_LIST, ignoreCase = true) }
-            ) {
-                item.copy(lists = item.lists + FAVORITES_LIST)
-            } else {
-                item
-            }
-
-        AutomationRule.CompletedLeavesWatchlist ->
-            if (item.status == WatchStatus.Completed &&
-                item.lists.any { it.equals(WATCHLIST_LIST, ignoreCase = true) }
-            ) {
-                item.copy(
-                    lists = item.lists.filterNot {
-                        it.equals(WATCHLIST_LIST, ignoreCase = true)
-                    }
-                )
-            } else {
-                item
-            }
-
-        AutomationRule.NewEpisodePin -> {
-            val lastAired = item.lastAiredAt
-            if (!item.pinned &&
-                (item.status == WatchStatus.Watching ||
-                    item.status == WatchStatus.OnHold ||
-                    item.status == WatchStatus.PlanToWatch) &&
-                item.watchedEpisodes < item.totalEpisodes &&
-                lastAired != null &&
-                lastAired <= nowMillis &&
-                nowMillis - lastAired <= NEW_EPISODE_WINDOW_MS
-            ) {
-                item.copy(pinned = true)
-            } else {
-                item
-            }
-        }
-
-        AutomationRule.ComingSoonAired ->
-            if (item.status == WatchStatus.ComingSoon &&
-                (item.airingStarted || (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis)
-            ) {
-                item.copy(status = WatchStatus.PlanToWatch)
-            } else {
-                item
-            }
     }
 }
+
+/** Result of [AutomationRules.applyTracked]: library, actions, new config. */
+data class AutomationRunResult(
+    val items: List<MediaItem>,
+    val actions: List<AutomationAction>,
+    val config: AutomationConfig,
+)

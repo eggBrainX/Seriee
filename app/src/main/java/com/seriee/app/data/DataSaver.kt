@@ -96,33 +96,55 @@ object UnmeteredNetwork {
 
     fun ensureRegistered(context: Context) {
         if (registered) return
-        registered = true
-        val appContext = context.applicationContext
-        _unmetered.value = appContext.isUnmeteredNetwork()
-        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        runCatching {
-            cm.registerNetworkCallback(
-                request,
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        _unmetered.value = appContext.isUnmeteredNetwork()
-                    }
+        synchronized(this) {
+            if (registered) return
+            val appContext = context.applicationContext
+            _unmetered.value = appContext.isUnmeteredNetwork()
+            // Not marked registered until registration actually
+            // succeeds: a missing service or a failed registration
+            // (e.g. callback limit) must not disable updates for the
+            // rest of the process — the next call retries.
+            val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            runCatching {
+                cm.registerNetworkCallback(
+                    request,
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            // Judge the callback's own network, not
+                            // whatever happens to be active right now.
+                            _unmetered.value = cm.isUnmetered(network)
+                        }
 
-                    override fun onLost(network: Network) {
-                        _unmetered.value = appContext.isUnmeteredNetwork()
-                    }
+                        override fun onLost(network: Network) {
+                            // The lost network is gone; fall back to
+                            // the (possibly different) active network.
+                            _unmetered.value = appContext.isUnmeteredNetwork()
+                        }
 
-                    override fun onCapabilitiesChanged(
-                        network: Network,
-                        capabilities: NetworkCapabilities,
-                    ) {
-                        _unmetered.value = appContext.isUnmeteredNetwork()
-                    }
-                },
-            )
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            capabilities: NetworkCapabilities,
+                        ) {
+                            _unmetered.value = if (network == cm.activeNetwork) {
+                                capabilities.isUnmetered()
+                            } else {
+                                appContext.isUnmeteredNetwork()
+                            }
+                        }
+                    },
+                )
+            }.onSuccess { registered = true }
         }
     }
+
+    private fun ConnectivityManager.isUnmetered(network: Network): Boolean =
+        getNetworkCapabilities(network)?.isUnmetered() ?: false
+
+    private fun NetworkCapabilities.isUnmetered(): Boolean =
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 }

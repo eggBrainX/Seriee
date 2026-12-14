@@ -1193,6 +1193,10 @@ class MetadataRepository {
     private fun getJsonText(urlStr: String): String {
         val cached = HttpConditionalCache.get(urlStr)
         val conn = URL(urlStr).openConnection() as HttpURLConnection
+        // TMDB/OMDb URLs carry the API key: never follow a redirect
+        // with it (3xx falls into the non-2xx error below; the 304
+        // cache path is unaffected). TVMaze keeps following.
+        if (isCredentialBearingUrl(urlStr)) conn.disableRedirects()
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
@@ -1226,6 +1230,8 @@ class MetadataRepository {
 
     private fun postJsonText(urlStr: String, body: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
+        // AniList GraphQL POST: a 3xx is an error, not a replay target.
+        if (isCredentialBearingUrl(urlStr)) conn.disableRedirects()
         conn.requestMethod = "POST"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000

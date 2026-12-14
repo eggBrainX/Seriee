@@ -157,6 +157,42 @@ object ShareQuickAdd {
         }
     }
 
+    /**
+     * Whether the [source]/[sourceId] linkage about to be saved may be
+     * stored as trusted ([MediaItem.sourceTrusted]).
+     *
+     * A quick-add prefill is untrusted input from another app: a shared
+     * AniList link with no title hint never triggers the form's metadata
+     * fetch, and even with a hint the fetch can fail, return no exact
+     * source-id match, or be skipped because the user edited the form.
+     * Saving that linkage as trusted would let an arbitrary shared id
+     * drive outbound AniList progress writes. So AniList linkage is
+     * trusted only when an in-app metadata fetch confirmed exactly this
+     * source+id ([confirmedSource]/[confirmedSourceId], set when a fetch
+     * result is applied), or when it is unchanged from the item being
+     * edited, whose stored trust flag carries over either way. It
+     * becomes trusted later the same way other untrusted linkage does:
+     * applying a fetched match in the form, or re-importing the AniList
+     * list. Non-AniList sources only drive reads and keep the existing
+     * trusted-by-default behaviour, as with backup restore.
+     */
+    fun isLinkageTrusted(
+        source: String,
+        sourceId: String,
+        confirmedSource: String?,
+        confirmedSourceId: String?,
+        unchangedFromInitial: Boolean,
+        initialTrusted: Boolean,
+    ): Boolean = when {
+        source.isBlank() || sourceId.isBlank() -> true
+        confirmedSource != null && confirmedSourceId != null &&
+            source.equals(confirmedSource, ignoreCase = true) &&
+            sourceId == confirmedSourceId -> true
+        unchangedFromInitial -> initialTrusted
+        !source.equals(ImportMapper.SOURCE_ANILIST, ignoreCase = true) -> true
+        else -> false
+    }
+
     /** Exact source-id duplicate already in the library, if any. */
     fun findDuplicate(request: ShareQuickAddRequest, items: List<MediaItem>): MediaItem? {
         if (request.source.isBlank() || request.sourceId.isBlank()) return null
