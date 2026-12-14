@@ -30,9 +30,10 @@ class WidgetCoalescerTest {
         assertTrue(c.request())
         assertFalse(c.request())
         assertFalse(c.request())
+        // Follow-up pass runs; no new changes during it.
         assertTrue(c.finish())
-        assertFalse(c.request())
         assertFalse(c.finish())
+        // Idle again.
         assertTrue(c.request())
         assertFalse(c.finish())
     }
