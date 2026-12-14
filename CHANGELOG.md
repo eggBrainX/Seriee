@@ -6,6 +6,15 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-14
+
+> **⚠️ New signing key — read before installing:** this release is signed
+> with a new key because the previous release keystore was lost. Android
+> will not install it over an older Seriee install. First make a backup
+> inside the app (menu → Backup & Restore), then uninstall the old
+> app, install 0.8.0, and restore your backup. Your library is only
+> carried over if you back it up before uninstalling.
+
 ### Added
 
 - **Hide tabs while scrolling**: scrolling down now hides the bottom tab
@@ -15,160 +24,6 @@ dialog is generated from the `changelog_*` strings in
   Look & Feel ("Hide tabs while scrolling", on by default). This
   replaces the earlier collapse-to-one-button design, which stretched
   full-width on device.
-
-### Fixed
-
-- **Backup and legacy-import data safety** (bug hunt round 4): a legacy
-  library/history payload is no longer deleted when it could not be
-  quarantined; restoring before the first load settles the legacy import
-  first so old data cannot resurrect over the restore; encrypted backups
-  are decrypted under a size and free-space cap (and stale decrypted temp
-  files are swept on startup); an unreadable stored auto-backup password
-  now fails the run instead of silently writing a plaintext backup; and
-  encrypted auto-backups stream instead of buffering the whole archive in
-  memory.
-- **AniList sync, library health, and linkage fixes** (bug hunt round 4):
-  a stale linked season no longer pushes the active season's progress to
-  the wrong AniList entry, unknown season totals keep their progress
-  instead of clamping to 1, unrated titles no longer send a score that
-  deletes the AniList score, Completed never downgrades to Planning via
-  an untouched linked season, and progress from widgets/QS tile,
-  automation rules, and watch-together merges now pushes to AniList too.
-  AniList list import retries rate limits per page and maps the repeat
-  count to rewatches. Library health no longer calls symbol-only titles
-  duplicates or restored (untrusted) linkage orphaned, duplicate groups
-  union transitively, duplicate merges keep reminder/mute/collection/
-  poster-language, and season repair preserves progress and episode
-  files. Half-empty linkage can no longer become a trusted identity
-  through import, and AniList/MyAnimeList manga share links keep only a
-  title hint instead of an anime-namespace id.
-- **Import parsers hardened**: CSV column floods are capped while
-  scanning; MyDramaList HTML parsing is bounded (no quadratic row
-  scans) and reads status/score without mistaking dates for progress;
-  Letterboxd zip sheets in different folders no longer overwrite each
-  other and unknown CSVs are not guessed as watched; imports that hit
-  a cap or read partially (Letterboxd/IMDb/MyDramaList/Trakt/Simkl)
-  now say so in the preview and warn again before Replace; Trakt
-  pagination has a hard page ceiling; MAL fields are length-capped and
-  imported posters must be HTTPS on an allowlisted CDN host; id-less
-  rows and same-title remakes no longer collapse onto one fallback id;
-  merges keep rewatch count, release date (incl. Trakt/Simkl year) and
-  episode duration; screenshot matching no longer auto-adds prefix
-  titles, keeps non-Latin titles, requires a clear winner, and cannot
-  add the same title twice; episode folder matching understands
-  "Season 2 Episode 7" / "S02 - 08" / multi-episode files, does not
-  claim a longer show for a one-word title or confuse sequel numbers,
-  and assigning files to a flat item no longer double-counts progress;
-  the Simkl client ID now travels in a header instead of the URL.
-- **App lock and deep-link hardening**: reminder taps now carry the
-  per-install launch token (a bare `open_media_id` extra from another
-  app no longer opens a title) and no longer clear the back stack;
-  enabling app lock no longer locks you out instantly, rotation no
-  longer counts as backgrounding for the "Immediately" relock, turning
-  lock on clears titled notifications and refreshes the tile, and the
-  biometric prompt waits for the splash to finish. Notification and
-  alarm identities are namespaced so titles cannot collide, widget
-  callbacks ignore spoofed broadcasts, shared files carry proper URI
-  grants, copied share packets are marked sensitive, log messages are
-  sanitized, credential-bearing requests no longer follow redirects,
-  and AniList linkage from a shared link is only trusted after an
-  in-app fetch confirms it.
-- **Automation respects you**: rules now run on metered networks even
-  with Data saver on (they are local), no longer bump a title's
-  last-edited time (so merge-restore and stale-watching baselines stay
-  honest), and remember what they already did — undoing a rule's change
-  by hand is no longer fought on the next cold start.
-- **Backup, merge and storage hardening (bug hunt round 4, package D)**:
-  structurally invalid backups (missing/non-array items or history) are
-  rejected instead of restoring as empty, malformed history entries and
-  history trimmed by retention are counted in the restore summary, and
-  backup text fields are length-capped at parse. Merge-restore no longer
-  lets empty/default fields or missing/future timestamps from a backup
-  wipe newer local data, and deliberate unpin/unlink/video/release-date/
-  season/episode-file deletions are remembered like other deletions.
-  Manual export builds the complete file before touching the chosen
-  destination (no partial file on failure), a landed restore is no
-  longer reported as failed when a theme/settings step afterwards
-  fails, stale recovery journals cannot delete current files, the ZIP
-  preview scan is size-capped and rejects duplicate backup entries,
-  auto-backup pruning is locale/clock safe and never prunes the file it
-  just wrote, a JSON-only auto-backup fallback is shown in settings,
-  replace-restore no longer adopts stale local poster/theme files, and
-  full backups now carry automation, data-saver, collection-view and
-  poster-language settings. Backup passwords need at least 8 characters
-  when set. Repository writes keep the newest snapshot for retry after
-  a failed save, flush failures are reported and retried, a first write
-  before load cannot delete unseen library rows, and secret/settings
-  migrations no longer resurrect deleted values or wipe current
-  settings.
-- **Quick Settings tile no longer leaks or mutates from the lockscreen**:
-  with the phone locked the tile shows only a generic label (never the
-  next-episode title), a tap asks for the device unlock first instead of
-  marking an episode watched, the confirmation toast never names a title
-  on the lockscreen, and a double-tap advances one episode, not two.
-- **Widget/share launches no longer replay on rotation**: opening a title
-  from a widget or sharing a link to Seriee is consumed once, so rotating
-  the phone does not reopen the detail or add form.
-- **Drag reorder fixes**: Library Manual sort now renders the live drag
-  order (cards move with your finger instead of jumping on drop),
-  dragging near the top/bottom edge auto-scrolls the list, Move up/down
-  in collection view swaps with a visible neighbour (never a title hidden
-  in a collapsed collection), whole collections can be moved up/down in
-  Manual sort, and expanded collections stay expanded across rotation.
-- **Smart Order protects your manual order**: while Smart Continue
-  Watching order is on, drag/Move reorder is disabled with a hint, so a
-  drag can no longer overwrite your saved manual order with the smart
-  ranking.
-- **Theme QR scanner keeps scanning**: showing a non-Seriee QR code no
-  longer stops the scanner for the rest of the dialog, and the camera is
-  released when the scanner closes.
-- **Menus and dialogs follow the display size**: popups, dialogs and the
-  title detail sheet now render at the chosen UI scale instead of the
-  window density, and the FAB style picker wraps instead of clipping in
-  narrow or split-screen windows.
-- **Rotation no longer wipes in-progress work**: Spin Wheel results,
-  Watch Together selection, screenshot-import edits, shared-list QR
-  chunks, episode-scan results, Marathon setup, quick-add prefill and
-  Theme Studio pending imports survive rotation; episode folder scans are
-  bounded and cancellable, and shared-list QR encoding runs off the main
-  thread.
-- **Seasonal chart respects Data Saver** and no longer shows tappable
-  titles from the previous season under the new header; Library filter
-  counts compute off the main thread and stale results are dimmed instead
-  of presented as current; Calendar rows label releases vs episodes by
-  the date that actually won; Insights heatmap labels no longer overlap
-  at large font/display sizes.
-- **Widget/share/accessibility hardening (bug hunt round 4, package H)**:
-  sharing a very large list as text no longer crashes (capped with a
-  truncation note); the Just finished card decodes posters sampled
-  instead of full-size; the Countdown widget re-arms its refresh after
-  render and ticks hourly under a day; Tonight/Airing/CatchUp widgets
-  fit their rows to the widget height instead of clipping at minimum
-  size; widget refresh bursts coalesce and one bad widget no longer
-  cancels its siblings; the animated poster no longer shows an edge
-  gap at rest; posters only subscribe to network state when deferring
-  and broken posters show a placeholder; TalkBack selected states and
-  labels fixed on Wrapped/Marathon/Challenges, detail menus, the
-  poster preview, and widget tap targets; PDF catalog builds close
-  their document on cancel/failure; the screenshot OCR recognizer
-  closes exactly once.
-- **Theme/build/release hygiene** (hunt round 4, package I): appearance
-  reset now also clears animated poster and display size; the
-  poster-following accent reaches Metro/Cyber tiles and home-screen
-  widgets; theme cross-fades no longer re-derive contrast tokens every
-  frame or swap gradient animation slots; What's New is translated and
-  covers the 0.8.0 features; theme codes/QR carry poster accent,
-  animated poster, data saver, display size and reduce motion (older
-  codes leave those settings untouched); data saver says when poster
-  language spends an extra TMDB request; AniList poster shrinking only
-  rewrites cover URLs; catch-up and marathon estimates name their pace
-  source; 45 unused strings removed; CI assembles the release variant
-  and Dependabot ignores refreshed. Version bumped to 0.8.0
-  (versionCode 20); no release tag is created by this change.
-
-## [0.8.0] — 2026-12-14
-
-### Added
 
 - **New share templates**: Insights gains **Just finished** and
   **Top 5 this month** cards next to Share stats. Just finished celebrates
@@ -414,6 +269,154 @@ dialog is generated from the `changelog_*` strings in
   how many older-backup values were kept. Replace-restore is unchanged.
 
 ### Fixed
+
+- **Backup and legacy-import data safety** (bug hunt round 4): a legacy
+  library/history payload is no longer deleted when it could not be
+  quarantined; restoring before the first load settles the legacy import
+  first so old data cannot resurrect over the restore; encrypted backups
+  are decrypted under a size and free-space cap (and stale decrypted temp
+  files are swept on startup); an unreadable stored auto-backup password
+  now fails the run instead of silently writing a plaintext backup; and
+  encrypted auto-backups stream instead of buffering the whole archive in
+  memory.
+- **AniList sync, library health, and linkage fixes** (bug hunt round 4):
+  a stale linked season no longer pushes the active season's progress to
+  the wrong AniList entry, unknown season totals keep their progress
+  instead of clamping to 1, unrated titles no longer send a score that
+  deletes the AniList score, Completed never downgrades to Planning via
+  an untouched linked season, and progress from widgets/QS tile,
+  automation rules, and watch-together merges now pushes to AniList too.
+  AniList list import retries rate limits per page and maps the repeat
+  count to rewatches. Library health no longer calls symbol-only titles
+  duplicates or restored (untrusted) linkage orphaned, duplicate groups
+  union transitively, duplicate merges keep reminder/mute/collection/
+  poster-language, and season repair preserves progress and episode
+  files. Half-empty linkage can no longer become a trusted identity
+  through import, and AniList/MyAnimeList manga share links keep only a
+  title hint instead of an anime-namespace id.
+- **Import parsers hardened**: CSV column floods are capped while
+  scanning; MyDramaList HTML parsing is bounded (no quadratic row
+  scans) and reads status/score without mistaking dates for progress;
+  Letterboxd zip sheets in different folders no longer overwrite each
+  other and unknown CSVs are not guessed as watched; imports that hit
+  a cap or read partially (Letterboxd/IMDb/MyDramaList/Trakt/Simkl)
+  now say so in the preview and warn again before Replace; Trakt
+  pagination has a hard page ceiling; MAL fields are length-capped and
+  imported posters must be HTTPS on an allowlisted CDN host; id-less
+  rows and same-title remakes no longer collapse onto one fallback id;
+  merges keep rewatch count, release date (incl. Trakt/Simkl year) and
+  episode duration; screenshot matching no longer auto-adds prefix
+  titles, keeps non-Latin titles, requires a clear winner, and cannot
+  add the same title twice; episode folder matching understands
+  "Season 2 Episode 7" / "S02 - 08" / multi-episode files, does not
+  claim a longer show for a one-word title or confuse sequel numbers,
+  and assigning files to a flat item no longer double-counts progress;
+  the Simkl client ID now travels in a header instead of the URL.
+- **App lock and deep-link hardening**: reminder taps now carry the
+  per-install launch token (a bare `open_media_id` extra from another
+  app no longer opens a title) and no longer clear the back stack;
+  enabling app lock no longer locks you out instantly, rotation no
+  longer counts as backgrounding for the "Immediately" relock, turning
+  lock on clears titled notifications and refreshes the tile, and the
+  biometric prompt waits for the splash to finish. Notification and
+  alarm identities are namespaced so titles cannot collide, widget
+  callbacks ignore spoofed broadcasts, shared files carry proper URI
+  grants, copied share packets are marked sensitive, log messages are
+  sanitized, credential-bearing requests no longer follow redirects,
+  and AniList linkage from a shared link is only trusted after an
+  in-app fetch confirms it.
+- **Automation respects you**: rules now run on metered networks even
+  with Data saver on (they are local), no longer bump a title's
+  last-edited time (so merge-restore and stale-watching baselines stay
+  honest), and remember what they already did — undoing a rule's change
+  by hand is no longer fought on the next cold start.
+- **Backup, merge and storage hardening (bug hunt round 4, package D)**:
+  structurally invalid backups (missing/non-array items or history) are
+  rejected instead of restoring as empty, malformed history entries and
+  history trimmed by retention are counted in the restore summary, and
+  backup text fields are length-capped at parse. Merge-restore no longer
+  lets empty/default fields or missing/future timestamps from a backup
+  wipe newer local data, and deliberate unpin/unlink/video/release-date/
+  season/episode-file deletions are remembered like other deletions.
+  Manual export builds the complete file before touching the chosen
+  destination (no partial file on failure), a landed restore is no
+  longer reported as failed when a theme/settings step afterwards
+  fails, stale recovery journals cannot delete current files, the ZIP
+  preview scan is size-capped and rejects duplicate backup entries,
+  auto-backup pruning is locale/clock safe and never prunes the file it
+  just wrote, a JSON-only auto-backup fallback is shown in settings,
+  replace-restore no longer adopts stale local poster/theme files, and
+  full backups now carry automation, data-saver, collection-view and
+  poster-language settings. Backup passwords need at least 8 characters
+  when set. Repository writes keep the newest snapshot for retry after
+  a failed save, flush failures are reported and retried, a first write
+  before load cannot delete unseen library rows, and secret/settings
+  migrations no longer resurrect deleted values or wipe current
+  settings.
+- **Quick Settings tile no longer leaks or mutates from the lockscreen**:
+  with the phone locked the tile shows only a generic label (never the
+  next-episode title), a tap asks for the device unlock first instead of
+  marking an episode watched, the confirmation toast never names a title
+  on the lockscreen, and a double-tap advances one episode, not two.
+- **Widget/share launches no longer replay on rotation**: opening a title
+  from a widget or sharing a link to Seriee is consumed once, so rotating
+  the phone does not reopen the detail or add form.
+- **Drag reorder fixes**: Library Manual sort now renders the live drag
+  order (cards move with your finger instead of jumping on drop),
+  dragging near the top/bottom edge auto-scrolls the list, Move up/down
+  in collection view swaps with a visible neighbour (never a title hidden
+  in a collapsed collection), whole collections can be moved up/down in
+  Manual sort, and expanded collections stay expanded across rotation.
+- **Smart Order protects your manual order**: while Smart Continue
+  Watching order is on, drag/Move reorder is disabled with a hint, so a
+  drag can no longer overwrite your saved manual order with the smart
+  ranking.
+- **Theme QR scanner keeps scanning**: showing a non-Seriee QR code no
+  longer stops the scanner for the rest of the dialog, and the camera is
+  released when the scanner closes.
+- **Menus and dialogs follow the display size**: popups, dialogs and the
+  title detail sheet now render at the chosen UI scale instead of the
+  window density, and the FAB style picker wraps instead of clipping in
+  narrow or split-screen windows.
+- **Rotation no longer wipes in-progress work**: Spin Wheel results,
+  Watch Together selection, screenshot-import edits, shared-list QR
+  chunks, episode-scan results, Marathon setup, quick-add prefill and
+  Theme Studio pending imports survive rotation; episode folder scans are
+  bounded and cancellable, and shared-list QR encoding runs off the main
+  thread.
+- **Seasonal chart respects Data Saver** and no longer shows tappable
+  titles from the previous season under the new header; Library filter
+  counts compute off the main thread and stale results are dimmed instead
+  of presented as current; Calendar rows label releases vs episodes by
+  the date that actually won; Insights heatmap labels no longer overlap
+  at large font/display sizes.
+- **Widget/share/accessibility hardening (bug hunt round 4, package H)**:
+  sharing a very large list as text no longer crashes (capped with a
+  truncation note); the Just finished card decodes posters sampled
+  instead of full-size; the Countdown widget re-arms its refresh after
+  render and ticks hourly under a day; Tonight/Airing/CatchUp widgets
+  fit their rows to the widget height instead of clipping at minimum
+  size; widget refresh bursts coalesce and one bad widget no longer
+  cancels its siblings; the animated poster no longer shows an edge
+  gap at rest; posters only subscribe to network state when deferring
+  and broken posters show a placeholder; TalkBack selected states and
+  labels fixed on Wrapped/Marathon/Challenges, detail menus, the
+  poster preview, and widget tap targets; PDF catalog builds close
+  their document on cancel/failure; the screenshot OCR recognizer
+  closes exactly once.
+- **Theme/build/release hygiene** (hunt round 4, package I): appearance
+  reset now also clears animated poster and display size; the
+  poster-following accent reaches Metro/Cyber tiles and home-screen
+  widgets; theme cross-fades no longer re-derive contrast tokens every
+  frame or swap gradient animation slots; What's New is translated and
+  covers the 0.8.0 features; theme codes/QR carry poster accent,
+  animated poster, data saver, display size and reduce motion (older
+  codes leave those settings untouched); data saver says when poster
+  language spends an extra TMDB request; AniList poster shrinking only
+  rewrites cover URLs; catch-up and marathon estimates name their pace
+  source; 45 unused strings removed; CI assembles the release variant
+  and Dependabot ignores refreshed. Version bumped to 0.8.0
+  (versionCode 20); no release tag is created by this change.
 
 - **Sync packets and shared lists hardened** (bug hunt round 4): a
   watch-together packet's export time no longer overrides a newer local

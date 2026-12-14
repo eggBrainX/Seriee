@@ -696,6 +696,19 @@
     <string name="changelog_67">Imports are sturdier: real MyAnimeList exports parse, season merges never move you off your active season, and a re-import recognises renamed titles</string>
     <string name="changelog_68">The add/edit form confirms destructive actions, validates episode counts and dates, and keeps drafts across rotation</string>
     <string name="changelog_69">CSV, PDF and stats-card exports run off the main thread and format independently of your locale</string>
+    <string name="changelog_70">IMPORTANT - new signing key: 0.8.0 cannot install over an older Seriee. Back up inside the app first, uninstall the old app, install 0.8.0, then restore your backup</string>
+    <string name="changelog_71">Hide tabs while scrolling: the tab bar now disappears for a full-screen list and returns when you scroll up, reach the top, or stop for 2 seconds (toggle in Look &amp; Feel)</string>
+    <string name="changelog_72">Import from almost anywhere: Trakt, Simkl, Letterboxd, IMDb and MyDramaList join AniList and MyAnimeList, plus quick add from the share sheet and import from a screenshot</string>
+    <string name="changelog_73">Safer backups: optional password-encrypted backups, automatic backups now include your posters and theme, and merge-restore respects things you deliberately deleted</string>
+    <string name="changelog_74">Spin to watch, app shortcuts and a Quick Settings tile: pick a random title, jump straight to Add/Search/Tonight, or mark the next episode watched from the tile</string>
+    <string name="changelog_75">Theme gallery with QR sharing, poster-following accent and animated posters - share your look as a QR code or import one by scanning</string>
+    <string name="changelog_76">New widgets: Tonight lists today's unwatched episodes with one-tap +1 EP, and the Countdown widget can pin the release you are waiting for</string>
+    <string name="changelog_77">Insights grows up: yearly Wrapped, watch journal, monthly challenges and badges, and Just finished / Top 5 share cards</string>
+    <string name="changelog_78">Automation rules with on/off toggles, marathon focus mode, collection view, manual drag reorder and Smart Continue Watching order</string>
+    <string name="changelog_79">Share and sync without a server: calendar .ics export, poster-grid and PDF catalog exports, shared lists and watch-together sync by QR or file</string>
+    <string name="changelog_80">Data saver mode and poster language preference, a stale-watching reminder, catch-up predictions and a library health check with one-tap fixes</string>
+    <string name="changelog_81">Scan an episode folder to mark downloaded files as available offline, and recover damaged data entry by entry from quarantine</string>
+    <string name="changelog_82">A big hardening pass: backup, import, app lock, widget, drag, rotation and TalkBack fixes from a full bug hunt</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -704,17 +717,19 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_59</item>
-        <item>@string/changelog_60</item>
-        <item>@string/changelog_61</item>
-        <item>@string/changelog_62</item>
-        <item>@string/changelog_63</item>
-        <item>@string/changelog_64</item>
-        <item>@string/changelog_65</item>
-        <item>@string/changelog_66</item>
-        <item>@string/changelog_67</item>
-        <item>@string/changelog_68</item>
-        <item>@string/changelog_69</item>
+        <item>@string/changelog_70</item>
+        <item>@string/changelog_71</item>
+        <item>@string/changelog_72</item>
+        <item>@string/changelog_73</item>
+        <item>@string/changelog_74</item>
+        <item>@string/changelog_75</item>
+        <item>@string/changelog_76</item>
+        <item>@string/changelog_77</item>
+        <item>@string/changelog_78</item>
+        <item>@string/changelog_79</item>
+        <item>@string/changelog_80</item>
+        <item>@string/changelog_81</item>
+        <item>@string/changelog_82</item>
     </string-array>
 
     <!-- ViewModel messages -->
