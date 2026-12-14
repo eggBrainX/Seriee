@@ -97,7 +97,32 @@ object WatchTogetherSync {
         }
     )
 
-    fun encode(packet: Packet): String {
+    /**
+     * The packet trimmed to what [decode] will accept: at most
+     * [MAX_TITLES] titles and at most [MAX_PACKET_CHARS] encoded chars.
+     * Export used to be able to produce a packet its own importer
+     * rejected (200 titles with full rating maps); titles are dropped
+     * from the end until it fits, and the dialog warns when that
+     * happens instead of truncating silently.
+     */
+    fun fittedPacket(packet: Packet): Packet {
+        val titles = packet.titles.take(MAX_TITLES)
+        fun fits(count: Int): Boolean =
+            encodeRaw(Packet(packet.exportedAt, titles.take(count)))
+                .length <= MAX_PACKET_CHARS
+        if (fits(titles.size)) return Packet(packet.exportedAt, titles)
+        var lo = 0
+        var hi = titles.size
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (fits(mid)) lo = mid else hi = mid - 1
+        }
+        return Packet(packet.exportedAt, titles.take(lo))
+    }
+
+    fun encode(packet: Packet): String = encodeRaw(fittedPacket(packet))
+
+    private fun encodeRaw(packet: Packet): String {
         val root = buildJsonObject {
             put("kind", PACKET_KIND)
             put("version", PACKET_VERSION)
@@ -151,9 +176,10 @@ object WatchTogetherSync {
             if (root.string("kind") != PACKET_KIND) return null
             val version = root.int("version") ?: return null
             if (version != PACKET_VERSION) return null
-            // Future stamps are clamped (7-day skew precedent): an
-            // unbounded exportedAt would make the packet win every
-            // conflict and then poison the item's updatedAt forever.
+            // Future stamps are clamped to now: an unbounded (or
+            // week-ahead) exportedAt/updatedAt would make the packet
+            // win every conflict and then poison the item's updatedAt,
+            // so genuine local edits kept losing for days.
             val exportedAt = clampStamp(root.long("exportedAt") ?: 0L)
             val titles = root["titles"]?.jsonArray ?: return null
             if (titles.size > MAX_TITLES) return null
@@ -217,8 +243,12 @@ object WatchTogetherSync {
      */
     fun match(local: List<MediaItem>, incoming: TitleSync): MediaItem? {
         if (incoming.source.isNotBlank() && incoming.sourceId.isNotBlank()) {
+            // Type must agree too: TMDB movie/TV share one numeric id
+            // space, so a movie packet must never land on the series
+            // that happens to carry the same id.
             local.firstOrNull {
-                it.source.equals(incoming.source, ignoreCase = true) &&
+                it.type == incoming.type &&
+                    it.source.equals(incoming.source, ignoreCase = true) &&
                     it.sourceId == incoming.sourceId
             }?.let { return it }
         }
@@ -262,31 +292,57 @@ object WatchTogetherSync {
 
     /**
      * Conflict rules: furthest progress per season wins; ratings come
-     * from whichever copy was edited most recently (packet export time
-     * vs the local item's updatedAt, falling back to the incoming
-     * item's own timestamp); status follows the merged progress, with
+     * from whichever copy was edited most recently (the incoming
+     * item's own updatedAt vs the local one — never the packet export
+     * time, which is almost always after the local edit and let a
+     * partner's stale rating overwrite a newer one); status follows
+     * the merged progress, with
      * an explicit Dropped/OnHold on either side respected when it is
      * the newer edit. Nothing else about the local title changes.
      */
     fun merge(local: MediaItem, incoming: TitleSync, exportedAt: Long): MediaItem {
-        val incomingStamp = maxOf(incoming.updatedAt, exportedAt)
+        // exportedAt is deliberately not a conflict input (see above);
+        // the stamp is also capped at now so a fast partner clock
+        // cannot poison the merged updatedAt into the future.
+        val incomingStamp = incoming.updatedAt.coerceIn(0L, System.currentTimeMillis())
         val incomingNewer = incomingStamp >= local.updatedAt
 
         val localSeasons = local.effectiveSeasons
         // Only locally-known seasons merge, and a known local total is
         // authoritative: a packet cannot invent seasons or balloon
         // totals (which would regress Completed and collapse percent).
-        val mergedSeasons = localSeasons.map { l ->
-            val r = incoming.seasons.firstOrNull { it.number == l.number }
-            val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
-            val current = maxOf(l.currentEp, r?.currentEp ?: 0)
-                .let { if (total > 0) it.coerceAtMost(total) else it }
-            Season(
-                number = l.number,
-                currentEp = current,
-                totalEp = total,
-                episodes = l.episodes
-            )
+        val mergedSeasons = if (local.seasons.isEmpty() && incoming.seasons.size > 1) {
+            // Flat legacy item: effectiveSeasons synthesises one season
+            // carrying the aggregate flat counters. Materialising that
+            // next to the packet's real seasons double-counted progress
+            // (flat 24/24 on "season 2" plus the packet's season 1).
+            // Adopt the packet's season structure instead and treat the
+            // flat current as an aggregate floor, distributed in order.
+            var floor = local.currentEp.coerceAtLeast(0)
+            incoming.seasons.sortedBy { it.number }.map { r ->
+                val total = r.totalEp.coerceAtLeast(0)
+                val fromFloor = if (total > 0) minOf(floor, total) else floor
+                floor -= fromFloor
+                Season(
+                    number = r.number,
+                    currentEp = maxOf(r.currentEp, fromFloor)
+                        .let { if (total > 0) it.coerceAtMost(total) else it },
+                    totalEp = total,
+                )
+            }
+        } else {
+            localSeasons.map { l ->
+                val r = incoming.seasons.firstOrNull { it.number == l.number }
+                val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
+                val current = maxOf(l.currentEp, r?.currentEp ?: 0)
+                    .let { if (total > 0) it.coerceAtMost(total) else it }
+                Season(
+                    number = l.number,
+                    currentEp = current,
+                    totalEp = total,
+                    episodes = l.episodes
+                )
+            }
         }
         val activeSeason = mergedSeasons.firstOrNull { it.currentEp < it.totalEp }
             ?: mergedSeasons.lastOrNull()
@@ -348,12 +404,9 @@ object WatchTogetherSync {
         return result
     }
 
-    /** Clamps an untrusted packet stamp to [0, now + 7d skew]. */
+    /** Clamps an untrusted packet stamp to [0, now]. */
     private fun clampStamp(value: Long): Long =
-        value.coerceIn(
-            0L,
-            System.currentTimeMillis() + WatchHistoryRules.MAX_FUTURE_SKEW_MS,
-        )
+        value.coerceIn(0L, System.currentTimeMillis())
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull

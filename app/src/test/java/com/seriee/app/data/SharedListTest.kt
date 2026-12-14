@@ -152,4 +152,94 @@ class SharedListTest {
         assertFalse(added.sourceTrusted)
         assertEquals(12, added.totalEp)
     }
+
+    @Test
+    fun `chunks from different lists cannot be spliced`() {
+        fun noisy(seed: String) = (1..60).map {
+            SharedList.Entry(
+                "$seed ${(it * 2654435761L % 1000000007L).toString(36)} " +
+                    "${(it * 40503L % 999999937L).toString(36)} title $it",
+                MediaType.Series
+            )
+        }
+        val a = SharedList.encode(SharedList.Payload("A", noisy("Alpha")))
+        val b = SharedList.encode(SharedList.Payload("B", noisy("Beta")))
+        assertTrue(a.size > 1 && b.size > 1)
+        val spliced = (listOf(a.first()) + b.drop(1)).joinToString("\n")
+        assertTrue(SharedList.decode(spliced) is SharedList.DecodeResult.Invalid)
+        // Tampering with one slice also fails the payload hash.
+        val tampered = a.toMutableList()
+        tampered[0] = tampered[0].dropLast(2) + "zz"
+        assertTrue(
+            SharedList.decode(tampered.joinToString("\n"))
+                is SharedList.DecodeResult.Invalid
+        )
+    }
+
+    @Test
+    fun `legacy v1 chunks still decode`() {
+        val payload = SharedList.Payload(
+            "Old", listOf(SharedList.Entry("Frieren", MediaType.Series))
+        )
+        val v2 = SharedList.encode(payload).single()
+        val slice = v2.substringAfterLast(':')
+        val v1 = "seriee-list:1:1/1:$slice"
+        val result = SharedList.decode(v1)
+        assertTrue(result is SharedList.DecodeResult.Ok)
+    }
+
+    @Test
+    fun `source id match requires same media type`() {
+        val existing = listOf(
+            item("m", "Same Id Movie", source = "TMDB", sourceId = "123",
+                type = MediaType.Movie)
+        )
+        val payload = SharedList.Payload(
+            "Picks",
+            listOf(SharedList.Entry("Same Id Show", MediaType.Series, "TMDB", "123", 12))
+        )
+        val plan = SharedList.plan(payload, existing)
+        assertEquals(1, plan.newTitles.size)
+        assertEquals(0, plan.existingTitles.size)
+    }
+
+    @Test
+    fun `encoded list never exceeds import cap and fitted count is honest`() {
+        val payload = SharedList.Payload(
+            "Huge",
+            (1..500).map {
+                // Incompressible-ish fields: repeated characters would
+                // deflate away and never reach the cap.
+                val noise = (0..90).joinToString("") { n ->
+                    ((it * 2654435761L + n * 40503L) % 1000000007L).toString(36)
+                }
+                SharedList.Entry(
+                    "Title $it $noise",
+                    MediaType.Series, "TMDB", "$it", 12, 2024,
+                    "https://image.tmdb.org/t/p/w500/$noise.jpg"
+                )
+            }
+        )
+        val fitted = SharedList.fittedPayload(payload)
+        assertTrue(fitted.entries.size < 500)
+        val chunks = SharedList.encode(payload)
+        val result = SharedList.decode(chunks.joinToString("\n"))
+        assertTrue(result is SharedList.DecodeResult.Ok)
+        assertEquals(
+            fitted.entries.size,
+            (result as SharedList.DecodeResult.Ok).payload.entries.size
+        )
+    }
+
+    @Test
+    fun `imported series keeps aggregate total flat instead of season one`() {
+        val payload = SharedList.Payload(
+            "Picks",
+            listOf(SharedList.Entry("Show", MediaType.Series, "TMDB", "9", 24))
+        )
+        val applied = SharedList.apply(payload, emptyList(), nowMs = 1_000L)
+        assertEquals(24, applied.single().totalEp)
+        assertTrue(applied.single().seasons.isEmpty())
+    }
+
 }

@@ -396,4 +396,20 @@ class ImportMapperTest {
         )
     }
 
+    @Test
+    fun `hostile progress cannot overflow the total`() {
+        val item = ImportMapper.fromAniList(
+            listOf(
+                AniListEntry(
+                    id = 99L, title = "Crafted", format = "TV",
+                    totalEpisodes = 0, progress = Int.MAX_VALUE,
+                    score10 = 0.0, status = "CURRENT", poster = "",
+                    genres = emptyList(), description = "", notes = ""
+                )
+            )
+        ).single()
+        assertTrue(item.totalEp in 1..ImportMapper.MAX_PROGRESS)
+        assertTrue(item.currentEp in 0..item.totalEp)
+    }
+
 }

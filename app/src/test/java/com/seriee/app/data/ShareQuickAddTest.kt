@@ -156,4 +156,16 @@ class ShareQuickAddTest {
         // Non-AniList read-only linkage keeps trusted-by-default.
         assertEquals(true, ShareQuickAdd.isLinkageTrusted("TMDB", "1", null, null, false, false))
     }
+    @Test
+    fun duplicateRequiresSameTypeWhenLinkCarriesOne() {
+        val series = MediaItem(
+            id = "s", title = "Show", type = MediaType.Series,
+            status = WatchStatus.Watching, poster = "", source = "TMDB", sourceId = "123",
+        )
+        val movieReq = ShareQuickAdd.parse("https://www.themoviedb.org/movie/123-some-film")!!
+        assertEquals(null, ShareQuickAdd.findDuplicate(movieReq, listOf(series)))
+        val tvReq = ShareQuickAdd.parse("https://www.themoviedb.org/tv/123-some-show")!!
+        assertEquals(series, ShareQuickAdd.findDuplicate(tvReq, listOf(series)))
+    }
+
 }

@@ -367,6 +367,23 @@ fun WatchTogetherDialog(
                         }
                     }
 
+                    val fittedTitles = remember(selected, vm.items) {
+                        WatchTogetherSync.fittedPacket(
+                            WatchTogetherSync.packetFrom(
+                                vm.items.filter { it.id in selected },
+                                System.currentTimeMillis()
+                            )
+                        ).titles.size
+                    }
+                    if (fittedTitles < selected.size) {
+                        Text(
+                            stringResource(
+                                R.string.watch_together_truncated,
+                                fittedTitles, selected.size
+                            ),
+                            fontSize = 13.sp, color = p.dangerForeground
+                        )
+                    }
                     PrimaryButton(
                         text = stringResource(R.string.watch_together_show_qr),
                         enabled = selected.isNotEmpty(),

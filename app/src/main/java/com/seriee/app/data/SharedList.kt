@@ -13,7 +13,12 @@ import java.util.zip.Inflater
  * compact code that fits QR codes, a shareable file, or the clipboard —
  * no server involved.
  *
- * Wire format: `seriee-list:1:<index>/<total>:<base64url slice>`. The
+ * Wire format: `seriee-list:2:<payload-id>:<index>/<total>:<base64url
+ * slice>`, where payload-id is a short hash of the whole encoded
+ * payload. Chunks from two different lists can therefore never be
+ * spliced into a Frankenstein payload, and a tampered slice fails the
+ * hash check on join. Version 1 chunks (no id) still decode for
+ * backward compatibility. The
  * slices join into a deflate-compressed, tab-separated document (list
  * name on the first line, then one title per line: title, type,
  * source, source id, total episodes, release year, remote poster).
@@ -29,7 +34,8 @@ object SharedList {
     const val CHUNK_CHARS = 800
     private const val MAX_PAYLOAD_CHARS = 200_000
     private const val MAX_DECOMPRESSED_BYTES = 512 * 1024
-    private const val PREFIX = "seriee-list:1:"
+    private const val PREFIX = "seriee-list:2:"
+    private const val LEGACY_PREFIX = "seriee-list:1:"
 
     data class Entry(
         val title: String,
@@ -68,8 +74,34 @@ object SharedList {
         return Payload(listName.take(80), entries)
     }
 
+    /**
+     * The payload trimmed to what [decode] will accept: at most
+     * [MAX_ENTRIES] entries and an encoded form within the import cap.
+     * Export used to silently drop entries past 500 and could produce
+     * a code its own importer rejected as too large; entries are now
+     * dropped from the end until it fits and the dialog warns.
+     */
+    fun fittedPayload(payload: Payload): Payload {
+        val entries = payload.entries.take(MAX_ENTRIES)
+        fun fits(count: Int): Boolean =
+            encodeRaw(Payload(payload.name, entries.take(count)))
+                .sumOf { it.length } <= MAX_PAYLOAD_CHARS
+        if (fits(entries.size)) return Payload(payload.name, entries)
+        // Binary search the largest fitting prefix: dropping one entry
+        // at a time re-deflated the whole document hundreds of times.
+        var lo = 0
+        var hi = entries.size
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (fits(mid)) lo = mid else hi = mid - 1
+        }
+        return Payload(payload.name, entries.take(lo))
+    }
+
     /** The full code as one string (for file/clipboard), chunked lines. */
-    fun encode(payload: Payload): List<String> {
+    fun encode(payload: Payload): List<String> = encodeRaw(fittedPayload(payload))
+
+    private fun encodeRaw(payload: Payload): List<String> {
         val document = buildString {
             append(escape(payload.name))
             payload.entries.take(MAX_ENTRIES).forEach { e ->
@@ -86,7 +118,10 @@ object SharedList {
         val compressed = deflate(document.toByteArray(Charsets.UTF_8))
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
         val slices = encoded.chunked(CHUNK_CHARS).ifEmpty { listOf("") }
-        return slices.mapIndexed { index, slice -> "$PREFIX${index + 1}/${slices.size}:$slice" }
+        val id = payloadId(encoded)
+        return slices.mapIndexed { index, slice ->
+            "$PREFIX$id:${index + 1}/${slices.size}:$slice"
+        }
     }
 
     /** True when the list fits the QR chunk budget (else: use the file). */
@@ -105,21 +140,41 @@ object SharedList {
      * [alreadyHave] lets the scanner accumulate chunks across scans.
      */
     fun decode(text: String, alreadyHave: Map<Int, String> = emptyMap()): DecodeResult {
-        val found = HashMap(alreadyHave)
+        // alreadyHave values carry their payload id ("<id>:<slice>", or
+        // a bare slice for legacy chunks) so accumulation across scans
+        // keeps the identity check.
+        val found = HashMap<Int, String>()
+        var payloadId: String? = null
+        for ((index, value) in alreadyHave) {
+            val id = value.substringBefore(':', "")
+            val slice = value.substringAfter(':', value)
+            if (id.isNotEmpty()) {
+                if (payloadId == null) payloadId = id
+                else if (payloadId != id) return DecodeResult.Invalid
+            }
+            found[index] = slice
+        }
         var total: Int? = null
-        val regex = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
-        for (match in regex.findAll(text.take(MAX_PAYLOAD_CHARS * 2))) {
-            val index = match.groupValues[1].toIntOrNull() ?: continue
-            val count = match.groupValues[2].toIntOrNull() ?: continue
-            if (count !in 1..64 || index !in 1..count) continue
-            if (total == null) total = count else if (total != count) return DecodeResult.Invalid
-            found[index] = match.groupValues[3]
+        for (chunk in parseChunks(text.take(MAX_PAYLOAD_CHARS * 2))) {
+            if (chunk.id.isNotEmpty()) {
+                if (payloadId == null) payloadId = chunk.id
+                else if (payloadId != chunk.id) return DecodeResult.Invalid
+            }
+            if (total == null) total = chunk.total
+            else if (total != chunk.total) return DecodeResult.Invalid
+            found[chunk.index] = chunk.slice
         }
         val count = total ?: return DecodeResult.Invalid
         if (found.size < count) return DecodeResult.Incomplete(found.size, count)
         if ((1..count).any { it !in found }) return DecodeResult.Incomplete(found.size, count)
         val joined = (1..count).joinToString("") { found.getValue(it) }
         if (joined.length > MAX_PAYLOAD_CHARS) return DecodeResult.Invalid
+        // Integrity: the id is a hash of the joined payload, so a
+        // spliced or tampered slice is rejected instead of importing
+        // garbled entries.
+        if (payloadId != null && payloadId != payloadId(joined)) {
+            return DecodeResult.Invalid
+        }
         val bytes = try {
             Base64.getUrlDecoder().decode(joined)
         } catch (_: IllegalArgumentException) {
@@ -129,14 +184,46 @@ object SharedList {
         return parseDocument(document)?.let { DecodeResult.Ok(it) } ?: DecodeResult.Invalid
     }
 
-    /** Extracts just the chunk map from [text] so scans can accumulate. */
-    fun chunksIn(text: String): Map<Int, String> {
-        val regex = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
-        return regex.findAll(text).mapNotNull { match ->
-            val index = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
-            val count = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
-            if (count !in 1..64 || index !in 1..count) null else index to match.groupValues[3]
-        }.toMap()
+    /**
+     * Extracts just the chunk map from [text] so scans can accumulate.
+     * Values are "<payload-id>:<slice>" for v2 chunks (bare slice for
+     * legacy v1), which is what [decode]'s alreadyHave expects.
+     */
+    fun chunksIn(text: String): Map<Int, String> =
+        parseChunks(text).associate { chunk ->
+            chunk.index to if (chunk.id.isEmpty()) chunk.slice
+            else "${chunk.id}:${chunk.slice}"
+        }
+
+    private data class Chunk(val id: String, val index: Int, val total: Int, val slice: String)
+
+    private fun parseChunks(text: String): List<Chunk> {
+        // Chunk-count cap must cover a full-size payload:
+        // MAX_PAYLOAD_CHARS / CHUNK_CHARS = 250 chunks. The old cap of
+        // 64 silently rejected every legitimately large file code.
+        val v2 = Regex("""seriee-list:2:([0-9a-f]{8}):(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
+        val v1 = Regex("""seriee-list:1:(\d{1,3})/(\d{1,3}):([A-Za-z0-9_\-]+)""")
+        val chunks = mutableListOf<Chunk>()
+        for (match in v2.findAll(text)) {
+            val index = match.groupValues[2].toIntOrNull() ?: continue
+            val count = match.groupValues[3].toIntOrNull() ?: continue
+            if (count !in 1..512 || index !in 1..count) continue
+            chunks += Chunk(match.groupValues[1], index, count, match.groupValues[4])
+        }
+        for (match in v1.findAll(text)) {
+            val index = match.groupValues[1].toIntOrNull() ?: continue
+            val count = match.groupValues[2].toIntOrNull() ?: continue
+            if (count !in 1..512 || index !in 1..count) continue
+            chunks += Chunk("", index, count, match.groupValues[3])
+        }
+        return chunks
+    }
+
+    /** Short identity/integrity hash of the joined encoded payload. */
+    private fun payloadId(encoded: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(encoded.toByteArray(Charsets.UTF_8))
+        return digest.take(4).joinToString("") { "%02x".format(it) }
     }
 
     private fun parseDocument(document: String): Payload? {
@@ -190,7 +277,11 @@ object SharedList {
     private fun match(existing: List<MediaItem>, entry: Entry): MediaItem? {
         if (entry.source.isNotBlank() && entry.sourceId.isNotBlank()) {
             existing.firstOrNull {
-                it.source.equals(entry.source, ignoreCase = true) &&
+                // Type must agree: TMDB movie/TV share one numeric id
+                // space, so a shared movie must not join the series
+                // carrying the same id (or vice versa).
+                it.type == entry.type &&
+                    it.source.equals(entry.source, ignoreCase = true) &&
                     it.sourceId.trimStart('0').ifEmpty { "0" } ==
                     entry.sourceId.trimStart('0').ifEmpty { "0" }
             }?.let { return it }
@@ -210,7 +301,7 @@ object SharedList {
         var already = 0
         for (entry in payload.entries) {
             val dedupeKey = if (entry.sourceId.isNotBlank()) {
-                "${entry.source.lowercase()}:${entry.sourceId}"
+                "${entry.type}:${entry.source.lowercase()}:${entry.sourceId}"
             } else {
                 "${entry.type}:${normalizeTitle(entry.title)}"
             }
@@ -241,7 +332,7 @@ object SharedList {
         val seen = HashSet<String>()
         for (entry in payload.entries) {
             val dedupeKey = if (entry.sourceId.isNotBlank()) {
-                "${entry.source.lowercase()}:${entry.sourceId}"
+                "${entry.type}:${entry.source.lowercase()}:${entry.sourceId}"
             } else {
                 "${entry.type}:${normalizeTitle(entry.title)}"
             }
@@ -266,11 +357,11 @@ object SharedList {
                     status = WatchStatus.PlanToWatch,
                     poster = entry.poster,
                     totalEp = entry.totalEp,
-                    seasons = if (entry.type == MediaType.Series) {
-                        listOf(Season(number = 1, currentEp = 0, totalEp = entry.totalEp))
-                    } else {
-                        emptyList()
-                    },
+                    // entry.totalEp is the aggregate across seasons;
+                    // materialising it as season 1's total double-counted
+                    // once real seasons arrived. Keep it flat (legacy
+                    // shape) until metadata supplies the season split.
+                    seasons = emptyList(),
                     source = entry.source,
                     sourceId = entry.sourceId,
                     sourceTrusted = false,

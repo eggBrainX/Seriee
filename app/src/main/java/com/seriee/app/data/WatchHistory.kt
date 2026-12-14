@@ -74,6 +74,11 @@ object WatchHistoryRules {
         val latest = now + MAX_FUTURE_SKEW_MS
         val kept = dedupe(
             events
+                // A non-positive count is corrupt (crafted backup /
+                // damaged row): kept, it amplified removeForJump —
+                // taken went negative and remaining grew instead of
+                // shrinking.
+                .filter { it.count > 0 }
                 .filter { it.watchedAt in cutoff..latest }
                 .sortedByDescending { it.watchedAt }
         ).take(MAX_EVENTS)
@@ -194,6 +199,7 @@ object WatchHistoryRules {
         var remaining = count
         val kept = ArrayList<WatchEvent>(events.size)
         for (event in events) {
+            if (event.count <= 0) continue // corrupt row: drop, never amplify
             if (remaining == 0 || event.itemId != itemId || event.season != season) {
                 kept.add(event)
                 continue

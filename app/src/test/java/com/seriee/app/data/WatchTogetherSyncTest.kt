@@ -142,4 +142,72 @@ class WatchTogetherSyncTest {
         val merged = WatchTogetherSync.apply(listOf(local), incoming).single()
         assertEquals(WatchStatus.Completed, merged.status)
     }
+
+    @Test
+    fun `export time does not override a newer local rating`() {
+        val local = item(ep = 5, rating = 5, updatedAt = 5_000L)
+        // Partner edited long ago but exported just now.
+        val incoming = WatchTogetherSync.packetFrom(
+            listOf(item(id = "other", ep = 5, rating = 2, updatedAt = 1_000L)),
+            exportedAt = System.currentTimeMillis()
+        )
+        val merged = WatchTogetherSync.apply(listOf(local), incoming).single()
+        assertEquals(5, merged.rating)
+    }
+
+    @Test
+    fun `future stamp does not poison updatedAt`() {
+        val now = System.currentTimeMillis()
+        val local = item(ep = 5, rating = 4, updatedAt = now - 1_000L)
+        val incoming = WatchTogetherSync.packetFrom(
+            listOf(item(id = "other", ep = 9, rating = 5, updatedAt = now + 7L * 86_400_000L)),
+            exportedAt = now + 7L * 86_400_000L
+        )
+        val merged = WatchTogetherSync.apply(listOf(local), incoming).single()
+        assertTrue(merged.updatedAt <= System.currentTimeMillis())
+    }
+
+    @Test
+    fun `source id match requires same media type`() {
+        val localMovie = item(id = "m", source = "TMDB", sourceId = "123")
+            .copy(type = MediaType.Movie)
+        val incoming = WatchTogetherSync.packetFrom(
+            listOf(item(id = "s", source = "TMDB", sourceId = "123")),
+            exportedAt = 2_000L
+        )
+        val preview = WatchTogetherSync.preview(listOf(localMovie), incoming)
+        assertEquals(0, preview.matchedCount)
+    }
+
+    @Test
+    fun `flat legacy item does not double count against packet seasons`() {
+        val local = item(ep = 24, updatedAt = 1_000L).copy(
+            seasons = emptyList(), season = 2, currentEp = 24, totalEp = 24
+        )
+        val partner = item(id = "other", ep = 12, updatedAt = 2_000L).copy(
+            seasons = listOf(Season(1, 12, 12), Season(2, 12, 12)),
+            currentEp = 24, totalEp = 24
+        )
+        val merged = WatchTogetherSync.apply(
+            listOf(local),
+            WatchTogetherSync.packetFrom(listOf(partner), exportedAt = 2_000L)
+        ).single()
+        assertEquals(24, merged.watchedEpisodes)
+        assertEquals(24, merged.totalEpisodes)
+    }
+
+    @Test
+    fun `encoded packet never exceeds import cap`() {
+        val many = (1..200).map { i ->
+            item(id = "id$i", title = "Title $i").copy(
+                episodeRatings = (1..500).associate { "S1E$it" to 5 }
+            )
+        }
+        val packet = WatchTogetherSync.packetFrom(many, exportedAt = 2_000L)
+        val text = WatchTogetherSync.encode(packet)
+        assertTrue(text.length <= WatchTogetherSync.MAX_PACKET_CHARS)
+        assertTrue(WatchTogetherSync.fittedPacket(packet).titles.size < 200)
+        assertNotNull(WatchTogetherSync.decode(text))
+    }
+
 }

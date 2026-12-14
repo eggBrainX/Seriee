@@ -88,4 +88,37 @@ class LibraryMergeTest {
         assertTrue(merged.none { it.itemId == "1" && it.episode == 3 })
         assertTrue(merged.any { it.itemId == "2" })
     }
+
+    @Test
+    fun `remote reorder survives when local did not reorder`() {
+        val base = listOf(item("1", 3), item("2", 5), item("3", 1))
+        val local = listOf(item("1", 3), item("2", 5, pinned = true), item("3", 1))
+        val remote = listOf(item("3", 1), item("1", 3), item("2", 5))
+        val merged = LibraryMerge.mergeItems(base, local, remote)
+        assertEquals(listOf("3", "1", "2"), merged.map { it.id })
+        assertTrue(merged.first { it.id == "2" }.pinned)
+    }
+
+    @Test
+    fun `local reorder wins over remote reorder`() {
+        val base = listOf(item("1", 3), item("2", 5))
+        val local = listOf(item("2", 5), item("1", 3))
+        val remote = listOf(item("1", 4), item("2", 5))
+        val merged = LibraryMerge.mergeItems(base, local, remote)
+        assertEquals(listOf("2", "1"), merged.map { it.id })
+    }
+
+    @Test
+    fun `remote history count edit and removal are kept`() {
+        val now = System.currentTimeMillis()
+        val baseEvent = event("1", 3, now - 2_000).copy(count = 5)
+        val other = event("1", 2, now - 3_000)
+        val base = listOf(baseEvent, other)
+        val local = base
+        val remote = listOf(baseEvent.copy(count = 2)) // other removed remotely
+        val merged = LibraryMerge.mergeHistory(base, local, remote)
+        assertEquals(1, merged.size)
+        assertEquals(2, merged.single().count)
+    }
+
 }
