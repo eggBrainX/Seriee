@@ -210,7 +210,7 @@ class SharedListTest {
             (1..500).map {
                 // Incompressible-ish fields: repeated characters would
                 // deflate away and never reach the cap.
-                val noise = (0..24).joinToString("") { n ->
+                val noise = (0..90).joinToString("") { n ->
                     ((it * 2654435761L + n * 40503L) % 1000000007L).toString(36)
                 }
                 SharedList.Entry(
