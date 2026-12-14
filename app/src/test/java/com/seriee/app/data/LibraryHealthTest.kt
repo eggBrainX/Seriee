@@ -273,7 +273,7 @@ class LibraryHealthTest {
                 Season(1, currentEp = 12, totalEp = 12),
                 Season(
                     2, currentEp = 3, totalEp = 0,
-                    episodes = listOf(EpisodeFile(number = 3, uri = "content://x/3"))
+                    episodes = listOf(EpisodeFile(number = 3, uri = "content://x/3", displayName = "ep3.mkv"))
                 ),
                 Season(3, currentEp = 0, totalEp = 0)
             )
