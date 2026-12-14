@@ -6,6 +6,16 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Hide tabs while scrolling**: scrolling down now hides the bottom tab
+  bar completely for a full-screen list; it slides back when you scroll
+  up, reach the top, switch tabs, or stop scrolling for 2 seconds. The
+  add button stays and lowers into the freed space. Toggle it in
+  Look & Feel ("Hide tabs while scrolling", on by default). This
+  replaces the earlier collapse-to-one-button design, which stretched
+  full-width on device.
+
 ### Fixed
 
 - **Backup and legacy-import data safety** (bug hunt round 4): a legacy

@@ -127,7 +127,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -456,7 +459,21 @@ fun SerieeApp(
         }
     }
 
+    // Tab bar hide-on-scroll (redo of closed #481): the bar hides
+    // completely while scrolling down and returns on scroll up, at the
+    // top of a list, on tab switch, or after 2s without scrolling.
+    val tabHide = remember { TabHideController() }
+    val tabBarVisibleState = remember { mutableStateOf(true) }
+    tabHide.hideThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+    tabHide.showThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    LaunchedEffect(vm.hideTabsWhileScrolling) {
+        tabHide.setEnabled(vm.hideTabsWhileScrolling)
+        tabBarVisibleState.value = tabHide.visible
+    }
+
     LaunchedEffect(pagerState.currentPage) {
+        tabHide.onTabSwitch()
+        tabBarVisibleState.value = tabHide.visible
         // A far tap teleports beside the target before animating, so
         // currentPage briefly passes through a page the user did not pick.
         // Follow the tap target instead; otherwise `shell.tab` (which gates FAB
@@ -576,7 +593,9 @@ fun SerieeApp(
         onQuickAddHandled()
     }
 
-    // Hide the FAB while the user scrolls down, reveal it on the way back up.
+    // Hide the FAB while the user scrolls down, reveal it on the way back
+    // up — unless tab-hide is on, where the FAB stays and lowers into
+    // the freed bottom space instead.
     // The same connection drives the scroll-aware chrome: any vertical user
     // scroll marks the chrome as scrolling (the bottom bar shrinks), and
     // ~24dp of accumulated downward scroll hides the top bar, while any
@@ -587,7 +606,11 @@ fun SerieeApp(
             var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < -6f) shell.fabVisible = false
+                    tabHide.onScrollDelta(available.y)
+                    tabBarVisibleState.value = tabHide.visible
+                    if (tabHide.enabled) {
+                        shell.fabVisible = true
+                    } else if (available.y < -6f) shell.fabVisible = false
                     else if (available.y > 6f) shell.fabVisible = true
                     if (available.y != 0f) {
                         shell.scrollPulse.tryEmit(Unit)
@@ -602,6 +625,30 @@ fun SerieeApp(
                 }
                 return Offset.Zero
             }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                // Unconsumed upward scroll means the list is at its top.
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    tabHide.onReachedTop()
+                    tabBarVisibleState.value = tabHide.visible
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    // The tab bar returns after 2 seconds without scrolling. Every
+    // scroll delta re-emits on scrollPulse, so collectLatest restarts
+    // the countdown; scroll-up/top/tab-switch show it sooner above.
+    LaunchedEffect(Unit) {
+        shell.scrollPulse.collectLatest {
+            delay(TabHideController.IDLE_SHOW_DELAY_MS)
+            tabHide.onIdleTimeout()
+            tabBarVisibleState.value = tabHide.visible
         }
     }
 
@@ -1053,11 +1100,19 @@ fun SerieeApp(
             ),
             label = "navBarEndReserve"
         )
+        val tabsStateDesc = stringResource(
+            if (tabBarVisibleState.value) R.string.tabs_shown
+            else R.string.tabs_hidden
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    stateDescription = tabsStateDesc
+                }
                 .padding(
                     start = 16.dp + cutoutStart,
                     end = 16.dp + cutoutEnd,
@@ -1070,20 +1125,32 @@ fun SerieeApp(
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 }
         ) {
-            SerieeNavBar(
-                pagerPositionProvider = {
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction
-                },
-                onSelect = goToTab,
-                onTabPressed = { page ->
-                    shell.tapTargetPage = page
-                    tickForPage(page)
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .padding(end = navBarEndReserve)
-            )
+            AnimatedVisibility(
+                visible = tabBarVisibleState.value,
+                modifier = Modifier.align(Alignment.CenterStart),
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = motionSpec(MotionTokens.sheetPresent())
+                ) + fadeIn(motionSpec(MotionTokens.standard())),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = motionSpec(MotionTokens.standard())
+                ) + fadeOut(motionSpec(MotionTokens.standard()))
+            ) {
+                SerieeNavBar(
+                    pagerPositionProvider = {
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    },
+                    onSelect = goToTab,
+                    onTabPressed = { page ->
+                        shell.tapTargetPage = page
+                        tickForPage(page)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = navBarEndReserve)
+                )
+            }
 
             AnimatedVisibility(
                 visible = shell.fabVisible && shell.tab != 2,

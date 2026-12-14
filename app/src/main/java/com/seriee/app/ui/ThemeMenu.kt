@@ -1370,6 +1370,13 @@ private fun ThemePage(
             compact = true
         )
         SwitchRow(
+            title = stringResource(R.string.settings_hide_tabs_scrolling),
+            subtitle = stringResource(R.string.settings_hide_tabs_scrolling_desc),
+            checked = vm.hideTabsWhileScrolling,
+            onCheckedChange = vm::setHideTabsWhileScrolling,
+            compact = true
+        )
+        SwitchRow(
             title = stringResource(R.string.settings_data_saver),
             subtitle = if (vm.dataSaver &&
                 vm.posterLanguage != PosterLanguage.Original
