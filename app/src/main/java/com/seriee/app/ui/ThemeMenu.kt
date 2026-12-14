@@ -541,6 +541,7 @@ fun SerieeOverflowMenu(
                         .fillMaxWidth()
                         .heightIn(max = maxHeight)
                         .verticalScroll(rememberScrollState())
+                        .testTag("settings-list")
                 ) {
                     // Categorized Settings (Egi, 2026-12-14): the gear
                     // menu used to mix real settings with feature actions

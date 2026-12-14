@@ -192,6 +192,8 @@ class MainActivityLaunchTest {
         // Open overflow menu -> Backup & Restore
         composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-list")
+            .performScrollToNode(hasText(context.getString(R.string.backup_restore)))
         composeRule.onNodeWithText(context.getString(R.string.backup_restore)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
@@ -200,6 +202,8 @@ class MainActivityLaunchTest {
         // Open overflow menu -> Import
         composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-list")
+            .performScrollToNode(hasText(context.getString(R.string.import_collection)))
         composeRule.onNodeWithText(context.getString(R.string.import_collection)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
@@ -208,6 +212,8 @@ class MainActivityLaunchTest {
         // Open overflow menu -> API Keys
         composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-list")
+            .performScrollToNode(hasText(context.getString(R.string.api_keys)))
         composeRule.onNodeWithText(context.getString(R.string.api_keys)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
@@ -216,6 +222,8 @@ class MainActivityLaunchTest {
         // Open overflow menu -> About
         composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-list")
+            .performScrollToNode(hasText(context.getString(R.string.about_title)))
         composeRule.onNodeWithText(context.getString(R.string.about_title)).performClick()
         composeRule.waitForIdle()
     }
