@@ -210,7 +210,6 @@ class WatchHistoryRulesTest {
     }
 
     @Test
-    @Test
     fun restoreOutcome_countsTrimmedImportedEvents() {
         val now = 1_800_000_000_000L
         val day = 86_400_000L
