@@ -92,11 +92,15 @@ object AniListSyncClient {
         return when {
             season.totalEp > 0 && season.currentEp >= season.totalEp -> WatchStatus.Completed
             season.currentEp > 0 -> WatchStatus.Watching
-            // An untouched linked season on an item that is complete as
-            // a whole means the counters disagree, not that the entry
-            // went back to planning: never downgrade Completed here.
-            item.status == WatchStatus.Completed &&
-                item.totalEpisodes > 0 && item.watchedEpisodes >= item.totalEpisodes ->
+            // An untouched linked season with no known total on a
+            // Completed item whose known seasons are all complete
+            // means the counters disagree, not that the entry went
+            // back to planning: never downgrade Completed here. (A
+            // known-total untouched linked season really is Planning
+            // for that entry, even if earlier seasons are done.)
+            item.status == WatchStatus.Completed && season.totalEp <= 0 &&
+                item.watchedEpisodes > 0 &&
+                item.effectiveSeasons.all { it.totalEp <= 0 || it.currentEp >= it.totalEp } ->
                 WatchStatus.Completed
             else -> WatchStatus.PlanToWatch
         }

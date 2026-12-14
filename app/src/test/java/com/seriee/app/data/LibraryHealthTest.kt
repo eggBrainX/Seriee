@@ -108,7 +108,9 @@ class LibraryHealthTest {
         val half = item(source = "AniList", sourceId = "")
         val untrusted = item(source = "AniList", sourceId = "9", sourceTrusted = false)
         assertEquals(listOf(HealthIssueKind.OrphanLinkage), kinds(listOf(half)))
-        assertEquals(listOf(HealthIssueKind.OrphanLinkage), kinds(listOf(untrusted)))
+        // Full-but-untrusted is the deliberate post-restore state, not
+        // an orphan: reporting it made unlink destroy recovery linkage.
+        assertTrue(kinds(listOf(untrusted)).isEmpty())
         val fixed = repairHealthIssue(untrusted, HealthIssueKind.OrphanLinkage)
         assertEquals("", fixed.source)
         assertEquals("", fixed.sourceId)
