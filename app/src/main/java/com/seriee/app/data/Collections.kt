@@ -164,3 +164,33 @@ fun groupIntoCollections(items: List<MediaItem>): List<LibraryEntry> {
     }
     return entries
 }
+
+/**
+ * Flat id order with the collection [key] moved one entry up
+ * ([direction] -1) or down (+1) among [entries], its members travelling
+ * as one block (issue #462). Null when the collection is absent or
+ * already at that end. The result is a visible-order list for
+ * applyVisibleOrder, so titles hidden by filters keep their slots.
+ */
+fun movedCollectionOrder(
+    entries: List<LibraryEntry>,
+    key: String,
+    direction: Int,
+): List<String>? {
+    if (direction == 0) return null
+    val index = entries.indexOfFirst {
+        it is LibraryEntry.Group && it.collection.key == key
+    }
+    if (index < 0) return null
+    val target = index + if (direction < 0) -1 else 1
+    if (target !in entries.indices) return null
+    val blocks = entries.map { entry ->
+        when (entry) {
+            is LibraryEntry.Single -> listOf(entry.item.id)
+            is LibraryEntry.Group -> entry.collection.items.map { it.id }
+        }
+    }.toMutableList()
+    val block = blocks.removeAt(index)
+    blocks.add(target, block)
+    return blocks.flatten()
+}

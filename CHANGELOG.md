@@ -91,6 +91,27 @@ dialog is generated from the `changelog_*` strings in
   before load cannot delete unseen library rows, and secret/settings
   migrations no longer resurrect deleted values or wipe current
   settings.
+- **Quick Settings tile no longer leaks or mutates from the lockscreen**:
+  with the phone locked the tile shows only a generic label (never the
+  next-episode title), a tap asks for the device unlock first instead of
+  marking an episode watched, the confirmation toast never names a title
+  on the lockscreen, and a double-tap advances one episode, not two.
+- **Widget/share launches no longer replay on rotation**: opening a title
+  from a widget or sharing a link to Seriee is consumed once, so rotating
+  the phone does not reopen the detail or add form.
+- **Drag reorder fixes**: Library Manual sort now renders the live drag
+  order (cards move with your finger instead of jumping on drop),
+  dragging near the top/bottom edge auto-scrolls the list, Move up/down
+  in collection view swaps with a visible neighbour (never a title hidden
+  in a collapsed collection), whole collections can be moved up/down in
+  Manual sort, and expanded collections stay expanded across rotation.
+- **Smart Order protects your manual order**: while Smart Continue
+  Watching order is on, drag/Move reorder is disabled with a hint, so a
+  drag can no longer overwrite your saved manual order with the smart
+  ranking.
+- **Theme QR scanner keeps scanning**: showing a non-Seriee QR code no
+  longer stops the scanner for the rest of the dialog, and the camera is
+  released when the scanner closes.
 
 ### Added
 
