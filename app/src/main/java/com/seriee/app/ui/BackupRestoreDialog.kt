@@ -167,7 +167,7 @@ private fun BackupPasswordFields(
         visualTransformation = PasswordVisualTransformation()
     )
     when {
-        password.isNotEmpty() && password.length < 4 -> Text(
+        password.isNotEmpty() && password.length < MIN_BACKUP_PASSWORD_LENGTH -> Text(
             stringResource(R.string.backup_password_too_short),
             fontSize = 12.sp,
             color = p.dangerForeground
@@ -180,8 +180,11 @@ private fun BackupPasswordFields(
     }
 }
 
+/** Minimum length for a newly set backup password (restore accepts any). */
+private const val MIN_BACKUP_PASSWORD_LENGTH = 8
+
 private fun backupPasswordValid(enabled: Boolean, password: String, confirm: String): Boolean =
-    !enabled || (password.length >= 4 && password == confirm)
+    !enabled || (password.length >= MIN_BACKUP_PASSWORD_LENGTH && password == confirm)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -337,7 +340,8 @@ fun BackupRestoreDialog(
     fun launchExport(full: Boolean) {
         exportBusy = true
         pendingExportEncrypted = exportPasswordEnabled
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        // Locale.US: backup names keep ASCII digits in every locale.
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val base = if (full) "seriee_backup_all_$timeStamp" else "seriee_backup_$timeStamp"
         val plainName = if (full) "$base.zip" else "$base.json"
         when {
@@ -513,11 +517,18 @@ fun BackupRestoreDialog(
                 // Merge conflict summary (#387): say when deletions were
                 // honoured, and when values from a pre-tombstone backup
                 // were kept because a deletion could not be proven.
-                val message = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
+                val withConflicts = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
                     base + " " + mergeConflictSummaryTemplate
                         .replace("111111", outcome.deletionsKept.toString())
                         .replace("222222", outcome.ambiguousKept.toString())
                 } else base
+                // Data landed but a post-commit step (theme/settings)
+                // failed: success, with the warning said out loud.
+                val message = if (vm.restorePostCommitWarning) {
+                    withConflicts + " " + context.getString(
+                        R.string.restore_success_with_warning
+                    )
+                } else withConflicts
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 onDismiss()
             }.onFailure { err ->
@@ -1017,6 +1028,15 @@ fun BackupRestoreDialog(
                         fontSize = 12.sp,
                         color = p.muted
                     )
+                    if (vm.autoBackupJsonOnlyFallback) {
+                        Text(
+                            stringResource(R.string.auto_backup_json_only_fallback),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.dangerForeground,
+                            lineHeight = 17.sp
+                        )
+                    }
                     if (AutoBackupRules.shouldSurfaceFailure(vm.autoBackupFailureCount)) {
                         Text(
                             stringResource(R.string.auto_backup_failing),

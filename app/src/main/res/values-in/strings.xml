@@ -1329,7 +1329,7 @@
     <string name="backup_password_label">Password backup</string>
     <string name="backup_password_confirm_label">Ulangi password</string>
     <string name="backup_password_mismatch">Password tidak sama</string>
-    <string name="backup_password_too_short">Gunakan minimal 4 karakter</string>
+    <string name="backup_password_too_short">Gunakan minimal 8 karakter</string>
     <string name="backup_password_restore_title">Backup terenkripsi</string>
     <string name="backup_password_restore_desc">Backup ini dilindungi password. Masukkan password-nya untuk restore.</string>
     <string name="backup_password_restore_confirm">Restore</string>
@@ -1671,4 +1671,6 @@
     <string name="folder_scan_apply">Pasang %1$d</string>
     <string name="folder_scan_applied">%1$d file episode ditandai tersedia offline</string>
     <string name="folder_scan_failed">Folder tidak bisa dibaca. Pilih lagi.</string>
+    <string name="restore_success_with_warning">Sebagian tema atau pengaturan tidak dapat diterapkan.</string>
+    <string name="auto_backup_json_only_fallback">Backup otomatis terakhir hanya dapat menyimpan data sebagai JSON — poster, tema, dan pengaturan tidak disertakan karena backup lengkap terlalu besar untuk dipulihkan. Hapus sebagian poster kustom atau gambar tema.</string>
 </resources>

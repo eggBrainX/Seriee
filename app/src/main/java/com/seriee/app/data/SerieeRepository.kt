@@ -30,7 +30,9 @@ data class ParsedBackup(
     /** Item entries dropped because an earlier entry already used the same id. */
     val skippedDuplicateItems: Int = 0,
     /** Nested season/episode entries dropped while salvaging otherwise usable items. */
-    val skippedMalformedSeasonEntries: Int = 0
+    val skippedMalformedSeasonEntries: Int = 0,
+    /** History entries dropped while parsing (malformed or duplicate tuples). */
+    val skippedHistoryEntries: Int = 0
 )
 
 /**
@@ -62,6 +64,31 @@ internal object BackupDataCaps {
     const val MAX_EVENT_COUNT = 10_000
     const val MAX_REWATCH_COUNT = 10_000
     const val MAX_EPISODE_DURATION_MIN = 10_000
+
+    // Per-field string caps: entry-count caps alone let one crafted field
+    // (a multi-MB title/poster/description) persist and re-serialize on
+    // every save. Values truncate at parse; every cap sits far above a
+    // real title/URL/path, so legitimate backups never meet them.
+    const val MAX_ID_CHARS = 200
+    const val MAX_TITLE_CHARS = 1_000
+    const val MAX_ALT_TITLE_CHARS = 1_000
+    const val MAX_TAG_CHARS = 200
+    const val MAX_LIST_CHARS = 200
+    const val MAX_DESCRIPTION_CHARS = 10_000
+    const val MAX_URL_CHARS = 4_096
+    const val MAX_PATH_CHARS = 4_096
+    const val MAX_SOURCE_CHARS = 200
+    const val MAX_EPISODE_NAME_CHARS = 1_000
+
+    /**
+     * Longest legitimate deletion-tombstone key: the longest prefix
+     * ("altTitle:") plus the longest value it can carry
+     * ([MAX_ALT_TITLE_CHARS]). The old flat 200-char cap silently dropped
+     * tombstones for long tags/alt-titles at parse, so a merge-restore
+     * resurrected values the user had deleted. BackupMerge must generate
+     * keys within this bound (see DeletedField) for the round-trip to hold.
+     */
+    const val MAX_DELETED_FIELD_KEY_CHARS = 1_100
 
     /** Release/airing dates may legitimately sit years ahead; 20 is generous. */
     const val MAX_FUTURE_DATE_MS = 20L * 366 * 86_400_000L
@@ -184,6 +211,12 @@ class SerieeRepository(context: Context) {
          */
         var itemsVersion: Long = 0
         var historyVersion: Long = 0
+
+        /** Consecutive failed flushes / pending delayed retry, per store. */
+        var itemsRetryAttempts: Int = 0
+        var historyRetryAttempts: Int = 0
+        var itemsRetryScheduled: Boolean = false
+        var historyRetryScheduled: Boolean = false
     }
 
     private val ws: WriteState = synchronized(writeStates) {
@@ -244,17 +277,34 @@ class SerieeRepository(context: Context) {
             prefs.safeGetString(key, null)?.let { key to it }
         }
         if (pending.isEmpty()) return
+        // One-time migration: once it has completed, legacy entries that
+        // reappear (a failed removal below, a restored prefs file) are
+        // stale and must never resurrect a secret the user has since
+        // deleted or replaced. Clean them up without copying.
+        if (prefs.safeGetBoolean(KEY_LEGACY_SECRET_KEYS_MIGRATED, false)) {
+            val stale = prefs.edit()
+            for ((key, _) in pending) stale.remove(key)
+            stale.commit()
+            return
+        }
         val editor = secretPrefs.edit()
         var wrote = false
         for ((key, value) in pending) {
-            if (secretPrefs.getString(key, null).isNullOrEmpty()) {
+            // Absent only: a present-but-empty value is a secret the user
+            // deliberately cleared, and a present value is newer than the
+            // legacy copy. Either wins over resurrection.
+            if (value.isNotEmpty() && secretPrefs.safeGetString(key, null) == null) {
                 editor.putString(key, value)
                 wrote = true
             }
         }
         if (wrote && !editor.commit()) return
+        // Record completion (with the removal, in the same commit) only
+        // after the secret copy is durable; a failed commit leaves both
+        // the legacy entries and the absent flag for a later retry.
         val removal = prefs.edit()
         for ((key, _) in pending) removal.remove(key)
+        removal.putBoolean(KEY_LEGACY_SECRET_KEYS_MIGRATED, true)
         removal.commit()
     }
 
@@ -352,6 +402,7 @@ class SerieeRepository(context: Context) {
                 }
             } else {
                 dao.itemSummaries()
+                    .sortedWith(compareBy({ it.position }, { it.id }))
             }
         }
     }
@@ -645,10 +696,14 @@ class SerieeRepository(context: Context) {
      * shadow a later valid row carrying the same id (#193).
      */
     private fun scanItemRows(rows: List<MediaItemRow>): ScannedItemRows {
-        val items = ArrayList<MediaItem>(rows.size)
+        // Deterministic tiebreak: rows sharing a position (a protected
+        // corrupt row renumbered around, or legacy damage) must load in
+        // the same order every time, not SQLite's unspecified tie order.
+        val ordered = rows.sortedWith(compareBy({ it.position }, { it.id }))
+        val items = ArrayList<MediaItem>(ordered.size)
         val corrupt = ArrayList<MediaItemRow>()
         val seenIds = HashSet<String>()
-        for (row in rows) {
+        for (row in ordered) {
             val item = runCatching { fromJsonOrNull(JSONObject(row.payload)) }.getOrNull()
             when {
                 item == null || item.id != row.id -> corrupt += row
@@ -993,8 +1048,20 @@ class SerieeRepository(context: Context) {
         ensureLegacyImported()
         return synchronized(writeLock) {
             val stamped = stampAgainstCurrent(items)
+            try {
+                writeItems(stamped)
+            } catch (e: Exception) {
+                // A failed synchronous save must not discard the queued
+                // snapshot it superseded (or itself): retain the newest
+                // list as pending so read-your-writes keeps serving it
+                // and the delayed retry / next flush can still land it.
+                pendingItems = stamped
+                ++ws.itemsVersion
+                scheduleWriteRetry(items = true)
+                throw e
+            }
             pendingItems = null
-            writeItems(stamped)
+            ws.itemsRetryAttempts = 0
             ++ws.itemsVersion
         }
     }
@@ -1030,7 +1097,7 @@ class SerieeRepository(context: Context) {
             pendingItems = stamped
             stamped to ++ws.itemsVersion
         }
-        writer.execute { flushItems() }
+        writer.execute { flushItems(); Unit }
         return result
     }
 
@@ -1048,7 +1115,7 @@ class SerieeRepository(context: Context) {
             pendingItems = stampAgainstCurrent(items)
             ++ws.itemsVersion
         }
-        writer.execute { flushItems() }
+        writer.execute { flushItems(); Unit }
         return version
     }
 
@@ -1071,19 +1138,54 @@ class SerieeRepository(context: Context) {
             pendingItems = stamped
             ++ws.itemsVersion to stamped
         } ?: return null
-        writer.execute { flushItems() }
+        writer.execute { flushItems(); Unit }
         return queued
     }
 
-    private fun flushItems() {
-        val snapshot = synchronized(writeLock) { pendingItems } ?: return
-        synchronized(writeLock) {
+    /**
+     * Schedules one delayed retry of a failed flush (exponential backoff,
+     * capped attempts, coalesced). Caller must hold [writeLock]. A newer
+     * save or an explicit flush can still land the snapshot sooner; the
+     * retry then finds nothing pending and does nothing.
+     */
+    private fun scheduleWriteRetry(items: Boolean) {
+        val attempts = if (items) ws.itemsRetryAttempts else ws.historyRetryAttempts
+        val scheduled = if (items) ws.itemsRetryScheduled else ws.historyRetryScheduled
+        if (scheduled || attempts >= MAX_WRITE_RETRIES) return
+        if (items) {
+            ws.itemsRetryAttempts++
+            ws.itemsRetryScheduled = true
+        } else {
+            ws.historyRetryAttempts++
+            ws.historyRetryScheduled = true
+        }
+        val delayMs = 1_000L shl attempts
+        retryExecutor.schedule(
+            {
+                synchronized(writeLock) {
+                    if (items) ws.itemsRetryScheduled = false
+                    else ws.historyRetryScheduled = false
+                }
+                writer.execute { if (items) flushItems() else flushHistory(); Unit }
+            },
+            delayMs,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
+    }
+
+    /** True when no items snapshot is left pending after this flush. */
+    private fun flushItems(): Boolean {
+        val snapshot = synchronized(writeLock) { pendingItems } ?: return true
+        return synchronized(writeLock) {
             // A newer snapshot (or a sync save) arrived while waiting:
-            // skip, the newer one has its own task.
-            if (pendingItems !== snapshot) return
+            // skip, the newer one has its own task — but it is not
+            // durable yet, so this flush cannot report success for it.
+            if (pendingItems !== snapshot) return@synchronized pendingItems == null
             try {
                 writeItems(snapshot)
                 pendingItems = null
+                ws.itemsRetryAttempts = 0
+                true
             } catch (e: Exception) {
                 // A failed queued write must not poison the flush chain
                 // (issue #275): the snapshot stays queued, so
@@ -1092,6 +1194,8 @@ class SerieeRepository(context: Context) {
                 // logged here instead of rethrown into every
                 // backgrounding flush as a repeating crash.
                 Log.w(TAG, "Queued library write failed (${e.javaClass.simpleName}); snapshot kept for retry")
+                scheduleWriteRetry(items = true)
+                false
             }
         }
     }
@@ -1107,8 +1211,10 @@ class SerieeRepository(context: Context) {
      */
     private fun stampAgainstCurrent(items: List<MediaItem>): List<MediaItem> {
         val previous = pendingItems ?: ws.itemsCache ?: return items
+        // Index by id: a firstOrNull scan per item made every save O(n²).
+        val previousById = previous.distinctBy { it.id }.associateBy { it.id }
         return items.distinctBy { it.id }.map { item ->
-            val before = previous.firstOrNull { it.id == item.id }
+            val before = previousById[item.id]
             if (before == null || before == item) item
             else stampDeletedFields(before, item)
         }
@@ -1116,8 +1222,9 @@ class SerieeRepository(context: Context) {
 
     /**
      * Writes one row per changed title (issue #92). The first write of a
-     * process has no diff base, so it upserts the list and removes rows that
-     * are no longer present; later writes touch only the items whose data
+     * process has no diff base, so it only upserts the list (unseen rows
+     * are never deleted until the library has been loaded); later writes
+     * touch only the items whose data
      * actually changed. Protected corrupt rows (#274) are never removed
      * here, and bulk removals are chunked under SQLite's variable limit
      * (#275). Caller must hold [writeLock].
@@ -1130,23 +1237,49 @@ class SerieeRepository(context: Context) {
         // later merge-restore of an older backup cannot resurrect it.
         // The first write of a process has no diff base and stamps
         // nothing; tombstones already on the items pass through.
+        // Indexed by id — a per-item scan made every save O(n²).
+        val previousById = previous?.distinctBy { it.id }?.associateBy { it.id }
         val unique = items.distinctBy { it.id }.map { item ->
-            val before = previous?.firstOrNull { it.id == item.id }
+            val before = previousById?.get(item.id)
             if (before == null || before == item) item
             else stampDeletedFields(before, item)
         }
+        val uniqueIds = unique.map { it.id }.toSet()
         val protectedIds = ensureProtectedItemIds()
+        // Positions occupied by rows this write does not own: protected
+        // corrupt rows always, plus — on the first write of a process,
+        // before the library was ever loaded — every unseen row. Written
+        // items renumber around them, so no two rows share a position
+        // and ORDER BY position stays deterministic.
+        val reservedPositions: Set<Int> =
+            if (previous == null || protectedIds.isNotEmpty()) {
+                dao.itemSummaries()
+                    .filter { it.id !in uniqueIds && (previous == null || it.id in protectedIds) }
+                    .map { it.position }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+        val positions = IntArray(unique.size)
+        var nextPosition = 0
+        for (i in unique.indices) {
+            while (nextPosition in reservedPositions) nextPosition++
+            positions[i] = nextPosition++
+        }
         db.runInTransaction {
             if (previous == null) {
-                val keep = unique.map { it.id }.toSet()
-                val stale = dao.itemIds().filterNot { it in keep || it in protectedIds }
-                if (stale.isNotEmpty()) deleteItemsChunked(stale)
+                // First write before any load: the caller may hold only a
+                // partial list (a widget, a single-title edit), so unseen
+                // Room rows are NOT deleted — only a save based on a
+                // loaded library (previous != null) may remove rows.
+                // Unseen rows stay in Room and resurface on the next
+                // process's load instead of being destroyed unseen.
                 if (unique.isNotEmpty()) {
-                    dao.upsertItems(unique.mapIndexed { i, item -> toRow(item, i) })
+                    dao.upsertItems(unique.mapIndexed { i, item -> toRow(item, positions[i]) })
                 }
             } else {
-                val previousById = previous.distinctBy { it.id }.associateBy { it.id }
-                val previousOrder = previous.distinctBy { it.id }.mapIndexed { i, item -> item.id to i }.toMap()
+                val previousOrder = previous.distinctBy { it.id }
+                    .mapIndexed { i, item -> item.id to i }.toMap()
                 // Split the diff: a title whose data changed gets a full row
                 // upsert (payload re-serialized), but a title that only moved
                 // gets a position-column update. Inserting or dragging one
@@ -1157,23 +1290,28 @@ class SerieeRepository(context: Context) {
                 for (indexed in unique.withIndex()) {
                     val (i, item) = indexed
                     when {
-                        previousById[item.id] != item -> contentChanged += indexed
-                        previousOrder[item.id] != i -> positionOnly += indexed
+                        previousById?.get(item.id) != item -> contentChanged += indexed
+                        // With reserved (protected) positions in play the
+                        // stored position may collide or sit on a reserved
+                        // slot even when the index did not move, so every
+                        // unchanged row gets its renumbered position.
+                        reservedPositions.isNotEmpty() || previousOrder[item.id] != i ->
+                            positionOnly += indexed
                     }
                 }
                 if (contentChanged.isNotEmpty()) {
-                    dao.upsertItems(contentChanged.map { (i, item) -> toRow(item, i) })
+                    dao.upsertItems(contentChanged.map { (i, item) -> toRow(item, positions[i]) })
                 }
                 for ((i, item) in positionOnly) {
-                    dao.updateItemPosition(item.id, i)
+                    dao.updateItemPosition(item.id, positions[i])
                 }
-                val removed = (previousById.keys - unique.map { it.id }.toSet())
+                val removed = ((previousById?.keys ?: emptySet()) - uniqueIds)
                     .filterNot { it in protectedIds }
                 if (removed.isNotEmpty()) deleteItemsChunked(removed)
             }
         }
         // Writing a parsed item over a corrupt row heals that row.
-        protectedIds.removeAll(unique.map { it.id }.toSet())
+        protectedIds.removeAll(uniqueIds)
         ws.itemsCache = unique
         // The library is healthy now; only a quarantined copy (or a
         // protected corrupt row) awaiting the user's decision still
@@ -1200,25 +1338,33 @@ class SerieeRepository(context: Context) {
      * the flush is enqueued behind any already-queued writes (so ordering is
      * preserved) and the caller only waits for it to finish. Called from the
      * writer thread itself it flushes inline instead of deadlocking.
+     *
+     * True only when both queued snapshots actually reached Room (or
+     * nothing was pending). A failed flush keeps its snapshot queued
+     * with a delayed retry scheduled and reports false here instead of
+     * letting the caller believe the last edit is durable.
      */
-    fun flushPendingWrites() {
+    fun flushPendingWrites(): Boolean {
         if (Thread.currentThread().name == WRITER_THREAD_NAME) {
-            flushItems()
-            flushHistory()
-            return
+            val itemsOk = flushItems()
+            val historyOk = flushHistory()
+            return itemsOk && historyOk
         }
-        try {
-            writer.submit {
-                flushItems()
-                flushHistory()
-            }.get()
+        return try {
+            writer.submit(java.util.concurrent.Callable {
+                val itemsOk = flushItems()
+                val historyOk = flushHistory()
+                itemsOk && historyOk
+            }).get()
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
+            false
         } catch (e: java.util.concurrent.ExecutionException) {
             // The flushes already log and keep their snapshots for a
             // later retry (#275); backgrounding must not crash on the
             // same failed write every time.
             Log.w(TAG, "Pending-write flush failed (${e.cause?.javaClass?.simpleName}); will retry on next flush")
+            false
         }
     }
 
@@ -1240,8 +1386,19 @@ class SerieeRepository(context: Context) {
     fun saveHistory(events: List<WatchEvent>): Long {
         ensureLegacyImported()
         return synchronized(writeLock) {
+            try {
+                writeHistory(events)
+            } catch (e: Exception) {
+                // Same retention contract as saveItems: a failed sync
+                // save keeps the newest snapshot queued for retry
+                // instead of discarding it and the queued snapshot.
+                pendingHistory = events
+                ++ws.historyVersion
+                scheduleWriteRetry(items = false)
+                throw e
+            }
             pendingHistory = null
-            writeHistory(events)
+            ws.historyRetryAttempts = 0
             ++ws.historyVersion
         }
     }
@@ -1265,7 +1422,7 @@ class SerieeRepository(context: Context) {
             pendingHistory = next
             next to ++ws.historyVersion
         }
-        writer.execute { flushHistory() }
+        writer.execute { flushHistory(); Unit }
         return result
     }
 
@@ -1276,7 +1433,7 @@ class SerieeRepository(context: Context) {
             pendingHistory = events
             ++ws.historyVersion
         }
-        writer.execute { flushHistory() }
+        writer.execute { flushHistory(); Unit }
         return version
     }
 
@@ -1288,20 +1445,25 @@ class SerieeRepository(context: Context) {
             pendingHistory = events
             ++ws.historyVersion
         } ?: return null
-        writer.execute { flushHistory() }
+        writer.execute { flushHistory(); Unit }
         return version
     }
 
-    private fun flushHistory() {
-        val snapshot = synchronized(writeLock) { pendingHistory } ?: return
-        synchronized(writeLock) {
-            if (pendingHistory !== snapshot) return
+    /** True when no history snapshot is left pending after this flush. */
+    private fun flushHistory(): Boolean {
+        val snapshot = synchronized(writeLock) { pendingHistory } ?: return true
+        return synchronized(writeLock) {
+            if (pendingHistory !== snapshot) return@synchronized pendingHistory == null
             try {
                 writeHistory(snapshot)
                 pendingHistory = null
+                ws.historyRetryAttempts = 0
+                true
             } catch (e: Exception) {
                 // Same non-poisoning contract as flushItems (#275).
                 Log.w(TAG, "Queued history write failed (${e.javaClass.simpleName}); snapshot kept for retry")
+                scheduleWriteRetry(items = false)
+                false
             }
         }
     }
@@ -1343,8 +1505,10 @@ class SerieeRepository(context: Context) {
     fun clearHistory(): Long {
         ensureLegacyImported()
         return synchronized(writeLock) {
-            pendingHistory = null
+            // Only supersede the queued snapshot once the clear landed;
+            // a failed clear keeps serving the pre-clear history.
             dao.clearHistory()
+            pendingHistory = null
             ws.historyCache = emptyList()
             ++ws.historyVersion
         }
@@ -1397,9 +1561,8 @@ class SerieeRepository(context: Context) {
             val scannedOld = scanItemRows(dao.items())
             val oldItems = ws.itemsCache ?: scannedOld.items
             val corruptRows = scannedOld.corruptRows
-            val preservedRows = corruptRows.filterNot { row ->
-                restoredItems.any { it.id == row.id }
-            }
+            val restoredIds = restoredItems.map { it.id }.toSet()
+            val preservedRows = corruptRows.filterNot { row -> row.id in restoredIds }
             val oldHistory = ws.historyCache ?: dao.history().map(::fromRow)
             val oldStreakDays = runCatching { prefs.getInt(KEY_STREAK_DAYS, 0) }.getOrNull()
             val oldBestStreak = runCatching { prefs.getInt(KEY_BEST_STREAK, 0) }.getOrNull()
@@ -1678,7 +1841,7 @@ class SerieeRepository(context: Context) {
      * only once, inside the app.
      */
     fun loadNotificationPermissionAsked(): Boolean =
-        prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
+        prefs.safeGetBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
 
     fun saveNotificationPermissionAsked() {
         prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
@@ -1993,7 +2156,7 @@ class SerieeRepository(context: Context) {
 
     /** Consecutive auto-backup failures; reset on success or a new folder. */
     fun loadAutoBackupFailureCount(): Int =
-        prefs.getInt(KEY_AUTO_BACKUP_FAILURES, 0).coerceAtLeast(0)
+        prefs.safeGetInt(KEY_AUTO_BACKUP_FAILURES, 0).coerceAtLeast(0)
 
     fun saveAutoBackupFailureCount(value: Int) {
         prefs.edit().putInt(KEY_AUTO_BACKUP_FAILURES, value.coerceAtLeast(0)).apply()
@@ -2280,10 +2443,14 @@ class SerieeRepository(context: Context) {
         return out
     }
 
-    private fun parseStringList(a: JSONArray?, cap: Int): List<String> {
+    private fun parseStringList(
+        a: JSONArray?,
+        cap: Int,
+        maxChars: Int = BackupDataCaps.MAX_LIST_CHARS,
+    ): List<String> {
         if (a == null) return emptyList()
         return (0 until minOf(a.length(), cap)).mapNotNull { i ->
-            a.optString(i).trim().takeIf { it.isNotEmpty() }
+            a.optString(i).trim().take(maxChars).takeIf { it.isNotEmpty() }
         }.distinct()
     }
 
@@ -2417,8 +2584,11 @@ class SerieeRepository(context: Context) {
                                     // Imported data must not smuggle
                                     // non-content or own-FileProvider URIs
                                     // into the player intent.
-                                    uri = sanitizeVideoUriString(ej.optString("uri")).orEmpty(),
+                                    uri = sanitizeVideoUriString(
+                                        ej.optString("uri").take(BackupDataCaps.MAX_URL_CHARS)
+                                    ).orEmpty(),
                                     displayName = ej.optString("displayName")
+                                        .take(BackupDataCaps.MAX_EPISODE_NAME_CHARS)
                                 )
                             )
                         }
@@ -2496,12 +2666,14 @@ class SerieeRepository(context: Context) {
         val tagsArr = o.optJSONArray("tags")
         val parsedTags = if (tagsArr != null) {
             (0 until minOf(tagsArr.length(), BackupDataCaps.MAX_TAGS)).mapNotNull { i ->
-                tagsArr.optString(i).trim().takeIf { it.isNotEmpty() }
+                tagsArr.optString(i).trim().take(BackupDataCaps.MAX_TAG_CHARS)
+                    .takeIf { it.isNotEmpty() }
             }.distinctBy { it.lowercase() }
         } else {
             val tagsStr = o.optString("tags")
             if (tagsStr.isNotBlank()) {
-                tagsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                tagsStr.split(",").map { it.trim().take(BackupDataCaps.MAX_TAG_CHARS) }
+                    .filter { it.isNotEmpty() }
                     .distinctBy { it.lowercase() }
                     .take(BackupDataCaps.MAX_TAGS)
             } else emptyList()
@@ -2510,12 +2682,13 @@ class SerieeRepository(context: Context) {
         val altTitlesArr = o.optJSONArray("altTitles")
         val parsedAltTitles = if (altTitlesArr != null) {
             (0 until minOf(altTitlesArr.length(), BackupDataCaps.MAX_ALT_TITLES)).mapNotNull { i ->
-                altTitlesArr.optString(i).trim().takeIf { it.isNotEmpty() }
+                altTitlesArr.optString(i).trim().take(BackupDataCaps.MAX_ALT_TITLE_CHARS)
+                    .takeIf { it.isNotEmpty() }
             }.distinctBy { it.lowercase() }
         } else emptyList()
         val parsedSeasons = parseSeasons(o).seasons
 
-        val rawId = o.optString("id").trim()
+        val rawId = o.optString("id").trim().take(BackupDataCaps.MAX_ID_CHARS)
         val safeId = rawId.ifEmpty { UUID.randomUUID().toString() }
         val safeTotalEp = o.optInt("totalEp", 1)
             .coerceIn(1, BackupDataCaps.MAX_EPISODE_NUMBER)
@@ -2526,26 +2699,34 @@ class SerieeRepository(context: Context) {
 
         return MediaItem(
             id = safeId,
-            title = o.optString("title"),
+            title = o.optString("title").take(BackupDataCaps.MAX_TITLE_CHARS),
             type = runCatching { MediaType.valueOf(o.optString("type")) }.getOrDefault(MediaType.Series),
             status = runCatching { WatchStatus.valueOf(o.optString("status")) }.getOrDefault(WatchStatus.Watching),
-            poster = o.optString("poster"),
+            poster = o.optString("poster").take(BackupDataCaps.MAX_URL_CHARS),
             season = o.optInt("season", 1).coerceIn(1, BackupDataCaps.MAX_SEASON_NUMBER),
             currentEp = safeCurrentEp,
             totalEp = safeTotalEp,
             pinned = o.optBoolean("pinned", false),
-            streamUrl = o.optString("streamUrl"),
-            videoPath = o.optString("videoPath"),
-            videoUri = sanitizeVideoUriString(o.optString("videoUri")).orEmpty(),
+            streamUrl = o.optString("streamUrl").take(BackupDataCaps.MAX_URL_CHARS),
+            videoPath = o.optString("videoPath").take(BackupDataCaps.MAX_PATH_CHARS),
+            videoUri = sanitizeVideoUriString(
+                o.optString("videoUri").take(BackupDataCaps.MAX_URL_CHARS)
+            ).orEmpty(),
             releaseDate = saneTimestamp(rel, now, BackupDataCaps.MAX_FUTURE_DATE_MS),
             reminderEnabled = o.optBoolean("reminderEnabled", false),
             tags = parsedTags,
             rating = parsedRating,
-            updatedAt = saneTimestamp(o.optLong("updatedAt", now), now, WatchHistoryRules.MAX_FUTURE_SKEW_MS) ?: now,
+            // Missing/invalid updatedAt must not read as "just edited":
+            // defaulting to now let a crafted/legacy backup win every
+            // merge against the local copy. Absent is oldest (0); a
+            // future stamp is clamped to now, never trusted ahead.
+            updatedAt = (o.opt("updatedAt") as? Number)?.toLong()
+                ?.takeIf { it > 0L }?.coerceAtMost(now) ?: 0L,
             seasons = parsedSeasons,
-            description = o.optString("description"),
-            source = o.optString("source"),
-            sourceId = o.optString("sourceId"),
+            description = o.optString("description")
+                .take(BackupDataCaps.MAX_DESCRIPTION_CHARS),
+            source = o.optString("source").take(BackupDataCaps.MAX_SOURCE_CHARS),
+            sourceId = o.optString("sourceId").take(BackupDataCaps.MAX_SOURCE_CHARS),
             sourceTrusted = o.optBoolean("sourceTrusted", true),
             linkedSeason = o.optInt("linkedSeason", -1)
                 .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
@@ -2601,10 +2782,12 @@ class SerieeRepository(context: Context) {
         val keys = obj.keys()
         while (keys.hasNext() && result.size < BackupDataCaps.MAX_DELETED_FIELDS) {
             val key = keys.next()
-            if (key.isBlank() || key.length > 200) continue
+            if (key.isBlank() || key.length > BackupDataCaps.MAX_DELETED_FIELD_KEY_CHARS) continue
             val at = obj.optLong(key, 0L)
             if (at <= 0L) continue
-            result[key] = at.coerceAtMost(now + WatchHistoryRules.MAX_FUTURE_SKEW_MS)
+            // Clamp to now (not now+skew): a future tombstone must not
+            // outrank edits made after the restore.
+            result[key] = at.coerceAtMost(now)
         }
         return result
     }
@@ -2620,7 +2803,7 @@ class SerieeRepository(context: Context) {
     }
 
     private fun historyFromJson(o: JSONObject): WatchEvent? {
-        val itemId = o.optString("itemId").trim()
+        val itemId = o.optString("itemId").trim().take(BackupDataCaps.MAX_ID_CHARS)
         val watchedAt = o.optLong("watchedAt", 0L)
         // Future bound (issue #195): a giant watchedAt produces absurd
         // dates downstream, and merely-future events would occupy the
@@ -2630,7 +2813,7 @@ class SerieeRepository(context: Context) {
         if (itemId.isEmpty() || watchedAt <= 0L || watchedAt > latest) return null
         return WatchEvent(
             itemId = itemId,
-            title = o.optString("title"),
+            title = o.optString("title").take(BackupDataCaps.MAX_TITLE_CHARS),
             type = runCatching { MediaType.valueOf(o.optString("type")) }
                 .getOrDefault(MediaType.Series),
             season = o.optInt("season", 1).coerceIn(0, BackupDataCaps.MAX_SEASON_NUMBER),
@@ -2729,6 +2912,19 @@ class SerieeRepository(context: Context) {
         }
 
     /**
+     * A non-empty items array with zero usable entries is damage, not an
+     * empty library: fail the parse instead of handing restore an empty
+     * list it could replace the collection with.
+     */
+    private fun requireUsableItems(arrayLength: Int, entries: ItemEntries) {
+        if (arrayLength > 0 && entries.items.isEmpty()) {
+            throw IllegalArgumentException(
+                "Backup items are all malformed (${entries.malformed} skipped)"
+            )
+        }
+    }
+
+    /**
      * Parses a backup without touching any storage. Callers apply [ParsedBackup.streak]
      * only after the rest of the restore has been validated and committed.
      */
@@ -2741,6 +2937,7 @@ class SerieeRepository(context: Context) {
         if (!json.startsWith("{")) {
             val arr = JSONArray(json)
             val entries = parseItemEntries(arr)
+            requireUsableItems(arr.length(), entries)
             return ParsedBackup(
                 BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = null),
                 streak = null,
@@ -2754,7 +2951,11 @@ class SerieeRepository(context: Context) {
         val streak = if (root.has("streakDays")) {
             val daysArr = root.optJSONArray("watchDays")
             val days = mutableSetOf<String>()
-            if (daysArr != null) for (i in 0 until daysArr.length()) days.add(daysArr.optString(i))
+            if (daysArr != null) {
+                for (i in 0 until minOf(daysArr.length(), 10_000)) {
+                    days.add(daysArr.optString(i).take(32))
+                }
+            }
             // A backup is untrusted input: clamp negative/huge counts,
             // drop unparseable or far-future days, cap the watch-day set.
             val clean = StreakRules.sanitize(
@@ -2774,38 +2975,63 @@ class SerieeRepository(context: Context) {
         } else {
             null
         }
+        var skippedHistoryEntries = 0
         val history = if (root.has("history")) {
+            // Present but not an array is structural damage, not an
+            // explicitly empty history: reading it as empty would let a
+            // replace-restore wipe the current history. Fail the parse.
             val historyArr = root.optJSONArray("history")
-            if (historyArr == null) {
-                emptyList()
-            } else {
-                if (historyArr.length() > BackupDataCaps.MAX_HISTORY_EVENTS) {
-                    throw BackupDataTooLargeException(
-                        "Backup has ${historyArr.length()} history events, " +
-                            "over the ${BackupDataCaps.MAX_HISTORY_EVENTS} limit"
-                    )
-                }
-                // Same duplicate-tuple guard as loadHistory (#199): an
-                // edited backup must not plant crashing history keys.
-                WatchHistoryRules.dedupe(
-                    (0 until historyArr.length()).mapNotNull { i ->
-                        runCatching { historyFromJson(historyArr.getJSONObject(i)) }.getOrNull()
-                    }
+                ?: throw IllegalArgumentException(
+                    "Backup history is present but is not an array"
                 )
+            if (historyArr.length() > BackupDataCaps.MAX_HISTORY_EVENTS) {
+                throw BackupDataTooLargeException(
+                    "Backup has ${historyArr.length()} history events, " +
+                        "over the ${BackupDataCaps.MAX_HISTORY_EVENTS} limit"
+                )
+            }
+            var malformed = 0
+            val parsedEvents = (0 until historyArr.length()).mapNotNull { i ->
+                val event = historyArr.optJSONObject(i)?.let { obj ->
+                    runCatching { historyFromJson(obj) }.getOrNull()
+                }
+                if (event == null) malformed++
+                event
+            }
+            // Same duplicate-tuple guard as loadHistory (#199): an
+            // edited backup must not plant crashing history keys.
+            val deduped = WatchHistoryRules.dedupe(parsedEvents)
+            skippedHistoryEntries = malformed + (parsedEvents.size - deduped.size)
+            if (historyArr.length() > 0 && deduped.isEmpty()) {
+                // Every entry was malformed: that is damage, not an
+                // authoritative empty history. Treat history as absent
+                // (current history is kept) and surface the skip count,
+                // instead of replace-restoring over it with nothing.
+                null
+            } else {
+                deduped
             }
         } else {
             null
         }
-        val itemsArray = root.optJSONArray("items") ?: JSONArray()
+        // Missing/non-array items is structural damage: reading it as an
+        // empty library would let a replace-restore wipe the collection.
+        // An explicitly empty array stays valid (empty-library backup).
+        val itemsArray = root.optJSONArray("items")
+            ?: throw IllegalArgumentException(
+                "Backup items are missing or are not an array"
+            )
         // Skip malformed entries one by one (the same policy history above
         // already uses): a single bad entry must not fail the whole restore.
         val entries = parseItemEntries(itemsArray)
+        requireUsableItems(itemsArray.length(), entries)
         return ParsedBackup(
             BackupPayload(items = markBackupLinkageUntrusted(entries.items), history = history),
             streak,
             skippedMalformedItems = entries.malformed,
             skippedDuplicateItems = entries.duplicates,
-            skippedMalformedSeasonEntries = entries.malformedSeasonEntries
+            skippedMalformedSeasonEntries = entries.malformedSeasonEntries,
+            skippedHistoryEntries = skippedHistoryEntries
         )
     }
 
@@ -2886,6 +3112,14 @@ class SerieeRepository(context: Context) {
         private val writer = Executors.newSingleThreadExecutor { r ->
             Thread(r, WRITER_THREAD_NAME).apply { isDaemon = true }
         }
+
+        /** Delayed retries for failed queued writes; see scheduleWriteRetry. */
+        private val retryExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "seriee-writer-retry").apply { isDaemon = true }
+        }
+
+        /** Consecutive delayed retries per store before giving up until the next save/flush. */
+        private const val MAX_WRITE_RETRIES = 5
         private val writeStates = java.util.WeakHashMap<android.content.SharedPreferences, WriteState>()
 
         const val KEY_DATA = "seriee_data_v2"
@@ -2990,5 +3224,6 @@ class SerieeRepository(context: Context) {
         const val KEY_APPROVED_POSTER_HOSTS = "seriee_approved_poster_hosts"
         const val DEVICE_LOCAL_PREFS = "seriee_device_local"
         const val KEY_WIDGET_LAUNCH_TOKEN = "seriee_widget_launch_token"
+        const val KEY_LEGACY_SECRET_KEYS_MIGRATED = "seriee_legacy_secret_keys_migrated_v1"
     }
 }

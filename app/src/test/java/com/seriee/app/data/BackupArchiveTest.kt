@@ -679,6 +679,168 @@ class BackupArchiveTest {
         assertFalse(f.stagingDir.exists())
     }
 
+
+    @Test
+    fun `preview scan enforces restore caps and duplicate backup json`() {
+        val json = """{"version":4,"items":[]}"""
+        // Happy path: skipped bundled entries are counted, not staged.
+        assertEquals(
+            json,
+            readBackupJsonForPreview(
+                ByteArrayInputStream(
+                    validBackup("files/posters/p1.jpg" to ByteArray(64))
+                )
+            )
+        )
+        fun previewFails(archive: ByteArray, limits: BackupArchiveLimits) {
+            try {
+                readBackupJsonForPreview(ByteArrayInputStream(archive), limits)
+                fail("Expected preview scan to reject the archive")
+            } catch (_: BackupArchiveException) {
+                // expected
+            }
+        }
+        // Duplicate backup.json after the first copy: restore rejects it,
+        // so the preview must too instead of stopping at the first.
+        previewFails(
+            rawZip(
+                listOf(
+                    RawEntry(BACKUP_ENTRY_NAME.toByteArray(), json.toByteArray()),
+                    RawEntry(BACKUP_ENTRY_NAME.toByteArray(), json.toByteArray())
+                )
+            ),
+            BackupArchiveLimits()
+        )
+        // Entry-count cap.
+        previewFails(
+            validBackup("a.bin" to ByteArray(0), "b.bin" to ByteArray(0)),
+            BackupArchiveLimits(maxEntries = 2)
+        )
+        // Per-entry cap on a skipped unknown entry.
+        previewFails(
+            validBackup("big.bin" to ByteArray(101)),
+            BackupArchiveLimits(maxUnknownEntryBytes = 100)
+        )
+        // Total decompressed budget across skipped entries.
+        previewFails(
+            validBackup(
+                "files/posters/a.jpg" to ByteArray(60),
+                "files/posters/b.jpg" to ByteArray(60)
+            ),
+            BackupArchiveLimits(maxTotalBytes = 100)
+        )
+        // Missing backup.json.
+        previewFails(
+            zip("files/posters/a.jpg" to ByteArray(1)),
+            BackupArchiveLimits()
+        )
+    }
+
+    @Test
+    fun `replace commit quarantines stale local files merge keeps them`() {
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        val theme = File(f.filesDir, "theme").apply { mkdirs() }
+        File(posters, "stale.jpg").writeText("stale poster")
+        File(theme, "old-bg.png").writeText("stale theme")
+        File(posters, "p1.jpg").writeText("original")
+
+        val staged = stage(
+            f, validBackup("files/posters/p1.jpg" to "restored".toByteArray())
+        )
+        staged.commitFiles(replace = true)
+        assertEquals("restored", File(posters, "p1.jpg").readText())
+        assertFalse(File(posters, "stale.jpg").exists())
+        assertFalse(File(theme, "old-bg.png").exists())
+        // Rollback puts every quarantined/overwritten file back.
+        staged.rollbackFiles()
+        assertEquals("original", File(posters, "p1.jpg").readText())
+        assertEquals("stale poster", File(posters, "stale.jpg").readText())
+        assertEquals("stale theme", File(theme, "old-bg.png").readText())
+        staged.discard()
+
+        // Merge mode leaves local files alone.
+        val merged = stage(
+            f, validBackup("files/posters/p1.jpg" to "restored".toByteArray())
+        )
+        merged.commitFiles(replace = false)
+        assertTrue(File(posters, "stale.jpg").exists())
+        assertTrue(File(theme, "old-bg.png").exists())
+        merged.discard()
+    }
+
+    @Test
+    fun `plain replace quarantines all local poster and theme files`() {
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        File(posters, "stale.jpg").writeText("stale")
+        val staged = StagedBackup.plainForReplace("{}", f.stagingDir, f.filesDir)
+        staged.commitFiles(replace = true)
+        assertFalse(File(posters, "stale.jpg").exists())
+        staged.markDataCommitted()
+        staged.discard()
+        assertFalse(f.stagingDir.exists())
+        assertFalse(File(posters, "stale.jpg").exists())
+    }
+
+    @Test
+    fun `stale journal long after commit does not delete current files`() {
+        val f = fixture()
+        val posters = File(f.filesDir, "posters").apply { mkdirs() }
+        File(posters, "p1.jpg").writeText("original")
+        val staged = stage(
+            f, validBackup("files/posters/p1.jpg" to "restored".toByteArray())
+        )
+        staged.commitFiles()
+        // The restore landed but the marker/discard were lost; weeks
+        // later the user has been living with the restored file.
+        val journal = File(f.stagingDir, COMMIT_JOURNAL_NAME)
+        val longAgo = System.currentTimeMillis() - MAX_RESTORE_JOURNAL_AGE_MS - 1
+        assertTrue(journal.setLastModified(longAgo))
+        assertTrue(recoverInterruptedRestore(f.filesDir, f.stagingDir))
+        assertEquals("restored", File(posters, "p1.jpg").readText())
+        assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `bundled file name cap is 255 bytes`() {
+        val f = fixture()
+        assertTrue(isSafeBackupFileName("a".repeat(251) + ".jpg"))
+        assertFalse(isSafeBackupFileName("a".repeat(252) + ".jpg"))
+        assertNotNull(
+            resolveBackupDestination(
+                f.filesDir, "files/posters/" + "a".repeat(251) + ".jpg"
+            )
+        )
+        assertNull(
+            resolveBackupDestination(
+                f.filesDir, "files/posters/" + "a".repeat(252) + ".jpg"
+            )
+        )
+    }
+
+    @Test
+    fun `settings snapshot round-trips and ignores malformed fields`() {
+        val snapshot = BackupSettingsSnapshot(
+            automationMasterEnabled = true,
+            automationRules = "RuleA,RuleB",
+            dataSaver = true,
+            collectionView = false,
+            posterLanguage = "English"
+        )
+        assertEquals(snapshot, BackupSettingsSnapshot.decode(snapshot.encode()))
+        assertEquals(
+            BackupSettingsSnapshot(),
+            BackupSettingsSnapshot.decode(null)
+        )
+        assertEquals(
+            BackupSettingsSnapshot(dataSaver = true),
+            BackupSettingsSnapshot.decode(
+                "dataSaver=1;unknown=x;posterLanguage=bad name!;automationMaster=yes"
+            )
+        )
+    }
+
     private data class RawEntry(
         val nameBytes: ByteArray,
         val data: ByteArray = ByteArray(0),

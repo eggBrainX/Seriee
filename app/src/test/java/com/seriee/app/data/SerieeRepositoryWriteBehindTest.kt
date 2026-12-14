@@ -3,6 +3,9 @@ package com.seriee.app.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -152,6 +155,28 @@ class SerieeRepositoryWriteBehindTest {
             items.map { it.copy(rating = 0) }
         }
         assertEquals(setOf(DeletedField.RATING), saved.single().deletedFields.keys)
+    }
+
+    @Test
+    fun `failed sync save retains the snapshot and flush reports failure`() {
+        val repo = SerieeRepository(context)
+        repo.saveItems(listOf(item("1", 1)))
+        SerieeRepository.storageFailureInjectorForTest = { op ->
+            if (op == "writeItems") throw IllegalStateException("disk full")
+        }
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                repo.saveItems(listOf(item("1", 2)))
+            }
+            // The failed snapshot is retained, not discarded.
+            assertEquals(2, repo.loadItems().single().currentEp)
+            assertFalse(repo.flushPendingWrites())
+            assertEquals(2, repo.loadItems().single().currentEp)
+        } finally {
+            SerieeRepository.storageFailureInjectorForTest = null
+        }
+        assertTrue(repo.flushPendingWrites())
+        assertEquals(2, SerieeRepository(context).loadItems().single().currentEp)
     }
 
     @Test

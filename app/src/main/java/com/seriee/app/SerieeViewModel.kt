@@ -933,6 +933,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupFolderUri get() = backupHolder.autoBackupFolderUri
     val autoBackupInterval get() = backupHolder.autoBackupInterval
     val autoBackupFailureCount get() = backupHolder.autoBackupFailureCount
+    val autoBackupJsonOnlyFallback get() = backupHolder.autoBackupJsonOnlyFallback
+    val restorePostCommitWarning get() = backupHolder.restorePostCommitWarning
     val autoBackupPasswordSet get() = backupHolder.autoBackupPasswordSet
 
     fun refreshAutoBackupPasswordState() = backupHolder.refreshAutoBackupPasswordState()

@@ -95,6 +95,27 @@ class SecretStoreMigrationTest {
     }
 
     @Test
+    fun `migration never resurrects a cleared or replaced secret`() {
+        val plain = context.getSharedPreferences("secret_test_plain_f", Context.MODE_PRIVATE)
+        val target = context.getSharedPreferences("secret_test_target_f", Context.MODE_PRIVATE)
+        // Cleared (present-but-empty) and replaced values both win over
+        // the stale legacy copy.
+        target.edit().putString(KEY_TMDB, "").putString(KEY_OMDB, "replaced").commit()
+        plain.edit()
+            .putString(KEY_TMDB, "stale-tmdb")
+            .putString(KEY_OMDB, "stale-omdb")
+            .putString(KEY_ANILIST_TOKEN, "legacy-anilist")
+            .commit()
+
+        assertTrue(SecretStore.migratePlaintextSecrets(plain, target, keys))
+
+        assertEquals("", target.getString(KEY_TMDB, null))
+        assertEquals("replaced", target.getString(KEY_OMDB, null))
+        assertEquals("legacy-anilist", target.getString(KEY_ANILIST_TOKEN, null))
+        assertTrue(plain.all.isEmpty())
+    }
+
+    @Test
     fun `repository secret accessors round-trip`() {
         val repo = SerieeRepository(context)
         repo.saveTmdbKey("tmdb-roundtrip")

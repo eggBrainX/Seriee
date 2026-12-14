@@ -192,4 +192,13 @@ class BackupExportTest {
     fun `default total cap matches the restore staging budget`() {
         assertEquals(200L * 1024 * 1024, BackupArchiveLimits().maxTotalBytes)
     }
+
+    @Test
+    fun `bundled file name cap is 255 bytes not 256 chars`() {
+        // Asserted on the predicate directly: some CI filesystems cap a
+        // path component below 255 bytes, so creating the file is not
+        // portable. 251 + ".jpg" = 255 bytes; one more char is refused.
+        assertTrue(isSafeBackupFileName("a".repeat(251) + ".jpg"))
+        assertTrue(!isSafeBackupFileName("a".repeat(252) + ".jpg"))
+    }
 }

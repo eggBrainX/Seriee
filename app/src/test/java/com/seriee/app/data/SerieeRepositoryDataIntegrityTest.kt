@@ -103,8 +103,10 @@ class SerieeRepositoryDataIntegrityTest {
             )
         )
         val repo = SerieeRepository(context)
+        // Hunt4: a first save before any load may hold only a partial
+        // list, so unseen rows (parsed or corrupt) are never deleted.
         repo.saveItems(emptyList())
-        assertEquals(listOf("bad"), dao.items().map { it.id })
+        assertEquals(listOf("good", "bad"), dao.items().map { it.id })
         assertEquals(1, repo.loadIssue()?.skippedEntries)
         assertTrue(quarantined()!!.contains("Banana"))
     }

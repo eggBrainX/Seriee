@@ -210,6 +210,24 @@ class WatchHistoryRulesTest {
     }
 
     @Test
+    fun restoreOutcome_countsTrimmedImportedEvents() {
+        val now = 1_800_000_000_000L
+        val day = 86_400_000L
+        val imported = listOf(
+            event(itemId = "a", watchedAt = now),
+            event(itemId = "b", watchedAt = now - 400 * day),
+            event(itemId = "c", watchedAt = now + 30 * day),
+        ) + (1..WatchHistoryRules.MAX_EVENTS).map {
+            event(itemId = "x$it", watchedAt = now - it * 1_000L)
+        }
+        val outcome = WatchHistoryRules.restoreOutcome(
+            current = emptyList(), imported = imported, replace = true, now = now
+        )
+        assertEquals(WatchHistoryRules.MAX_EVENTS, outcome.events.size)
+        assertEquals(imported.size - WatchHistoryRules.MAX_EVENTS, outcome.skipped)
+    }
+
+    @Test
     fun restore_replaceUsesImportedHistoryOnly() {
         val current = listOf(event(episode = 1, watchedAt = now))
         val imported = listOf(event(itemId = "b", episode = 7, watchedAt = now - day))

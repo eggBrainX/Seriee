@@ -180,4 +180,41 @@ class AutoBackupRulesTest {
         assertTrue(AutoBackupRules.shouldSurfaceFailure(3))
         assertTrue(AutoBackupRules.shouldSurfaceFailure(10))
     }
+
+    @Test
+    fun futureLastBackupStampIsDueNotSilentlySuppressed() {
+        // Clock moved backwards / restored prefs: a stamp ahead of now
+        // must not lock auto-backup out until that date.
+        assertTrue(shouldRun(lastAutoBackupAtMs = now + 30 * dayMs))
+        assertFalse(shouldRun(lastAutoBackupAtMs = now + 30 * dayMs, isLoaded = false))
+    }
+
+    @Test
+    fun nonAsciiDigitNamesAreNotAutoBackups() {
+        // Arabic-Indic digits from a non-US locale format must never be
+        // treated as (or needed for) pruneable auto-backup names.
+        assertFalse(
+            AutoBackupRules.isAutoBackupFileName(
+                "seriee_autobackup_٢٠٢٦١٢١٠_٢١٣٠٠٠.zip"
+            )
+        )
+    }
+
+    @Test
+    fun pruneNeverDeletesTheJustWrittenFile() {
+        // Future-stamped files sort ahead of the file this run wrote;
+        // pruning must keep the new backup anyway.
+        val future = (1..7).map { "seriee_autobackup_2099010${it}_120000.zip" }
+        val justWritten = "seriee_autobackup_20261210_120000.zip"
+        val pruned = AutoBackupRules.fileNamesToPrune(
+            future + justWritten, protectName = justWritten
+        )
+        assertFalse(justWritten in pruned)
+        assertTrue(pruned.isEmpty())
+        // Without protection the just-written file would be the victim.
+        assertEquals(
+            listOf(justWritten),
+            AutoBackupRules.fileNamesToPrune(future + justWritten)
+        )
+    }
 }

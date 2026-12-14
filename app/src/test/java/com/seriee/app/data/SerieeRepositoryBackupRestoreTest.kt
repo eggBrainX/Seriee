@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -152,6 +153,100 @@ class SerieeRepositoryBackupRestoreTest {
         assertTrue(repaired.seasons.isEmpty())
         assertEquals(0, parsed.skippedMalformedItems)
         assertEquals(0, parsed.skippedDuplicateItems)
+    }
+
+    @Test
+    fun `missing or non-array items fails the parse instead of reading as empty`() {
+        // Structural damage must not hand replace-restore an empty library.
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("{\"version\":4}")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("{\"version\":4,\"items\":{}}")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("{\"version\":4,\"items\":null}")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("{\"version\":4,\"items\":[42,\"oops\"]}")
+        }
+        // An explicitly empty array is a legitimate empty-library backup.
+        assertTrue(repo.parseBackupJson("{\"version\":4,\"items\":[]}")
+            .payload.items.isEmpty())
+    }
+
+    @Test
+    fun `non-array history fails and malformed history entries are counted`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson(
+                "{\"version\":4,\"items\":[${itemJson("1")}],\"history\":{}}"
+            )
+        }
+        val now = System.currentTimeMillis()
+        val parsed = repo.parseBackupJson(
+            "{\"version\":4,\"items\":[${itemJson("1")}],\"history\":[" +
+                "\"oops\"," +
+                "{\"itemId\":\"1\",\"title\":\"T\",\"watchedAt\":$now}," +
+                "{\"itemId\":\"1\",\"title\":\"T\",\"watchedAt\":$now}," +
+                "{\"itemId\":\"\",\"watchedAt\":$now}]}"
+        )
+        assertEquals(1, parsed.payload.history?.size)
+        // One non-object, one duplicate tuple, one blank itemId.
+        assertEquals(3, parsed.skippedHistoryEntries)
+    }
+
+    @Test
+    fun `all-malformed history is absent not authoritative empty`() {
+        val parsed = repo.parseBackupJson(
+            "{\"version\":4,\"items\":[${itemJson("1")}],\"history\":[\"oops\",42]}"
+        )
+        assertNull(parsed.payload.history)
+        assertEquals(2, parsed.skippedHistoryEntries)
+    }
+
+    @Test
+    fun `field strings are capped and updatedAt is not trusted from the future`() {
+        val long = "x".repeat(20_000)
+        val future = System.currentTimeMillis() + 86_400_000L
+        val item = repo.parseBackupJson(
+            "{\"version\":4,\"items\":[{\"id\":\"1\",\"title\":\"$long\"," +
+                "\"poster\":\"$long\",\"description\":\"$long\"," +
+                "\"streamUrl\":\"$long\",\"videoPath\":\"$long\"," +
+                "\"source\":\"$long\",\"tags\":[\"$long\"]," +
+                "\"lists\":[\"$long\"],\"altTitles\":[\"$long\"]," +
+                "\"updatedAt\":$future," +
+                "\"seasons\":[{\"number\":1,\"episodes\":[" +
+                "{\"number\":1,\"displayName\":\"$long\"}]}]}]}"
+        ).payload.items.single()
+        assertEquals(BackupDataCaps.MAX_TITLE_CHARS, item.title.length)
+        assertEquals(BackupDataCaps.MAX_URL_CHARS, item.poster.length)
+        assertEquals(BackupDataCaps.MAX_DESCRIPTION_CHARS, item.description.length)
+        assertEquals(BackupDataCaps.MAX_URL_CHARS, item.streamUrl.length)
+        assertEquals(BackupDataCaps.MAX_PATH_CHARS, item.videoPath.length)
+        assertEquals(BackupDataCaps.MAX_SOURCE_CHARS, item.source.length)
+        assertEquals(BackupDataCaps.MAX_TAG_CHARS, item.tags.single().length)
+        assertEquals(BackupDataCaps.MAX_LIST_CHARS, item.lists.single().length)
+        assertEquals(BackupDataCaps.MAX_ALT_TITLE_CHARS, item.altTitles.single().length)
+        assertEquals(
+            BackupDataCaps.MAX_EPISODE_NAME_CHARS,
+            item.seasons.single().episodes.single().displayName.length
+        )
+        assertTrue(item.updatedAt <= System.currentTimeMillis())
+        // Missing updatedAt is oldest, so it cannot win a merge as "newest".
+        val missing = repo.parseBackupJson(
+            "{\"version\":4,\"items\":[${itemJson("2")}]}"
+        ).payload.items.single()
+        assertEquals(0L, missing.updatedAt)
+    }
+
+    @Test
+    fun `long tombstone keys survive parse within the raised cap`() {
+        val altTitle = "a".repeat(500)
+        val item = repo.parseBackupJson(
+            "{\"version\":4,\"items\":[{\"id\":\"1\",\"title\":\"T\"," +
+                "\"deletedFields\":{\"altTitle:$altTitle\":1000}}]}"
+        ).payload.items.single()
+        assertEquals(setOf("altTitle:$altTitle"), item.deletedFields.keys)
     }
 
     @Test

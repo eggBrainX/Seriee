@@ -131,7 +131,7 @@ internal fun planFullBackupExport(
             // and case-insensitive duplicates; refuse them here instead of
             // writing an archive that fails wholesale on restore.
             if (Files.isSymbolicLink(file.toPath()) ||
-                !SAFE_BACKUP_FILE_NAME.matches(file.name) ||
+                !isSafeBackupFileName(file.name) ||
                 !seenEntryNames.add(entryName.lowercase(java.util.Locale.ROOT))
             ) {
                 throw BackupExportException(
@@ -269,6 +269,10 @@ internal class StagedBackup internal constructor(
 ) {
     private val appliedFiles = mutableListOf<AppliedFile>()
     private var committed = false
+    private var dataCommitted = false
+
+    /** Entry names this backup bundles (empty for plain .json backups). */
+    val bundledEntryNames: Set<String> get() = stagedFiles.map { it.entryName }.toSet()
 
     /**
      * True when a rollback could not put every original back. [discard]
@@ -282,14 +286,34 @@ internal class StagedBackup internal constructor(
         /** Plain .json backups have no bundled files to stage. */
         fun plain(json: String): StagedBackup =
             StagedBackup(json, null, null, null, emptyList(), null)
+
+        /**
+         * Plain .json backup restored in Replace mode: no bundled files,
+         * but staging/filesDir are wired so [commitFiles] can quarantine
+         * the local poster/theme files the backup does not carry instead
+         * of silently adopting them into the replaced library.
+         */
+        fun plainForReplace(json: String, stagingDir: File, filesDir: File): StagedBackup =
+            StagedBackup(json, null, null, stagingDir, emptyList(), filesDir)
     }
 
-    fun commitFiles() {
+    /**
+     * Moves bundled files into place. In [replace] mode, local poster/theme
+     * files the backup does not bundle are quarantined into staging (and
+     * journaled like overwritten originals) so a replaced library cannot
+     * adopt stale local images; [discard] deletes them once the restore
+     * has landed, [rollbackFiles]/journal recovery put them back if it
+     * has not. Merge mode keeps local files untouched.
+     */
+    fun commitFiles(replace: Boolean = false) {
         val staging = stagingDir ?: return
         val appFiles = filesDir ?: return
-        if (stagedFiles.isEmpty()) {
+        if (stagedFiles.isEmpty() && !replace) {
             committed = true
             return
+        }
+        if (!staging.isDirectory && !staging.mkdirs()) {
+            throw BackupArchiveException("Cannot create backup staging directory")
         }
         try {
             // Validate every destination before moving anything, then write
@@ -318,7 +342,50 @@ internal class StagedBackup internal constructor(
                 }
                 PlannedCommit(index, staged, destination, destination.exists())
             }
-            writeCommitJournal(staging, plan)
+            // Replace mode: every other top-level poster/theme file is
+            // quarantined. They join the same journal (continuing indices,
+            // original_<index> as the quarantine slot) so interrupted-
+            // commit recovery restores them exactly like overwritten
+            // originals.
+            val bundledDestinations = plan.map {
+                it.destination.canonicalFile.toPath().toString()
+                    .lowercase(java.util.Locale.ROOT)
+            }.toSet()
+            val replacedPlan = if (!replace) {
+                emptyList()
+            } else {
+                val replaced = mutableListOf<PlannedCommit>()
+                for (dirName in BACKUP_FILE_DIRS) {
+                    val dir = File(appFiles, dirName)
+                    val localFiles = dir.listFiles()
+                        ?.filter { it.isFile || Files.isSymbolicLink(it.toPath()) }
+                        ?.sortedBy { it.name }
+                        ?: emptyList()
+                    for (local in localFiles) {
+                        val key = local.canonicalFile.toPath().toString()
+                            .lowercase(java.util.Locale.ROOT)
+                        if (key in bundledDestinations) continue
+                        replaced += PlannedCommit(
+                            index = plan.size + replaced.size,
+                            staged = StagedFile(
+                                // Local names need not match the safe
+                                // bundled shape; encode so journal
+                                // recovery can always resolve them.
+                                REPLACED_JOURNAL_PREFIX + dirName + ":" +
+                                    java.util.Base64.getUrlEncoder().withoutPadding()
+                                        .encodeToString(
+                                            local.name.toByteArray(Charsets.UTF_8)
+                                        ),
+                                File(staging, "staged_${plan.size + replaced.size}")
+                            ),
+                            destination = local,
+                            hadOriginal = true
+                        )
+                    }
+                }
+                replaced
+            }
+            writeCommitJournal(staging, plan + replacedPlan)
 
             plan.forEach { planned ->
                 val destination = planned.destination
@@ -346,6 +413,16 @@ internal class StagedBackup internal constructor(
                 }
                 appliedFiles += AppliedFile(destination, original)
             }
+            // Quarantine after bundled files land: move each stale local
+            // file aside. AppliedFile(destination, quarantine) makes
+            // rollback rename it straight back.
+            replacedPlan.forEach { planned ->
+                val quarantine = File(staging, "original_${planned.index}")
+                if (!planned.destination.renameTo(quarantine)) {
+                    throw BackupArchiveException("Cannot quarantine replaced local file")
+                }
+                appliedFiles += AppliedFile(planned.destination, quarantine)
+            }
             committed = true
         } catch (error: Throwable) {
             try {
@@ -364,6 +441,7 @@ internal class StagedBackup internal constructor(
      * pre-existing one and is bounded by the next restore's recovery.
      */
     fun markDataCommitted() {
+        dataCommitted = true
         val staging = stagingDir ?: return
         runCatching {
             File(staging, DATA_COMMITTED_MARKER).writeText("1")
@@ -404,7 +482,14 @@ internal class StagedBackup internal constructor(
         // Never delete staging that still holds unrestored originals: the
         // journal recovery on the next restore needs them (issue #296).
         if (rollbackIncomplete) return
-        stagingDir?.deleteRecursively()
+        val staging = stagingDir ?: return
+        if (dataCommitted) {
+            // The restore landed: remove the journal first so a partial
+            // recursive delete cannot leave a journal that a later
+            // recovery would roll back over the committed files.
+            runCatching { File(staging, COMMIT_JOURNAL_NAME).delete() }
+        }
+        staging.deleteRecursively()
     }
 
     val isCommitted: Boolean get() = committed
@@ -418,6 +503,9 @@ private data class PlannedCommit(
 )
 
 internal const val COMMIT_JOURNAL_NAME = "commit-journal.txt"
+
+/** Journal entry-name prefix for replace-mode quarantined local files. */
+private const val REPLACED_JOURNAL_PREFIX = "replaced:"
 internal const val DATA_COMMITTED_MARKER = "data-committed"
 
 private fun writeCommitJournal(staging: File, plan: List<PlannedCommit>) {
@@ -441,9 +529,28 @@ private fun writeCommitJournal(staging: File, plan: List<PlannedCommit>) {
  * the staging area — when recovery cannot complete, so originals are
  * never silently deleted. No journal means nothing was mid-commit.
  */
-internal fun recoverInterruptedRestore(filesDir: File, stagingDir: File): Boolean {
+/**
+ * How long a commit journal may still roll files back. Recovery exists for
+ * a restore interrupted moments ago; a journal found long afterwards
+ * (marker write lost, discard failed, user simply did not restore again
+ * for weeks) must not delete the files the user has been living with
+ * since — by then the on-disk state is the truth and only the staging
+ * leftovers are removed.
+ */
+internal const val MAX_RESTORE_JOURNAL_AGE_MS: Long = 7L * 24 * 60 * 60 * 1000
+
+internal fun recoverInterruptedRestore(
+    filesDir: File,
+    stagingDir: File,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean {
     val journal = File(stagingDir, COMMIT_JOURNAL_NAME)
     if (!journal.isFile) return false
+    val journalAgeMs = nowMs - journal.lastModified()
+    if (journalAgeMs > MAX_RESTORE_JOURNAL_AGE_MS) {
+        stagingDir.deleteRecursively()
+        return true
+    }
     if (File(stagingDir, DATA_COMMITTED_MARKER).isFile) {
         // Data landed; the committed files are the intended state.
         stagingDir.deleteRecursively()
@@ -464,7 +571,7 @@ internal fun recoverInterruptedRestore(filesDir: File, stagingDir: File): Boolea
         if (index == null || entryName == null) {
             throw BackupArchiveException("Restore journal is damaged")
         }
-        val destination = resolveBackupDestination(filesDir, entryName)
+        val destination = resolveJournalDestination(filesDir, entryName)
             ?: throw BackupArchiveException("Restore journal destination is unsafe")
         val original = File(stagingDir, "original_$index")
         val stagedFile = File(stagingDir, "staged_$index")
@@ -491,6 +598,40 @@ internal fun recoverInterruptedRestore(filesDir: File, stagingDir: File): Boolea
     }
     stagingDir.deleteRecursively()
     return true
+}
+
+/**
+ * Journal destinations are either bundled entry names (safe shape) or
+ * replace-mode quarantined local files, whose names are Base64url-encoded
+ * because local files need not match the bundled shape. The decoded name
+ * must still be a plain file name inside posters/ or theme/.
+ */
+private fun resolveJournalDestination(filesDir: File, entryName: String): File? {
+    if (!entryName.startsWith(REPLACED_JOURNAL_PREFIX)) {
+        return resolveBackupDestination(filesDir, entryName)
+    }
+    val rest = entryName.removePrefix(REPLACED_JOURNAL_PREFIX)
+    val dirName = rest.substringBefore(':', "")
+    if (dirName !in BACKUP_FILE_DIRS) return null
+    val fileName = try {
+        String(
+            java.util.Base64.getUrlDecoder().decode(rest.substringAfter(':', "")),
+            Charsets.UTF_8
+        )
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\') ||
+        fileName == "." || fileName == ".." || fileName.contains('\u0000')
+    ) {
+        return null
+    }
+    val root = filesDir.canonicalFile.toPath()
+    val destination = File(root.toFile(), "$dirName/$fileName").canonicalFile.toPath()
+    if (destination.parent != File(root.toFile(), dirName).canonicalFile.toPath()) {
+        return null
+    }
+    return destination.toFile()
 }
 
 /**
@@ -668,7 +809,7 @@ internal fun resolveBackupDestination(filesDir: File, entryName: String): File? 
         else -> return null
     }
     val fileName = relativePath.substring(separator + 1)
-    if (!SAFE_BACKUP_FILE_NAME.matches(fileName)) return null
+    if (!isSafeBackupFileName(fileName)) return null
 
     val root = filesDir.canonicalFile.toPath()
     val destination = File(root.toFile(), "$directoryName/$fileName")
@@ -681,7 +822,19 @@ internal fun resolveBackupDestination(filesDir: File, entryName: String): File? 
     return destination.toFile()
 }
 
-private val SAFE_BACKUP_FILE_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,255}")
+/**
+ * Bundled file names are capped at 255 *bytes* — the common filesystem
+ * component limit — not 256 characters. The shape below is ASCII-only, so
+ * characters and UTF-8 bytes coincide; the byte check in
+ * [isSafeBackupFileName] keeps the cap honest if the shape ever widens.
+ */
+internal const val MAX_BACKUP_FILE_NAME_BYTES = 255
+
+private val SAFE_BACKUP_FILE_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}")
+
+internal fun isSafeBackupFileName(name: String): Boolean =
+    SAFE_BACKUP_FILE_NAME.matches(name) &&
+        name.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_FILE_NAME_BYTES
 
 /** ZIP-name equivalence, separate from canonical filesystem destination checks. */
 private fun normalizedEntryName(name: String): String {
@@ -734,6 +887,115 @@ private fun InputStream.copyLimitedTo(
         onBytesCopied?.invoke(copied)
     }
     return copied
+}
+
+/**
+ * Reads backup.json out of a ZIP backup for the replace-confirmation
+ * preview, under the same decompression caps restore applies: entry
+ * count, per-entry limits by entry kind, and the total decompressed
+ * budget. The whole archive is scanned — a duplicate backup.json (or an
+ * over-cap entry after it) rejects the preview exactly as restore would
+ * reject the file, instead of the preview blessing a backup restore
+ * then refuses. Nothing is staged or written.
+ */
+internal fun readBackupJsonForPreview(
+    input: InputStream,
+    limits: BackupArchiveLimits = BackupArchiveLimits()
+): String {
+    var backupJson: String? = null
+    var totalBytes = 0L
+    var entryCount = 0
+    ZipInputStream(input.buffered()).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            entryCount++
+            if (entryCount > limits.maxEntries) {
+                throw BackupArchiveException("Backup archive has too many entries")
+            }
+            val name = entry.name
+            if (name.contains('\\') || name.contains('\u0000')) {
+                throw BackupArchiveException("Unsupported backup entry name")
+            }
+            val perEntryLimit = when {
+                name == BACKUP_ENTRY_NAME -> limits.maxBackupJsonBytes
+                name == THEME_EXTRAS_ENTRY_NAME -> limits.maxExtrasJsonBytes
+                name == THEME_PRESET_ENTRY_NAME -> limits.maxThemePresetBytes
+                name.startsWith("files/") && !entry.isDirectory ->
+                    limits.maxRestoredFileBytes
+                else -> limits.maxUnknownEntryBytes
+            }
+            checkDeclaredSize(entry, perEntryLimit)
+            if (name == BACKUP_ENTRY_NAME) {
+                if (entry.isDirectory || backupJson != null) {
+                    throw BackupArchiveException("Duplicate or invalid backup.json entry")
+                }
+                val (data, used) = zip.readLimitedBytes(
+                    perEntryLimit, limits.maxTotalBytes - totalBytes
+                )
+                totalBytes += used
+                backupJson = data.toString(Charsets.UTF_8)
+            } else {
+                // Skipped entries still decompress: count them against
+                // the per-entry and total budgets instead of discarding
+                // unbounded bytes via closeEntry().
+                totalBytes += zip.copyLimitedTo(
+                    NullOutputStream, perEntryLimit, limits.maxTotalBytes - totalBytes
+                )
+            }
+            zip.closeEntry()
+        }
+    }
+    return backupJson ?: throw BackupArchiveException("Backup archive has no backup.json")
+}
+
+/**
+ * App settings a full backup carries beside the theme snapshot, stored as
+ * one string value inside theme_extras.json (older versions ignore the
+ * unknown key; the extras entry already rides every full/auto backup).
+ * Null fields mean "not carried" and leave the current setting alone.
+ * [automationRules] is the AutomationConfig storage form (comma-separated
+ * rule names); [posterLanguage] is the PosterLanguage enum name.
+ */
+internal data class BackupSettingsSnapshot(
+    val automationMasterEnabled: Boolean? = null,
+    val automationRules: String? = null,
+    val dataSaver: Boolean? = null,
+    val collectionView: Boolean? = null,
+    val posterLanguage: String? = null
+) {
+    fun encode(): String = listOfNotNull(
+        automationMasterEnabled?.let { "automationMaster=${if (it) 1 else 0}" },
+        automationRules?.let { "automationRules=$it" },
+        dataSaver?.let { "dataSaver=${if (it) 1 else 0}" },
+        collectionView?.let { "collectionView=${if (it) 1 else 0}" },
+        posterLanguage?.let { "posterLanguage=$it" }
+    ).joinToString(";")
+
+    companion object {
+        /** Parses [encode] output; unknown/malformed fields are ignored. */
+        fun decode(raw: String?): BackupSettingsSnapshot {
+            if (raw.isNullOrBlank()) return BackupSettingsSnapshot()
+            val fields = raw.split(';').mapNotNull { part ->
+                val key = part.substringBefore('=', "").trim()
+                if (key.isEmpty() || '=' !in part) null
+                else key to part.substringAfter('=').trim()
+            }.toMap()
+            fun bool(key: String): Boolean? = when (fields[key]) {
+                "1" -> true
+                "0" -> false
+                else -> null
+            }
+            return BackupSettingsSnapshot(
+                automationMasterEnabled = bool("automationMaster"),
+                automationRules = fields["automationRules"]
+                    ?.takeIf { it.all { c -> c.isLetterOrDigit() || c == ',' || c == '_' } },
+                dataSaver = bool("dataSaver"),
+                collectionView = bool("collectionView"),
+                posterLanguage = fields["posterLanguage"]
+                    ?.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '_' } }
+            )
+        }
+    }
 }
 
 private object NullOutputStream : OutputStream() {
