@@ -6,6 +6,8 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-12-16
+
 ### Changed
 
 - **Per-ABI release APKs**: releases now publish arm64-v8a, armeabi-v7a,
@@ -13,6 +15,17 @@ dialog is generated from the `changelog_*` strings in
   45 MiB universal APK. Most phones should download the arm64-v8a file,
   which is roughly a third of the size; the bundled OCR native library
   is no longer duplicated for architectures the device cannot run.
+
+### Fixed
+
+- **Library filter labels blank**: Type/Status/Sort fields showed only a
+  chevron on phone widths (dropdowns squeezed by the toggle, Spin dice,
+  and Share buttons). Dropdowns now get their own full-width row.
+- **Monthly challenges month label vertical**: "December 2026" wrapped
+  one letter per line; the label now renders beside the card title.
+- **Floating controls pill sat low** over the first card's title while
+  scrolling; both floating pills (Progress and Library) now dock 8dp
+  higher, still clearing the display cutout.
 
 ## [0.8.0] — 2026-12-14
 
