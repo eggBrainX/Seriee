@@ -80,8 +80,9 @@ git push origin v0.3.0
 ```
 
 `build-apk.yml` builds the unsigned APK, waits for approval on the `release`
-environment, signs it, and publishes the release with `Seriee-v<version>.apk`,
-`SHA256SUMS.txt` and `signing-certificate.txt`.
+environment, signs it, and publishes the release with per-ABI APKs
+(`Seriee-v<version>-<abi>.apk`) plus a universal APK, `SHA256SUMS.txt` and
+`signing-certificate.txt`.
 
 > **The `release` environment must exist before the first tag.** A job that
 > references a nonexistent environment creates it *without* protection,
@@ -114,7 +115,8 @@ be reached from a branch push, even by a collaborator with write access.
 
 | Artifact | Published |
 |---|---|
-| `Seriee-v<version>.apk` | Yes |
+| `Seriee-v<version>-<abi>.apk` (arm64-v8a, armeabi-v7a, x86, x86_64, universal) | Yes |
+| `Seriee-v<version>.aab` | Yes |
 | `SHA256SUMS.txt` | Yes |
 | `signing-certificate.txt` | Yes |
 | Debug APK | No — workflow artifact only |

@@ -67,7 +67,7 @@ Android Studio (current stable) or a command-line SDK setup, JDK 17, Android SDK
 
 ## 📲 Install
 
-Signed builds are published on [GitHub Releases](https://github.com/eggBrainX/Seriee/releases/latest). Each release ships `Seriee-v<version>.apk`, `SHA256SUMS.txt`, and `signing-certificate.txt`:
+Signed builds are published on [GitHub Releases](https://github.com/eggBrainX/Seriee/releases/latest). Each release ships per-ABI APKs (`Seriee-v<version>-arm64-v8a.apk`, `-armeabi-v7a`, `-x86`, `-x86_64`), a universal APK (`-universal`), `SHA256SUMS.txt`, and `signing-certificate.txt`:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
