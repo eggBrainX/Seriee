@@ -323,14 +323,14 @@ fun ProgressScreen(
     }
     // Same cutout-aware drop as the Library pill: centred at the top is
     // where a punch-hole front camera lives, and the page inset does not
-    // include the display cutout. The trailing gap is 8dp (was 16dp): the
-    // pill sat low enough to cover the first card's title while scrolling
-    // (0.8.0 screenshot); raising it by 8dp keeps the cutout term above,
-    // so the centred pill still clears a punch-hole by the top chrome
-    // height plus the delta plus this gap.
+    // include the display cutout. The trailing gap is 4dp (16dp in 0.8.0,
+    // then 8dp): the pill sat low enough to cover the first card's title
+    // while scrolling (0.8.0/0.8.1 screenshots); raising it keeps the
+    // cutout term above, so the centred pill still clears a punch-hole
+    // by the top chrome height plus the delta plus this gap.
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 8.dp
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 4.dp
 
     // The floating pill works in place: its search button expands the pill
     // into a search field and its filter button opens the status menu,
@@ -459,6 +459,12 @@ fun ProgressScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    // Once scrolled away the floating pill replaces this
+                    // strip; fade it out entirely instead of leaving a
+                    // ghost sliver pinned under the top chrome (visible
+                    // above the Seriee pill in 0.8.1 screenshots). Keep it
+                    // drawn while its own search field is the active one.
+                    .alpha(if (controlsScrolledAway && !searchExpanded) 0f else 1f)
                     // The sticky controls float as one rounded pill on
                     // every theme — the arrangement the glass themes got
                     // first (the real lens on Liquid, API 33+) — aligned
