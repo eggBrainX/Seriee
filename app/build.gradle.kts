@@ -109,6 +109,25 @@ android {
         }
     }
 
+
+    // Per-ABI release APKs (issue #489): the bundled ML Kit OCR native
+    // library is ~39 MiB across four ABIs, so the universal APK is 45 MiB
+    // while an arm64 phone needs only its own slice. Splits are gated
+    // behind -Pseriee.abiSplits=true, which only the release workflow
+    // passes, so debug/CI/benchmark builds stay single-APK and fast.
+    // A universal APK is kept for anyone unsure which file to pick.
+    // All splits share the base versionCode: distribution is direct
+    // (GitHub), and same-version reinstall across ABIs stays possible.
+    splits {
+        abi {
+            isEnable = providers.gradleProperty("seriee.abiSplits")
+                .map { it.toBoolean() }.orElse(false).get()
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     // Writes the generated rules back into src/main so the profile ships with
     // the app and is reviewed like any other source file.
     baselineProfile {

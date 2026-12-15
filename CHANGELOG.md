@@ -6,6 +6,14 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Changed
+
+- **Per-ABI release APKs**: releases now publish arm64-v8a, armeabi-v7a,
+  x86 and x86_64 APKs (plus a universal APK and the AAB) instead of one
+  45 MiB universal APK. Most phones should download the arm64-v8a file,
+  which is roughly a third of the size; the bundled OCR native library
+  is no longer duplicated for architectures the device cannot run.
+
 ## [0.8.0] — 2026-12-14
 
 > **⚠️ New signing key — read before installing:** this release is signed
