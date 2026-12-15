@@ -503,10 +503,12 @@ fun LibraryScreen(
     // the status bar but not the display cutout, and with the status bar
     // hidden the inset loses that height entirely while the camera stays.
     // So the pill's drop adds whatever cutout height reaches past the
-    // status bar, plus a little extra air.
+    // status bar, plus a little extra air (8dp, was 16dp — raised with
+    // the Progress pill so both floating controls sit a little higher
+    // while still clearing a centred punch-hole cutout).
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 8.dp
 
     // The filter block is tall, so on scroll it collapses into a small
     // floating pill and the posters get the screen. The nested scroll
@@ -646,127 +648,40 @@ fun LibraryScreen(
                     }
                 } else null
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DropdownField(
-                    label = "",
-                    valueLabel = typeLabels.getOrElse(typeFilter) { typeLabels.first() },
-                    options = typeLabels.mapIndexed { i, s -> i to s },
-                    onSelect = { typeFilter = it },
-                    selectedValue = typeFilter,
-                    accessibleLabel = stringResource(R.string.type_label),
-                    dense = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("library-filter-type")
-                )
-                Spacer(Modifier.width(10.dp))
-                DropdownField(
-                    label = "",
-                    valueLabel = statusValueLabel,
-                    options = statusOptions.map { (filter, label) ->
-                        // No count while the background pass runs: the
-                        // stored numbers belong to the previous filter.
-                        filter to if (countsPending) label
-                        else "$label (${statusCounts[filter] ?: 0})"
-                    },
-                    onSelect = { statusFilter = it },
-                    selectedValue = statusFilter,
-                    accessibleLabel = stringResource(R.string.filter_status_label),
-                    dense = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("library-filter-status")
-                )
-                Spacer(Modifier.width(10.dp))
-                DropdownField(
-                    label = "",
-                    valueLabel = stringResource(sortBy.labelRes),
-                    options = sortOptions,
-                    onSelect = { sortBy = it },
-                    selectedValue = sortBy,
-                    accessibleLabel = stringResource(R.string.sort_label),
-                    dense = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("library-filter-sort")
-                )
-                Spacer(Modifier.width(10.dp))
-                Row(
-                    modifier = if (p.isNeoBrutalist) {
-                        Modifier
-                            .neoBrutalist(
-                                backgroundColor = p.surface,
-                                borderColor = p.border,
-                                shadowColor = p.border,
-                                borderWidth = 2.5.dp,
-                                shadowOffset = 4.dp,
-                                cornerRadius = 8.dp
-                            )
-                            .padding(4.dp)
-                    } else {
-                        Modifier
-                            .liquidGlass(
-                                shape = RoundedCornerShape(16.dp),
-                                tint = p.card,
-                                blurRadius = 12.dp,
-                                refractionHeight = 8.dp,
-                                refractionAmount = 12.dp,
-                                chromaticAberration = false
-                            )
-                            .padding(4.dp)
-                    },
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    ViewToggle(
-                        label = stringResource(R.string.grid),
-                        selected = gridView,
-                        onClick = { onSetGrid(true) }
-                    ) {
-                        Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
-                    }
-                    ViewToggle(
-                        label = stringResource(R.string.list),
-                        selected = !gridView,
-                        onClick = { onSetGrid(false) }
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(p.card)
-                        .clickable(role = Role.Button) { onSpinWheel() }
-                        .testTag("library-spin"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Casino,
-                        contentDescription = stringResource(R.string.spin_title),
-                        modifier = Modifier.size(20.dp),
-                        tint = p.text
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(p.card)
-                        .clickable { showListExport = true }
-                        .testTag("library-list-export"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.list_export_button),
-                        modifier = Modifier.size(20.dp),
-                        tint = p.text
-                    )
-                }
-            }
+            // Two rows (0.8.0 screenshot bug): sharing one row with the
+            // view toggle, Spin dice, and Share squeezed each dropdown to
+            // ~45dp on phone widths, ellipsizing its label to nothing.
+            // Dropdowns get a full-width row; actions align end below.
+            LibraryFilterDropdownsRow(
+                typeValueLabel = typeLabels.getOrElse(typeFilter) { typeLabels.first() },
+                typeOptions = typeLabels.mapIndexed { i, s -> i to s },
+                typeFilter = typeFilter,
+                onTypeSelect = { typeFilter = it },
+                typeAccessibleLabel = stringResource(R.string.type_label),
+                statusValueLabel = statusValueLabel,
+                statusOptions = statusOptions.map { (filter, label) ->
+                    // No count while the background pass runs: the
+                    // stored numbers belong to the previous filter.
+                    filter to if (countsPending) label
+                    else "$label (${statusCounts[filter] ?: 0})"
+                },
+                statusFilter = statusFilter,
+                onStatusSelect = { statusFilter = it },
+                statusAccessibleLabel = stringResource(R.string.filter_status_label),
+                sortValueLabel = stringResource(sortBy.labelRes),
+                sortOptions = sortOptions,
+                sortBy = sortBy,
+                onSortSelect = { sortBy = it },
+                sortAccessibleLabel = stringResource(R.string.sort_label),
+                modifier = Modifier.fillMaxWidth()
+            )
+            LibraryViewActionsRow(
+                gridView = gridView,
+                onSetGrid = onSetGrid,
+                onSpinWheel = onSpinWheel,
+                onShare = { showListExport = true },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (manualSort) {
                 Text(
@@ -1298,6 +1213,160 @@ fun LibraryScreen(
                 }
             }
         )
+    }
+}
+
+
+@Composable
+private fun LibraryFilterDropdownsRow(
+    typeValueLabel: String,
+    typeOptions: List<Pair<Int, String>>,
+    typeFilter: Int,
+    onTypeSelect: (Int) -> Unit,
+    typeAccessibleLabel: String,
+    statusValueLabel: String,
+    statusOptions: List<Pair<LibraryFilter, String>>,
+    statusFilter: LibraryFilter,
+    onStatusSelect: (LibraryFilter) -> Unit,
+    statusAccessibleLabel: String,
+    sortValueLabel: String,
+    sortOptions: List<Pair<LibrarySort, String>>,
+    sortBy: LibrarySort,
+    onSortSelect: (LibrarySort) -> Unit,
+    sortAccessibleLabel: String,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        DropdownField(
+            label = "",
+            valueLabel = typeValueLabel,
+            options = typeOptions,
+            onSelect = onTypeSelect,
+            selectedValue = typeFilter,
+            accessibleLabel = typeAccessibleLabel,
+            dense = true,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library-filter-type")
+        )
+        Spacer(Modifier.width(10.dp))
+        DropdownField(
+            label = "",
+            valueLabel = statusValueLabel,
+            options = statusOptions,
+            onSelect = onStatusSelect,
+            selectedValue = statusFilter,
+            accessibleLabel = statusAccessibleLabel,
+            dense = true,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library-filter-status")
+        )
+        Spacer(Modifier.width(10.dp))
+        DropdownField(
+            label = "",
+            valueLabel = sortValueLabel,
+            options = sortOptions,
+            onSelect = onSortSelect,
+            selectedValue = sortBy,
+            accessibleLabel = sortAccessibleLabel,
+            dense = true,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library-filter-sort")
+        )
+    }
+}
+
+@Composable
+private fun LibraryViewActionsRow(
+    gridView: Boolean,
+    onSetGrid: (Boolean) -> Unit,
+    onSpinWheel: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = if (p.isNeoBrutalist) {
+                Modifier
+                    .neoBrutalist(
+                        backgroundColor = p.surface,
+                        borderColor = p.border,
+                        shadowColor = p.border,
+                        borderWidth = 2.5.dp,
+                        shadowOffset = 4.dp,
+                        cornerRadius = 8.dp
+                    )
+                    .padding(4.dp)
+            } else {
+                Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(16.dp),
+                        tint = p.card,
+                        blurRadius = 12.dp,
+                        refractionHeight = 8.dp,
+                        refractionAmount = 12.dp,
+                        chromaticAberration = false
+                    )
+                    .padding(4.dp)
+            },
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ViewToggle(
+                label = stringResource(R.string.grid),
+                selected = gridView,
+                onClick = { onSetGrid(true) }
+            ) {
+                Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
+            }
+            ViewToggle(
+                label = stringResource(R.string.list),
+                selected = !gridView,
+                onClick = { onSetGrid(false) }
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(p.card)
+                .clickable(role = Role.Button) { onSpinWheel() }
+                .testTag("library-spin"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Casino,
+                contentDescription = stringResource(R.string.spin_title),
+                modifier = Modifier.size(20.dp),
+                tint = p.text
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(p.card)
+                .clickable { onShare() }
+                .testTag("library-list-export"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Share,
+                contentDescription = stringResource(R.string.list_export_button),
+                modifier = Modifier.size(20.dp),
+                tint = p.text
+            )
+        }
     }
 }
 
