@@ -80,14 +80,13 @@ fun ChallengesCard(list: List<MediaItem>, history: List<WatchEvent>) {
 
     SerieeSurface(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionHeader(stringResource(R.string.challenges_title))
-                Text(monthLabel, fontSize = 12.sp, color = p.muted)
-            }
+            // The month label goes through SectionHeader's trailing slot:
+            // its root Row is fillMaxWidth, so as a sibling in this Row it
+            // was measured into ~0dp and wrapped one letter per line.
+            SectionHeader(
+                title = stringResource(R.string.challenges_title),
+                trailing = { Text(monthLabel, fontSize = 12.sp, color = p.muted) }
+            )
             Text(
                 stringResource(R.string.challenges_subtitle),
                 fontSize = 12.sp,
