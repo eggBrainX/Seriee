@@ -63,7 +63,7 @@ jobs:
       # store-upload asset (per-device splits instead of one universal APK).
       - name: Build unsigned release APK and AAB
         if: github.ref_type == 'tag'
-        run: ./gradlew --no-daemon assembleRelease bundleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease -Pseriee.abiSplits=true
 
       - name: Build debug APK
         if: github.ref_type != 'tag'
@@ -76,8 +76,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          APK="Seriee-${GITHUB_REF_NAME}-unsigned.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          # Per-ABI APKs (issue #489) plus the universal fallback. AGP
+          # names split outputs app-<abi>-release-unsigned.apk and the
+          # universal one app-universal-release-unsigned.apk.
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            cp "app/build/outputs/apk/release/app-${abi}-release-unsigned.apk" \
+              "Seriee-${GITHUB_REF_NAME}-${abi}-unsigned.apk"
+          done
           AAB="Seriee-${GITHUB_REF_NAME}-unsigned.aab"
           cp app/build/outputs/bundle/release/app-release.aab "$AAB"
 
@@ -155,13 +160,19 @@ jobs:
               "sha256sum -c SHA256SUMS.txt",
               "```",
               "",
-              "The APK must be signed with the certificate in `signing-certificate.txt`.",
+              "Every APK must be signed with the certificate in `signing-certificate.txt`.",
               "",
               "Full history: https://github.com/eggBrainX/Seriee/blob/main/CHANGELOG.md",
               "",
               "### Install",
               "",
-              "Download the `.apk` asset below and open it on the device. Android may ask you to allow installs from your browser or file manager.",
+              "Download ONE `.apk` asset below and open it on the device. Android may ask you to allow installs from your browser or file manager.",
+              "",
+              f"- `Seriee-{ref_name}-arm64-v8a.apk` — **most phones** (64-bit ARM, roughly 2017 and newer). Pick this if unsure.",
+              f"- `Seriee-{ref_name}-armeabi-v7a.apk` — older 32-bit ARM phones.",
+              f"- `Seriee-{ref_name}-x86_64.apk` / `Seriee-{ref_name}-x86.apk` — emulators and x86 devices.",
+              f"- `Seriee-{ref_name}-universal.apk` — every architecture in one file (largest download); use it if the others refuse to install.",
+              "",
               "The `.aab` asset is the same release as an Android App Bundle, for store upload; it cannot be installed directly.",
               "",
           ]
@@ -178,7 +189,7 @@ jobs:
               fh.write("\n".join(lines))
           PY
 
-          echo "Prepared $APK and $AAB"
+          echo "Prepared per-ABI APKs and $AAB"
 
       - name: Collect debug artifact (not published)
         if: github.ref_type != 'tag'
@@ -275,21 +286,24 @@ jobs:
             exit 1
           fi
           BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
-          UNSIGNED="dist/Seriee-${GITHUB_REF_NAME}-unsigned.apk"
-          APK="dist/Seriee-${GITHUB_REF_NAME}.apk"
-          mv "$UNSIGNED" "$APK"
-
-          # AGP already aligns its output; refuse to sign anything else.
-          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK" > /dev/null
-
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$RUNNER_TEMP/seriee-release.keystore" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KS_PASS \
-            --key-pass env:KEY_PASS \
-            "$APK"
-
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > dist/signing-certificate.txt
+          # Sign every per-ABI APK plus the universal fallback (#489).
+          APKS=()
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            UNSIGNED="dist/Seriee-${GITHUB_REF_NAME}-${abi}-unsigned.apk"
+            APK="dist/Seriee-${GITHUB_REF_NAME}-${abi}.apk"
+            mv "$UNSIGNED" "$APK"
+            # AGP already aligns its output; refuse to sign anything else.
+            "$BUILD_TOOLS/zipalign" -c -v 4 "$APK" > /dev/null
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$RUNNER_TEMP/seriee-release.keystore" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KS_PASS \
+              --key-pass env:KEY_PASS \
+              "$APK"
+            "$BUILD_TOOLS/apksigner" verify "$APK" > /dev/null
+            APKS+=("$APK")
+          done
+          "$BUILD_TOOLS/apksigner" verify --print-certs "${APKS[0]}" > dist/signing-certificate.txt
 
           # AABs are signed with jarsigner (apksigner does not handle bundles),
           # with the same key so store and direct installs share an identity.
@@ -304,8 +318,8 @@ jobs:
             "$AAB" "$KEY_ALIAS"
           jarsigner -verify "$AAB" > /dev/null
 
-          (cd dist && sha256sum "$(basename "$APK")" "$(basename "$AAB")" > SHA256SUMS.txt)
-          echo "Signed and verified $APK and $AAB"
+          (cd dist && sha256sum Seriee-*.apk "$(basename "$AAB")" > SHA256SUMS.txt)
+          echo "Signed and verified ${#APKS[@]} APKs and $AAB"
 
       - name: Append signing certificate to release notes
         run: |
@@ -325,7 +339,6 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          APK="Seriee-${GITHUB_REF_NAME}.apk"
           AAB="Seriee-${GITHUB_REF_NAME}.aab"
 
           # Alpha, beta, and rc tags are published as pre-releases so GitHub
@@ -339,9 +352,9 @@ jobs:
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
               --title "Seriee $GITHUB_REF_NAME" --notes-file release-notes.md $PRE_FLAG
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              "$APK" "$AAB" SHA256SUMS.txt signing-certificate.txt --clobber
+              Seriee-*.apk "$AAB" SHA256SUMS.txt signing-certificate.txt --clobber
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              "$APK" "$AAB" SHA256SUMS.txt signing-certificate.txt \
+              Seriee-*.apk "$AAB" SHA256SUMS.txt signing-certificate.txt \
               --title "Seriee $GITHUB_REF_NAME" --notes-file release-notes.md $PRE_FLAG
           fi
