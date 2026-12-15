@@ -323,10 +323,14 @@ fun ProgressScreen(
     }
     // Same cutout-aware drop as the Library pill: centred at the top is
     // where a punch-hole front camera lives, and the page inset does not
-    // include the display cutout.
+    // include the display cutout. The trailing gap is 8dp (was 16dp): the
+    // pill sat low enough to cover the first card's title while scrolling
+    // (0.8.0 screenshot); raising it by 8dp keeps the cutout term above,
+    // so the centred pill still clears a punch-hole by the top chrome
+    // height plus the delta plus this gap.
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 8.dp
 
     // The floating pill works in place: its search button expands the pill
     // into a search field and its filter button opens the status menu,

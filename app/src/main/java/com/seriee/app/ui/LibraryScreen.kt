@@ -503,10 +503,12 @@ fun LibraryScreen(
     // the status bar but not the display cutout, and with the status bar
     // hidden the inset loses that height entirely while the camera stays.
     // So the pill's drop adds whatever cutout height reaches past the
-    // status bar, plus a little extra air.
+    // status bar, plus a little extra air (8dp, was 16dp — raised with
+    // the Progress pill so both floating controls sit a little higher
+    // while still clearing a centred punch-hole cutout).
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 16.dp
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 8.dp
 
     // The filter block is tall, so on scroll it collapses into a small
     // floating pill and the posters get the screen. The nested scroll
