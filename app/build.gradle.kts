@@ -109,7 +109,6 @@ android {
         }
     }
 
-
     // Per-ABI release APKs (issue #489): the bundled ML Kit OCR native
     // library is ~39 MiB across four ABIs, so the universal APK is 45 MiB
     // while an arm64 phone needs only its own slice. Splits are gated

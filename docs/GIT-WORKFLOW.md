@@ -150,7 +150,8 @@ without the `v*` prefix for the release workflow.
    Use `vX.Y.Z-stable` / `vX.Y.Z-alpha` only if that is the established suffix
    for that release track.
 6. Wait for `build-apk.yml`; approve the `release` environment. Published
-   artifacts include `Seriee-v<version>.apk`, `SHA256SUMS.txt`, and
+   artifacts include per-ABI APKs (`Seriee-v<version>-<abi>.apk`) plus a
+   universal APK, `SHA256SUMS.txt`, and
    `signing-certificate.txt`; verify `sha256sum -c SHA256SUMS.txt`.
 7. Do not move or delete `v*` tags. The repo hardening script protects `v*`
    tags from update and deletion; if a tag was pushed by mistake, supersede it
