@@ -710,6 +710,7 @@
     <string name="changelog_81">Scan an episode folder to mark downloaded files as available offline, and recover damaged data entry by entry from quarantine</string>
     <string name="changelog_82">A big hardening pass: backup, import, app lock, widget, drag, rotation and TalkBack fixes from a full bug hunt</string>
     <string name="changelog_83">Settings is now categorized and searchable, and Spin to watch moved to the Progress header and the Library toolbar - the app shortcut still works</string>
+    <string name="changelog_84">Bug fixes: Library filter labels are visible again, the Monthly challenges month renders normally, and floating controls sit a bit higher</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -718,20 +719,7 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_70</item>
-        <item>@string/changelog_71</item>
-        <item>@string/changelog_72</item>
-        <item>@string/changelog_73</item>
-        <item>@string/changelog_74</item>
-        <item>@string/changelog_75</item>
-        <item>@string/changelog_76</item>
-        <item>@string/changelog_77</item>
-        <item>@string/changelog_78</item>
-        <item>@string/changelog_79</item>
-        <item>@string/changelog_80</item>
-        <item>@string/changelog_81</item>
-        <item>@string/changelog_82</item>
-        <item>@string/changelog_83</item>
+        <item>@string/changelog_84</item>
     </string-array>
 
     <!-- ViewModel messages -->
