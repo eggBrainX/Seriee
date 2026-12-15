@@ -215,4 +215,37 @@ class EpisodeFolderMatcherTest {
         assertEquals(24, updated[0].totalEp)
     }
 
+    @Test
+    fun `punctuated title matches separated filename`() {
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("Angel.Beats.06.720p.mkv")),
+            listOf(item("1", "Angel Beats!"))
+        )
+        assertEquals(listOf(6), result.proposals.map { it.episode })
+        assertTrue(result.unmatched.isEmpty())
+    }
+
+    @Test
+    fun `joined title token matches`() {
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("AngelBeats-06.mkv")),
+            listOf(item("1", "Angel Beats"))
+        )
+        assertEquals(listOf(6), result.proposals.map { it.episode })
+        assertTrue(result.unmatched.isEmpty())
+    }
+
+    @Test
+    fun `joined title with one-letter typo matches`() {
+        // 0.8.1 screenshot regression: release-group typo "AnglBeats"
+        // against library title "Angel Beats!" matched nothing.
+        val result = EpisodeFolderMatcher.match(
+            listOf(file("Otakudesu_AnglBeats-06_720p.mp4")),
+            listOf(item("1", "Angel Beats!"))
+        )
+        assertEquals(listOf(6), result.proposals.map { it.episode })
+        assertTrue(result.proposals.all { it.itemId == "1" && it.season == 1 })
+        assertTrue(result.unmatched.isEmpty())
+    }
+
 }

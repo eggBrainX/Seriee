@@ -65,6 +65,51 @@ object UpdateChecker {
     }.getOrNull()
 
     /**
+     * Release-body text prepared for the in-app update dialog: only the
+     * generated "What's new" section when present (the verify/install/
+     * contributors/signing-certificate sections are GitHub-page noise in
+     * a dialog), with markdown markers stripped. Code-fence lines are
+     * dropped but their content stays. Pure so the contract is testable.
+     */
+    internal fun cleanNotesForDisplay(body: String): String {
+        val lines = body.replace("\r\n", "\n").split("\n")
+        fun headingOf(line: String): String? {
+            val t = line.trim()
+            return when {
+                t.startsWith("#") -> t.trimStart('#').trim()
+                t.startsWith("**") && t.endsWith("**") && t.length > 4 -> t.trim('*').trim()
+                else -> null
+            }
+        }
+        val whatsNew = lines.indexOfFirst {
+            headingOf(it)?.contains("What's new", ignoreCase = true) == true
+        }
+        val section = if (whatsNew >= 0) {
+            lines.drop(whatsNew + 1).takeWhile { headingOf(it) == null }
+        } else {
+            lines
+        }
+        val cleaned = section.mapNotNull { raw ->
+            val t = raw.trim()
+            if (t.startsWith("```")) {
+                null
+            } else {
+                val noLinks = Regex("""\[([^\]]+)\]\([^)]*\)""").replace(t, "$1")
+                headingOf(noLinks)?.let { heading ->
+                    heading.replace("**", "").replace("`", "")
+                } ?: noLinks.replace("**", "").replace("`", "")
+            }
+        }
+        val out = mutableListOf<String>()
+        for (line in cleaned) {
+            if (line.isEmpty() && (out.isEmpty() || out.last().isEmpty())) continue
+            out += line
+        }
+        while (out.lastOrNull()?.isEmpty() == true) out.removeAt(out.lastIndex)
+        return out.joinToString("\n")
+    }
+
+    /**
      * Parses a GitHub latest-release payload. An APK asset without a
      * download URL yields `apkUrl = null` (not `""`), so the release
      * page fallback in the update dialog still applies (issue #290);
@@ -89,7 +134,7 @@ object UpdateChecker {
         }
         return UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),
-            notes = root.body.orEmpty().trim(),
+            notes = cleanNotesForDisplay(root.body.orEmpty()),
             pageUrl = root.html_url?.takeIf { isTrustedUpdateUrl(it) } ?: RELEASES_PAGE_URL,
             apkUrl = apk
         )

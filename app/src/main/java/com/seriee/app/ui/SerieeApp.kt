@@ -375,7 +375,7 @@ fun SerieeApp(
     // F2: the automatic backup check runs from the ViewModel's
     // onDataLoaded, not here — at first composition the library may not
     // have loaded yet, and exporting then wrote an empty backup (#154).
-    // In-app update check: automatic, at most once a day, silent unless newer.
+    // In-app update check: automatic on every app open, silent unless newer.
     LaunchedEffect(Unit) { vm.checkForUpdates(context, manual = false) }
     val pendingCrash by AppLogger.pendingCrash.collectAsState()
     val crashBackupScope = rememberCoroutineScope()

@@ -170,7 +170,9 @@ object EpisodeFolderMatcher {
             .replace(bracketGroup, " ")
             .replace(separators, " ")
             .split(' ')
-            .map { it.trim().lowercase() }
+            // Edge punctuation is not part of the word ("beats!" from
+            // "Angel Beats!" must equal the file token "beats").
+            .map { it.trim().lowercase().trim { c -> !c.isLetterOrDigit() } }
             .filter {
                 it.isNotEmpty() && it !in qualityTokens &&
                     it !in setOf(
@@ -247,6 +249,22 @@ object EpisodeFolderMatcher {
                 }
             }
         }
+        // Joined-token filenames ("AngelBeats-06", or release-group typos
+        // like "AnglBeats-06"): the concatenated title as one file token,
+        // exact or one edit away. Token overlap alone scores these 0.
+        if (titleTokens.size > 1) {
+            val joinedTitle = titleTokens.joinToString("")
+            val joinedHit = fileTokens.firstOrNull { it == joinedTitle }
+            if (joinedHit != null) {
+                val extra = fileTokens.filter { it != joinedHit && it.toIntOrNull() == null }
+                return if (extra.isEmpty()) 1.0 else 0.92
+            }
+            if (joinedTitle.length >= 6 &&
+                fileTokens.any { it.length >= 6 && editDistance(it, joinedTitle) <= 1 }
+            ) {
+                return 0.85
+            }
+        }
         val titleSet = titleTokens.toSet()
         val fileSet = fileTokens.toSet()
         val overlap = titleSet.intersect(fileSet).size
@@ -255,6 +273,25 @@ object EpisodeFolderMatcher {
         val jaccard = overlap.toDouble() / titleSet.union(fileSet).size
         val coverage = overlap.toDouble() / titleSet.size
         return (0.65 * coverage + 0.35 * jaccard).coerceAtMost(0.9)
+    }
+
+    /** Levenshtein distance; only the <= 1 verdict is ever used. */
+    private fun editDistance(a: String, b: String): Int {
+        if (kotlin.math.abs(a.length - b.length) > 1) return 2
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val curr = IntArray(b.length + 1)
+            curr[0] = i
+            for (j in 1..b.length) {
+                curr[j] = minOf(
+                    prev[j] + 1,
+                    curr[j - 1] + 1,
+                    prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+                )
+            }
+            prev = curr
+        }
+        return prev[b.length]
     }
 
     fun match(files: List<ScannedEpisodeFile>, items: List<MediaItem>): Result {
