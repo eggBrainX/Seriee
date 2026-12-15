@@ -76,4 +76,36 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isTrustedUpdateUrl(""))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("not a url"))
     }
+
+    @Test
+    fun `whats new section is extracted and markdown stripped`() {
+        val body = """
+            ### Seriee 0.8.1
+
+            Signed release built from commit `e3b1451`.
+
+            **What's new**
+
+            - Bug fixes: **Library** filter labels are visible again
+
+            ### Verify the download
+
+            ```bash
+            sha256sum -c SHA256SUMS.txt
+            ```
+        """.trimIndent()
+        assertEquals(
+            "- Bug fixes: Library filter labels are visible again",
+            UpdateChecker.cleanNotesForDisplay(body)
+        )
+    }
+
+    @Test
+    fun `body without whats new section is cleaned not emptied`() {
+        val body = "### Notes\nSome **bold** `code` text\n```\nsha256sum -c X\n```"
+        assertEquals(
+            "Notes\nSome bold code text\nsha256sum -c X",
+            UpdateChecker.cleanNotesForDisplay(body)
+        )
+    }
 }
