@@ -1583,8 +1583,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Asks GitHub Releases whether a newer Seriee version exists. Automatic
-     * checks run at most once a day, stay silent on failure, and do not re-offer
-     * a version the user already dismissed with "Later"; manual checks always
+     * checks run on every app open, stay silent on failure, and re-offer
+     * a version dismissed with "Later" on a previous open; manual checks always
      * run and report their outcome with a Toast.
      */
     fun checkForUpdates(context: Context, manual: Boolean) {
@@ -1596,15 +1596,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 UnmeteredNetwork.unmetered.value
             )
         ) return
-        val now = System.currentTimeMillis()
-        if (!manual && now - repo.loadLastUpdateCheckAt() < 24L * 60 * 60 * 1000) return
         updateCheckRunning = true
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() }
             updateCheckRunning = false
-            // Only a successful fetch starts the 24 h quiet period: stamping
-            // a failed (e.g. offline) attempt delayed the next real check by
-            // a full day.
+            // Stamp successful checks (informational only — automatic
+            // checks are deliberately not throttled anymore).
             if (latest != null) repo.saveLastUpdateCheckAt(System.currentTimeMillis())
             if (latest == null) {
                 if (manual) {
@@ -1614,18 +1611,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
             val newer = UpdateChecker.compareVersions(latest.version, currentVersionName) > 0
             if (newer) {
-                if (manual || repo.loadSkippedUpdateVersion() != latest.version) {
-                    _updateInfo.value = latest
-                }
+                _updateInfo.value = latest
             } else if (manual) {
                 Toast.makeText(context, context.getString(R.string.update_up_to_date), Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    /** Closes the update dialog and remembers the choice for automatic checks. */
+    /** Closes the update dialog for this session; the next app open checks again and re-offers. */
     fun dismissUpdate() {
-        _updateInfo.value?.let { repo.saveSkippedUpdateVersion(it.version) }
         _updateInfo.value = null
     }
 }
