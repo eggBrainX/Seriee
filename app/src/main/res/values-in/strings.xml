@@ -648,6 +648,7 @@
     <string name="reorder_move_up">Pindah ke atas</string>
     <string name="reorder_move_down">Pindah ke bawah</string>
     <string name="all_tags">Semua Tag</string>
+    <string name="filter_tags_label">Tag</string>
 
     <!-- Aksi musim dan pengingat -->
     <string name="watched_prompt_title">Sudah selesai menonton S%1$d E%2$d?</string>
