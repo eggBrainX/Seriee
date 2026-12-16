@@ -917,6 +917,7 @@ fun SerieeApp(
                                 chartFailed = vm.chartFailed,
                                 onChartSeason = vm::selectChartSeason,
                                 onChartYearShift = vm::shiftChartYear,
+                                onChartYear = vm::selectChartYear,
                                 onChartSort = vm::selectChartSort,
                                 chartTypeFilter = vm.chartTypeFilter,
                                 chartTagFilter = vm.chartTagFilter,

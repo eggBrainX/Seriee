@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
@@ -64,6 +66,7 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
+import com.seriee.app.data.chartYears
 
 /**
  * F5: Discover new anime from AniList — Trending now or this season's
@@ -96,6 +99,7 @@ fun DiscoverScreen(
     chartFailed: Boolean = false,
     onChartSeason: (AnimeSeason) -> Unit = {},
     onChartYearShift: (Int) -> Unit = {},
+    onChartYear: (Int) -> Unit = {},
     onChartSort: (SeasonalSort) -> Unit = {},
     chartTypeFilter: ChartTypeFilter = ChartTypeFilter.ALL,
     chartTagFilter: String? = null,
@@ -141,6 +145,7 @@ fun DiscoverScreen(
                 onModeChange = onModeChange,
                 onSeason = onChartSeason,
                 onYearShift = onChartYearShift,
+                onYear = onChartYear,
                 onSort = onChartSort,
                 typeFilter = chartTypeFilter,
                 tagFilter = chartTagFilter,
@@ -368,6 +373,7 @@ private fun SeasonalChartSection(
     onModeChange: (Int) -> Unit,
     onSeason: (AnimeSeason) -> Unit,
     onYearShift: (Int) -> Unit,
+    onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
     typeFilter: ChartTypeFilter,
     tagFilter: String?,
@@ -420,53 +426,72 @@ private fun SeasonalChartSection(
         }
         Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AnimeSeason.entries.forEach { season ->
-                    FilterChip(
-                        label = stringResource(
-                            when (season) {
-                                AnimeSeason.WINTER -> R.string.season_winter
-                                AnimeSeason.SPRING -> R.string.season_spring
-                                AnimeSeason.SUMMER -> R.string.season_summer
-                                AnimeSeason.FALL -> R.string.season_fall
-                            }
-                        ),
-                        selected = selection.season == season,
-                        onClick = { onSeason(season) }
-                    )
-                }
+            AnimeSeason.entries.forEach { season ->
+                FilterChip(
+                    label = stringResource(
+                        when (season) {
+                            AnimeSeason.WINTER -> R.string.season_winter
+                            AnimeSeason.SPRING -> R.string.season_spring
+                            AnimeSeason.SUMMER -> R.string.season_summer
+                            AnimeSeason.FALL -> R.string.season_fall
+                        }
+                    ),
+                    selected = selection.season == season,
+                    onClick = { onSeason(season) }
+                )
             }
-            IconButton(
-                onClick = { onYearShift(-1) },
-                enabled = selection.year > SeasonalSelection.MIN_CHART_YEAR,
-                modifier = Modifier.size(48.dp)
-            ) {
+        }
+        // Year stepper on its own compact row: sharing a row with the
+        // season chips clipped the last chip into a dark sliver beside
+        // the chevrons.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            IconButton(onClick = { onYearShift(-1) }, enabled = selection.year > SeasonalSelection.MIN_CHART_YEAR) {
                 Icon(
                     Icons.Filled.ChevronLeft,
                     contentDescription = stringResource(R.string.chart_previous_year),
                     tint = p.text
                 )
             }
-            Text(
-                selection.year.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = p.text
-            )
-            IconButton(
-                onClick = { onYearShift(1) },
-                enabled = selection.year < current.year + 1,
-                modifier = Modifier.size(48.dp)
-            ) {
+            var yearExpanded by remember { mutableStateOf(false) }
+            Box {
+                Text(
+                    selection.year.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.chart_select_year)
+                        ) { yearExpanded = true }
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                DropdownMenu(
+                    expanded = yearExpanded,
+                    onDismissRequest = { yearExpanded = false }
+                ) {
+                    chartYears(current.year).forEach { year ->
+                        DropdownMenuItem(
+                            text = { Text(year.toString()) },
+                            onClick = {
+                                onYear(year)
+                                yearExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = { onYearShift(1) }, enabled = selection.year < current.year + 1) {
                 Icon(
                     Icons.Filled.ChevronRight,
                     contentDescription = stringResource(R.string.chart_next_year),

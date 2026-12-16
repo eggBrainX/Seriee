@@ -31,6 +31,7 @@
     <string name="chart_filter_tag">Tag</string>
     <string name="chart_filter_all">Semua</string>
     <string name="chart_previous_year">Tahun sebelumnya</string>
+    <string name="chart_select_year">Pilih tahun</string>
     <string name="chart_next_year">Tahun berikutnya</string>
     <string name="chart_score">Skor %1$d</string>
     <string name="chart_next_episode">Ep %1$d segera</string>
