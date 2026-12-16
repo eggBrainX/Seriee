@@ -17,6 +17,8 @@ package com.seriee.app.data
  *    `Show/S02/Show - 07.mkv`
  *  - episode-only markers with the show in the name or parent folder:
  *    `Show.EP07.mkv`, `Show/Episode 7.mkv`, `Show - 12.mkv`
+ *  - OVA/ONA/OAD/SP specials and explicit `S00E01`: -> season 0
+ *  - `Specials/` (or `Season 00/`) folder + `EP01`: -> season 0
  *
  * Title matching is token based against [MediaItem.title] and
  * [MediaItem.altTitles]: an exact token run scores highest, then full
@@ -75,6 +77,13 @@ object EpisodeFolderMatcher {
     private val nxm = Regex("""(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?:[^0-9]|$)""", RegexOption.IGNORE_CASE)
     private val explicitEpisode =
         Regex("""(?:^|[^A-Za-z])E(?:P|PISODE)?\s*0*(\d{1,5})""", RegexOption.IGNORE_CASE)
+    // OVA/ONA/OAD/SP specials are season 0 by convention (see
+    // MetadataRepository): "AngelBeats-OVA01_720p.mp4" -> (0, 1), never S1E1.
+    private val specialsEpisode =
+        Regex("""(?:^|[^A-Za-z])(?:OVA|ONA|OAD|SP)\s*0*(\d{1,3})""", RegexOption.IGNORE_CASE)
+    // Decimal episode markers (recaps like E13.5 / 18.5) are chronology
+    // hints, not main episodes — never propose their integer part.
+    private val decimalEpisode = Regex("""(?<!\d)\d{1,4}\.\d(?!\d)""")
     // "Season 2 Episode 7", "Season 2 - 07", "S02 - 07", "2nd Season EP7"
     private val seasonWordEpisode = Regex(
         """(?:season|series)\s*0*(\d{1,3})\b[^0-9]{0,12}?(?:e(?:p|pisode)?\s*)?0*(\d{1,5})\b""",
@@ -94,6 +103,8 @@ object EpisodeFolderMatcher {
     )
     private val seasonFolder =
         Regex("""^(?:season|series|s)\s*0*(\d{1,3})$""", RegexOption.IGNORE_CASE)
+    private val specialsFolder =
+        Regex("""^(?:specials?|ovas?|onas?)$""", RegexOption.IGNORE_CASE)
     private val bracketGroup = Regex("""\[[^\]]*]|\([^)]*\)""")
     private val separators = Regex("""[._\-+~|]+""")
     private val qualityTokens = setOf(
@@ -109,10 +120,12 @@ object EpisodeFolderMatcher {
     /** All episodes a file covers (multi-episode files yield several). */
     internal fun parseSeasonEpisodes(file: ScannedEpisodeFile): List<Pair<Int, Int>> {
         val name = file.displayName
+        fun decimalTailAfter(endIndex: Int): Boolean =
+            name.getOrNull(endIndex) == '.' && name.getOrNull(endIndex + 1)?.isDigit() == true
         sxe.find(name)?.let { m ->
             val season = m.groupValues[1].toIntOrNull() ?: return@let
             val first = m.groupValues[2].toIntOrNull() ?: return@let
-            if (season >= 1 && first >= 1) {
+            if (season >= 0 && first >= 1 && !decimalTailAfter(m.range.last + 1)) {
                 val episodes = mutableListOf(first)
                 // S01E05E06 / S01E05-E06 / S01E05-06: consume a short
                 // chain of further episode numbers right after the marker.
@@ -132,19 +145,30 @@ object EpisodeFolderMatcher {
             pattern.find(name)?.let { m ->
                 val season = m.groupValues[1].toIntOrNull() ?: return@let
                 val episode = m.groupValues[2].toIntOrNull() ?: return@let
-                if (season >= 1 && episode >= 1) return listOf(season to episode)
+                if (season >= 0 && episode >= 1 && !decimalTailAfter(m.range.last + 1)) return listOf(season to episode)
             }
         }
         nxm.find(name)?.let { m ->
             val season = m.groupValues[1].toIntOrNull() ?: return@let
             val episode = m.groupValues[2].toIntOrNull() ?: return@let
-            if (season >= 1 && episode >= 1) return listOf(season to episode)
+            if (season >= 0 && episode >= 1 && !decimalTailAfter(m.range.last + 1)) return listOf(season to episode)
         }
+        specialsEpisode.find(name)?.let { m ->
+            val episode = m.groupValues[1].toIntOrNull()
+            if (episode != null && episode >= 1 && !decimalTailAfter(m.range.last + 1)) return listOf(0 to episode)
+        }
+        // Decimal recap markers (13.5, 18.5) reach no main-episode parse:
+        // explicit/trailing numbers below must not propose their integer part.
+        if (decimalEpisode.containsMatchIn(name)) return emptyList()
         val folderSeason = file.relativePath.split('/')
             .dropLast(1)
             .asReversed()
             .firstNotNullOfOrNull { segment ->
-                seasonFolder.matchEntire(segment.trim())?.groupValues?.get(1)?.toIntOrNull()
+                val s = segment.trim()
+                when {
+                    specialsFolder.matchEntire(s) != null -> 0
+                    else -> seasonFolder.matchEntire(s)?.groupValues?.get(1)?.toIntOrNull()
+                }
             }
         val episode = explicitEpisode.find(name)?.groupValues?.get(1)?.toIntOrNull()
             ?: trailingNumber(name)
@@ -194,8 +218,12 @@ object EpisodeFolderMatcher {
             .replace(sDashEpisode, " ")
             .replace(nxm, " ")
             .replace(explicitEpisode, " ")
+            .replace(specialsEpisode, " ")
         val parents = file.relativePath.split('/').dropLast(1)
-            .filter { seasonFolder.matchEntire(it.trim()) == null }
+            .filter {
+                seasonFolder.matchEntire(it.trim()) == null &&
+                    specialsFolder.matchEntire(it.trim()) == null
+            }
         // Numeric tokens stay: season/episode markers are already stripped
         // above, and dropping short numerics would make numeric-titled
         // shows ("24", "1899") unmatchable from the file side too.
