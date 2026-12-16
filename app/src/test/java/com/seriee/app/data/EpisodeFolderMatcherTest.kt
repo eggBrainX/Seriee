@@ -272,4 +272,72 @@ class EpisodeFolderMatcherTest {
         assertTrue(updated[0].seasons.any { it.number == 0 && it.episodes.size == 2 })
     }
 
+    @Test
+    fun `ona oad and sp files map to season zero specials`() {
+        val items = listOf(item("1", "Angel Beats!"))
+        for ((name, ep) in listOf(
+            "AngelBeats.ONA01.mkv" to 1,
+            "AngelBeats.OAD01.mkv" to 1,
+            "AngelBeats.SP02.mkv" to 2
+        )) {
+            val result = EpisodeFolderMatcher.match(listOf(file(name)), items)
+            assertEquals(listOf(0 to ep), result.proposals.map { it.season to it.episode })
+            assertTrue(result.unmatched.isEmpty())
+        }
+    }
+
+    @Test
+    fun `explicit S00 numbering parses as specials`() {
+        val items = listOf(item("1", "Angel Beats!"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("AngelBeats.S00E01.mkv"),
+                file("AngelBeats - 18.5 - S00E05.mkv")
+            ),
+            items
+        )
+        assertEquals(
+            listOf(0 to 1, 0 to 5),
+            result.proposals.map { it.season to it.episode }.sortedBy { it.second }
+        )
+        assertTrue(result.unmatched.isEmpty())
+    }
+
+    @Test
+    fun `specials folder supplies season zero`() {
+        val items = listOf(item("1", "Angel Beats!"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("EP01.mkv", "Angel Beats!/Specials/EP01.mkv"),
+                file("EP02.mkv", "Angel Beats!/Season 00/EP02.mkv")
+            ),
+            items
+        )
+        assertEquals(
+            listOf(0 to 1, 0 to 2),
+            result.proposals.map { it.season to it.episode }.sortedBy { it.second }
+        )
+        assertTrue(result.unmatched.isEmpty())
+    }
+
+    @Test
+    fun `decimal recap episodes do not propose the integer episode`() {
+        val items = listOf(item("1", "Angel Beats!"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("AngelBeats.E13.5.mkv"),
+                file("AngelBeats.S01E13.5.mkv"),
+                file("AngelBeats - 18.5.mkv")
+            ),
+            items
+        )
+        assertTrue(result.proposals.isEmpty())
+        assertEquals(3, result.unmatched.size)
+        assertTrue(
+            result.unmatched.all {
+                it.reason == EpisodeFolderMatcher.UnmatchedReason.NoEpisodeNumber
+            }
+        )
+    }
+
 }
