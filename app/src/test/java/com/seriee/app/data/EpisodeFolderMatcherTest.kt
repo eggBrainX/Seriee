@@ -248,4 +248,28 @@ class EpisodeFolderMatcherTest {
         assertTrue(result.unmatched.isEmpty())
     }
 
+    @Test
+    fun `ova files map to season zero specials`() {
+        // 0.8.1 screenshot: both files were "No episode number in the
+        // name" although the library holds Angel Beats!.
+        val items = listOf(item("1", "Angel Beats!"))
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("Otakudesu_AnglBeats-OVA01_720p.mp4"),
+                file("Otakudesu_AnglBeats-OVA02_720p.mp4")
+            ),
+            items
+        )
+        assertEquals(
+            listOf(0 to 1, 0 to 2),
+            result.proposals.map { it.season to it.episode }.sortedBy { it.second }
+        )
+        assertTrue(result.proposals.all { it.itemId == "1" })
+        assertTrue(result.unmatched.isEmpty())
+        // apply() creates the specials season when the item has none.
+        val (updated, changed) = EpisodeFolderMatcher.apply(items, result.proposals)
+        assertEquals(2, changed)
+        assertTrue(updated[0].seasons.any { it.number == 0 && it.episodes.size == 2 })
+    }
+
 }

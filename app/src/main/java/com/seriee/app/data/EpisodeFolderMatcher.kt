@@ -17,6 +17,7 @@ package com.seriee.app.data
  *    `Show/S02/Show - 07.mkv`
  *  - episode-only markers with the show in the name or parent folder:
  *    `Show.EP07.mkv`, `Show/Episode 7.mkv`, `Show - 12.mkv`
+ *  - OVA specials: `Show-OVA01.mkv` -> season 0, episode 1
  *
  * Title matching is token based against [MediaItem.title] and
  * [MediaItem.altTitles]: an exact token run scores highest, then full
@@ -75,6 +76,10 @@ object EpisodeFolderMatcher {
     private val nxm = Regex("""(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?:[^0-9]|$)""", RegexOption.IGNORE_CASE)
     private val explicitEpisode =
         Regex("""(?:^|[^A-Za-z])E(?:P|PISODE)?\s*0*(\d{1,5})""", RegexOption.IGNORE_CASE)
+    // OVA specials are season 0 by convention (see MetadataRepository):
+    // "AngelBeats-OVA01_720p.mp4" -> (0, 1), never S1E1.
+    private val ovaEpisode =
+        Regex("""(?:^|[^A-Za-z])OVA\s*0*(\d{1,3})""", RegexOption.IGNORE_CASE)
     // "Season 2 Episode 7", "Season 2 - 07", "S02 - 07", "2nd Season EP7"
     private val seasonWordEpisode = Regex(
         """(?:season|series)\s*0*(\d{1,3})\b[^0-9]{0,12}?(?:e(?:p|pisode)?\s*)?0*(\d{1,5})\b""",
@@ -140,6 +145,10 @@ object EpisodeFolderMatcher {
             val episode = m.groupValues[2].toIntOrNull() ?: return@let
             if (season >= 1 && episode >= 1) return listOf(season to episode)
         }
+        ovaEpisode.find(name)?.let { m ->
+            val episode = m.groupValues[1].toIntOrNull()
+            if (episode != null && episode >= 1) return listOf(0 to episode)
+        }
         val folderSeason = file.relativePath.split('/')
             .dropLast(1)
             .asReversed()
@@ -194,6 +203,7 @@ object EpisodeFolderMatcher {
             .replace(sDashEpisode, " ")
             .replace(nxm, " ")
             .replace(explicitEpisode, " ")
+            .replace(ovaEpisode, " ")
         val parents = file.relativePath.split('/').dropLast(1)
             .filter { seasonFolder.matchEntire(it.trim()) == null }
         // Numeric tokens stay: season/episode markers are already stripped
