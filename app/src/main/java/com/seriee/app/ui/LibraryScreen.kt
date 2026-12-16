@@ -5,15 +5,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -88,11 +87,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,6 +136,8 @@ import com.seriee.app.data.MediaType
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.reminder.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -503,21 +507,46 @@ fun LibraryScreen(
     // the status bar but not the display cutout, and with the status bar
     // hidden the inset loses that height entirely while the camera stays.
     // So the pill's drop adds whatever cutout height reaches past the
-    // status bar, plus a little extra air (4dp; 16dp in 0.8.0, then 8dp —
-    // raised with the Progress pill so both floating controls sit a
+    // status bar, plus a little extra air (2dp; 16dp in 0.8.0, then 8dp,
+    // then 4dp — raised with the Progress pill so both floating controls sit a
     // little higher while still clearing a centred punch-hole cutout).
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 4.dp
+    val pillTop = topInset + (cutoutTop - statusBarTop).coerceAtLeast(0.dp) + 2.dp
 
     // The filter block is tall, so on scroll it collapses into a small
-    // floating pill and the posters get the screen. The nested scroll
-    // connection mirrors the app chrome's behaviour (scroll-aware chrome):
-    // steady downward scrolling collapses the block, pulling past the top
-    // of the list brings it back, and tapping the pill re-expands it
-    // manually. While the search field has focus the block never collapses
-    // — the user is typing in it.
-    var filtersCollapsed by rememberSaveable { mutableStateOf(false) }
+    // floating pill and the posters get the screen.
+    // Scroll-driven filter collapse (0.8.1 screenshot jump fix): the filter
+    // block collapses 1:1 with the scroll delta consumed in onPreScroll
+    // below, before the grid scrolls — posters stay put while the block
+    // shrinks, instead of a timed shrink animation surging them upward on
+    // top of the fling. filterCollapsePx is the collapsed distance in px
+    // (0 = fully expanded); programmatic toggles (pill tap, Back, widget
+    // search) animate it. While the search field has focus the block never
+    // collapses — the user is typing in it.
+    var filterCollapsePx by rememberSaveable { mutableFloatStateOf(0f) }
+    var filterHeightPx by remember { mutableIntStateOf(0) }
+    val filtersCollapsed = filterHeightPx > 0 && filterCollapsePx >= filterHeightPx.toFloat()
+    val collapseScope = rememberCoroutineScope()
+    // Captured here: motionSpec() is @Composable (reads Reduce Motion),
+    // so the launch below uses the pure motionSpecOrSnap form.
+    val collapseReduceMotion = LocalReduceMotion.current
+    var collapseAnimJob by remember { mutableStateOf<Job?>(null) }
+    fun animateFilterCollapseTo(targetPx: Float) {
+        collapseAnimJob?.cancel()
+        val from = filterCollapsePx
+        if (from == targetPx) return
+        collapseAnimJob = collapseScope.launch {
+            animate(
+                from,
+                targetPx,
+                animationSpec = motionSpecOrSnap(
+                    collapseReduceMotion,
+                    tween(260, easing = SerieeMotion.StandardEasing)
+                )
+            ) { value, _ -> filterCollapsePx = value }
+        }
+    }
     var searchFocused by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -530,7 +559,7 @@ fun LibraryScreen(
     // honours the request on first composition.
     LaunchedEffect(searchTick) {
         if (searchTick > 0) {
-            filtersCollapsed = false
+            animateFilterCollapseTo(0f)
             delay(320)
             runCatching { searchFocusRequester.requestFocus() }
             keyboardController?.show()
@@ -541,7 +570,7 @@ fun LibraryScreen(
     // the next Back is the shell's return-to-Progress step. Query and
     // filter selections are kept — the pill badge still shows them.
     BackHandler(enabled = isCurrentTab && !filtersCollapsed) {
-        filtersCollapsed = true
+        animateFilterCollapseTo(filterHeightPx.toFloat())
         focusManager.clearFocus()
     }
     val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
@@ -552,44 +581,49 @@ fun LibraryScreen(
         (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
         (if (yearMin != 0f || yearMax != 0f) 1 else 0)
     val density = LocalDensity.current
+    val currentGridView by rememberUpdatedState(gridView)
     val filterScrollState = rememberScrollState()
     val filterScrollConnection = remember(density) {
-        val collapseThreshold = with(density) { 72.dp.toPx() }
-        val expandThreshold = with(density) { 24.dp.toPx() }
         object : NestedScrollConnection {
-            var accumulated = 0f
-            override fun onPostScroll(
-                consumed: Offset,
+            override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
                 // Scrolling inside the (height-capped) filter block must not
                 // collapse it out from under the user's finger (#341).
-                if (filterScrollState.isScrollInProgress) {
-                    accumulated = 0f
-                    return Offset.Zero
-                }
-                when {
-                    consumed.y < 0f -> {
-                        accumulated += consumed.y
-                        if (accumulated < -collapseThreshold && !searchFocused) {
-                            filtersCollapsed = true
-                            accumulated = 0f
+                if (filterScrollState.isScrollInProgress || searchFocused) return Offset.Zero
+                val heightPx = filterHeightPx.toFloat()
+                if (heightPx <= 0f) return Offset.Zero
+                return when {
+                    available.y < 0f -> {
+                        // Down-scroll: collapse 1:1 before the list scrolls.
+                        val consume = available.y.coerceAtLeast(-(heightPx - filterCollapsePx))
+                        if (consume != 0f) {
+                            collapseAnimJob?.cancel()
+                            filterCollapsePx -= consume
                         }
+                        Offset(0f, consume)
                     }
                     available.y > 0f -> {
-                        // The list can scroll no further up — it is at its
-                        // top and the user keeps pulling, so restore the
-                        // filter block.
-                        accumulated += available.y
-                        if (accumulated > expandThreshold) {
-                            filtersCollapsed = false
-                            accumulated = 0f
+                        // Up-scroll: restore only once the list is at its top.
+                        val atTop = if (currentGridView) {
+                            gridState.firstVisibleItemIndex == 0 &&
+                                gridState.firstVisibleItemScrollOffset == 0
+                        } else {
+                            listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                        }
+                        if (!atTop || filterCollapsePx <= 0f) {
+                            Offset.Zero
+                        } else {
+                            val consume = available.y.coerceAtMost(filterCollapsePx)
+                            collapseAnimJob?.cancel()
+                            filterCollapsePx -= consume
+                            Offset(0f, consume)
                         }
                     }
-                    else -> accumulated = 0f
+                    else -> Offset.Zero
                 }
-                return Offset.Zero
             }
         }
     }
@@ -603,15 +637,25 @@ fun LibraryScreen(
         Column(
             Modifier.fillMaxSize()
         ) {
-            AnimatedVisibility(
-                visible = !filtersCollapsed,
-                enter = expandVertically(motionSpec(tween(260, easing = SerieeMotion.StandardEasing))) +
-                    fadeIn(motionSpec(tween(200, easing = SerieeMotion.StandardEasing))),
-                exit = shrinkVertically(motionSpec(tween(240, easing = SerieeMotion.StandardEasing))) +
-                    fadeOut(motionSpec(tween(160, easing = SerieeMotion.StandardEasing)))
-            ) {
+            if (filterHeightPx == 0 || filterCollapsePx < filterHeightPx.toFloat()) {
                 Column(
                     Modifier
+                        .then(
+                            if (filterHeightPx > 0) {
+                                Modifier.height(
+                                    with(density) {
+                                        (filterHeightPx - filterCollapsePx).coerceAtLeast(0f).toDp()
+                                    }
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .onSizeChanged {
+                            if (filterCollapsePx == 0f && it.height > 0) {
+                                filterHeightPx = it.height
+                            }
+                        }
                         .heightIn(max = libraryFilterMaxHeightDp(viewportHeightDp).dp)
                         .verticalScroll(filterScrollState)
                         .padding(start = 16.dp, end = 16.dp, top = topInset + 4.dp, bottom = 8.dp),
@@ -673,6 +717,13 @@ fun LibraryScreen(
                 sortBy = sortBy,
                 onSortSelect = { sortBy = it },
                 sortAccessibleLabel = stringResource(R.string.sort_label),
+                tagValueLabel = tagFilter?.let { "#$it" } ?: stringResource(R.string.all_tags),
+                tagOptions = listOf(null to stringResource(R.string.all_tags)) +
+                    availableTags.map { it to "#$it" },
+                tagFilter = tagFilter,
+                onTagSelect = { tagFilter = it },
+                tagAccessibleLabel = stringResource(R.string.filter_tags_label),
+                showTagFilter = availableTags.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             )
             LibraryViewActionsRow(
@@ -691,32 +742,9 @@ fun LibraryScreen(
                 )
             }
 
-            // Tag filter, only when at least one tag exists
-            if (availableTags.isNotEmpty()) {
-                // LazyRow, not a scrolling Row: with many tags the old row
-                // composed every chip up front, however far off-screen.
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().selectableGroup()
-                ) {
-                    item(key = "all-tags") {
-                        FilterChip(
-                            label = stringResource(R.string.all_tags),
-                            selected = tagFilter == null,
-                            onClick = { tagFilter = null }
-                        )
-                    }
-                    items(availableTags, key = { "tag-${it.lowercase()}" }) { tag ->
-                        FilterChip(
-                            label = "#$tag",
-                            selected = tagFilter.equals(tag, ignoreCase = true),
-                            onClick = {
-                                tagFilter = if (tagFilter.equals(tag, ignoreCase = true)) null else tag
-                            }
-                        )
-                    }
-                }
-            }
+            // Tag filter lives in the dropdowns row (after Recent) now:
+            // same DropdownField control as Type/Status/Sort instead of
+            // a horizontally scrolling chips row.
 
             // F6: custom-list filter, only when at least one list exists
             if (availableLists.isNotEmpty()) {
@@ -1121,7 +1149,7 @@ fun LibraryScreen(
                         tint = p.surface
                     )
                     .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { filtersCollapsed = false }
+                    .clickable(role = Role.Button) { animateFilterCollapseTo(0f) }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1234,6 +1262,12 @@ private fun LibraryFilterDropdownsRow(
     sortBy: LibrarySort,
     onSortSelect: (LibrarySort) -> Unit,
     sortAccessibleLabel: String,
+    tagValueLabel: String,
+    tagOptions: List<Pair<String?, String>>,
+    tagFilter: String?,
+    onTagSelect: (String?) -> Unit,
+    tagAccessibleLabel: String,
+    showTagFilter: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -1275,6 +1309,21 @@ private fun LibraryFilterDropdownsRow(
                 .weight(1f)
                 .testTag("library-filter-sort")
         )
+        if (showTagFilter) {
+            Spacer(Modifier.width(10.dp))
+            DropdownField(
+                label = "",
+                valueLabel = tagValueLabel,
+                options = tagOptions,
+                onSelect = onTagSelect,
+                selectedValue = tagFilter,
+                accessibleLabel = tagAccessibleLabel,
+                dense = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("library-filter-tag")
+            )
+        }
     }
 }
 
