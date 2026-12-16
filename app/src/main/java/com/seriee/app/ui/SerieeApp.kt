@@ -917,7 +917,11 @@ fun SerieeApp(
                                 chartFailed = vm.chartFailed,
                                 onChartSeason = vm::selectChartSeason,
                                 onChartYearShift = vm::shiftChartYear,
-                                onChartSort = vm::selectChartSort
+                                onChartSort = vm::selectChartSort,
+                                chartTypeFilter = vm.chartTypeFilter,
+                                chartTagFilter = vm.chartTagFilter,
+                                onChartTypeFilter = vm::selectChartTypeFilter,
+                                onChartTagFilter = vm::selectChartTagFilter
                             )
                         }
                       }

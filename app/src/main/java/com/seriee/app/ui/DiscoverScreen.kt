@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,10 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.AnimeSeason
+import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
+import com.seriee.app.data.chartTagOptions
 
 /**
  * F5: Discover new anime from AniList — Trending now or this season's
@@ -93,7 +97,11 @@ fun DiscoverScreen(
     chartFailed: Boolean = false,
     onChartSeason: (AnimeSeason) -> Unit = {},
     onChartYearShift: (Int) -> Unit = {},
-    onChartSort: (SeasonalSort) -> Unit = {}
+    onChartSort: (SeasonalSort) -> Unit = {},
+    chartTypeFilter: ChartTypeFilter = ChartTypeFilter.ALL,
+    chartTagFilter: String? = null,
+    onChartTypeFilter: (ChartTypeFilter) -> Unit = {},
+    onChartTagFilter: (String?) -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
@@ -134,6 +142,10 @@ fun DiscoverScreen(
                 onSeason = onChartSeason,
                 onYearShift = onChartYearShift,
                 onSort = onChartSort,
+                typeFilter = chartTypeFilter,
+                tagFilter = chartTagFilter,
+                onTypeFilter = onChartTypeFilter,
+                onTagFilter = onChartTagFilter,
                 onRefresh = onRefresh,
                 onAddFromMetadata = onAddFromMetadata
             )
@@ -356,6 +368,10 @@ private fun SeasonalChartSection(
     onSeason: (AnimeSeason) -> Unit,
     onYearShift: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
+    typeFilter: ChartTypeFilter,
+    tagFilter: String?,
+    onTypeFilter: (ChartTypeFilter) -> Unit,
+    onTagFilter: (String?) -> Unit,
     onRefresh: () -> Unit,
     onAddFromMetadata: (MetadataResult) -> Unit
 ) {
@@ -477,6 +493,77 @@ private fun SeasonalChartSection(
                 selected = sort == SeasonalSort.AIRING,
                 onClick = { onSort(SeasonalSort.AIRING) }
             )
+        }
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            var typeExpanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { typeExpanded = true }) {
+                    Text(
+                        "${stringResource(R.string.chart_filter_type)}: ${stringResource(
+                            when (typeFilter) {
+                                ChartTypeFilter.ALL -> R.string.chart_filter_all
+                                ChartTypeFilter.SERIES -> R.string.type_series
+                                ChartTypeFilter.MOVIE -> R.string.type_movie
+                            }
+                        )}",
+                        color = p.text
+                    )
+                }
+                DropdownMenu(
+                    expanded = typeExpanded,
+                    onDismissRequest = { typeExpanded = false }
+                ) {
+                    listOf(
+                        ChartTypeFilter.ALL to R.string.chart_filter_all,
+                        ChartTypeFilter.SERIES to R.string.type_series,
+                        ChartTypeFilter.MOVIE to R.string.type_movie,
+                    ).forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            onClick = {
+                                onTypeFilter(value)
+                                typeExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+            var tagExpanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { tagExpanded = true }) {
+                    Text(
+                        "${stringResource(R.string.chart_filter_tag)}: ${tagFilter ?: stringResource(R.string.chart_filter_all)}",
+                        color = p.text
+                    )
+                }
+                DropdownMenu(
+                    expanded = tagExpanded,
+                    onDismissRequest = { tagExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chart_filter_all)) },
+                        onClick = {
+                            onTagFilter(null)
+                            tagExpanded = false
+                        }
+                    )
+                    chartTagOptions(results).forEach { tag ->
+                        DropdownMenuItem(
+                            text = { Text(tag) },
+                            onClick = {
+                                onTagFilter(tag)
+                                tagExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
         }
         if (failed && results.isNotEmpty() && !staleWhileLoading) {
             Row(
