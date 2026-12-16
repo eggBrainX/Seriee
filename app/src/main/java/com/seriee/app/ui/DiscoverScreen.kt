@@ -429,7 +429,7 @@ private fun SeasonalChartSection(
             }
             IconButton(
                 onClick = { onYearShift(-1) },
-                enabled = selection.year > current.year - 10,
+                enabled = selection.year > SeasonalSelection.MIN_CHART_YEAR,
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
