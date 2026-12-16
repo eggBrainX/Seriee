@@ -76,3 +76,34 @@ enum class SeasonalSort {
         )
     }
 }
+
+/** Type filter for the seasonal chart grid. */
+enum class ChartTypeFilter { ALL, SERIES, MOVIE }
+
+/** Distinct, sorted, non-blank tags present in [results], keeping source casing. */
+internal fun chartTagOptions(results: List<MetadataResult>): List<String> =
+    results.asSequence()
+        .flatMap { it.tags.asSequence() }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+        .toList()
+
+/** Narrows [results] by type and tag, preserving their existing order. */
+internal fun filterChartResults(
+    results: List<MetadataResult>,
+    type: ChartTypeFilter,
+    tag: String?,
+): List<MetadataResult> {
+    val byType = when (type) {
+        ChartTypeFilter.ALL -> results
+        ChartTypeFilter.SERIES -> results.filter { it.type == MediaType.Series }
+        ChartTypeFilter.MOVIE -> results.filter { it.type == MediaType.Movie }
+    }
+    val wanted = tag?.trim()
+    if (wanted.isNullOrEmpty()) return byType
+    return byType.filter { result ->
+        result.tags.any { it.equals(wanted, ignoreCase = true) }
+    }
+}

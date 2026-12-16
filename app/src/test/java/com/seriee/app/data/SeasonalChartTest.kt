@@ -108,6 +108,49 @@ class SeasonalChartTest {
         }
     }
 
+    @Test
+    fun `type filter separates series and movies`() {
+        val series = result("s")
+        val movie = result("m").copy(type = MediaType.Movie)
+        assertEquals(listOf("s"), filterChartResults(listOf(movie, series), ChartTypeFilter.SERIES, null).map { it.sourceId })
+        assertEquals(listOf("m"), filterChartResults(listOf(series, movie), ChartTypeFilter.MOVIE, null).map { it.sourceId })
+    }
+
+    @Test
+    fun `type and tag filters pass through and intersect`() {
+        val items = listOf(
+            result("a").copy(tags = listOf("Action")),
+            result("b").copy(tags = listOf("Drama")),
+            result("c").copy(type = MediaType.Movie, tags = listOf("action")),
+        )
+        assertEquals(items, filterChartResults(items, ChartTypeFilter.ALL, null))
+        assertEquals(
+            listOf("a", "c"),
+            filterChartResults(items, ChartTypeFilter.ALL, "ACTION").map { it.sourceId }
+        )
+        assertEquals(
+            listOf("c"),
+            filterChartResults(items, ChartTypeFilter.MOVIE, "Action").map { it.sourceId }
+        )
+    }
+
+    @Test
+    fun `tag options are distinct sorted and non-blank`() {
+        val items = listOf(
+            result("a").copy(tags = listOf("Drama", "", "Action")),
+            result("b").copy(tags = listOf("Action", "Drama")),
+        )
+        assertEquals(listOf("Action", "Drama"), chartTagOptions(items))
+    }
+
+    @Test
+    fun `empty results stay empty under every filter`() {
+        ChartTypeFilter.entries.forEach { type ->
+            assertEquals(emptyList<MetadataResult>(), filterChartResults(emptyList(), type, "Action"))
+            assertEquals(emptyList<String>(), chartTagOptions(emptyList()))
+        }
+    }
+
     private fun result(
         id: String,
         popularity: Int = 0,
