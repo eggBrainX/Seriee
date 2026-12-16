@@ -98,6 +98,9 @@ internal class DiscoverStateHolder(
     fun shiftChartYear(delta: Int) =
         selectChartSelection(chartSelection.copy(year = chartSelection.year + delta))
 
+    fun selectChartYear(year: Int) =
+        selectChartSelection(chartSelection.copy(year = year))
+
     fun selectChartSort(sort: SeasonalSort) {
         chartSort = sort
     }
