@@ -152,6 +152,23 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `chart years span the floor and one year past the current season`() {
+        val years = chartYears(2027)
+        assertEquals(2028, years.first())
+        assertEquals(1970, years.last())
+        assertEquals(59, years.size)
+        assertEquals(false, 1969 in years)
+        assertEquals(false, 2029 in years)
+    }
+
+    @Test
+    fun `chart years are strictly descending without gaps`() {
+        val years = chartYears(2027)
+        assertEquals(years, years.sortedByDescending { it })
+        years.zipWithNext().forEach { (a, b) -> assertEquals(a - 1, b) }
+    }
+
+    @Test
     fun `tag options stay stable while the grid is filtered`() {
         val all = listOf(
             result("a", popularity = 10).copy(tags = listOf("Action")),

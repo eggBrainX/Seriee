@@ -109,6 +109,13 @@ internal fun filterChartResults(
 }
 
 /**
+ * Selectable chart years, newest first, from [SeasonalSelection.MIN_CHART_YEAR]
+ * to one year past [currentSeasonYear] (the same ceiling the chevrons use).
+ */
+internal fun chartYears(currentSeasonYear: Int): List<Int> =
+    (SeasonalSelection.MIN_CHART_YEAR..currentSeasonYear + 1).reversed().toList()
+
+/**
  * The grid and its tag options in one pass. Options come from [allResults],
  * never from the filtered grid, so narrowing the grid cannot hide tags the
  * user may want to switch to.
