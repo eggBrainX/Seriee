@@ -536,6 +536,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val chartLoading: Boolean get() = discoverHolder.chartLoading
     val chartFailed: Boolean get() = discoverHolder.chartFailed
     fun chartDisplayResults() = discoverHolder.chartDisplayResults()
+    fun chartTagOptions() = discoverHolder.chartTagOptions()
     fun selectChartSeason(season: com.seriee.app.data.AnimeSeason) = discoverHolder.selectChartSeason(season)
     fun shiftChartYear(delta: Int) = discoverHolder.shiftChartYear(delta)
     fun selectChartSort(sort: com.seriee.app.data.SeasonalSort) = discoverHolder.selectChartSort(sort)

@@ -64,7 +64,6 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
-import com.seriee.app.data.chartTagOptions
 
 /**
  * F5: Discover new anime from AniList — Trending now or this season's
@@ -101,7 +100,8 @@ fun DiscoverScreen(
     chartTypeFilter: ChartTypeFilter = ChartTypeFilter.ALL,
     chartTagFilter: String? = null,
     onChartTypeFilter: (ChartTypeFilter) -> Unit = {},
-    onChartTagFilter: (String?) -> Unit = {}
+    onChartTagFilter: (String?) -> Unit = {},
+    chartTagOptions: List<String> = emptyList()
 ) {
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
@@ -146,6 +146,7 @@ fun DiscoverScreen(
                 tagFilter = chartTagFilter,
                 onTypeFilter = onChartTypeFilter,
                 onTagFilter = onChartTagFilter,
+                tagOptions = chartTagOptions,
                 onRefresh = onRefresh,
                 onAddFromMetadata = onAddFromMetadata
             )
@@ -372,6 +373,7 @@ private fun SeasonalChartSection(
     tagFilter: String?,
     onTypeFilter: (ChartTypeFilter) -> Unit,
     onTagFilter: (String?) -> Unit,
+    tagOptions: List<String>,
     onRefresh: () -> Unit,
     onAddFromMetadata: (MetadataResult) -> Unit
 ) {
@@ -553,7 +555,7 @@ private fun SeasonalChartSection(
                             tagExpanded = false
                         }
                     )
-                    chartTagOptions(results).forEach { tag ->
+                    tagOptions.forEach { tag ->
                         DropdownMenuItem(
                             text = { Text(tag) },
                             onClick = {

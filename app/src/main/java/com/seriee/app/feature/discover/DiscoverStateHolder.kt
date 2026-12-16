@@ -11,7 +11,7 @@ import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.RefreshPolicy
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
-import com.seriee.app.data.filterChartResults
+import com.seriee.app.data.chartView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -83,7 +83,14 @@ internal class DiscoverStateHolder(
 
     /** Sorted and filtered view of the current chart selection for the grid. */
     fun chartDisplayResults(): List<MetadataResult> =
-        filterChartResults(chartSort.sorted(chartResults), chartTypeFilter, chartTagFilter)
+        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).first
+
+    /**
+     * Tag choices for the dropdown. Derived from the full season lineup,
+     * not the filtered grid, so narrowing the grid cannot hide other tags.
+     */
+    fun chartTagOptions(): List<String> =
+        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).second
 
     fun selectChartSeason(season: AnimeSeason) =
         selectChartSelection(chartSelection.copy(season = season))

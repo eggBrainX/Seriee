@@ -921,7 +921,8 @@ fun SerieeApp(
                                 chartTypeFilter = vm.chartTypeFilter,
                                 chartTagFilter = vm.chartTagFilter,
                                 onChartTypeFilter = vm::selectChartTypeFilter,
-                                onChartTagFilter = vm::selectChartTagFilter
+                                onChartTagFilter = vm::selectChartTagFilter,
+                                chartTagOptions = vm.chartTagOptions()
                             )
                         }
                       }

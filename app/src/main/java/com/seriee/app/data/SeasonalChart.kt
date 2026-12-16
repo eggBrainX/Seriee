@@ -104,6 +104,19 @@ internal fun filterChartResults(
     val wanted = tag?.trim()
     if (wanted.isNullOrEmpty()) return byType
     return byType.filter { result ->
-        result.tags.any { it.equals(wanted, ignoreCase = true) }
+        result.tags.any { it.trim().equals(wanted, ignoreCase = true) }
     }
 }
+
+/**
+ * The grid and its tag options in one pass. Options come from [allResults],
+ * never from the filtered grid, so narrowing the grid cannot hide tags the
+ * user may want to switch to.
+ */
+internal fun chartView(
+    allResults: List<MetadataResult>,
+    sort: SeasonalSort,
+    type: ChartTypeFilter,
+    tag: String?,
+): Pair<List<MetadataResult>, List<String>> =
+    filterChartResults(sort.sorted(allResults), type, tag) to chartTagOptions(allResults)

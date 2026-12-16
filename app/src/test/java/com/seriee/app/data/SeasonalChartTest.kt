@@ -151,6 +151,26 @@ class SeasonalChartTest {
         }
     }
 
+    @Test
+    fun `tag options stay stable while the grid is filtered`() {
+        val all = listOf(
+            result("a", popularity = 10).copy(tags = listOf("Action")),
+            result("b", popularity = 9).copy(type = MediaType.Movie, tags = listOf("Drama")),
+        )
+        val (grid, options) = chartView(all, SeasonalSort.POPULARITY, ChartTypeFilter.MOVIE, "Drama")
+        assertEquals(listOf("b"), grid.map { it.sourceId })
+        assertEquals(listOf("Action", "Drama"), options)
+    }
+
+    @Test
+    fun `tag filter matches trimmed stored tags`() {
+        val padded = result("a").copy(tags = listOf("  Action  "))
+        assertEquals(
+            listOf("a"),
+            filterChartResults(listOf(padded), ChartTypeFilter.ALL, "Action").map { it.sourceId }
+        )
+    }
+
     private fun result(
         id: String,
         popularity: Int = 0,
