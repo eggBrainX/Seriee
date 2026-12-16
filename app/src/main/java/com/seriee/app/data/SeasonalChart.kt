@@ -36,6 +36,9 @@ data class SeasonalSelection(val season: AnimeSeason, val year: Int) {
     }
 
     companion object {
+        /** Lowest season year the Discover chart stepper allows. */
+        const val MIN_CHART_YEAR = 1970
+
         /**
          * The season containing [date]. December already belongs to
          * next year's WINTER on AniList (the winter season starts in

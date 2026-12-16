@@ -32,6 +32,32 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `current season follows AniList boundaries before 2017`() {
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2016),
+            SeasonalSelection.current(LocalDate.of(2016, 1, 15))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.SPRING, 2016),
+            SeasonalSelection.current(LocalDate.of(2016, 4, 1))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.SUMMER, 2015),
+            SeasonalSelection.current(LocalDate.of(2015, 7, 1))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.FALL, 2014),
+            SeasonalSelection.current(LocalDate.of(2014, 10, 1))
+        )
+        // December still belongs to the next season year, even below the
+        // picker's lower bound: a 2016 date maps to WINTER 2017.
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2017),
+            SeasonalSelection.current(LocalDate.of(2016, 12, 13))
+        )
+    }
+
+    @Test
     fun `shifting crosses year boundaries both ways`() {
         val fall = SeasonalSelection(AnimeSeason.FALL, 2026)
         assertEquals(SeasonalSelection(AnimeSeason.WINTER, 2027), fall.shifted(1))
@@ -41,6 +67,45 @@ class SeasonalChartTest {
             SeasonalSelection(AnimeSeason.FALL, 2025),
             SeasonalSelection(AnimeSeason.WINTER, 2026).shifted(-1)
         )
+    }
+
+    @Test
+    fun `shifting before 2017 crosses year boundaries both ways`() {
+        val winter2016 = SeasonalSelection(AnimeSeason.WINTER, 2016)
+        assertEquals(SeasonalSelection(AnimeSeason.FALL, 2015), winter2016.shifted(-1))
+        assertEquals(SeasonalSelection(AnimeSeason.SUMMER, 2015), winter2016.shifted(-2))
+        assertEquals(SeasonalSelection(AnimeSeason.SPRING, 2015), winter2016.shifted(-3))
+        assertEquals(SeasonalSelection(AnimeSeason.WINTER, 2015), winter2016.shifted(-4))
+        assertEquals(winter2016, winter2016.shifted(-4).shifted(4))
+        assertEquals(winter2016, SeasonalSelection(AnimeSeason.FALL, 2015).shifted(1))
+        assertEquals(winter2016, SeasonalSelection(AnimeSeason.SPRING, 2016).shifted(-1))
+        // Shifting has no lower-bound clamp: a pre-2017 cell shifts
+        // freely, and crossing back above the bound lands on 2017.
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2017),
+            SeasonalSelection(AnimeSeason.FALL, 2016).shifted(1)
+        )
+    }
+
+    @Test
+    fun `floor is 1970 and pure shifting still crosses it`() {
+        assertEquals(1970, SeasonalSelection.MIN_CHART_YEAR)
+        assertEquals(
+            SeasonalSelection(AnimeSeason.FALL, 1969),
+            SeasonalSelection(AnimeSeason.WINTER, 1970).shifted(-1)
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 1971),
+            SeasonalSelection(AnimeSeason.FALL, 1970).shifted(1)
+        )
+    }
+
+    @Test
+    fun `sparse old season still sorts under every mode`() {
+        val only = listOf(result("old", popularity = 7, score = 61, releaseAt = 10L))
+        SeasonalSort.entries.forEach { sort ->
+            assertEquals(listOf("old"), sort.sorted(only).map { it.sourceId })
+        }
     }
 
     private fun result(
@@ -101,5 +166,6 @@ class SeasonalChartTest {
     @Test
     fun `cache key distinguishes season and year`() {
         assertEquals("WINTER-2027", SeasonalSelection(AnimeSeason.WINTER, 2027).cacheKey)
+        assertEquals("FALL-2015", SeasonalSelection(AnimeSeason.FALL, 2015).cacheKey)
     }
 }
