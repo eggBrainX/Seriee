@@ -37,6 +37,26 @@ object UpdateDownloader {
         }.getOrNull()
     }
 
+    /**
+     * Whether a finished download may be handed to the installer. The
+     * completion broadcast fires for failures too, so only STATUS_SUCCESSFUL
+     * qualifies; a partial file must never reach the package installer.
+     */
+    internal fun installAfterDownload(status: Int?): Boolean =
+        status == DownloadManager.STATUS_SUCCESSFUL
+
+    /** DownloadManager status for [id], or null when it cannot be read. */
+    fun downloadStatus(context: Context, id: Long): Int? = runCatching {
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        manager.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
+            if (cursor != null && cursor.moveToFirst()) {
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
     /** Installer intent for a completed [version] download, or null when absent. */
     fun installIntent(context: Context, version: String): Intent? {
         val file: File = context.getExternalFilesDir(DIR)

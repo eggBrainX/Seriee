@@ -1844,6 +1844,7 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val downloadingMessage = stringResource(R.string.update_downloading)
+    val downloadFailedMessage = stringResource(R.string.update_download_failed)
     // Download approach A: the APK lands in the app's own files dir, and
     // this receiver hands it to the installer once DownloadManager reports
     // it complete (only while the dialog is up).
@@ -1853,6 +1854,15 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
+                val status = UpdateDownloader.downloadStatus(context, id)
+                if (!UpdateDownloader.installAfterDownload(status)) {
+                    // The broadcast fires for failures too: drop the partial
+                    // file, keep the dialog up so Download can be retried.
+                    UpdateDownloader.cleanOldDownloads(context)
+                    downloadId = null
+                    Toast.makeText(context, downloadFailedMessage, Toast.LENGTH_SHORT).show()
+                    return
+                }
                 UpdateDownloader.installIntent(context, info.version)?.let { install ->
                     runCatching { context.startActivity(install) }
                 }
