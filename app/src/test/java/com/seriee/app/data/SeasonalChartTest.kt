@@ -88,6 +88,26 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `active filters list only non-defaults in sort type tag order`() {
+        assertEquals(
+            emptyList<ActiveChartFilter>(),
+            activeChartFilters(SeasonalSort.POPULARITY, ChartTypeFilter.ALL, null)
+        )
+        assertEquals(
+            listOf(
+                ActiveChartFilter(ChartFilterKind.SORT, "SCORE"),
+                ActiveChartFilter(ChartFilterKind.TYPE, "MOVIE"),
+                ActiveChartFilter(ChartFilterKind.TAG, "Action"),
+            ),
+            activeChartFilters(SeasonalSort.SCORE, ChartTypeFilter.MOVIE, "Action")
+        )
+        assertEquals(
+            listOf(ActiveChartFilter(ChartFilterKind.TAG, "Drama")),
+            activeChartFilters(SeasonalSort.POPULARITY, ChartTypeFilter.ALL, "Drama")
+        )
+    }
+
+    @Test
     fun `pill stepping wraps years in both directions`() {
         // The pill's chevrons step seasons through shifted(); these pin the
         // exact cells a user sees at the wrap points.
