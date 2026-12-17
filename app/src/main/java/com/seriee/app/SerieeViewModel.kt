@@ -539,6 +539,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun chartTagOptions() = discoverHolder.chartTagOptions()
     fun selectChartSeason(season: com.seriee.app.data.AnimeSeason) = discoverHolder.selectChartSeason(season)
     fun shiftChartYear(delta: Int) = discoverHolder.shiftChartYear(delta)
+    fun shiftChartSeason(steps: Int) = discoverHolder.shiftChartSeason(steps)
     fun selectChartYear(year: Int) = discoverHolder.selectChartYear(year)
     fun selectChartSort(sort: com.seriee.app.data.SeasonalSort) = discoverHolder.selectChartSort(sort)
     fun selectChartTypeFilter(type: com.seriee.app.data.ChartTypeFilter) = discoverHolder.selectChartTypeFilter(type)

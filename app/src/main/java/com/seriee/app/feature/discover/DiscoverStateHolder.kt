@@ -98,6 +98,10 @@ internal class DiscoverStateHolder(
     fun shiftChartYear(delta: Int) =
         selectChartSelection(chartSelection.copy(year = chartSelection.year + delta))
 
+    /** Steps whole seasons, wrapping years (FALL 2026 + 1 = WINTER 2027). */
+    fun shiftChartSeason(steps: Int) =
+        selectChartSelection(chartSelection.shifted(steps))
+
     fun selectChartYear(year: Int) =
         selectChartSelection(chartSelection.copy(year = year))
 
@@ -116,9 +120,8 @@ internal class DiscoverStateHolder(
     private fun selectChartSelection(selection: SeasonalSelection) {
         if (selection == chartSelection) return
         chartSelection = selection
-        // A tag from the previous season may not exist in this one; clearing
-        // it avoids an unexplained empty grid. The type filter persists.
-        chartTagFilter = null
+        // Filters survive season/year changes: the active-filter summary
+        // and the empty state's reset action keep a no-match grid explained.
         chartFailed = false
         val cached = chartCache[selection.cacheKey]
         chartResults = cached?.first ?: emptyList()

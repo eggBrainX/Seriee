@@ -100,8 +100,7 @@ fun DiscoverScreen(
     chartResults: List<MetadataResult> = emptyList(),
     chartLoading: Boolean = false,
     chartFailed: Boolean = false,
-    onChartSeason: (AnimeSeason) -> Unit = {},
-    onChartYearShift: (Int) -> Unit = {},
+    onChartSeasonShift: (Int) -> Unit = {},
     onChartYear: (Int) -> Unit = {},
     onChartSort: (SeasonalSort) -> Unit = {},
     chartTypeFilter: ChartTypeFilter = ChartTypeFilter.ALL,
@@ -170,8 +169,7 @@ fun DiscoverScreen(
                 failed = chartFailed,
                 addedKeys = addedKeys,
                 onModeChange = onModeChange,
-                onSeason = onChartSeason,
-                onYearShift = onChartYearShift,
+                onSeasonShift = onChartSeasonShift,
                 onYear = onChartYear,
                 onSort = onChartSort,
                 typeFilter = chartTypeFilter,
@@ -399,8 +397,7 @@ private fun SeasonalChartSection(
     failed: Boolean,
     addedKeys: Set<Triple<String, String, com.seriee.app.data.MediaType>>,
     onModeChange: (Int) -> Unit,
-    onSeason: (AnimeSeason) -> Unit,
-    onYearShift: (Int) -> Unit,
+    onSeasonShift: (Int) -> Unit,
     onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
     typeFilter: ChartTypeFilter,
@@ -454,78 +451,73 @@ private fun SeasonalChartSection(
             FilterChip(stringResource(R.string.discover_seasonal_chart), true, onClick = { onModeChange(2) })
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AnimeSeason.entries.forEach { season ->
-                FilterChip(
-                    label = stringResource(
-                        when (season) {
-                            AnimeSeason.WINTER -> R.string.season_winter
-                            AnimeSeason.SPRING -> R.string.season_spring
-                            AnimeSeason.SUMMER -> R.string.season_summer
-                            AnimeSeason.FALL -> R.string.season_fall
-                        }
-                    ),
-                    selected = selection.season == season,
-                    onClick = { onSeason(season) }
-                )
-            }
-        }
-        // Year stepper on its own compact row: sharing a row with the
-        // season chips clipped the last chip into a dark sliver beside
-        // the chevrons.
+        // One pill for both dimensions: chevrons step whole seasons (years
+        // wrap), the label opens the direct year jump.
+        val firstCell = SeasonalSelection(AnimeSeason.WINTER, SeasonalSelection.MIN_CHART_YEAR)
+        val lastCell = SeasonalSelection(AnimeSeason.FALL, current.year + 1)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            IconButton(onClick = { onYearShift(-1) }, enabled = selection.year > SeasonalSelection.MIN_CHART_YEAR) {
-                Icon(
-                    Icons.Filled.ChevronLeft,
-                    contentDescription = stringResource(R.string.chart_previous_year),
-                    tint = p.text
-                )
-            }
-            var yearExpanded by remember { mutableStateOf(false) }
-            Box {
-                Text(
-                    selection.year.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.chart_select_year)
-                        ) { yearExpanded = true }
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-                DropdownMenu(
-                    expanded = yearExpanded,
-                    onDismissRequest = { yearExpanded = false }
-                ) {
-                    chartYears(current.year).forEach { year ->
-                        DropdownMenuItem(
-                            text = { Text(year.toString()) },
-                            onClick = {
-                                onYear(year)
-                                yearExpanded = false
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(p.chip)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { onSeasonShift(-1) }, enabled = selection != firstCell) {
+                    Icon(
+                        Icons.Filled.ChevronLeft,
+                        contentDescription = stringResource(R.string.chart_previous_year),
+                        tint = p.text
+                    )
+                }
+                var yearExpanded by remember { mutableStateOf(false) }
+                Box {
+                    Text(
+                        "${stringResource(
+                            when (selection.season) {
+                                AnimeSeason.WINTER -> R.string.season_winter
+                                AnimeSeason.SPRING -> R.string.season_spring
+                                AnimeSeason.SUMMER -> R.string.season_summer
+                                AnimeSeason.FALL -> R.string.season_fall
                             }
-                        )
+                        )} ${selection.year}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.chart_select_year)
+                            ) { yearExpanded = true }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    DropdownMenu(
+                        expanded = yearExpanded,
+                        onDismissRequest = { yearExpanded = false }
+                    ) {
+                        chartYears(current.year).forEach { year ->
+                            DropdownMenuItem(
+                                text = { Text(year.toString()) },
+                                onClick = {
+                                    onYear(year)
+                                    yearExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
-            }
-            IconButton(onClick = { onYearShift(1) }, enabled = selection.year < current.year + 1) {
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = stringResource(R.string.chart_next_year),
-                    tint = p.text
-                )
+                IconButton(onClick = { onSeasonShift(1) }, enabled = selection != lastCell) {
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = stringResource(R.string.chart_next_year),
+                        tint = p.text
+                    )
+                }
             }
         }
         Row(
