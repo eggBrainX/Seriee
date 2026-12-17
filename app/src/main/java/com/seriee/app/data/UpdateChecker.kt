@@ -44,6 +44,9 @@ object UpdateChecker {
 
     const val RELEASES_PAGE_URL = "https://github.com/eggBrainX/Seriee/releases"
 
+    /** File name an update APK is stored under, inside the app's own updates dir. */
+    internal fun updateFileName(version: String): String = "seriee-$version.apk"
+
     /** Hosts an update URL may point at (#338): GitHub pages + release asset CDN. */
     private val TRUSTED_UPDATE_HOSTS = setOf("github.com", "objects.githubusercontent.com")
 

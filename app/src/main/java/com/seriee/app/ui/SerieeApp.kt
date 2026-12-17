@@ -1,7 +1,11 @@
 package com.seriee.app.ui
 
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -141,6 +145,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
@@ -152,6 +157,7 @@ import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
 import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
+import com.seriee.app.data.UpdateDownloader
 import java.text.DateFormat
 import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
@@ -1832,6 +1838,30 @@ private fun LibraryRecoveryDialog(
 private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     val info = vm.updateInfo ?: return
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    // Download approach A: the APK lands in the app's own files dir, and
+    // this receiver hands it to the installer once DownloadManager reports
+    // it complete (only while the dialog is up).
+    var downloadId by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(downloadId) {
+        val id = downloadId ?: return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
+                UpdateDownloader.installIntent(context, info.version)?.let { install ->
+                    runCatching { context.startActivity(install) }
+                }
+                vm.dismissUpdate()
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
     AlertDialog(
         onDismissRequest = { vm.dismissUpdate() },
         title = { Text(stringResource(R.string.update_available_title, info.version)) },
@@ -1850,9 +1880,16 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         },
         confirmButton = {
             TextButton(onClick = {
-                val target = info.apkUrl ?: info.pageUrl
-                if (target.isNotBlank()) runCatching { uriHandler.openUri(target) }
-                vm.dismissUpdate()
+                val id = UpdateDownloader.enqueue(context, info)
+                if (id != null) {
+                    downloadId = id
+                    Toast.makeText(context, context.getString(R.string.update_downloading), Toast.LENGTH_SHORT).show()
+                } else {
+                    // No APK asset (or enqueue failed): fall back to the page.
+                    val target = info.apkUrl ?: info.pageUrl
+                    if (target.isNotBlank()) runCatching { uriHandler.openUri(target) }
+                    vm.dismissUpdate()
+                }
             }) {
                 Text(stringResource(R.string.update_download))
             }

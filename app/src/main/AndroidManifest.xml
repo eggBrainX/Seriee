@@ -13,6 +13,9 @@
          user taps Scan in Theme Studio, never at startup. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Self-update: hands the downloaded APK to the package installer
+         (the system still asks the user to confirm). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".SerieeApplication"

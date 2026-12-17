@@ -78,6 +78,12 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun `update apk file name is versioned`() {
+        assertEquals("seriee-0.8.2.apk", UpdateChecker.updateFileName("0.8.2"))
+        assertEquals("seriee-0.8.1.5.apk", UpdateChecker.updateFileName("0.8.1.5"))
+    }
+
+    @Test
     fun `apk asset matching the device abi is preferred`() {
         val info = UpdateChecker.parseRelease(
             """{"tag_name":"v0.8.2","html_url":"https://github.com/eggBrainX/Seriee/releases/tag/v0.8.2",
