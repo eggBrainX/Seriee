@@ -1839,6 +1839,7 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     val info = vm.updateInfo ?: return
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val downloadingMessage = stringResource(R.string.update_downloading)
     // Download approach A: the APK lands in the app's own files dir, and
     // this receiver hands it to the installer once DownloadManager reports
     // it complete (only while the dialog is up).
@@ -1883,7 +1884,7 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                 val id = UpdateDownloader.enqueue(context, info)
                 if (id != null) {
                     downloadId = id
-                    Toast.makeText(context, context.getString(R.string.update_downloading), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, downloadingMessage, Toast.LENGTH_SHORT).show()
                 } else {
                     // No APK asset (or enqueue failed): fall back to the page.
                     val target = info.apkUrl ?: info.pageUrl
