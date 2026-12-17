@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -42,6 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +86,7 @@ fun DiscoverScreen(
     list: List<MediaItem>,
     padding: PaddingValues,
     onAddFromMetadata: (MetadataResult) -> Unit,
+    onRemoveFromMetadata: (MetadataResult) -> Unit = {},
     mode: Int, // 0 = Trending, 1 = this season
     onModeChange: (Int) -> Unit,
     results: List<MetadataResult>,
@@ -122,6 +125,30 @@ fun DiscoverScreen(
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
 
+    // A title already in the library is removed only after this confirm:
+    // tapping it in Discover must never delete by accident.
+    var pendingRemoval by remember { mutableStateOf<MetadataResult?>(null) }
+    pendingRemoval?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text(stringResource(R.string.discover_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.discover_remove_confirm_message, item.title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveFromMetadata(item)
+                    pendingRemoval = null
+                }) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
     // Duplicate (source, type, sourceId) rows would collide on the lazy
     // key and crash; blank-id rows have no identity to dedupe on, so
     // they are all kept and keyed by index below.
@@ -153,7 +180,8 @@ fun DiscoverScreen(
                 onTagFilter = onChartTagFilter,
                 tagOptions = chartTagOptions,
                 onRefresh = onRefresh,
-                onAddFromMetadata = onAddFromMetadata
+                onAddFromMetadata = onAddFromMetadata,
+                onRequestRemove = { pendingRemoval = it }
             )
         } else LazyColumn(
             state = listState,
@@ -318,10 +346,9 @@ fun DiscoverScreen(
                                     tint = if (alreadyAdded) p.chip else p.primaryForeground,
                                     lens = true
                                 )
-                                .clickable(
-                                    enabled = !alreadyAdded,
-                                    role = Role.Button
-                                ) { onAddFromMetadata(r) }
+                                .clickable(role = Role.Button) {
+                                    if (alreadyAdded) pendingRemoval = r else onAddFromMetadata(r)
+                                }
                                 .padding(horizontal = 16.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -336,8 +363,9 @@ fun DiscoverScreen(
                         }
                     } else {
                         Button(
-                            onClick = { onAddFromMetadata(r) },
-                            enabled = !alreadyAdded,
+                            onClick = {
+                                if (alreadyAdded) pendingRemoval = r else onAddFromMetadata(r)
+                            },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
@@ -381,7 +409,8 @@ private fun SeasonalChartSection(
     onTagFilter: (String?) -> Unit,
     tagOptions: List<String>,
     onRefresh: () -> Unit,
-    onAddFromMetadata: (MetadataResult) -> Unit
+    onAddFromMetadata: (MetadataResult) -> Unit,
+    onRequestRemove: (MetadataResult) -> Unit
 ) {
     val p = LocalPalette.current
     val current = remember { SeasonalSelection.current() }
@@ -668,10 +697,15 @@ private fun SeasonalChartSection(
                                 fadeOutSpec = null
                             )
                             .clickable(
-                                enabled = !alreadyAdded,
                                 role = Role.Button,
-                                onClickLabel = stringResource(R.string.chart_add_title, r.title)
-                            ) { onAddFromMetadata(r) }
+                                onClickLabel = stringResource(
+                                    if (alreadyAdded) R.string.chart_remove_title
+                                    else R.string.chart_add_title,
+                                    r.title
+                                )
+                            ) {
+                                if (alreadyAdded) onRequestRemove(r) else onAddFromMetadata(r)
+                            }
                     ) {
                         Box {
                             Poster(

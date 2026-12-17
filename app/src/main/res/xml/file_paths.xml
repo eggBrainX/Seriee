@@ -8,4 +8,9 @@
     <cache-path
         name="shared"
         path="shared/" />
+    <!-- Self-update APKs: downloaded into the app's own files dir (never
+         the shared Downloads folder) and installed from here. -->
+    <external-files-path
+        name="updates"
+        path="updates/" />
 </paths>

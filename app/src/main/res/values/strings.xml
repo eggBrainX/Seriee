@@ -57,6 +57,9 @@
     <string name="chart_next_episode">Ep %1$d soon</string>
     <string name="chart_in_library">In library</string>
     <string name="chart_add_title">Add %1$s</string>
+    <string name="chart_remove_title">Remove %1$s</string>
+    <string name="discover_remove_confirm_title">Remove from library?</string>
+    <string name="discover_remove_confirm_message">\"%1$s\" will be removed from your library.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>
@@ -339,6 +342,8 @@
     <string name="update_available_title">Update available — v%1$s</string>
     <string name="update_notes_empty">No release notes.</string>
     <string name="update_download">Download</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_download_failed">Download failed. Try again.</string>
     <string name="update_later">Later</string>
     <string name="update_up_to_date">You are on the latest version.</string>
     <string name="update_check_failed">Could not check for updates. Check your connection and try again.</string>

@@ -6,6 +6,27 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Discover removal**: tapping a title already in your library now offers
+  to remove it, behind a confirmation dialog, instead of ignoring the tap.
+- **In-app update download**: updates download into Seriee's own folder
+  (nothing lands in your Downloads folder) and open the system installer
+  when finished.
+
+### Fixed
+
+- **Update notes** now show the release header (version and signed-release
+  line) together with the What's new section.
+- **Update APK matching**: the download now matches your device's CPU
+  architecture instead of taking the first APK on the release.
+- **Failed update downloads** no longer reach the installer; the update
+  dialog stays open so you can retry.
+
+### Changed
+
+- **Documentation** is organised into development and per-release sections.
+
 ## [0.8.2] — 2026-12-17
 
 ### Added
