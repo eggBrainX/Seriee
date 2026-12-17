@@ -53,6 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
@@ -153,11 +156,55 @@ fun DiscoverScreen(
     // they are all kept and keyed by index below.
     val displayResults = remember(results) { results.distinctDiscoverResults() }
 
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+    // Fixed header shared by every mode: the title plus underline tabs.
+    Text(
+        stringResource(R.string.nav_discover),
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        color = p.text,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        listOf(
+            0 to R.string.discover_trending,
+            1 to R.string.discover_this_season,
+            2 to R.string.discover_seasonal_chart
+        ).forEach { (index, label) ->
+            val selected = mode == index
+            Text(
+                stringResource(label),
+                fontSize = 13.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) p.text else p.muted,
+                modifier = Modifier
+                    .clickable(role = Role.Tab) { onModeChange(index) }
+                    .padding(vertical = 6.dp)
+                    .drawBehind {
+                        if (selected) {
+                            drawLine(
+                                color = p.primary,
+                                start = Offset(0f, size.height),
+                                end = Offset(size.width, size.height),
+                                strokeWidth = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
     PullToRefreshBox(
         isRefreshing = if (mode == 2) chartLoading && chartResults.isNotEmpty()
             else loading && results.isNotEmpty(),
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+        modifier = Modifier.fillMaxSize()
     ) {
         if (mode == 2) {
             SeasonalChartSection(
@@ -168,7 +215,6 @@ fun DiscoverScreen(
                 loading = chartLoading,
                 failed = chartFailed,
                 addedKeys = addedKeys,
-                onModeChange = onModeChange,
                 onSeasonShift = onChartSeasonShift,
                 onYear = onChartYear,
                 onSort = onChartSort,
@@ -187,38 +233,6 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            item {
-                Text(
-                    stringResource(R.string.nav_discover),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        label = stringResource(R.string.discover_trending),
-                        selected = mode == 0,
-                        onClick = { onModeChange(0) }
-                    )
-                    FilterChip(
-                        label = stringResource(R.string.discover_this_season),
-                        selected = mode == 1,
-                        onClick = { onModeChange(1) }
-                    )
-                    FilterChip(
-                        label = stringResource(R.string.discover_seasonal_chart),
-                        selected = mode == 2,
-                        onClick = { onModeChange(2) }
-                    )
-                }
-            }
             if (loading && results.isEmpty()) {
                 item {
                     Row(
@@ -379,6 +393,7 @@ fun DiscoverScreen(
             item { Spacer(Modifier.height(72.dp)) }
         }
     }
+    }
 }
 
 /**
@@ -396,7 +411,6 @@ private fun SeasonalChartSection(
     loading: Boolean,
     failed: Boolean,
     addedKeys: Set<Triple<String, String, com.seriee.app.data.MediaType>>,
-    onModeChange: (Int) -> Unit,
     onSeasonShift: (Int) -> Unit,
     onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
@@ -433,24 +447,7 @@ private fun SeasonalChartSection(
     val gridState = rememberLazyGridState()
     val displayResults = remember(results) { results.distinctDiscoverResults() }
     Column(Modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.nav_discover),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(stringResource(R.string.discover_trending), false, onClick = { onModeChange(0) })
-            FilterChip(stringResource(R.string.discover_this_season), false, onClick = { onModeChange(1) })
-            FilterChip(stringResource(R.string.discover_seasonal_chart), true, onClick = { onModeChange(2) })
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         // One pill for both dimensions: chevrons step whole seasons (years
         // wrap), the label opens the direct year jump.
         val firstCell = SeasonalSelection(AnimeSeason.WINTER, SeasonalSelection.MIN_CHART_YEAR)
