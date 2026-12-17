@@ -151,6 +151,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.LibraryLoadIssue
+import com.seriee.app.data.findLibraryItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.QuarantineEntry
 import com.seriee.app.data.QuarantineEntryState
@@ -908,6 +909,9 @@ fun SerieeApp(
                                 list = vm.items,
                                 padding = contentInsets,
                                 onAddFromMetadata = vm::addFromMetadata,
+                                onRemoveFromMetadata = { r ->
+                                    findLibraryItem(vm.items, r)?.let { vm.delete(it.id) }
+                                },
                                 mode = vm.discoverMode,
                                 onModeChange = vm::selectDiscoverMode,
                                 results = vm.discoverResults(),

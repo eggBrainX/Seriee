@@ -37,6 +37,9 @@
     <string name="chart_next_episode">Ep %1$d segera</string>
     <string name="chart_in_library">Di library</string>
     <string name="chart_add_title">Tambah %1$s</string>
+    <string name="chart_remove_title">Hapus %1$s</string>
+    <string name="discover_remove_confirm_title">Hapus dari library?</string>
+    <string name="discover_remove_confirm_message">\"%1$s\" akan dihapus dari library Anda.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>

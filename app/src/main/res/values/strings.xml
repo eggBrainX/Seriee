@@ -57,6 +57,9 @@
     <string name="chart_next_episode">Ep %1$d soon</string>
     <string name="chart_in_library">In library</string>
     <string name="chart_add_title">Add %1$s</string>
+    <string name="chart_remove_title">Remove %1$s</string>
+    <string name="discover_remove_confirm_title">Remove from library?</string>
+    <string name="discover_remove_confirm_message">\"%1$s\" will be removed from your library.</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>
