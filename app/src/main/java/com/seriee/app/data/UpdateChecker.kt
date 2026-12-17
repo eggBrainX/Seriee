@@ -1,5 +1,6 @@
 package com.seriee.app.data
 
+import android.os.Build
 import kotlinx.serialization.Serializable
 import java.net.HttpURLConnection
 import java.net.URL
@@ -61,7 +62,7 @@ object UpdateChecker {
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.setRequestProperty("User-Agent", "Seriee-Android")
         if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-        parseRelease(conn.inputStream.use { it.readBoundedText() })
+        parseRelease(conn.inputStream.use { it.readBoundedText() }, Build.SUPPORTED_ABIS.toList())
     }.getOrNull()
 
     /**
@@ -84,8 +85,11 @@ object UpdateChecker {
         val whatsNew = lines.indexOfFirst {
             headingOf(it)?.contains("What's new", ignoreCase = true) == true
         }
+        // Keep the release header (version + signed-release line) down to
+        // the What's new items; verify/install/contributors/signing sections
+        // below are GitHub-page noise in a dialog.
         val section = if (whatsNew >= 0) {
-            lines.drop(whatsNew + 1).takeWhile { headingOf(it) == null }
+            lines.take(whatsNew + 1) + lines.drop(whatsNew + 1).takeWhile { headingOf(it) == null }
         } else {
             lines
         }
@@ -110,28 +114,39 @@ object UpdateChecker {
     }
 
     /**
+     * Picks the APK asset for this device: the first ABI in [deviceAbis]
+     * with a matching `-<abi>.apk` asset wins, then the universal APK, then
+     * the first APK with a trusted URL. #338: only a pinned GitHub HTTPS
+     * download URL is ever handed to ACTION_VIEW; #290: an asset without
+     * one is skipped, not returned blank.
+     */
+    internal fun pickApkUrl(assets: List<Pair<String, String?>>, deviceAbis: List<String>): String? {
+        fun trusted(url: String?): String? =
+            url?.trim()?.takeIf { it.isNotEmpty() && isTrustedUpdateUrl(it) }
+        val apks = assets.filter { it.first.endsWith(".apk", ignoreCase = true) }
+        for (abi in deviceAbis) {
+            val match = apks.firstOrNull { it.first.endsWith("-$abi.apk", ignoreCase = true) } ?: continue
+            trusted(match.second)?.let { return it }
+        }
+        val universal = apks.firstOrNull { it.first.contains("universal", ignoreCase = true) }
+        trusted(universal?.second)?.let { return it }
+        return apks.firstNotNullOfOrNull { trusted(it.second) }
+    }
+
+    /**
      * Parses a GitHub latest-release payload. An APK asset without a
      * download URL yields `apkUrl = null` (not `""`), so the release
      * page fallback in the update dialog still applies (issue #290);
      * a later APK asset with a URL wins over an earlier URL-less one.
      */
-    internal fun parseRelease(text: String): UpdateInfo? {
+    internal fun parseRelease(text: String, deviceAbis: List<String> = emptyList()): UpdateInfo? {
         val root = decodeNetworkJson<GithubReleaseDto>(text)
         val tag = root.tag_name.orEmpty().trim()
         if (tag.isBlank()) return null
-        var apk: String? = null
-        for (asset in root.assets) {
-            if (asset.name.orEmpty().endsWith(".apk", ignoreCase = true)) {
-                // #338: only a pinned GitHub HTTPS download URL is
-                // ever handed to ACTION_VIEW; anything else (including
-                // a blank URL) falls back to the release page.
-                // #290: keep looking for a later APK asset that has one.
-                apk = asset.browser_download_url?.trim()?.takeIf {
-                    it.isNotBlank() && isTrustedUpdateUrl(it)
-                }
-                if (apk != null) break
-            }
-        }
+        val apk = pickApkUrl(
+            root.assets.map { it.name.orEmpty() to it.browser_download_url },
+            deviceAbis
+        )
         return UpdateInfo(
             version = tag.removePrefix("v").removePrefix("V"),
             notes = cleanNotesForDisplay(root.body.orEmpty()),
