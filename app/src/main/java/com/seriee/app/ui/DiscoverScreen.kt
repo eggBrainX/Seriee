@@ -117,7 +117,9 @@ fun DiscoverScreen(
     chartTagFilter: String? = null,
     onChartTypeFilter: (ChartTypeFilter) -> Unit = {},
     onChartTagFilter: (String?) -> Unit = {},
-    chartTagOptions: List<String> = emptyList()
+    chartTagOptions: List<String> = emptyList(),
+    chartGridColumns: Int = 3,
+    onToggleChartGridColumns: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
@@ -165,13 +167,31 @@ fun DiscoverScreen(
 
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
     // Fixed header shared by every mode: the title plus underline tabs.
-    Text(
-        stringResource(R.string.nav_discover),
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        color = p.text,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.nav_discover),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            modifier = Modifier.weight(1f)
+        )
+        if (mode == 2) {
+            Text(
+                stringResource(R.string.chart_grid_columns, chartGridColumns),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = p.muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { onToggleChartGridColumns() }
+                    .background(p.chip)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+    }
     Row(
         modifier = Modifier
             .padding(horizontal = 16.dp)
@@ -230,6 +250,7 @@ fun DiscoverScreen(
                 onTypeFilter = onChartTypeFilter,
                 onTagFilter = onChartTagFilter,
                 tagOptions = chartTagOptions,
+                columns = chartGridColumns,
                 onRefresh = onRefresh,
                 onAddFromMetadata = onAddFromMetadata,
                 onRequestRemove = { pendingRemoval = it }
@@ -442,6 +463,7 @@ private fun SeasonalChartSection(
     onTypeFilter: (ChartTypeFilter) -> Unit,
     onTagFilter: (String?) -> Unit,
     tagOptions: List<String>,
+    columns: Int,
     onRefresh: () -> Unit,
     onAddFromMetadata: (MetadataResult) -> Unit,
     onRequestRemove: (MetadataResult) -> Unit
@@ -747,7 +769,7 @@ private fun SeasonalChartSection(
             )
             else -> LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = 104.dp),
+                columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 16.dp, top = 8.dp,

@@ -125,6 +125,9 @@ internal fun filterChartResults(
     }
 }
 
+/** Chart grid columns: only 2 or 3 are valid; anything else falls back to 3. */
+internal fun chartGridColumns(stored: Int): Int = if (stored == 2) 2 else 3
+
 /**
  * Selectable chart years, newest first, from [SeasonalSelection.MIN_CHART_YEAR]
  * to one year past [currentSeasonYear] (the same ceiling the chevrons use).

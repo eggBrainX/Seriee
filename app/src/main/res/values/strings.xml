@@ -48,6 +48,7 @@
     <string name="chart_sort_score">Score</string>
     <string name="chart_sort_airing">Airing soon</string>
     <string name="chart_filter_button">Filter</string>
+    <string name="chart_grid_columns">%1$d Cols</string>
     <string name="chart_filter_sort">Sort</string>
     <string name="chart_filter_reset">Reset</string>
     <string name="chart_filter_clear">Clear filter</string>

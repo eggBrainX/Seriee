@@ -543,6 +543,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun selectChartYear(year: Int) = discoverHolder.selectChartYear(year)
     fun selectChartSort(sort: com.seriee.app.data.SeasonalSort) = discoverHolder.selectChartSort(sort)
     fun selectChartTypeFilter(type: com.seriee.app.data.ChartTypeFilter) = discoverHolder.selectChartTypeFilter(type)
+    val chartGridColumns: Int get() = settings.chartGridColumns
+    fun toggleChartGridColumns() =
+        settings.setChartGridColumns(if (settings.chartGridColumns == 3) 2 else 3)
     fun selectChartTagFilter(tag: String?) = discoverHolder.selectChartTagFilter(tag)
     private val refresher = AiringRefresher(metadataRepo::fetchAiring, metadataRepo::fetchTvmazeAiring)
 

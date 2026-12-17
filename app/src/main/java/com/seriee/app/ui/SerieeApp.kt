@@ -932,7 +932,9 @@ fun SerieeApp(
                                 chartTagFilter = vm.chartTagFilter,
                                 onChartTypeFilter = vm::selectChartTypeFilter,
                                 onChartTagFilter = vm::selectChartTagFilter,
-                                chartTagOptions = vm.chartTagOptions()
+                                chartTagOptions = vm.chartTagOptions(),
+                                chartGridColumns = vm.chartGridColumns,
+                                onToggleChartGridColumns = vm::toggleChartGridColumns
                             )
                         }
                       }

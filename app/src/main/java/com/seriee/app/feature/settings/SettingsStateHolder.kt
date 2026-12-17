@@ -176,6 +176,15 @@ internal class SettingsStateHolder(
     private val _dataSaver = mutableStateOf(repo.loadDataSaver())
     val dataSaver: Boolean get() = _dataSaver.value
 
+    private val _chartGridColumns = mutableStateOf(repo.loadChartGridColumns())
+    val chartGridColumns: Int get() = _chartGridColumns.value
+
+    fun setChartGridColumns(value: Int) {
+        if (_chartGridColumns.value == value) return
+        _chartGridColumns.value = value
+        repo.saveChartGridColumns(value)
+    }
+
     /** Pager index the app should open on, resolving the LastUsed choice. */
     fun initialTabIndex(): Int = when (val start = _startTab.value) {
         StartTab.LastUsed -> repo.loadLastTab()

@@ -108,6 +108,15 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `grid columns accept only two or three`() {
+        assertEquals(2, chartGridColumns(2))
+        assertEquals(3, chartGridColumns(3))
+        assertEquals(3, chartGridColumns(0))
+        assertEquals(3, chartGridColumns(1))
+        assertEquals(3, chartGridColumns(4))
+    }
+
+    @Test
     fun `pill stepping wraps years in both directions`() {
         // The pill's chevrons step seasons through shifted(); these pin the
         // exact cells a user sees at the wrap points.
