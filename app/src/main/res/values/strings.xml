@@ -47,7 +47,11 @@
     <string name="chart_sort_popularity">Popular</string>
     <string name="chart_sort_score">Score</string>
     <string name="chart_sort_airing">Airing soon</string>
+    <string name="chart_filter_type">Type</string>
+    <string name="chart_filter_tag">Tag</string>
+    <string name="chart_filter_all">All</string>
     <string name="chart_previous_year">Previous year</string>
+    <string name="chart_select_year">Select year</string>
     <string name="chart_next_year">Next year</string>
     <string name="chart_score">Score %1$d</string>
     <string name="chart_next_episode">Ep %1$d soon</string>
@@ -713,6 +717,7 @@
     <string name="changelog_83">Settings is now categorized and searchable, and Spin to watch moved to the Progress header and the Library toolbar - the app shortcut still works</string>
     <string name="changelog_84">Bug fixes: Library filter labels are visible again, the Monthly challenges month renders normally, and floating controls sit a bit higher</string>
     <string name="changelog_85">Fixes: episode scan matches joined/mistyped titles and OVA specials, update notes display cleanly, Library scrolling no longer jumps, and updates check on every open</string>
+    <string name="changelog_86">Seasonal Chart can now browse years back to 1970 with a direct year dropdown, plus separate Type and Tag filters for Series/Movie and season tags</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -721,7 +726,7 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_85</item>
+        <item>@string/changelog_86</item>
     </string-array>
 
     <!-- ViewModel messages -->

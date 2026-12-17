@@ -36,6 +36,9 @@ data class SeasonalSelection(val season: AnimeSeason, val year: Int) {
     }
 
     companion object {
+        /** Lowest season year the Discover chart stepper allows. */
+        const val MIN_CHART_YEAR = 1970
+
         /**
          * The season containing [date]. December already belongs to
          * next year's WINTER on AniList (the winter season starts in
@@ -73,3 +76,54 @@ enum class SeasonalSort {
         )
     }
 }
+
+/** Type filter for the seasonal chart grid. */
+enum class ChartTypeFilter { ALL, SERIES, MOVIE }
+
+/** Distinct, sorted, non-blank tags present in [results], keeping source casing. */
+internal fun chartTagOptions(results: List<MetadataResult>): List<String> =
+    results.asSequence()
+        .flatMap { it.tags.asSequence() }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+        .toList()
+
+/** Narrows [results] by type and tag, preserving their existing order. */
+internal fun filterChartResults(
+    results: List<MetadataResult>,
+    type: ChartTypeFilter,
+    tag: String?,
+): List<MetadataResult> {
+    val byType = when (type) {
+        ChartTypeFilter.ALL -> results
+        ChartTypeFilter.SERIES -> results.filter { it.type == MediaType.Series }
+        ChartTypeFilter.MOVIE -> results.filter { it.type == MediaType.Movie }
+    }
+    val wanted = tag?.trim()
+    if (wanted.isNullOrEmpty()) return byType
+    return byType.filter { result ->
+        result.tags.any { it.trim().equals(wanted, ignoreCase = true) }
+    }
+}
+
+/**
+ * Selectable chart years, newest first, from [SeasonalSelection.MIN_CHART_YEAR]
+ * to one year past [currentSeasonYear] (the same ceiling the chevrons use).
+ */
+internal fun chartYears(currentSeasonYear: Int): List<Int> =
+    (SeasonalSelection.MIN_CHART_YEAR..currentSeasonYear + 1).reversed().toList()
+
+/**
+ * The grid and its tag options in one pass. Options come from [allResults],
+ * never from the filtered grid, so narrowing the grid cannot hide tags the
+ * user may want to switch to.
+ */
+internal fun chartView(
+    allResults: List<MetadataResult>,
+    sort: SeasonalSort,
+    type: ChartTypeFilter,
+    tag: String?,
+): Pair<List<MetadataResult>, List<String>> =
+    filterChartResults(sort.sorted(allResults), type, tag) to chartTagOptions(allResults)

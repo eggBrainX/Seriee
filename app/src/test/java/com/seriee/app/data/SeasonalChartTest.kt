@@ -32,6 +32,32 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `current season follows AniList boundaries before 2017`() {
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2016),
+            SeasonalSelection.current(LocalDate.of(2016, 1, 15))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.SPRING, 2016),
+            SeasonalSelection.current(LocalDate.of(2016, 4, 1))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.SUMMER, 2015),
+            SeasonalSelection.current(LocalDate.of(2015, 7, 1))
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.FALL, 2014),
+            SeasonalSelection.current(LocalDate.of(2014, 10, 1))
+        )
+        // December still belongs to the next season year, even below the
+        // picker's lower bound: a 2016 date maps to WINTER 2017.
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2017),
+            SeasonalSelection.current(LocalDate.of(2016, 12, 13))
+        )
+    }
+
+    @Test
     fun `shifting crosses year boundaries both ways`() {
         val fall = SeasonalSelection(AnimeSeason.FALL, 2026)
         assertEquals(SeasonalSelection(AnimeSeason.WINTER, 2027), fall.shifted(1))
@@ -40,6 +66,125 @@ class SeasonalChartTest {
         assertEquals(
             SeasonalSelection(AnimeSeason.FALL, 2025),
             SeasonalSelection(AnimeSeason.WINTER, 2026).shifted(-1)
+        )
+    }
+
+    @Test
+    fun `shifting before 2017 crosses year boundaries both ways`() {
+        val winter2016 = SeasonalSelection(AnimeSeason.WINTER, 2016)
+        assertEquals(SeasonalSelection(AnimeSeason.FALL, 2015), winter2016.shifted(-1))
+        assertEquals(SeasonalSelection(AnimeSeason.SUMMER, 2015), winter2016.shifted(-2))
+        assertEquals(SeasonalSelection(AnimeSeason.SPRING, 2015), winter2016.shifted(-3))
+        assertEquals(SeasonalSelection(AnimeSeason.WINTER, 2015), winter2016.shifted(-4))
+        assertEquals(winter2016, winter2016.shifted(-4).shifted(4))
+        assertEquals(winter2016, SeasonalSelection(AnimeSeason.FALL, 2015).shifted(1))
+        assertEquals(winter2016, SeasonalSelection(AnimeSeason.SPRING, 2016).shifted(-1))
+        // Shifting has no lower-bound clamp: a pre-2017 cell shifts
+        // freely, and crossing back above the bound lands on 2017.
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 2017),
+            SeasonalSelection(AnimeSeason.FALL, 2016).shifted(1)
+        )
+    }
+
+    @Test
+    fun `floor is 1970 and pure shifting still crosses it`() {
+        assertEquals(1970, SeasonalSelection.MIN_CHART_YEAR)
+        assertEquals(
+            SeasonalSelection(AnimeSeason.FALL, 1969),
+            SeasonalSelection(AnimeSeason.WINTER, 1970).shifted(-1)
+        )
+        assertEquals(
+            SeasonalSelection(AnimeSeason.WINTER, 1971),
+            SeasonalSelection(AnimeSeason.FALL, 1970).shifted(1)
+        )
+    }
+
+    @Test
+    fun `sparse old season still sorts under every mode`() {
+        val only = listOf(result("old", popularity = 7, score = 61, releaseAt = 10L))
+        SeasonalSort.entries.forEach { sort ->
+            assertEquals(listOf("old"), sort.sorted(only).map { it.sourceId })
+        }
+    }
+
+    @Test
+    fun `type filter separates series and movies`() {
+        val series = result("s")
+        val movie = result("m").copy(type = MediaType.Movie)
+        assertEquals(listOf("s"), filterChartResults(listOf(movie, series), ChartTypeFilter.SERIES, null).map { it.sourceId })
+        assertEquals(listOf("m"), filterChartResults(listOf(series, movie), ChartTypeFilter.MOVIE, null).map { it.sourceId })
+    }
+
+    @Test
+    fun `type and tag filters pass through and intersect`() {
+        val items = listOf(
+            result("a").copy(tags = listOf("Action")),
+            result("b").copy(tags = listOf("Drama")),
+            result("c").copy(type = MediaType.Movie, tags = listOf("action")),
+        )
+        assertEquals(items, filterChartResults(items, ChartTypeFilter.ALL, null))
+        assertEquals(
+            listOf("a", "c"),
+            filterChartResults(items, ChartTypeFilter.ALL, "ACTION").map { it.sourceId }
+        )
+        assertEquals(
+            listOf("c"),
+            filterChartResults(items, ChartTypeFilter.MOVIE, "Action").map { it.sourceId }
+        )
+    }
+
+    @Test
+    fun `tag options are distinct sorted and non-blank`() {
+        val items = listOf(
+            result("a").copy(tags = listOf("Drama", "", "Action")),
+            result("b").copy(tags = listOf("Action", "Drama")),
+        )
+        assertEquals(listOf("Action", "Drama"), chartTagOptions(items))
+    }
+
+    @Test
+    fun `empty results stay empty under every filter`() {
+        ChartTypeFilter.entries.forEach { type ->
+            assertEquals(emptyList<MetadataResult>(), filterChartResults(emptyList(), type, "Action"))
+            assertEquals(emptyList<String>(), chartTagOptions(emptyList()))
+        }
+    }
+
+    @Test
+    fun `chart years span the floor and one year past the current season`() {
+        val years = chartYears(2027)
+        assertEquals(2028, years.first())
+        assertEquals(1970, years.last())
+        assertEquals(59, years.size)
+        assertEquals(false, 1969 in years)
+        assertEquals(false, 2029 in years)
+    }
+
+    @Test
+    fun `chart years are strictly descending without gaps`() {
+        val years = chartYears(2027)
+        assertEquals(years, years.sortedByDescending { it })
+        years.zipWithNext().forEach { (a, b) -> assertEquals(a - 1, b) }
+    }
+
+    @Test
+    fun `tag options stay stable while the grid is filtered`() {
+        val all = listOf(
+            result("a", popularity = 10).copy(tags = listOf("Action")),
+            result("b", popularity = 9).copy(type = MediaType.Movie, tags = listOf("Drama")),
+        )
+        val (grid, options) = chartView(all, SeasonalSort.POPULARITY, ChartTypeFilter.MOVIE, "Drama")
+        assertEquals(listOf("b"), grid.map { it.sourceId })
+        assertEquals(listOf("Action", "Drama"), options)
+    }
+
+    @Test
+    fun `tag filter matches trimmed stored tags`() {
+        val padded = result("a").copy(tags = listOf("  Action  "))
+        assertEquals(
+            listOf("a"),
+            filterChartResults(listOf(padded), ChartTypeFilter.ALL, "Action").map { it.sourceId }
         )
     }
 
@@ -101,5 +246,6 @@ class SeasonalChartTest {
     @Test
     fun `cache key distinguishes season and year`() {
         assertEquals("WINTER-2027", SeasonalSelection(AnimeSeason.WINTER, 2027).cacheKey)
+        assertEquals("FALL-2015", SeasonalSelection(AnimeSeason.FALL, 2015).cacheKey)
     }
 }

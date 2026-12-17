@@ -6,6 +6,25 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+## [0.8.2] — 2026-12-17
+
+### Added
+
+- **Seasonal Chart year browsing**: the year stepper now reaches back to
+  1970, and a year dropdown jumps directly to any supported year instead
+  of sending repeated AniList requests through the chevrons.
+- **Seasonal Chart filters**: Type can select All, Series or Movie, while
+  Tag now lists tags from the current season's full lineup and filters
+  the displayed titles by matching label.
+
+### Fixed
+
+- **Seasonal Chart layout**: season chips have their own full-width row
+  and the year stepper is centered below them, removing the clipped
+  chip sliver beside the chevrons.
+- **Seasonal Chart filter stability**: tag options remain stable while
+  filtering, and tag matching handles whitespace consistently.
+
 ## [0.8.1.5] — 2026-12-16
 
 ### Fixed

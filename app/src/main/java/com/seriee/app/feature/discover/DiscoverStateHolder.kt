@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.seriee.app.data.AnimeSeason
+import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.RefreshPolicy
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
+import com.seriee.app.data.chartView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -66,6 +68,10 @@ internal class DiscoverStateHolder(
         private set
     var chartSort by mutableStateOf(SeasonalSort.POPULARITY)
         private set
+    var chartTypeFilter by mutableStateOf(ChartTypeFilter.ALL)
+        private set
+    var chartTagFilter by mutableStateOf<String?>(null)
+        private set
     var chartResults by mutableStateOf<List<MetadataResult>>(emptyList())
         private set
     var chartLoading by mutableStateOf(false)
@@ -75,8 +81,16 @@ internal class DiscoverStateHolder(
     private val chartCache = mutableMapOf<String, Pair<List<MetadataResult>, Long>>()
     private val chartFailedAt = mutableMapOf<String, Long>()
 
-    /** Sorted view of the current chart selection for the grid. */
-    fun chartDisplayResults(): List<MetadataResult> = chartSort.sorted(chartResults)
+    /** Sorted and filtered view of the current chart selection for the grid. */
+    fun chartDisplayResults(): List<MetadataResult> =
+        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).first
+
+    /**
+     * Tag choices for the dropdown. Derived from the full season lineup,
+     * not the filtered grid, so narrowing the grid cannot hide other tags.
+     */
+    fun chartTagOptions(): List<String> =
+        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).second
 
     fun selectChartSeason(season: AnimeSeason) =
         selectChartSelection(chartSelection.copy(season = season))
@@ -84,13 +98,27 @@ internal class DiscoverStateHolder(
     fun shiftChartYear(delta: Int) =
         selectChartSelection(chartSelection.copy(year = chartSelection.year + delta))
 
+    fun selectChartYear(year: Int) =
+        selectChartSelection(chartSelection.copy(year = year))
+
     fun selectChartSort(sort: SeasonalSort) {
         chartSort = sort
+    }
+
+    fun selectChartTypeFilter(type: ChartTypeFilter) {
+        chartTypeFilter = type
+    }
+
+    fun selectChartTagFilter(tag: String?) {
+        chartTagFilter = tag
     }
 
     private fun selectChartSelection(selection: SeasonalSelection) {
         if (selection == chartSelection) return
         chartSelection = selection
+        // A tag from the previous season may not exist in this one; clearing
+        // it avoids an unexplained empty grid. The type filter persists.
+        chartTagFilter = null
         chartFailed = false
         val cached = chartCache[selection.cacheKey]
         chartResults = cached?.first ?: emptyList()
