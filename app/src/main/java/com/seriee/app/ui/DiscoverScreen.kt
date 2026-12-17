@@ -74,6 +74,8 @@ import com.seriee.app.data.AnimeSeason
 import com.seriee.app.data.ChartFilterKind
 import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.activeChartFilters
+import com.seriee.app.data.chartBadge
+import com.seriee.app.data.chartScoreLabel
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
@@ -491,6 +493,10 @@ private fun SeasonalChartSection(
     // grid. Hoisted above the when so the spinner interlude keeps it.
     val gridState = rememberLazyGridState()
     val displayResults = remember(results) { results.distinctDiscoverResults() }
+    // The TOP badge goes to the most popular card on screen, once.
+    val topId = remember(displayResults) {
+        displayResults.filter { it.popularity > 0 }.maxByOrNull { it.popularity }?.sourceId
+    }
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(4.dp))
         // One pill for both dimensions: chevrons step whole seasons (years
@@ -788,6 +794,11 @@ private fun SeasonalChartSection(
                 ) { _, r ->
                     val alreadyAdded = r.sourceId.isNotBlank() &&
                         Triple(r.source, r.sourceId, r.type) in addedKeys
+                    val badge = chartBadge(
+                        r,
+                        isTopPopularity = r.popularity > 0 && r.sourceId == topId
+                    )
+                    val scoreLabel = chartScoreLabel(r.averageScore)
                     Column(
                         modifier = Modifier
                             .animateItem(
@@ -815,6 +826,32 @@ private fun SeasonalChartSection(
                                 // fetch every poster on mobile data.
                                 deferOnMetered = true
                             )
+                            badge?.let {
+                                Text(
+                                    it,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .background(p.chip, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            scoreLabel?.let {
+                                Text(
+                                    it,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .background(p.chip, RoundedCornerShape(50))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                             if (alreadyAdded) {
                                 Row(
                                     modifier = Modifier
@@ -850,9 +887,6 @@ private fun SeasonalChartSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = listOfNotNull(
-                            r.averageScore.takeIf { it > 0 }?.let {
-                                stringResource(R.string.chart_score, it)
-                            },
                             r.nextEpisode?.takeIf { r.nextAirAt != null }?.let {
                                 stringResource(R.string.chart_next_episode, it)
                             },
