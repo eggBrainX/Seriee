@@ -771,7 +771,10 @@ internal object WidgetUpdateGuard {
     fun acquireOrWaitMs(providerName: String, nowMs: Long = System.currentTimeMillis()): Long {
         val last = lastRunMs[providerName] ?: 0L
         val elapsed = nowMs - last
-        if (elapsed < MIN_INTERVAL_MS) return MIN_INTERVAL_MS - elapsed
+        // A backwards clock jump (TIME_SET/NTP) would otherwise turn into
+        // an hours-long postDelayed while the broadcast's PendingResult is
+        // held; a negative elapsed counts as the window being over.
+        if (elapsed in 0 until MIN_INTERVAL_MS) return MIN_INTERVAL_MS - elapsed
         lastRunMs[providerName] = nowMs
         return 0L
     }
