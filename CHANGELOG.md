@@ -19,6 +19,13 @@ dialog is generated from the `changelog_*` strings in
   Chart) with a season and year picker, a filter sheet for sort, type and
   genre/tag with active-filter chips, a two/three-column grid toggle, and
   score badges with a quick-add button on every poster.
+  phone offline — the receiver shows a one-time QR pairing code, the
+  receiving phone's operator types in the 6-digit session code shown on
+  the sender, and the existing password-encrypted full backup travels
+  over the same Wi-Fi or a hotspot inside a token-keyed encrypted
+  session. Merge (default) or Replace on arrival; no account or server.
+  API keys stay on the device, as with backups. Both phones must run
+  this version: older pairing codes are rejected.
 - **Discover removal**: tapping a title already in your library now offers
   to remove it, behind a confirmation dialog, instead of ignoring the tap.
 - **In-app update download**: updates download into Seriee's own folder
@@ -59,6 +66,13 @@ dialog is generated from the `changelog_*` strings in
   key; Material You follows wallpaper changes live; the Cyber add
   button is a chamfered neon slab; season chips and filter-clear buttons
   announce correctly to TalkBack with 48dp targets.
+- **Phone migration hardening**: cancel and New code now stop the
+  in-flight transfer immediately (including the accepted connection)
+  and can no longer disturb a newer pairing or an apply in progress;
+  the pairing token never crosses the network, the receiver must prove
+  itself before anything is sent, junk connections cannot hold the
+  listener past its expiry, and a failed transfer can retry with the
+  same code instead of burning it.
 - **Update notes** now show the release header (version and signed-release
   line) together with the What's new section.
 - **Update APK matching**: the download now matches your device's CPU

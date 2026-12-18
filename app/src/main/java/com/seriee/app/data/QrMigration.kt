@@ -2,8 +2,6 @@ package com.seriee.app.data
 
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -13,35 +11,59 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * Offline phone-to-phone migration pairing + transfer (issue #503).
+ * Offline phone-to-phone migration pairing + transfer (issue #503,
+ * hardened after hunt round 5).
  *
- * The receiver listens on the local network and shows a QR code carrying
- * its local address/port plus a one-time pairing token. The sender scans
- * it, both phones display the same 6-digit confirmation code derived
- * from the token, and the sender streams the existing password-encrypted
- * full backup ([BackupCrypto]) over a plain local socket. The payload is
- * already AES-256-GCM encrypted with the migration password before it
- * touches the socket, so the transport itself needs no account, server
- * or internet — same Wi-Fi or a phone hotspot is enough.
+ * The receiver listens on the one local address it advertises and shows
+ * a QR code carrying that address/port plus a one-time pairing token.
+ * The sender scans it and the phones run a mutual challenge-response:
+ * the token itself never crosses the network (only HMAC proofs over
+ * fresh nonces from both sides), and the sender refuses to send a byte
+ * of payload until the receiver has proved it holds the token from the
+ * scanned QR. The sender then displays a 6-digit code derived from the
+ * session transcript; the person holding the receiving phone must type
+ * that code in before any data moves. That defeats a blind QR photo
+ * forward (the stock app on the far side asks a human to type it), but it
+ * is not authentication against a malicious receiver app: whichever peer
+ * generated the scanned QR knows the token and both nonces and can derive
+ * the code itself. The payload
+ * (already password-encrypted with [BackupCrypto]) additionally travels
+ * inside an AES-256-GCM session keyed from the token, so a passive
+ * listener on shared Wi-Fi captures neither the token nor the
+ * password-encrypted backup it could otherwise brute-force offline.
  *
  * Security rules enforced here, not in the UI:
- * - QR payloads are strictly parsed; the host must be a private /
- *   link-local IPv4 address, so a crafted QR cannot point the sender at
- *   an internet host.
- * - The token is 128 random bits, expires after [PAIRING_TTL_MS], and
- *   is single-use: the first valid authentication burns it.
- * - Wrong-token attempts are capped, then the listener gives up.
+ * - QR payloads are strictly parsed; the host must be an RFC1918 IPv4
+ *   address, so a crafted QR cannot point the sender at an internet,
+ *   carrier (CGNAT), link-local or loopback host. Cellular/VPN
+ *   interfaces are never advertised.
+ * - The token is 128 random bits and expires after [PAIRING_TTL_MS].
+ *   It is consumed only when a complete, tag-verified transfer has
+ *   landed — a truncated/failed attempt may retry inside a bounded
+ *   window instead of burning the pairing.
+ * - Every accepted connection counts: malformed, incomplete or
+ *   wrong-proof handshakes burn one of [MAX_AUTH_ATTEMPTS], handshakes
+ *   have an absolute deadline (a trickling peer cannot hold the
+ *   listener), and the listener itself dies at the pairing deadline
+ *   instead of resetting its timeout on every rejected connection.
+ * - Post-auth failures (wrong confirmation code, truncated or
+ *   unauthentic payload) are capped at [MAX_TRANSFER_ATTEMPTS].
  * - The transferred payload is capped just above the 200 MB restore
  *   limit (encrypted container overhead), checked before a byte of the
- *   body is read.
+ *   body is read, and the GCM tag is verified before success.
  */
 internal object QrMigration {
 
-    const val QR_PREFIX = "seriee-migrate:1"
+    const val QR_PREFIX = "seriee-migrate:2"
     const val PAIRING_TTL_MS = 5 * 60 * 1000L
 
     /** Longest a decoded QR may claim to stay valid (clock-skew slack). */
@@ -51,12 +73,30 @@ internal object QrMigration {
     const val MAX_PAYLOAD_BYTES = 200L * 1024 * 1024 + 1024 * 1024
 
     const val MAX_AUTH_ATTEMPTS = 5
+    const val MAX_TRANSFER_ATTEMPTS = 3
+    const val MAX_CONFIRM_ATTEMPTS = 3
     const val SOCKET_TIMEOUT_MS = 30_000
+
+    /** Absolute budget for the whole pre-auth handshake, per connection. */
+    const val HANDSHAKE_TIMEOUT_MS = 10_000L
+
+    /** How long the receiver operator gets to type the sender's code. */
+    const val CONFIRM_TIMEOUT_MS = 120_000L
+
+    /**
+     * After a successful authentication the pairing stays retryable for
+     * this long, so a dropped transfer does not force a fresh QR.
+     */
+    const val RETRY_WINDOW_MS = 5 * 60 * 1000L
+
     const val MIN_PASSWORD_LENGTH = 8
 
-    private const val MAGIC_LINE = "SERIEEMIG1"
+    private const val MAGIC = "SERIEEMIG2"
     private const val MAX_LINE_BYTES = 256
     private const val TOKEN_BYTES = 16
+    private const val NONCE_BYTES = 16
+    private const val GCM_TAG_BYTES = 16
+    private const val GCM_IV_BYTES = 12
     private const val CHUNK_BYTES = 64 * 1024
 
     data class Pairing(
@@ -67,22 +107,20 @@ internal object QrMigration {
     ) {
         fun encode(): String =
             "$QR_PREFIX;host=$host;port=$port;token=$token;exp=$expiresAtMs"
-
-        /** 6-digit code both phones show so the user can compare. */
-        fun confirmationCode(): String = confirmationCodeFor(token)
     }
 
     /** Fresh pairing for [host]/[port] with a random single-use token. */
     fun newPairing(host: String, port: Int, nowMs: Long): Pairing {
         val bytes = ByteArray(TOKEN_BYTES).also(SecureRandom()::nextBytes)
-        val token = bytes.joinToString("") { "%02x".format(it) }
-        return Pairing(host, port, token, nowMs + PAIRING_TTL_MS)
+        return Pairing(host, port, bytes.toHex(), nowMs + PAIRING_TTL_MS)
     }
 
     /**
      * Strictly parses a scanned QR payload. Anything that is not exactly
      * a live Seriee migration pairing for a private address is null —
      * foreign QR codes keep the scanner armed instead of connecting.
+     * Version-1 codes (pre-hardening builds) are rejected on purpose:
+     * both phones must run the mutual-auth protocol.
      */
     fun decode(raw: String?, nowMs: Long): Pairing? {
         val text = raw?.trim().orEmpty()
@@ -110,7 +148,13 @@ internal object QrMigration {
         return Pairing(host, port, token, exp)
     }
 
-    /** Private / link-local / CGNAT IPv4 only — never a public host. */
+    /**
+     * RFC1918 IPv4 only — never a public, carrier-CGNAT (100.64/10),
+     * link-local (169.254/16) or loopback host. A same-Wi-Fi/hotspot
+     * peer always has an RFC1918 address; the wider ranges only ever
+     * named carrier or auto-configured addresses the other phone
+     * cannot legitimately be reached at.
+     */
     fun isPrivateIpv4(host: String): Boolean {
         val octets = host.split('.')
         if (octets.size != 4) return false
@@ -125,14 +169,23 @@ internal object QrMigration {
         val (a, b) = nums
         return a == 10 ||
             (a == 172 && b in 16..31) ||
-            (a == 192 && b == 168) ||
-            (a == 169 && b == 254) ||
-            (a == 100 && b in 64..127)
+            (a == 192 && b == 168)
     }
 
-    fun confirmationCodeFor(token: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("seriee-migrate:$token".toByteArray(Charsets.UTF_8))
+    /**
+     * 6-digit code for one session, bound to the token and both
+     * nonces. The sender displays it; the receiver operator types it.
+     * It is never sent in the clear — only an HMAC of the typed digits.
+     */
+    fun confirmationCodeFor(
+        token: String,
+        receiverNonce: String,
+        senderNonce: String
+    ): String {
+        val digest = hmac(
+            token.hexToBytes(),
+            "code\n$receiverNonce\n$senderNonce"
+        )
         val value = ((digest[0].toInt() and 0xFF) shl 24) or
             ((digest[1].toInt() and 0xFF) shl 16) or
             ((digest[2].toInt() and 0xFF) shl 8) or
@@ -150,35 +203,69 @@ internal object QrMigration {
     }
 
     /**
-     * Single-use gate for the receiver's token. The first valid
-     * authentication consumes it; expiry and the attempt cap are
-     * enforced here so a leaked QR photo is useless minutes later.
+     * Receiver-side gate for one pairing. Authentication alone does
+     * not consume the token: only a completed transfer does
+     * ([markConsumed]), so a dropped connection can retry. Abuse is
+     * still bounded — every failed handshake counts toward
+     * [MAX_AUTH_ATTEMPTS], every post-auth failure toward
+     * [MAX_TRANSFER_ATTEMPTS], and the listener deadline only ever
+     * extends to [RETRY_WINDOW_MS] past a successful authentication.
      */
     class PairingGate(
-        private val token: String,
         private val expiresAtMs: Long
     ) {
         private var consumed = false
-        private var attempts = 0
+        private var authFailures = 0
+        private var transferFailures = 0
+        private var deadlineMs = expiresAtMs
 
+        /** Absolute time after which the listener must give up. */
         @Synchronized
-        fun tryConsume(candidate: String, nowMs: Long): Boolean {
-            if (consumed || nowMs >= expiresAtMs) return false
-            if (attempts >= MAX_AUTH_ATTEMPTS) return false
-            attempts++
-            val ok = MessageDigest.isEqual(
-                token.toByteArray(Charsets.UTF_8),
-                candidate.toByteArray(Charsets.UTF_8)
-            )
-            if (ok) consumed = true
-            return ok
-        }
+        fun deadlineMs(): Long = deadlineMs
 
         @Synchronized
         fun isConsumed(): Boolean = consumed
 
         @Synchronized
-        fun attemptsExhausted(): Boolean = attempts >= MAX_AUTH_ATTEMPTS
+        fun attemptsExhausted(): Boolean =
+            authFailures >= MAX_AUTH_ATTEMPTS ||
+                transferFailures >= MAX_TRANSFER_ATTEMPTS
+
+        /**
+         * Records one handshake outcome. A valid proof inside the
+         * deadline authenticates (and opens the retry window) without
+         * consuming the token; anything else burns an auth attempt.
+         */
+        @Synchronized
+        fun authenticate(proofValid: Boolean, nowMs: Long): Boolean {
+            if (consumed || attemptsExhausted() || nowMs >= deadlineMs) {
+                return false
+            }
+            if (!proofValid) {
+                authFailures++
+                return false
+            }
+            deadlineMs = maxOf(deadlineMs, nowMs + RETRY_WINDOW_MS)
+            return true
+        }
+
+        /** A connection that never produced a valid proof line. */
+        @Synchronized
+        fun recordHandshakeFailure() {
+            if (!consumed) authFailures++
+        }
+
+        /** Wrong code, truncated/unauthentic payload, dropped peer. */
+        @Synchronized
+        fun recordTransferFailure() {
+            if (!consumed) transferFailures++
+        }
+
+        /** The one and only consumption point: transfer verified. */
+        @Synchronized
+        fun markConsumed() {
+            consumed = true
+        }
     }
 
     /** How the receiver applies the payload; Merge is always default. */
@@ -194,9 +281,18 @@ internal object QrMigration {
         val address: String
     )
 
+    private fun isCellularOrVpnInterface(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.startsWith("rmnet") || lower.startsWith("ccmni") ||
+            lower.startsWith("tun") || lower.startsWith("ppp") ||
+            lower.contains("cellular") || lower.contains("radio")
+    }
+
     /** Picks the address most likely reachable from the other phone. */
     fun pickLocalAddress(candidates: List<AddressCandidate>): String? {
-        val usable = candidates.filter { isPrivateIpv4(it.address) }
+        val usable = candidates.filter {
+            isPrivateIpv4(it.address) && !isCellularOrVpnInterface(it.interfaceName)
+        }
         if (usable.isEmpty()) return null
         fun score(candidate: AddressCandidate): Int {
             val name = candidate.interfaceName.lowercase()
@@ -204,7 +300,6 @@ internal object QrMigration {
                 name.startsWith("wlan") || name.contains("wifi") -> 40
                 name.startsWith("ap") || name.contains("hotspot") -> 35
                 name.startsWith("eth") -> 20
-                name.startsWith("rmnet") || name.startsWith("ccmni") -> -20
                 else -> 0
             }
             value += when {
@@ -241,124 +336,494 @@ internal object QrMigration {
 
     // ------------------------------------------------------------ transfer
 
-    class MigrationException(message: String) : IOException(message)
+    /**
+     * [authenticated] tells the sender UI whether the receiver proved
+     * itself before the failure, i.e. whether a same-code retry inside
+     * the retry window is possible after the QR expiry.
+     */
+    class MigrationException(
+        message: String,
+        val authenticated: Boolean = false
+    ) : IOException(message)
+
+    class MigrationExpiredException : IOException("pairing expired")
 
     /**
-     * Receiver side: accepts one authenticated sender and streams the
-     * encrypted payload into [destination]. Blocks; call on IO. Closing
-     * [server] from another thread cancels. Returns payload byte count.
+     * Receiver side: accepts authenticated senders until one transfer
+     * completes and verifies, the pairing deadline passes, or the
+     * attempt caps are hit. Blocks; call on IO. Closing [server] and
+     * the socket handed to [onAcceptedSocket] from another thread
+     * cancels promptly, including mid-transfer. [confirmCode] blocks
+     * for the operator to type the sender's code (attempt is 1-based);
+     * return null to abort that attempt. Returns payload byte count.
      */
     fun receivePayload(
         server: ServerSocket,
+        pairing: Pairing,
         gate: PairingGate,
         destination: File,
         nowMs: () -> Long = System::currentTimeMillis,
+        onAcceptedSocket: (Socket) -> Unit = {},
+        confirmCode: (attempt: Int) -> String? = { null },
+        onConfirmed: () -> Unit = {},
+        onWaitingForRetry: () -> Unit = {},
         onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }
     ): Long {
         while (true) {
-            val socket = server.accept()
-            socket.use { client ->
-                client.soTimeout = SOCKET_TIMEOUT_MS
-                val input = BufferedInputStream(client.getInputStream())
-                val output = BufferedOutputStream(client.getOutputStream())
-                val magic = readLine(input)
-                val token = readLine(input)
-                if (magic != MAGIC_LINE || token == null ||
-                    !gate.tryConsume(token, nowMs())
-                ) {
-                    runCatching { writeLine(output, "ERR") }
-                    if (gate.attemptsExhausted()) {
-                        throw MigrationException("pairing attempts exhausted")
-                    }
-                    return@use // keep listening for the real sender
+            val remaining = gate.deadlineMs() - nowMs()
+            if (remaining <= 0) throw MigrationExpiredException()
+            if (gate.attemptsExhausted()) {
+                throw MigrationException("pairing attempts exhausted")
+            }
+            server.soTimeout = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val socket = try {
+                server.accept()
+            } catch (error: SocketTimeoutException) {
+                throw MigrationExpiredException()
+            }
+            onAcceptedSocket(socket)
+            try {
+                return receiveOne(
+                    socket, pairing, gate, destination, nowMs,
+                    confirmCode, onConfirmed, onProgress
+                )
+            } catch (error: MigrationExpiredException) {
+                throw error
+            } catch (error: Throwable) {
+                // Cancel closes the server (and the accepted socket):
+                // never loop back into accept() for a dead generation.
+                if (server.isClosed) throw error
+                destination.delete()
+                if (gate.attemptsExhausted()) {
+                    throw MigrationException("pairing attempts exhausted")
                 }
-                writeLine(output, "OK")
-                val data = DataInputStream(input)
-                val total = data.readLong()
-                if (total <= 0 || total > MAX_PAYLOAD_BYTES) {
-                    throw MigrationException("payload size out of range")
+                if (nowMs() >= gate.deadlineMs()) {
+                    throw MigrationExpiredException()
                 }
-                var received = 0L
-                try {
-                    destination.outputStream().buffered().use { fileOut ->
-                        val buffer = ByteArray(CHUNK_BYTES)
-                        while (received < total) {
-                            val read = data.read(
-                                buffer, 0,
-                                minOf(buffer.size.toLong(), total - received).toInt()
-                            )
-                            if (read < 0) throw MigrationException("transfer truncated")
-                            fileOut.write(buffer, 0, read)
-                            received += read
-                            onProgress(received, total)
-                        }
-                    }
-                } catch (error: Throwable) {
-                    // A partial encrypted file is useless and must not linger.
-                    destination.delete()
-                    throw error
-                }
-                runCatching { writeLine(output, "DONE") }
-                return received
+                // Token is not burned by a failed attempt: keep
+                // listening so the real sender can retry in-window.
+                onWaitingForRetry()
+            } finally {
+                runCatching { socket.close() }
             }
         }
     }
 
+    private fun receiveOne(
+        socket: Socket,
+        pairing: Pairing,
+        gate: PairingGate,
+        destination: File,
+        nowMs: () -> Long,
+        confirmCode: (attempt: Int) -> String?,
+        onConfirmed: () -> Unit,
+        onProgress: (received: Long, total: Long) -> Unit
+    ): Long {
+        val input = BufferedInputStream(socket.getInputStream())
+        val output = BufferedOutputStream(socket.getOutputStream())
+        val tokenBytes = pairing.token.hexToBytes()
+        var authenticated = false
+        try {
+            val handshakeDeadline = nowMs() + HANDSHAKE_TIMEOUT_MS
+            val receiverNonce = randomHex(NONCE_BYTES)
+            socket.soTimeout = HANDSHAKE_TIMEOUT_MS.toInt()
+            writeLine(output, "$MAGIC $receiverNonce")
+            val authLine = readLineBefore(input, socket, handshakeDeadline, nowMs)
+            val parts = authLine?.split(' ').orEmpty()
+            val senderNonce = parts.getOrNull(1)
+            val proof = parts.getOrNull(2)
+            val wellFormed = parts.size == 3 && parts[0] == "AUTH" &&
+                senderNonce != null && senderNonce.isHex(NONCE_BYTES * 2) &&
+                proof != null && proof.isHex(64)
+            if (!wellFormed) {
+                gate.recordHandshakeFailure()
+                runCatching { writeLine(output, "ERR") }
+                throw MigrationException("malformed handshake")
+            }
+            val expectedProof = senderProof(
+                pairing.token, receiverNonce, senderNonce
+            )
+            val proofValid = MessageDigest.isEqual(
+                expectedProof.toByteArray(Charsets.UTF_8),
+                proof.toByteArray(Charsets.UTF_8)
+            )
+            if (!gate.authenticate(proofValid, nowMs())) {
+                runCatching { writeLine(output, "ERR") }
+                if (nowMs() >= gate.deadlineMs() && !gate.attemptsExhausted()) {
+                    throw MigrationExpiredException()
+                }
+                throw MigrationException("pairing rejected")
+            }
+            authenticated = true
+            writeLine(
+                output,
+                "AUTHOK ${receiverProof(pairing.token, receiverNonce, senderNonce)}"
+            )
+
+            // The operator types the code shown on the sending phone.
+            // Only an HMAC of the digits crosses the wire, and the
+            // sender allows a few tries before dropping the attempt.
+            var confirmed = false
+            for (attempt in 1..MAX_CONFIRM_ATTEMPTS) {
+                val entered = confirmCode(attempt)
+                    ?: throw MigrationException(
+                        "confirmation aborted", authenticated = true
+                    )
+                val digits = entered.filter { it.isDigit() }
+                writeLine(
+                    output,
+                    "CONFIRM ${confirmProof(pairing.token, digits, receiverNonce, senderNonce)}"
+                )
+                socket.soTimeout = HANDSHAKE_TIMEOUT_MS.toInt()
+                when (readLine(input)) {
+                    "GO" -> {
+                        confirmed = true
+                        break
+                    }
+                    "BADCODE" -> Unit // re-prompt while attempts remain
+                    else -> throw MigrationException(
+                        "sender dropped during confirmation",
+                        authenticated = true
+                    )
+                }
+            }
+            if (!confirmed) {
+                throw MigrationException(
+                    "confirmation code did not match", authenticated = true
+                )
+            }
+            onConfirmed()
+
+            socket.soTimeout = SOCKET_TIMEOUT_MS
+            val dataLine = readLine(input)
+                ?: throw MigrationException(
+                    "sender dropped before data", authenticated = true
+                )
+            val dataParts = dataLine.split(' ')
+            val cipherTotal = dataParts.getOrNull(1)?.toLongOrNull()
+            val ivHex = dataParts.getOrNull(2)
+            if (dataParts.size != 3 || dataParts[0] != "DATA" ||
+                cipherTotal == null || ivHex == null ||
+                !ivHex.isHex(GCM_IV_BYTES * 2) ||
+                cipherTotal <= GCM_TAG_BYTES ||
+                cipherTotal > MAX_PAYLOAD_BYTES + GCM_TAG_BYTES
+            ) {
+                throw MigrationException(
+                    "payload size out of range", authenticated = true
+                )
+            }
+            val plainTotal = cipherTotal - GCM_TAG_BYTES
+            val cipher = sessionCipher(
+                Cipher.DECRYPT_MODE, tokenBytes, receiverNonce, senderNonce,
+                ivHex.hexToBytes()
+            )
+            var cipherReceived = 0L
+            var plainWritten = 0L
+            destination.outputStream().buffered().use { fileOut ->
+                val buffer = ByteArray(CHUNK_BYTES)
+                while (cipherReceived < cipherTotal) {
+                    val read = input.read(
+                        buffer, 0,
+                        minOf(buffer.size.toLong(), cipherTotal - cipherReceived)
+                            .toInt()
+                    )
+                    if (read < 0) {
+                        throw MigrationException(
+                            "transfer truncated", authenticated = true
+                        )
+                    }
+                    cipherReceived += read
+                    val plain = cipher.update(buffer, 0, read)
+                    if (plain != null && plain.isNotEmpty()) {
+                        fileOut.write(plain)
+                        plainWritten += plain.size
+                        onProgress(plainWritten, plainTotal)
+                    }
+                }
+                // Verifies the GCM tag; a tampered or truncated stream
+                // throws here and the partial file is deleted below.
+                val tail = cipher.doFinal()
+                if (tail.isNotEmpty()) {
+                    fileOut.write(tail)
+                    plainWritten += tail.size
+                }
+            }
+            if (plainWritten != plainTotal) {
+                throw MigrationException(
+                    "payload length mismatch", authenticated = true
+                )
+            }
+            onProgress(plainWritten, plainTotal)
+            gate.markConsumed()
+            runCatching { writeLine(output, "DONE") }
+            return plainWritten
+        } catch (error: Throwable) {
+            if (authenticated) {
+                gate.recordTransferFailure()
+                destination.delete()
+                runCatching { writeLine(output, "ERRDATA") }
+            } else if (error !is MigrationException &&
+                error !is MigrationExpiredException
+            ) {
+                // Incomplete/trickling handshake (timeout, EOF, reset):
+                // it still burns an attempt, so junk connections
+                // cannot hold or probe the listener forever.
+                gate.recordHandshakeFailure()
+                runCatching { writeLine(output, "ERR") }
+            }
+            throw error
+        }
+    }
+
     /**
-     * Sender side: authenticates with the pairing token and streams
-     * [payload] (already password-encrypted) to the receiver. Blocks;
-     * call on IO. Closing the returned-via-[onSocket] socket cancels.
+     * Sender side: proves possession of the pairing token, verifies
+     * the receiver's proof before sending anything, shows the session
+     * code via [onConfirmationCode] for the receiver operator to type,
+     * then streams [payload] (already password-encrypted) inside the
+     * token-keyed session cipher. Blocks; call on IO. Closing the
+     * socket handed to [onSocket] cancels. [allowExpiredRetry] is for
+     * a same-code retry after an authenticated attempt already opened
+     * the receiver's retry window.
      */
     fun sendPayload(
         pairing: Pairing,
         payload: File,
+        nowMs: () -> Long = System::currentTimeMillis,
+        allowExpiredRetry: Boolean = false,
         onSocket: (Socket) -> Unit = {},
+        onConfirmationCode: (String) -> Unit = {},
+        onConfirmationRejected: () -> Unit = {},
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
     ): Long {
         val total = payload.length()
         if (total <= 0 || total > MAX_PAYLOAD_BYTES) {
             throw MigrationException("payload size out of range")
         }
+        if (!allowExpiredRetry && nowMs() >= pairing.expiresAtMs) {
+            throw MigrationExpiredException()
+        }
         val socket = Socket()
         onSocket(socket)
         socket.use { client ->
             client.connect(
                 InetSocketAddress(pairing.host, pairing.port),
-                SOCKET_TIMEOUT_MS
+                HANDSHAKE_TIMEOUT_MS.toInt()
             )
-            client.soTimeout = SOCKET_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream())
             val output = BufferedOutputStream(client.getOutputStream())
-            writeLine(output, MAGIC_LINE)
-            writeLine(output, pairing.token)
-            if (readLine(input) != "OK") {
-                throw MigrationException("pairing rejected")
+            val handshakeDeadline = nowMs() + HANDSHAKE_TIMEOUT_MS
+            val hello = readLineBefore(input, client, handshakeDeadline, nowMs)
+            val helloParts = hello?.split(' ').orEmpty()
+            val receiverNonce = helloParts.getOrNull(1)
+            if (helloParts.size != 2 || helloParts[0] != MAGIC ||
+                receiverNonce == null || !receiverNonce.isHex(NONCE_BYTES * 2)
+            ) {
+                throw MigrationException("not a Seriee migration receiver")
             }
-            val data = DataOutputStream(output)
-            data.writeLong(total)
+            val senderNonce = randomHex(NONCE_BYTES)
+            writeLine(
+                output,
+                "AUTH $senderNonce " +
+                    senderProof(pairing.token, receiverNonce, senderNonce)
+            )
+            val authOk = readLineBefore(input, client, handshakeDeadline, nowMs)
+            val authOkParts = authOk?.split(' ').orEmpty()
+            val expectedReceiverProof = receiverProof(
+                pairing.token, receiverNonce, senderNonce
+            )
+            val receiverProved = authOkParts.size == 2 &&
+                authOkParts[0] == "AUTHOK" &&
+                MessageDigest.isEqual(
+                    expectedReceiverProof.toByteArray(Charsets.UTF_8),
+                    authOkParts[1].toByteArray(Charsets.UTF_8)
+                )
+            if (!receiverProved) {
+                // A fake receiver that does not hold the scanned token
+                // gets nothing: no code, no payload.
+                throw MigrationException("receiver did not prove pairing")
+            }
+            val code = confirmationCodeFor(
+                pairing.token, receiverNonce, senderNonce
+            )
+            onConfirmationCode(code)
+            val expectedConfirm = confirmProof(
+                pairing.token, code.filter { it.isDigit() },
+                receiverNonce, senderNonce
+            )
+            var confirmed = false
+            for (attempt in 1..MAX_CONFIRM_ATTEMPTS) {
+                client.soTimeout = CONFIRM_TIMEOUT_MS.toInt()
+                val line = readLine(input)
+                    ?: throw MigrationException(
+                        "receiver dropped during confirmation",
+                        authenticated = true
+                    )
+                val lineParts = line.split(' ')
+                val matches = lineParts.size == 2 &&
+                    lineParts[0] == "CONFIRM" &&
+                    MessageDigest.isEqual(
+                        expectedConfirm.toByteArray(Charsets.UTF_8),
+                        lineParts[1].toByteArray(Charsets.UTF_8)
+                    )
+                if (matches) {
+                    writeLine(output, "GO")
+                    confirmed = true
+                    break
+                }
+                writeLine(output, "BADCODE")
+                onConfirmationRejected()
+            }
+            if (!confirmed) {
+                throw MigrationException(
+                    "confirmation code did not match", authenticated = true
+                )
+            }
+            val iv = ByteArray(GCM_IV_BYTES).also(SecureRandom()::nextBytes)
+            val cipher = sessionCipher(
+                Cipher.ENCRYPT_MODE, pairing.token.hexToBytes(),
+                receiverNonce, senderNonce, iv
+            )
+            client.soTimeout = SOCKET_TIMEOUT_MS
+            writeLine(output, "DATA ${total + GCM_TAG_BYTES} ${iv.toHex()}")
             var sent = 0L
             payload.inputStream().buffered().use { fileIn ->
                 val buffer = ByteArray(CHUNK_BYTES)
                 while (true) {
                     val read = fileIn.read(buffer)
                     if (read < 0) break
-                    data.write(buffer, 0, read)
+                    val encrypted = cipher.update(buffer, 0, read)
+                    if (encrypted != null && encrypted.isNotEmpty()) {
+                        output.write(encrypted)
+                    }
                     sent += read
                     onProgress(sent, total)
                 }
             }
-            data.flush()
+            output.write(cipher.doFinal())
+            output.flush()
+            client.soTimeout = CONFIRM_TIMEOUT_MS.toInt()
             if (readLine(input) != "DONE") {
-                throw MigrationException("receiver did not confirm")
+                throw MigrationException(
+                    "receiver did not confirm", authenticated = true
+                )
             }
             return sent
         }
     }
 
+    // ------------------------------------------------------------ crypto
+
+    internal fun senderProof(
+        token: String,
+        receiverNonce: String,
+        senderNonce: String
+    ): String = hmac(
+        token.hexToBytes(), "sender\n$receiverNonce\n$senderNonce"
+    ).toHex()
+
+    internal fun receiverProof(
+        token: String,
+        receiverNonce: String,
+        senderNonce: String
+    ): String = hmac(
+        token.hexToBytes(), "receiver\n$receiverNonce\n$senderNonce"
+    ).toHex()
+
+    internal fun confirmProof(
+        token: String,
+        digits: String,
+        receiverNonce: String,
+        senderNonce: String
+    ): String = hmac(
+        token.hexToBytes(), "confirm\n$digits\n$receiverNonce\n$senderNonce"
+    ).toHex()
+
+    private fun hmac(key: ByteArray, message: String): ByteArray =
+        hmac(key, message.toByteArray(Charsets.UTF_8))
+
+    private fun hmac(key: ByteArray, message: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(message)
+    }
+
+    /** HKDF-SHA256 session key: token is the IKM, nonces bind the session. */
+    private fun sessionCipher(
+        mode: Int,
+        tokenBytes: ByteArray,
+        receiverNonce: String,
+        senderNonce: String,
+        iv: ByteArray
+    ): Cipher {
+        val prk = hmac(receiverNonce.hexToBytes(), tokenBytes)
+        val info = "seriee-migrate-session\n$senderNonce"
+            .toByteArray(Charsets.UTF_8)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(prk, "HmacSHA256"))
+        mac.update(info)
+        mac.update(1.toByte())
+        val key = mac.doFinal().copyOf(32)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            mode,
+            SecretKeySpec(key, "AES"),
+            GCMParameterSpec(GCM_TAG_BYTES * 8, iv)
+        )
+        cipher.updateAAD(
+            "$MAGIC\n$receiverNonce\n$senderNonce".toByteArray(Charsets.UTF_8)
+        )
+        return cipher
+    }
+
+    private fun randomHex(bytes: Int): String =
+        ByteArray(bytes).also(SecureRandom()::nextBytes).toHex()
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytes(): ByteArray {
+        require(length % 2 == 0) { "odd hex length" }
+        return ByteArray(length / 2) { index ->
+            substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    private fun String.isHex(expectedLength: Int): Boolean =
+        length == expectedLength &&
+            all { it in '0'..'9' || it in 'a'..'f' }
+
+    // ------------------------------------------------------------ framing
+
     private fun writeLine(output: OutputStream, line: String) {
         output.write(line.toByteArray(Charsets.UTF_8))
         output.write('\n'.code)
         output.flush()
+    }
+
+    /**
+     * One capped line inside an absolute deadline: the per-read socket
+     * timeout shrinks to whatever is left, so a peer trickling a byte
+     * at a time cannot stretch the handshake past [deadlineMs].
+     */
+    private fun readLineBefore(
+        input: InputStream,
+        socket: Socket,
+        deadlineMs: Long,
+        nowMs: () -> Long
+    ): String? {
+        val bytes = mutableListOf<Byte>()
+        while (true) {
+            val remaining = deadlineMs - nowMs()
+            if (remaining <= 0) throw SocketTimeoutException("handshake deadline")
+            socket.soTimeout = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val next = input.read()
+            if (next < 0) return null
+            if (next == '\n'.code) {
+                return bytes.toByteArray().toString(Charsets.UTF_8).trim()
+            }
+            bytes.add(next.toByte())
+            if (bytes.size > MAX_LINE_BYTES) return null
+        }
     }
 
     /** One capped ASCII line, or null on EOF/oversize. */
