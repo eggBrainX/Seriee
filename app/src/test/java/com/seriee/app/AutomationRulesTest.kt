@@ -1,5 +1,6 @@
 package com.seriee.app
 
+import com.seriee.app.data.AutomationActedRecord
 import com.seriee.app.data.AutomationConfig
 import com.seriee.app.data.AutomationLogEntry
 import com.seriee.app.data.AutomationRule
@@ -218,5 +219,47 @@ class AutomationRulesTest {
             acted = AutomationConfig.decodeActed(first.config.encodeActed()),
         )
         assertEquals(first.config.acted, restored.acted)
+    }
+
+    @Test
+    fun comingSoonAiredLongAgoTransitionsAndPinsInSameRun() {
+        // Hunt5 D-M8: aired 5 days ago (outside the 2-day pin window)
+        // but the app was not opened since: the ComingSoon -> Plan to
+        // Watch transition and the pin must both happen in one run.
+        val aired = item(
+            status = WatchStatus.ComingSoon,
+            currentEp = 0,
+            lastAiredAt = now - 5 * day,
+            airingStarted = true,
+        )
+        val cfg = config(
+            AutomationRule.NewEpisodePin,
+            AutomationRule.ComingSoonAired,
+        )
+        val result = AutomationRules.applyTracked(listOf(aired), cfg, now)
+        assertEquals(WatchStatus.PlanToWatch, result.items[0].status)
+        assertTrue(result.items[0].pinned)
+        assertEquals(2, result.actions.size)
+        // Preview agrees with the run.
+        assertEquals(2, AutomationRules.preview(listOf(aired), cfg, now).size)
+    }
+
+    @Test
+    fun actedRecordsForDeletedTitlesArePruned() {
+        // Hunt5 D-L6: dead records must not evict live overrides.
+        val cfg = config(AutomationRule.TopRatedFavorites).copy(
+            acted = setOf(
+                AutomationActedRecord(
+                    AutomationRule.TopRatedFavorites, "deleted", "favorites:5", now - day,
+                ),
+                AutomationActedRecord(
+                    AutomationRule.TopRatedFavorites, "1", "favorites:5", now - day,
+                ),
+            ),
+        )
+        val result = AutomationRules.applyTracked(listOf(item(rating = 5)), cfg, now)
+        assertEquals(setOf("1"), result.config.acted.map { it.itemId }.toSet())
+        // The live override still stands: no re-adding Favorites.
+        assertTrue(result.actions.isEmpty())
     }
 }

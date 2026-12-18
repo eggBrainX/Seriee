@@ -729,6 +729,7 @@
     <string name="changelog_84">Bug fixes: Library filter labels are visible again, the Monthly challenges month renders normally, and floating controls sit a bit higher</string>
     <string name="changelog_85">Fixes: episode scan matches joined/mistyped titles and OVA specials, update notes display cleanly, Library scrolling no longer jumps, and updates check on every open</string>
     <string name="changelog_86">Seasonal Chart can now browse years back to 1970 with a direct year dropdown, plus separate Type and Tag filters for Series/Movie and season tags</string>
+    <string name="changelog_87">Widgets refresh reliably from a cold start, reminder chains no longer break silently, stale reminders keep their time, and the Quick Settings tile advances exactly the title it shows</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -738,6 +739,7 @@
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
         <item>@string/changelog_86</item>
+        <item>@string/changelog_87</item>
     </string-array>
 
     <!-- ViewModel messages -->

@@ -44,6 +44,18 @@ dialog is generated from the `changelog_*` strings in
   architecture instead of taking the first APK on the release.
 - **Failed update downloads** no longer reach the installer; the update
   dialog stays open so you can retry.
+- **Widgets and reminders**: widget refreshes now finish rendering even
+  when the app process was cold, a removed Random Pick widget no longer
+  leaves its pick behind for the next widget, and resize updates inside
+  the anti-spam window render a moment later instead of being dropped.
+  Reminder chains survive a failed notification post, stale
+  continue-watching reminders keep their original time instead of being
+  pushed back on every app open, and orphan alarms for deleted or
+  muted titles are cleaned up after reboot or permission changes.
+  Finishing a title from a widget or the Quick Settings tile cancels
+  its airing reminder and runs automation right away, the tile always
+  advances the title its subtitle names, and a Coming Soon title that
+  already aired is pinned even if the app was not opened for days.
 
 ### Changed
 

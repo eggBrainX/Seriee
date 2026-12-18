@@ -230,4 +230,44 @@ class StaleWatchingReminderTest {
         fresh.saveStaleWatchingReminderEnabled(false)
         assertFalse(fresh.loadStaleWatchingReminderEnabled())
     }
+
+    @Test
+    fun staleArmTargetNeverPushesArmedStaggerBack() {
+        // Hunt5 D-M3: an overdue title already armed at a persisted
+        // stagger target is skipped while its PendingIntent lives,
+        // however much later the next process sweeps.
+        val armedAt = now + 3 * 60_000L
+        assertNull(
+            StaleWatchingReminderScheduler.staleArmTarget(
+                due = now - day, now = now + 10 * 60_000L, overdueIndex = 0,
+                persistedTarget = armedAt, pendingIntentExists = true,
+            ),
+        )
+        // Boot/force-stop killed the alarm but the target is still
+        // future: re-arm exactly there, not at a fresh stagger.
+        assertEquals(
+            armedAt,
+            StaleWatchingReminderScheduler.staleArmTarget(
+                due = now - day, now = now, overdueIndex = 5,
+                persistedTarget = armedAt, pendingIntentExists = false,
+            ),
+        )
+        // No live alarm and the persisted target already passed:
+        // stagger from now by queue position.
+        assertEquals(
+            now + 2 * 60_000L,
+            StaleWatchingReminderScheduler.staleArmTarget(
+                due = now - day, now = now, overdueIndex = 2,
+                persistedTarget = now - 60_000L, pendingIntentExists = false,
+            ),
+        )
+        // Not yet due: arm at the due time.
+        assertEquals(
+            now + day,
+            StaleWatchingReminderScheduler.staleArmTarget(
+                due = now + day, now = now, overdueIndex = 0,
+                persistedTarget = null, pendingIntentExists = false,
+            ),
+        )
+    }
 }

@@ -17,6 +17,7 @@ import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.debug.AppLogger
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -126,6 +127,80 @@ object StaleWatchingReminderScheduler {
 
     private val armed = ConcurrentHashMap<String, ArmedStaleReminder>()
 
+    /**
+     * Hunt5 D-M3: the armed target per title, persisted. The overdue
+     * stagger (now + index minutes) used to live only in the
+     * in-memory [armed] cache, so every process death + sweep
+     * recomputed it from the new now and pushed the tail titles'
+     * alarms back again — with frequent app opens they never fired.
+     * Persisting activity+days+target lets a sweep recognise "this
+     * exact alarm is already armed" across processes (the
+     * PendingIntent existence check keeps it honest after boot /
+     * force-stop, when the alarm really is gone).
+     */
+    private data class PersistedStaleArm(
+        val activityAt: Long,
+        val days: Int,
+        val target: Long,
+    )
+
+    private const val ARMED_PREFS = "stale_reminder_armed"
+    private const val ARMED_KEY = "arms"
+
+    private fun loadPersistedArms(context: Context): MutableMap<String, PersistedStaleArm> {
+        val raw = context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+            .getString(ARMED_KEY, null) ?: return mutableMapOf()
+        return runCatching {
+            val json = JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val parts = json.optString(id).split('|')
+                    val activity = parts.getOrNull(0)?.toLongOrNull()
+                    val days = parts.getOrNull(1)?.toIntOrNull()
+                    val target = parts.getOrNull(2)?.toLongOrNull()
+                    if (id.isNotBlank() && activity != null && days != null && target != null) {
+                        put(id, PersistedStaleArm(activity, days, target))
+                    }
+                }
+            }.toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun savePersistedArms(context: Context, arms: Map<String, PersistedStaleArm>) {
+        runCatching {
+            val json = JSONObject()
+            arms.forEach { (id, arm) ->
+                json.put(id, "${arm.activityAt}|${arm.days}|${arm.target}")
+            }
+            context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(ARMED_KEY, json.toString()).apply()
+        }.onFailure { err -> AppLogger.w("Reminder", "Could not persist stale arms", err) }
+    }
+
+    /**
+     * Pure arm-target decision (hunt5 D-M3), split out for tests.
+     * [persistedTarget] is the already-armed target for this exact
+     * activity+days, or null. Returns null to skip: the alarm is
+     * already armed at the persisted target and must not be pushed
+     * back. A persisted future target whose PendingIntent vanished
+     * (boot/force-stop) is re-armed as-is; an overdue title with no
+     * live alarm gets the stagger slot.
+     */
+    internal fun staleArmTarget(
+        due: Long,
+        now: Long,
+        overdueIndex: Int,
+        persistedTarget: Long?,
+        pendingIntentExists: Boolean,
+    ): Long? = when {
+        persistedTarget != null && pendingIntentExists -> null
+        persistedTarget != null && persistedTarget > now -> persistedTarget
+        due > now -> due
+        else -> now + overdueIndex * 60_000L
+    }
+
     @Volatile
     private var channelEnsured = false
 
@@ -149,19 +224,30 @@ object StaleWatchingReminderScheduler {
         saveSent: (Map<String, Long>) -> Unit,
         now: Long = System.currentTimeMillis(),
     ) {
+        val liveIds = items.mapTo(HashSet()) { it.id }
         if (!enabled) {
             items.forEach { cancel(context, it.id) }
+            // Hunt5 D-M5: alarms for deleted titles are unreachable
+            // from the library list; the persisted arm map knows them.
+            loadPersistedArms(context).keys
+                .filter { it !in liveIds }
+                .forEach { cancel(context, it) }
             return
         }
         // Drop markers for titles that no longer exist so the device-local
         // map cannot grow without bound across deletes/restores.
-        val liveIds = items.mapTo(HashSet()) { it.id }
         val prunedSent = sent.filterKeys { it in liveIds }
         if (prunedSent.size != sent.size) {
             saveSent(prunedSent)
         }
+        // Same for persisted arms (hunt5 D-M5): cancel orphans whose
+        // title was deleted instead of leaving them to wake the device.
+        val persisted = loadPersistedArms(context)
+        persisted.keys.filter { it !in liveIds }.forEach { cancel(context, it) }
+        persisted.keys.retainAll(liveIds)
 
         var overdueIndex = 0
+        var persistedDirty = false
         // Oldest activity first, so the longest-paused title is reminded
         // first when several are already overdue.
         val ordered = items.sortedBy {
@@ -172,31 +258,59 @@ object StaleWatchingReminderScheduler {
                 item, history, days, now, prunedSent[item.id]
             )
             if (due == null) {
-                cancel(context, item.id)
+                if (persisted.remove(item.id) != null) persistedDirty = true
+                cancel(context, item.id, updatePersisted = false)
                 continue
             }
             val activity = StaleWatchingReminderRules.lastActivityAt(item, history, now)
                 ?: continue
             val desired = ArmedStaleReminder(activity, days)
-            if (armed[item.id] == desired && existingPendingIntent(context, item.id) != null) {
+            val persistedArm = persisted[item.id]
+                ?.takeIf { it.activityAt == activity && it.days == days }
+            val target = staleArmTarget(
+                due = due,
+                now = now,
+                overdueIndex = overdueIndex,
+                persistedTarget = persistedArm?.target,
+                pendingIntentExists = existingPendingIntent(context, item.id) != null,
+            )
+            if (target == null) {
+                // Already armed at the persisted target in an earlier
+                // process: do not push the stagger back (D-M3).
+                armed[item.id] = desired
                 continue
             }
-            val target = if (due <= now) {
-                // Already overdue: stagger instead of bursting. The armed
-                // cache above keeps later sweeps in this process from
-                // pushing this target back again.
-                now + overdueIndex++ * 60_000L
+            if (due <= now && target == now + overdueIndex * 60_000L) overdueIndex++
+            if (arm(context, item.id, target)) {
+                armed[item.id] = desired
+                val entry = PersistedStaleArm(activity, days, target)
+                if (persisted[item.id] != entry) {
+                    persisted[item.id] = entry
+                    persistedDirty = true
+                }
             } else {
-                due
+                // Hunt5 D-L1: a failed arm must not be cached/persisted
+                // as armed — the next sweep retries instead of skipping.
+                armed.remove(item.id)
+                if (persisted.remove(item.id) != null) persistedDirty = true
             }
-            arm(context, item.id, target)
-            armed[item.id] = desired
         }
+        if (persistedDirty) savePersistedArms(context, persisted)
     }
 
     /** Cancels one title's stale-reminder alarm, if any. */
     fun cancel(context: Context, itemId: String) {
+        cancel(context, itemId, updatePersisted = true)
+    }
+
+    private fun cancel(context: Context, itemId: String, updatePersisted: Boolean) {
         armed.remove(itemId)
+        if (updatePersisted) {
+            val persisted = loadPersistedArms(context)
+            if (persisted.remove(itemId) != null) {
+                savePersistedArms(context, persisted)
+            }
+        }
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pending = PendingIntent.getBroadcast(
@@ -225,9 +339,10 @@ object StaleWatchingReminderScheduler {
         manager.createNotificationChannel(channel)
     }
 
-    private fun arm(context: Context, itemId: String, target: Long) {
+    /** True only when an alarm was actually armed (hunt5 D-L1). */
+    private fun arm(context: Context, itemId: String, target: Long): Boolean {
         val alarmManager =
-            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
         if (!channelEnsured) {
             createNotificationChannel(context)
             channelEnsured = true
@@ -238,8 +353,9 @@ object StaleWatchingReminderScheduler {
             intent(context, itemId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        try {
+        return try {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
+            true
         } catch (e: SecurityException) {
             // Some OEM builds gate even inexact alarms; degrade to a plain
             // alarm rather than losing the reminder entirely.
@@ -247,6 +363,10 @@ object StaleWatchingReminderScheduler {
                 .onFailure { err ->
                     AppLogger.w("Reminder", "Could not arm stale reminder for $itemId", err)
                 }
+                .isSuccess
+        } catch (e: Exception) {
+            AppLogger.w("Reminder", "Could not arm stale reminder for $itemId", e)
+            false
         }
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.MainActivity
 import com.seriee.app.R
 import com.seriee.app.data.AniListSyncClient
+import com.seriee.app.data.AutomationRules
 import com.seriee.app.data.EpisodeIncrement
 import com.seriee.app.data.EpisodeProgressRules
 import com.seriee.app.data.MediaItem
@@ -28,6 +29,8 @@ import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.debug.AppLogger
+import com.seriee.app.reminder.ReminderScheduler
+import com.seriee.app.reminder.StaleWatchingReminderScheduler
 import com.seriee.app.ui.SeriePalette
 import com.seriee.app.ui.airingSuffix
 import java.util.Calendar
@@ -35,18 +38,53 @@ import java.util.concurrent.Executors
 
 class SerieeWidgetProvider : AppWidgetProvider() {
 
+    // Hunt5 D-M1: hold the broadcast open with goAsync until the async
+    // render lands, exactly as in SerieeWidgetBase.
+    private var activePending: BroadcastReceiver.PendingResult? = null
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        activePending = pending
+        try {
+            super.onReceive(context, intent)
+        } finally {
+            if (activePending === pending) {
+                activePending = null
+                pending.finish()
+            }
+        }
+    }
+
+    private fun consumePending(): BroadcastReceiver.PendingResult? {
+        val pending = activePending
+        activePending = null
+        return pending
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        val pending = consumePending()
         // #336: exported for APPWIDGET_UPDATE — verify placed ids and
         // coalesce spoofed bursts, as in SerieeWidgetBase.
         val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
-        if (placed.isEmpty()) return
-        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
+        if (placed.isEmpty()) {
+            pending?.finish()
+            return
+        }
         scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, placed)
+        val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name)
+        if (waitMs > 0L) {
+            // Trailing render instead of a dropped update (hunt5 D-L2).
+            Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.noteRun(javaClass.name)
+                enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
+            }, waitMs)
+            return
+        }
+        enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -56,14 +94,25 @@ class SerieeWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pending = consumePending()
         // Exported like onUpdate: a spoofed OPTIONS_CHANGED for an
         // unplaced id must not trigger a render, and bursts coalesce.
         // A distinct guard key keeps a real resize from being dropped
         // just because an update ran within the guard window.
         val placed = placedWidgetIds(context, appWidgetManager, javaClass, intArrayOf(appWidgetId))
-        if (placed.isEmpty()) return
-        if (!WidgetUpdateGuard.tryAcquire(javaClass.name + "#options")) return
-        enqueueUpdate(context, appWidgetManager, placed)
+        if (placed.isEmpty()) {
+            pending?.finish()
+            return
+        }
+        val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name + "#options")
+        if (waitMs > 0L) {
+            Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.noteRun(javaClass.name + "#options")
+                enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
+            }, waitMs)
+            return
+        }
+        enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
     }
 
     override fun onEnabled(context: Context) {
@@ -97,20 +146,97 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             Thread(runnable, "seriee-widget").apply { isDaemon = true }
         }
 
-        fun notifyChanged(context: Context) {
+        /** AniList pushes run here so network waits never block a tap. */
+        private val aniListExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "seriee-widget-anilist").apply { isDaemon = true }
+        }
+
+        /**
+         * Hunt5 D-L5: a widget/tile +1 changes the same facts the
+         * in-app steppers do, so it reconciles the same background
+         * state instead of waiting for the next cold start: the
+         * airing reminder for this title (cancelled when completed),
+         * the stale-reminder sweep, and one automation pass.
+         * Best-effort: a failure here must not undo the increment.
+         */
+        private fun reconcileAfterIncrement(
+            context: Context,
+            repo: SerieeRepository,
+            updated: MediaItem,
+        ) {
+            runCatching { ReminderScheduler.scheduleReminder(context, updated) }
+                .onFailure { err -> AppLogger.w("Widget", "Reminder reconcile failed", err) }
+            runCatching {
+                StaleWatchingReminderScheduler.scheduleAll(
+                    context, repo.loadItems(), repo.loadHistory(),
+                    enabled = repo.loadStaleWatchingReminderEnabled(),
+                    days = repo.loadStaleWatchingReminderDays(),
+                    sent = repo.loadStaleWatchingReminderSent(),
+                    saveSent = repo::saveStaleWatchingReminderSent,
+                )
+            }.onFailure { err -> AppLogger.w("Widget", "Stale reconcile failed", err) }
+            runCatching {
+                val config = repo.loadAutomationConfig()
+                if (!config.masterEnabled || config.enabledRules.isEmpty()) return@runCatching
+                var result: com.seriee.app.data.AutomationRunResult? = null
+                repo.updateItems { current ->
+                    val run = AutomationRules.applyTracked(
+                        current, config, System.currentTimeMillis(),
+                    )
+                    result = run
+                    if (run.actions.isEmpty()) null else run.items
+                }
+                val run = result ?: return@runCatching
+                // Items are durable (updateItems is synchronous) before
+                // the acted records persist (hunt5 D-L7 ordering).
+                if (run.config != config) repo.saveAutomationConfig(run.config)
+                if (run.actions.isNotEmpty()) {
+                    val changedIds = run.actions.map { it.itemId }.toSet()
+                    val token = repo.loadAniListToken()
+                    run.items.filter { it.id in changedIds }.forEach { changed ->
+                        aniListExecutor.execute {
+                            runCatching { AniListSyncClient.pushItem(token, changed) }
+                        }
+                    }
+                    // Automation may have moved a status (finale ->
+                    // On Hold): re-reconcile this title's reminder.
+                    run.items.firstOrNull { it.id == updated.id }?.let { after ->
+                        ReminderScheduler.scheduleReminder(context, after)
+                    }
+                }
+            }.onFailure { err -> AppLogger.w("Widget", "Automation reconcile failed", err) }
+        }
+
+        fun notifyChanged(context: Context, onComplete: (() -> Unit)? = null) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SerieeWidgetProvider::class.java))
+            // Hunt5 D-M1: onComplete fires only after BOTH the main
+            // render and the feature fan-out have landed, so a
+            // broadcast caller can hold goAsync until then.
+            val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+            val partDone: () -> Unit = {
+                if (remaining.decrementAndGet() == 0) onComplete?.invoke()
+            }
             if (ids.isNotEmpty()) {
                 // Keep the shared daily refresh armed while a widget is
                 // placed. With nothing placed there is no alarm to keep:
                 // arming one anyway (e.g. from BootReceiver) would wake
                 // the app daily forever for a widget that does not exist.
-                // Feature-only placements arm it from the fan-out instead.
                 scheduleRefresh(context)
-                enqueueUpdate(context, manager, ids)
+                enqueueUpdate(context, manager, ids, partDone)
+            } else {
+                // Feature-only placement: re-arm synchronously here
+                // instead of inside the async fan-out, so the daily
+                // chain survives this process dying right after the
+                // broadcast (hunt5 D-M1).
+                val featurePlaced = runCatching {
+                    WidgetFanout.placedWidgetCounts(context).any { it > 0 }
+                }.getOrDefault(false)
+                if (featurePlaced) scheduleRefresh(context)
+                partDone()
             }
             // A data change refreshes every placed feature widget too.
-            WidgetFanout.notifyChanged(context)
+            WidgetFanout.notifyChanged(context, partDone)
         }
 
         /**
@@ -158,10 +284,22 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                         now,
                     )
                 }
-                // Widget/QS-tile progress pushes to AniList exactly like
-                // the in-app steppers; pushItem applies the trust and
-                // stale-season guards. Already off the main thread here.
-                AniListSyncClient.pushItem(repo.loadAniListToken(), updated)
+                // Hunt5 D-L5: reconcile reminders/automation with the
+                // new progress now (finishing via widget must cancel
+                // the airing alarm, not leave a ghost), and push to
+                // AniList off this path — its network timeouts must not
+                // hold the broadcast's goAsync window or delay the
+                // toast/refresh. pushItem applies the trust and
+                // stale-season guards; a lost push is retried by the
+                // next in-app sync.
+                reconcileAfterIncrement(context, repo, updated)
+                val token = repo.loadAniListToken()
+                aniListExecutor.execute {
+                    runCatching { AniListSyncClient.pushItem(token, updated) }
+                        .onFailure { err ->
+                            AppLogger.w("Widget", "AniList push after increment failed", err)
+                        }
+                }
                 IncrementResult(
                     title = updated.title,
                     season = increment.season,
@@ -252,8 +390,9 @@ class SerieeWidgetProvider : AppWidgetProvider() {
          * the alarm is kept: a redundant daily wakeup is harmless, a
          * silently frozen widget is not.
          */
-        fun cancelRefreshIfNoWidgetsPlaced(context: Context) {
-            val placedCounts = runCatching {
+        /** Placed counts for [main, feature...], or null when unknown. */
+        internal fun placedWidgetCounts(context: Context): List<Int>? =
+            runCatching {
                 val manager = AppWidgetManager.getInstance(context)
                 buildList {
                     add(
@@ -264,8 +403,15 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     addAll(WidgetFanout.placedWidgetCounts(context))
                 }
             }.onFailure { err ->
-                AppLogger.w("Widget", "Could not check placed widgets; keeping refresh alarm", err)
-            }.getOrNull() ?: return
+                AppLogger.w("Widget", "Could not check placed widgets", err)
+            }.getOrNull()
+
+        /** True when any Seriee widget (main or feature) is placed. */
+        internal fun hasAnyWidgetPlaced(context: Context): Boolean =
+            placedWidgetCounts(context)?.any { it > 0 } ?: false
+
+        fun cancelRefreshIfNoWidgetsPlaced(context: Context) {
+            val placedCounts = placedWidgetCounts(context) ?: return
             if (shouldCancelRefresh(placedCounts)) {
                 cancelRefresh(context)
             }
@@ -283,13 +429,18 @@ class SerieeWidgetProvider : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray,
+            onComplete: (() -> Unit)? = null,
         ) {
-            if (appWidgetIds.isEmpty()) return
+            if (appWidgetIds.isEmpty()) {
+                onComplete?.invoke()
+                return
+            }
             val appContext = context.applicationContext
             // Hunt4 H: coalesce bursts like the feature widgets; ids
             // arriving mid-pass merge into one follow-up pass.
+            // Hunt5 D-M1: onComplete runs after the carrying batch.
             val coalescer = WidgetEnqueueCoalescer.forKey(SerieeWidgetProvider::class.java.name)
-            val first = coalescer.offer(appWidgetIds) ?: return
+            val first = coalescer.offer(appWidgetIds, onComplete) ?: return
             executor.execute {
                 var batch: IntArray? = first
                 while (batch != null) {
@@ -310,7 +461,9 @@ class SerieeWidgetProvider : AppWidgetProvider() {
                     }.onFailure { err ->
                         AppLogger.w("Widget", "Failed to refresh widget", err)
                     }
-                    batch = coalescer.drain()
+                    val (next, callbacks) = coalescer.nextBatch()
+                    callbacks.forEach { runCatching { it() } }
+                    batch = next
                 }
             }
         }
@@ -604,7 +757,11 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
                 // notifyChanged re-arms the next midnight only when a
                 // widget is actually placed, so a clock change after the
                 // last widget was removed cannot resurrect the alarm.
-                SerieeWidgetProvider.notifyChanged(context)
+                // Hunt5 D-M1: hold the broadcast open until the render
+                // fan-out lands; a cold process killed on return would
+                // otherwise lose both render and re-arm.
+                val pending = goAsync()
+                SerieeWidgetProvider.notifyChanged(context) { pending.finish() }
             }
         }
     }

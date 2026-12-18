@@ -3,6 +3,7 @@ package com.seriee.app.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
@@ -78,15 +81,61 @@ internal fun loadWidgetSnapshot(context: Context): WidgetSnapshot {
  */
 abstract class SerieeWidgetBase : AppWidgetProvider() {
 
+    /**
+     * Hunt5 D-M1: renders run on [widgetExecutor], so the broadcast must
+     * be held open with goAsync until the render lands — otherwise a
+     * cold process can be killed as soon as onReceive returns and the
+     * update (and, for feature-only placements, the daily re-arm) is
+     * lost. The PendingResult is handed to onUpdate /
+     * onAppWidgetOptionsChanged on this same instance; anything not
+     * handed off (enable/disable/delete, rejected ids) finishes here.
+     */
+    private var activePending: BroadcastReceiver.PendingResult? = null
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        activePending = pending
+        try {
+            super.onReceive(context, intent)
+        } finally {
+            if (activePending === pending) {
+                activePending = null
+                pending.finish()
+            }
+        }
+    }
+
+    private fun consumePending(): BroadcastReceiver.PendingResult? {
+        val pending = activePending
+        activePending = null
+        return pending
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val pending = consumePending()
         // #336: providers are exported for APPWIDGET_UPDATE, so any app
         // can spoof this broadcast. Only render ids actually placed for
         // this provider, and coalesce bursts (see WidgetUpdateGuard).
         val placed = placedWidgetIds(context, appWidgetManager, javaClass, appWidgetIds)
-        if (placed.isEmpty()) return
-        if (!WidgetUpdateGuard.tryAcquire(javaClass.name)) return
+        if (placed.isEmpty()) {
+            pending?.finish()
+            return
+        }
+        // Re-arm synchronously, before any async render: the daily
+        // chain must survive even if this process dies right after.
         SerieeWidgetProvider.scheduleRefresh(context)
-        enqueueUpdate(context, appWidgetManager, placed)
+        val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name)
+        if (waitMs > 0L) {
+            // Hunt5 D-L2: a burst inside the guard window (e.g. a spoof
+            // consumed it) must not drop this update — render once the
+            // window closes instead of never.
+            Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.noteRun(javaClass.name)
+                enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
+            }, waitMs)
+            return
+        }
+        enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -96,14 +145,27 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pending = consumePending()
         // Exported like onUpdate: a spoofed OPTIONS_CHANGED for an
         // unplaced id must not trigger a render, and bursts coalesce.
         // A distinct guard key keeps a real resize from being dropped
         // just because an update ran within the guard window.
         val placed = placedWidgetIds(context, appWidgetManager, javaClass, intArrayOf(appWidgetId))
-        if (placed.isEmpty()) return
-        if (!WidgetUpdateGuard.tryAcquire(javaClass.name + "#options")) return
-        enqueueUpdate(context, appWidgetManager, placed)
+        if (placed.isEmpty()) {
+            pending?.finish()
+            return
+        }
+        val waitMs = WidgetUpdateGuard.acquireOrWaitMs(javaClass.name + "#options")
+        if (waitMs > 0L) {
+            // Trailing render (hunt5 D-L2): a resize inside the guard
+            // window still renders once the window closes.
+            Handler(Looper.getMainLooper()).postDelayed({
+                WidgetUpdateGuard.noteRun(javaClass.name + "#options")
+                enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
+            }, waitMs)
+            return
+        }
+        enqueueUpdate(context, appWidgetManager, placed) { pending?.finish() }
     }
 
     override fun onEnabled(context: Context) {
@@ -118,16 +180,26 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
         SerieeWidgetProvider.cancelRefreshIfNoWidgetsPlaced(context)
     }
 
-    protected fun enqueueUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        if (appWidgetIds.isEmpty()) return
+    protected fun enqueueUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        onComplete: (() -> Unit)? = null,
+    ) {
+        if (appWidgetIds.isEmpty()) {
+            onComplete?.invoke()
+            return
+        }
         val appContext = context.applicationContext
         // Hunt4 H: coalesce bursts (resize steps, repeated broadcasts)
         // per provider class — provider instances are recreated per
         // broadcast, so the queue lives in a static registry. Ids that
         // arrive while a pass runs merge into one follow-up pass with a
         // fresh snapshot instead of queueing a full reload each.
+        // Hunt5 D-M1: onComplete (the broadcast's goAsync finish) runs
+        // only after the batch carrying these ids has rendered.
         val coalescer = WidgetEnqueueCoalescer.forKey(javaClass.name)
-        val first = coalescer.offer(appWidgetIds) ?: return
+        val first = coalescer.offer(appWidgetIds, onComplete) ?: return
         widgetExecutor.execute {
             var batch: IntArray? = first
             while (batch != null) {
@@ -136,7 +208,9 @@ abstract class SerieeWidgetBase : AppWidgetProvider() {
                 }.onFailure { err ->
                     AppLogger.w("Widget", "Failed to refresh ${javaClass.simpleName}", err)
                 }
-                batch = coalescer.drain()
+                val (next, callbacks) = coalescer.nextBatch()
+                callbacks.forEach { runCatching { it() } }
+                batch = next
             }
         }
     }
@@ -497,12 +571,13 @@ internal object WidgetFanout {
     // render of every widget per change.
     private val coalescer = WidgetFanoutCoalescer()
 
-    fun notifyChanged(context: Context) {
-        if (!coalescer.request()) return
+    fun notifyChanged(context: Context, onComplete: (() -> Unit)? = null) {
+        if (!coalescer.request(onComplete)) return
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
         widgetExecutor.execute {
-            do {
+            var owed = true
+            while (owed) {
             runCatching {
                 // Check placement first: with no feature widget on the
                 // launcher (the common case) there is nothing to render,
@@ -534,7 +609,10 @@ internal object WidgetFanout {
             }.onFailure { err ->
                 AppLogger.w("Widget", "Fan-out failed to load snapshot", err)
             }
-            } while (coalescer.finish())
+            val (again, callbacks) = coalescer.finishBatch()
+            callbacks.forEach { runCatching { it() } }
+            owed = again
+            }
         }
     }
 }
@@ -565,29 +643,46 @@ internal fun widgetRowsForHeight(
 internal class WidgetUpdateCoalescer {
     private var running = false
     private val pending = linkedSetOf<Int>()
+    // Completion callbacks (goAsync finishes) for the running batch and
+    // for ids merged into the follow-up batch respectively.
+    private var currentCallbacks = mutableListOf<() -> Unit>()
+    private var pendingCallbacks = mutableListOf<() -> Unit>()
 
     /** Ids to run immediately, or null when merged into the next pass. */
     @Synchronized
-    fun offer(ids: IntArray): IntArray? {
+    fun offer(ids: IntArray, onComplete: (() -> Unit)? = null): IntArray? {
         if (running) {
             pending.addAll(ids.toList())
+            if (onComplete != null) pendingCallbacks += onComplete
             return null
         }
         running = true
+        if (onComplete != null) currentCallbacks += onComplete
         return ids
+    }
+
+    /**
+     * The batch that just finished is done: returns the next merged
+     * batch (null when idle, marking the coalescer free) together with
+     * the finished batch's completion callbacks.
+     */
+    @Synchronized
+    fun nextBatch(): Pair<IntArray?, List<() -> Unit>> {
+        val finished = currentCallbacks
+        currentCallbacks = pendingCallbacks
+        pendingCallbacks = mutableListOf()
+        if (pending.isEmpty()) {
+            running = false
+            return null to finished
+        }
+        val next = pending.toIntArray()
+        pending.clear()
+        return next to finished
     }
 
     /** Next merged batch, or null when idle (marks the coalescer free). */
     @Synchronized
-    fun drain(): IntArray? {
-        if (pending.isEmpty()) {
-            running = false
-            return null
-        }
-        val next = pending.toIntArray()
-        pending.clear()
-        return next
-    }
+    fun drain(): IntArray? = nextBatch().first
 }
 
 /** Static per-provider coalescers (provider instances are per-broadcast). */
@@ -602,28 +697,42 @@ internal object WidgetEnqueueCoalescer {
 internal class WidgetFanoutCoalescer {
     private var running = false
     private var dirty = false
+    private var currentCallbacks = mutableListOf<() -> Unit>()
+    private var pendingCallbacks = mutableListOf<() -> Unit>()
 
     /** True when the caller should start a pass now. */
     @Synchronized
-    fun request(): Boolean {
+    fun request(onComplete: (() -> Unit)? = null): Boolean {
         if (running) {
             dirty = true
+            if (onComplete != null) pendingCallbacks += onComplete
             return false
         }
         running = true
+        if (onComplete != null) currentCallbacks += onComplete
         return true
+    }
+
+    /**
+     * Ends the current pass: whether another is owed (changes arrived
+     * mid-pass), plus the finished pass's completion callbacks.
+     */
+    @Synchronized
+    fun finishBatch(): Pair<Boolean, List<() -> Unit>> {
+        val finished = currentCallbacks
+        currentCallbacks = pendingCallbacks
+        pendingCallbacks = mutableListOf()
+        if (dirty) {
+            dirty = false
+            return true to finished
+        }
+        running = false
+        return false to finished
     }
 
     /** True when another pass is owed (changes arrived mid-pass). */
     @Synchronized
-    fun finish(): Boolean {
-        if (dirty) {
-            dirty = false
-            return true
-        }
-        running = false
-        return false
-    }
+    fun finish(): Boolean = finishBatch().first
 }
 
 /**
@@ -648,10 +757,28 @@ internal object WidgetUpdateGuard {
 
     /** True at most once per [MIN_INTERVAL_MS] per provider class. */
     @Synchronized
-    fun tryAcquire(providerName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun tryAcquire(providerName: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        acquireOrWaitMs(providerName, nowMs) == 0L
+
+    /**
+     * 0 when the caller may run now (recording the run), otherwise how
+     * long until the window closes. Hunt5 D-L2: callers schedule a
+     * trailing render after that wait instead of dropping the update,
+     * so a spoofed broadcast consuming the window cannot suppress a
+     * legitimate update/resize until the next notify.
+     */
+    @Synchronized
+    fun acquireOrWaitMs(providerName: String, nowMs: Long = System.currentTimeMillis()): Long {
         val last = lastRunMs[providerName] ?: 0L
-        if (nowMs - last < MIN_INTERVAL_MS) return false
+        val elapsed = nowMs - last
+        if (elapsed < MIN_INTERVAL_MS) return MIN_INTERVAL_MS - elapsed
         lastRunMs[providerName] = nowMs
-        return true
+        return 0L
+    }
+
+    /** Records a trailing render so the next window starts from it. */
+    @Synchronized
+    fun noteRun(providerName: String, nowMs: Long = System.currentTimeMillis()) {
+        lastRunMs[providerName] = nowMs
     }
 }

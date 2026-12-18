@@ -34,20 +34,38 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     private fun handle(context: Context, id: String, episode: Int) {
+        // Hunt5 D-M4: this one-shot alarm has fired — invalidate its
+        // armed-cache entry up front (as the stale receiver does), or
+        // a later sweep with the same target skips re-arming an alarm
+        // that was already consumed.
+        ReminderScheduler.onReminderFired(context, id)
         val repo = SerieeRepository(context)
         val item = repo.loadItem(id)
         // Ghost-alarm guard (issue #153): the title may have been deleted,
         // reminder-disabled, muted, completed or dropped after this alarm
         // was armed (e.g. a replace-restore). Stay silent instead of
-        // notifying for a title that no longer wants reminders.
-        if (item == null || !item.reminderEnabled || item.notificationsMuted ||
+        // notifying for a title that no longer wants reminders — and
+        // cancel the orphan alarm instead of leaving it to wake the
+        // device again (hunt5 D-M5).
+        if (item == null) {
+            ReminderScheduler.cancelReminder(context, id)
+            return
+        }
+        if (!item.reminderEnabled || item.notificationsMuted ||
             item.status == WatchStatus.Completed || item.status == WatchStatus.Dropped
         ) {
+            ReminderScheduler.scheduleReminder(context, item)
             return
         }
 
-        notify(context, item, episode)
-        rearmNext(context, repo, item)
+        try {
+            notify(context, item, episode)
+        } finally {
+            // Hunt5 D-M4: re-arm the next episode even when notify()
+            // throws (resource/OEM failure) — one bad post must not
+            // break the chain until the next app open.
+            rearmNext(context, repo, item)
+        }
     }
 
     private fun notify(context: Context, item: MediaItem, episode: Int) {

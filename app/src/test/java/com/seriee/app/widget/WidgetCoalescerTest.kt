@@ -51,4 +51,49 @@ class WidgetCoalescerTest {
         assertEquals(3, widgetRowsForHeight(0, rowDp = 56))
         assertEquals(1, widgetRowsForHeight(60, rowDp = 56))
     }
+
+    @Test
+    fun `update coalescer callbacks fire with their batch`() {
+        // Hunt5 D-M1: goAsync finishes ride the batch carrying the ids.
+        val c = WidgetUpdateCoalescer()
+        val fired = mutableListOf<String>()
+        assertArrayEquals(intArrayOf(1), c.offer(intArrayOf(1)) { fired += "first" })
+        assertNull(c.offer(intArrayOf(2)) { fired += "merged" })
+        val (next, callbacks) = c.nextBatch()
+        assertArrayEquals(intArrayOf(2), next)
+        callbacks.forEach { it() }
+        assertEquals(listOf("first"), fired)
+        val (done, lastCallbacks) = c.nextBatch()
+        assertNull(done)
+        lastCallbacks.forEach { it() }
+        assertEquals(listOf("first", "merged"), fired)
+    }
+
+    @Test
+    fun `fanout coalescer callbacks fire with their pass`() {
+        val c = WidgetFanoutCoalescer()
+        val fired = mutableListOf<String>()
+        assertTrue(c.request { fired += "first" })
+        assertFalse(c.request { fired += "merged" })
+        val (again, callbacks) = c.finishBatch()
+        assertTrue(again)
+        callbacks.forEach { it() }
+        assertEquals(listOf("first"), fired)
+        val (done, lastCallbacks) = c.finishBatch()
+        assertFalse(done)
+        lastCallbacks.forEach { it() }
+        assertEquals(listOf("first", "merged"), fired)
+    }
+
+    @Test
+    fun `guard reports wait for trailing render`() {
+        // Hunt5 D-L2: inside the window the caller learns when to
+        // render trailing instead of dropping the update.
+        val name = "test.TrailingProvider"
+        assertEquals(0L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 200_000L))
+        assertEquals(4_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 201_000L))
+        WidgetUpdateGuard.noteRun(name, nowMs = 205_000L)
+        assertEquals(5_000L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 205_000L))
+        assertEquals(0L, WidgetUpdateGuard.acquireOrWaitMs(name, nowMs = 210_000L))
+    }
 }
