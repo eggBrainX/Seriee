@@ -279,18 +279,24 @@ internal object QrMigration {
                     throw MigrationException("payload size out of range")
                 }
                 var received = 0L
-                destination.outputStream().buffered().use { fileOut ->
-                    val buffer = ByteArray(CHUNK_BYTES)
-                    while (received < total) {
-                        val read = data.read(
-                            buffer, 0,
-                            minOf(buffer.size.toLong(), total - received).toInt()
-                        )
-                        if (read < 0) throw MigrationException("transfer truncated")
-                        fileOut.write(buffer, 0, read)
-                        received += read
-                        onProgress(received, total)
+                try {
+                    destination.outputStream().buffered().use { fileOut ->
+                        val buffer = ByteArray(CHUNK_BYTES)
+                        while (received < total) {
+                            val read = data.read(
+                                buffer, 0,
+                                minOf(buffer.size.toLong(), total - received).toInt()
+                            )
+                            if (read < 0) throw MigrationException("transfer truncated")
+                            fileOut.write(buffer, 0, read)
+                            received += read
+                            onProgress(received, total)
+                        }
                     }
+                } catch (error: Throwable) {
+                    // A partial encrypted file is useless and must not linger.
+                    destination.delete()
+                    throw error
                 }
                 runCatching { writeLine(output, "DONE") }
                 return received

@@ -156,6 +156,7 @@ fun QrMigrationDialog(
         pairing = null
         progress = 0f
         val job = scope.launch(Dispatchers.IO) {
+            var keepReceived = false
             try {
                 val host = QrMigration.localAddress()
                     ?: throw QrMigration.MigrationException(noNetworkText)
@@ -184,6 +185,7 @@ fun QrMigrationDialog(
                         progress = percent / 100f
                     }
                 }
+                keepReceived = true
                 withContext(Dispatchers.Main) {
                     receivedBytes = received
                     applyMode = QrMigration.ApplyMode.Merge
@@ -206,6 +208,12 @@ fun QrMigrationDialog(
             } finally {
                 runCatching { session.server?.close() }
                 session.server = null
+                // A failed or timed-out transfer leaves a useless partial
+                // encrypted file; only a completed one is kept for apply.
+                if (!keepReceived) {
+                    session.tempFile?.delete()
+                    session.tempFile = null
+                }
             }
         }
         transferJob = job

@@ -69,6 +69,93 @@ class QrMigrationTest {
     }
 
     @Test
+    fun loopbackAndReservedHostsAreRejected() {
+        val pairing = QrMigration.newPairing("192.168.1.20", 45678, now)
+        for (host in listOf("127.0.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255")) {
+            assertNull(host, QrMigration.decode(pairing.copy(host = host).encode(), now))
+            assertFalse(host, QrMigration.isPrivateIpv4(host))
+        }
+        // Boundaries of the accepted ranges.
+        assertFalse(QrMigration.isPrivateIpv4("172.15.0.1"))
+        assertTrue(QrMigration.isPrivateIpv4("172.31.255.255"))
+        assertFalse(QrMigration.isPrivateIpv4("172.32.0.1"))
+        assertTrue(QrMigration.isPrivateIpv4("100.64.0.1"))
+        assertFalse(QrMigration.isPrivateIpv4("100.63.0.1"))
+        assertFalse(QrMigration.isPrivateIpv4("100.128.0.1"))
+    }
+
+    @Test
+    fun truncatedTransferDeletesThePartialDestination() {
+        val destination = File.createTempFile("seriee-mig-partial", ".enc")
+        try {
+            ServerSocket(0).use { server ->
+                // Loopback is fine here: this exercises the transport, while
+                // decode() is what rejects loopback in production.
+                val pairing = QrMigration.newPairing(
+                    "127.0.0.1", server.localPort, System.currentTimeMillis()
+                )
+                val gate = QrMigration.PairingGate(pairing.token, pairing.expiresAtMs)
+                var failure: Throwable? = null
+                val receiver = thread {
+                    try {
+                        QrMigration.receivePayload(server, gate, destination)
+                    } catch (error: Throwable) {
+                        failure = error
+                    }
+                }
+                java.net.Socket("127.0.0.1", server.localPort).use { client ->
+                    val out = java.io.DataOutputStream(client.getOutputStream())
+                    out.write("SERIEEMIG1\n${pairing.token}\n".toByteArray())
+                    out.flush()
+                    client.getInputStream().read() // OK
+                    out.writeLong(10)
+                    out.write(byteArrayOf(1, 2, 3))
+                    out.flush()
+                }
+                receiver.join(10_000)
+                assertTrue(failure != null)
+                assertFalse("partial file must be deleted", destination.exists())
+            }
+        } finally {
+            destination.delete()
+        }
+    }
+
+    @Test
+    fun oversizedDeclaredPayloadIsRejectedBeforeWriting() {
+        val destination = File.createTempFile("seriee-mig-oversize", ".enc")
+        try {
+            ServerSocket(0).use { server ->
+                val pairing = QrMigration.newPairing(
+                    "127.0.0.1", server.localPort, System.currentTimeMillis()
+                )
+                val gate = QrMigration.PairingGate(pairing.token, pairing.expiresAtMs)
+                var failure: Throwable? = null
+                val receiver = thread {
+                    try {
+                        QrMigration.receivePayload(server, gate, destination)
+                    } catch (error: Throwable) {
+                        failure = error
+                    }
+                }
+                java.net.Socket("127.0.0.1", server.localPort).use { client ->
+                    val out = java.io.DataOutputStream(client.getOutputStream())
+                    out.write("SERIEEMIG1\n${pairing.token}\n".toByteArray())
+                    out.flush()
+                    client.getInputStream().read() // OK
+                    out.writeLong(QrMigration.MAX_PAYLOAD_BYTES + 1)
+                    out.flush()
+                }
+                receiver.join(10_000)
+                assertTrue(failure != null)
+                assertEquals(0L, destination.length())
+            }
+        } finally {
+            destination.delete()
+        }
+    }
+
+    @Test
     fun confirmationCodeIsStableGroupedAndTokenBound() {
         val a = QrMigration.confirmationCodeFor("0123456789abcdef0123456789abcdef")
         val b = QrMigration.confirmationCodeFor("0123456789abcdef0123456789abcdef")
