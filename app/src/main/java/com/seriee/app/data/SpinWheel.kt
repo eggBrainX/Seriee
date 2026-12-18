@@ -155,7 +155,12 @@ fun spinTopTags(
         .take(limit)
         .map { (key, _) ->
             casings.getValue(key).entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> { it.value }
+                        // Tie: prefer a normally-cased label over SHOUTING.
+                        .thenBy { it.key == it.key.uppercase() && it.key != it.key.lowercase() }
+                        .thenBy { it.key.lowercase() }
+                )
                 .first().key
         }
 }
