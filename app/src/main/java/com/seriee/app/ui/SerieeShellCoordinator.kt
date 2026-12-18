@@ -47,6 +47,8 @@ internal class SerieeShellCoordinator(
     var showDebugOverlay by mutableStateOf(false)
     var showAutomation by mutableStateOf(false)
     var showSpinWheel by mutableStateOf(false)
+    // Migration owns live sockets; never restored after process death.
+    var showQrMigration by mutableStateOf(false)
 
     var fabVisible by mutableStateOf(true)
     var topBarVisible by mutableStateOf(true)

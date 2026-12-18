@@ -8,6 +8,13 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Phone migration**: Settings > Data & Backup > Migrate between phones
+  moves the library, progress, history, settings and theme to another
+  phone offline — the receiver shows a one-time QR pairing code, both
+  phones compare a 6-digit confirmation code, and the existing
+  password-encrypted full backup travels over the same Wi-Fi or a
+  hotspot. Merge (default) or Replace on arrival; no account or server.
+  API keys stay on the device, as with backups.
 - **Discover removal**: tapping a title already in your library now offers
   to remove it, behind a confirmation dialog, instead of ignoring the tap.
 - **In-app update download**: updates download into Seriee's own folder

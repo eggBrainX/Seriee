@@ -364,6 +364,7 @@ fun SerieeApp(
             shell.showForm = false
             shell.detailId = null
             shell.showBackupRestore = false
+            shell.showQrMigration = false
             shell.showApiKeys = false
             shell.showAbout = false
             shell.showThemeStudio = false
@@ -742,7 +743,7 @@ fun SerieeApp(
     // animates; the FAB picker preview lives in the top-bar menu, which
     // does not set a dialog flag, so previews keep animating too.
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
-        shell.showBackupRestore || shell.showApiKeys || shell.showAbout ||
+        shell.showBackupRestore || shell.showQrMigration || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showWatchTogether ||
         shell.showNotifications ||
         shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
@@ -986,6 +987,7 @@ fun SerieeApp(
                 vm = vm,
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
+                onOpenQrMigration = { shell.showQrMigration = true },
                 onOpenLibraryHealth = { shell.showLibraryHealth = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 onOpenImport = {
@@ -1335,6 +1337,13 @@ fun SerieeApp(
         BackupRestoreDialog(
             vm = vm,
             onDismiss = { shell.showBackupRestore = false }
+        )
+    }
+
+    if (shell.showQrMigration && !appLocked) {
+        QrMigrationDialog(
+            vm = vm,
+            onDismiss = { shell.showQrMigration = false }
         )
     }
 
@@ -1956,6 +1965,7 @@ private fun SerieeTopBar(
     vm: SerieeViewModel,
     onOpenNotifications: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onOpenQrMigration: () -> Unit,
     onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
     onOpenImport: () -> Unit,
@@ -2129,6 +2139,7 @@ private fun SerieeTopBar(
                     expanded = optionsMenu,
                     onDismiss = { optionsMenu = false },
                     onBackupRestore = onOpenBackupRestore,
+                    onQrMigration = onOpenQrMigration,
                     onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
                     onImport = onOpenImport,

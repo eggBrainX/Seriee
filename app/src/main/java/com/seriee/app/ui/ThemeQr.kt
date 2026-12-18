@@ -560,7 +560,11 @@ internal fun ThemeImportPreviewDialog(
 @Composable
 internal fun ThemeQrScanDialog(
     onCode: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    titleRes: Int = R.string.theme_qr_scan_title,
+    hintRes: Int = R.string.theme_qr_scan_hint,
+    invalidRes: Int = R.string.theme_qr_not_seriee,
+    extract: (String) -> String? = ::extractThemeCode
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -589,7 +593,7 @@ internal fun ThemeQrScanDialog(
             if (granted) {
                 QrCameraPreview(
                     onPayload = { payload ->
-                        val code = extractThemeCode(payload)
+                        val code = extract(payload)
                         if (code != null) {
                             onCode(code)
                             true
@@ -612,7 +616,7 @@ internal fun ThemeQrScanDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(R.string.theme_qr_scan_title),
+                        stringResource(titleRes),
                         modifier = Modifier.weight(1f),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -646,8 +650,8 @@ internal fun ThemeQrScanDialog(
                     stringResource(
                         when {
                             denied -> R.string.theme_qr_camera_denied
-                            invalidSeen -> R.string.theme_qr_not_seriee
-                            granted -> R.string.theme_qr_scan_hint
+                            invalidSeen -> invalidRes
+                            granted -> hintRes
                             else -> R.string.theme_qr_camera_ask
                         }
                     ),
