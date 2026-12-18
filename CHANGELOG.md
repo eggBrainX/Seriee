@@ -73,6 +73,29 @@ dialog is generated from the `changelog_*` strings in
   itself before anything is sent, junk connections cannot hold the
   listener past its expiry, and a failed transfer can retry with the
   same code instead of burning it.
+- **Seasonal Chart**: loads the full season lineup instead of only the
+  top 50 titles, respects Data Saver on metered data, shows how many
+  titles the filters leave on screen, resets scroll on season/filter
+  changes, keeps the cached grid visible while refreshing, queues
+  pull-to-refresh during a load, and asks before adding a title.
+  "Series" now means TV/TV Short (OVA/ONA/Special/Music stay under
+  All), "Airing soon" ignores past release dates, HOT/NEW badges are
+  relative to the viewed season, the year dropdown marks and scrolls
+  to the active year, and titles already in the library from another
+  source are recognised instead of duplicating.
+- **Spin to watch**: the pointer still indicates the winner after
+  rotating the phone, the pool label separates pool size from the
+  titles actually on the wheel, preview segments spread across the
+  pool, genre chips only count spinnable titles, filter chips look
+  disabled while spinning, the dialog fits short screens, and filters
+  plus recent picks survive closing the dialog.
+- **Tab bar / chrome**: fling scrolling now hides and reveals the tab
+  bar like finger scrolling (no reappearing mid-fling), swiping to
+  another tab restores the FAB and top bar, and enabling
+  hide-tabs-while-scrolling brings the FAB back immediately.
+- **Settings search** now finds Look & Feel settings (theme, hide
+  tabs, data saver, display size, reduce motion and more) and opens
+  Look & Feel from the result.
 - **Update notes** now show the release header (version and signed-release
   line) together with the What's new section.
 - **Update APK matching**: the download now matches your device's CPU

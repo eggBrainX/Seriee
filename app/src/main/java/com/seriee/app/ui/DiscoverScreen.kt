@@ -2,7 +2,9 @@ package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -80,6 +82,7 @@ import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.activeChartFilters
 import com.seriee.app.data.chartBadge
 import com.seriee.app.data.chartScoreLabel
+import com.seriee.app.data.LibraryMatchIndex
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
@@ -124,6 +127,7 @@ fun DiscoverScreen(
     onChartTypeFilter: (ChartTypeFilter) -> Unit = {},
     onChartTagFilter: (String?) -> Unit = {},
     chartTagOptions: List<String> = emptyList(),
+    chartTotalCount: Int = 0,
     chartGridColumns: Int = 3,
     onToggleChartGridColumns: () -> Unit = {}
 ) {
@@ -132,12 +136,10 @@ fun DiscoverScreen(
     // entire library per result to decide the Add/Added state.
     // Type is part of the identity: TMDB movie and TV ids share the
     // numeric space, so owning movie 123 must not mark TV 123 as added.
-    val addedKeys = remember(list) {
-        list.asSequence()
-            .filter { it.sourceId.isNotBlank() }
-            .map { Triple(it.source, it.sourceId, it.type) }
-            .toHashSet()
-    }
+    // Exact (source, type, sourceId) plus cross-source title matching
+    // (#516): the same title added from TMDB must read as "In library"
+    // on its AniList card instead of duplicating.
+    val matchIndex = remember(list) { LibraryMatchIndex(list) }
 
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
@@ -160,6 +162,32 @@ fun DiscoverScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingRemoval = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    // Chart cards add on tap; a stray tap used to add silently while
+    // removal asked first (#516). Confirm additions from the chart
+    // grid the same way (the Trending/Season rows keep their explicit
+    // Add button, which needs no extra step).
+    var pendingAddition by remember { mutableStateOf<MetadataResult?>(null) }
+    pendingAddition?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingAddition = null },
+            title = { Text(stringResource(R.string.discover_add_confirm_title)) },
+            text = { Text(stringResource(R.string.discover_add_confirm_message, item.title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onAddFromMetadata(item)
+                    pendingAddition = null
+                }) {
+                    Text(stringResource(R.string.discover_add_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAddition = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -212,8 +240,15 @@ fun DiscoverScreen(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) p.text else p.muted,
                 modifier = Modifier
-                    .clickable(role = Role.Tab) { onModeChange(index) }
-                    .padding(vertical = 6.dp)
+                    // 48dp touch target + selected semantics (#516):
+                    // the tab was a ~30dp clickable with Role.Tab but
+                    // no selected state for TalkBack.
+                    .heightIn(min = 48.dp)
+                    .selectable(
+                        selected = selected,
+                        role = Role.Tab
+                    ) { onModeChange(index) }
+                    .padding(vertical = 12.dp)
                     .drawBehind {
                         if (selected) {
                             drawLine(
@@ -243,7 +278,8 @@ fun DiscoverScreen(
                 results = chartResults,
                 loading = chartLoading,
                 failed = chartFailed,
-                addedKeys = addedKeys,
+                matchIndex = matchIndex,
+                totalCount = chartTotalCount,
                 onSeasonShift = onChartSeasonShift,
                 onYear = onChartYear,
                 onSort = onChartSort,
@@ -254,7 +290,7 @@ fun DiscoverScreen(
                 tagOptions = chartTagOptions,
                 columns = chartGridColumns,
                 onRefresh = onRefresh,
-                onAddFromMetadata = onAddFromMetadata,
+                onAddFromMetadata = { pendingAddition = it },
                 onRequestRemove = { pendingRemoval = it }
             )
         } else LazyColumn(
@@ -333,7 +369,7 @@ fun DiscoverScreen(
                 },
                 contentType = { _, _ -> "result" }
             ) { _, r ->
-                val alreadyAdded = r.sourceId.isNotBlank() && Triple(r.source, r.sourceId, r.type) in addedKeys
+                val alreadyAdded = matchIndex.contains(r)
                 Row(
                     modifier = Modifier
                         .animateItem(
@@ -456,7 +492,8 @@ private fun SeasonalChartSection(
     results: List<MetadataResult>,
     loading: Boolean,
     failed: Boolean,
-    addedKeys: Set<Triple<String, String, com.seriee.app.data.MediaType>>,
+    matchIndex: LibraryMatchIndex,
+    totalCount: Int = 0,
     onSeasonShift: (Int) -> Unit,
     onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
@@ -481,17 +518,29 @@ private fun SeasonalChartSection(
     // selection itself keeps its grid (same titles, pull-to-refresh
     // indicator covers it). Sort needs no guard: it only re-orders
     // the same selection's results, synchronously, in the holder.
-    var settledSelection by remember { mutableStateOf<SeasonalSelection?>(null) }
-    LaunchedEffect(loading, selection) {
-        if (!loading) settledSelection = selection
-    }
-    val staleWhileLoading = loading && results.isNotEmpty() &&
-        settledSelection != selection
+    // No stale-selection guard (#516): the holder swaps chartResults
+    // to the new selection's cache (or empty) synchronously on every
+    // selection change and never lets an old load overwrite it, so
+    // [results] always belongs to [selection]. The old guard hid a
+    // valid cached grid behind a full spinner on revisit/rotation;
+    // now the cache renders with the pull-to-refresh indicator.
+    val staleWhileLoading = false
     // Saveable holder (rememberLazyGridState is rememberSaveable-backed,
     // like the pickers' rememberScrollState): grid scroll survives
     // rotation, pager disposal, and the loading branch replacing the
     // grid. Hoisted above the when so the spinner interlude keeps it.
     val gridState = rememberLazyGridState()
+    // Reset to the top when the season/filter/sort changes (#516):
+    // changing season deep in the grid used to land mid-grid in the
+    // new season. The first composition (incl. rotation restore)
+    // keeps the saved position; only later changes reset.
+    val gridResetKey = listOf(selection, sort, typeFilter, tagFilter)
+    var lastGridResetKey by remember { mutableStateOf<List<Any?>?>(null) }
+    LaunchedEffect(gridResetKey) {
+        val last = lastGridResetKey
+        if (last != null && last != gridResetKey) gridState.scrollToItem(0)
+        lastGridResetKey = gridResetKey
+    }
     val displayResults = remember(results) { results.distinctDiscoverResults() }
     // The TOP badge goes to the most popular card on screen, once.
     val topId = remember(displayResults) {
@@ -536,7 +585,7 @@ private fun SeasonalChartSection(
                 IconButton(onClick = { onSeasonShift(-1) }, enabled = selection != firstCell) {
                     Icon(
                         Icons.Filled.ChevronLeft,
-                        contentDescription = stringResource(R.string.chart_previous_year),
+                        contentDescription = stringResource(R.string.chart_previous_season),
                         tint = p.text
                     )
                 }
@@ -562,13 +611,52 @@ private fun SeasonalChartSection(
                             ) { yearExpanded = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                    // ~58 years (#516): mark the active year and open
+                    // scrolled to it instead of always at the newest.
+                    val yearScrollState = rememberScrollState()
+                    val yearDensity = androidx.compose.ui.platform.LocalDensity.current
+                    LaunchedEffect(yearExpanded) {
+                        if (yearExpanded) {
+                            val index = chartYears(current.year)
+                                .indexOf(selection.year).coerceAtLeast(0)
+                            yearScrollState.scrollTo(
+                                with(yearDensity) { (index * 48).dp.roundToPx() }
+                            )
+                        }
+                    }
                     DropdownMenu(
                         expanded = yearExpanded,
-                        onDismissRequest = { yearExpanded = false }
+                        onDismissRequest = { yearExpanded = false },
+                        scrollState = yearScrollState
                     ) {
                         chartYears(current.year).forEach { year ->
+                            val isCurrentYear = year == selection.year
                             DropdownMenuItem(
-                                text = { Text(year.toString()) },
+                                text = {
+                                    Text(
+                                        year.toString(),
+                                        fontWeight = if (isCurrentYear) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Normal
+                                        },
+                                        color = if (isCurrentYear) p.primary else p.text
+                                    )
+                                },
+                                leadingIcon = if (isCurrentYear) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = stringResource(
+                                                R.string.chart_year_selected
+                                            ),
+                                            tint = p.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 onClick = {
                                     onYear(year)
                                     yearExpanded = false
@@ -580,7 +668,7 @@ private fun SeasonalChartSection(
                 IconButton(onClick = { onSeasonShift(1) }, enabled = selection != lastCell) {
                     Icon(
                         Icons.Filled.ChevronRight,
-                        contentDescription = stringResource(R.string.chart_next_year),
+                        contentDescription = stringResource(R.string.chart_next_season),
                         tint = p.text
                     )
                 }
@@ -616,6 +704,13 @@ private fun SeasonalChartSection(
                 ProvideUiScaleDensity {
                 Column(
                     Modifier
+                        // Scrollable + screen-capped (#516): many genre
+                        // chips at large font pushed Reset off-screen.
+                        .heightIn(
+                            max = androidx.compose.ui.platform.LocalConfiguration
+                                .current.screenHeightDp.dp * 0.85f
+                        )
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -731,6 +826,20 @@ private fun SeasonalChartSection(
                 }
             }
         }
+        if (totalCount > 0) {
+            // Honest counts (#516): filters narrow the full lineup, so
+            // say how many of how many are on screen.
+            Text(
+                stringResource(
+                    R.string.chart_showing_count,
+                    displayResults.size,
+                    totalCount
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = p.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
         if (failed && results.isNotEmpty() && !staleWhileLoading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -805,11 +914,11 @@ private fun SeasonalChartSection(
                     },
                     contentType = { _, _ -> "chart" }
                 ) { _, r ->
-                    val alreadyAdded = r.sourceId.isNotBlank() &&
-                        Triple(r.source, r.sourceId, r.type) in addedKeys
+                    val alreadyAdded = matchIndex.contains(r)
                     val badge = chartBadge(
                         r,
-                        isTopPopularity = r.popularity > 0 && r.sourceId == topId
+                        isTopPopularity = r.popularity > 0 && r.sourceId == topId,
+                        viewedSelection = selection
                     )
                     val scoreLabel = chartScoreLabel(r.averageScore)
                     Column(

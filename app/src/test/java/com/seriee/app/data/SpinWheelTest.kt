@@ -125,4 +125,62 @@ class SpinWheelTest {
         val target = spinTargetRotation(0f, 8, 3, extraTurns = 5, jitterFraction = 10f)
         assertEquals(3, spinSegmentAtPointer(target, 8))
     }
+
+    @Test
+    fun topTagsOnlyCountEligibleStatusesAndNormaliseCaseAndSpace() {
+        val items = listOf(
+            item("a", tags = listOf("Action", " action ", "Drama")),
+            item("b", status = WatchStatus.Watching, tags = listOf("ACTION")),
+            item("c", status = WatchStatus.Completed, tags = listOf("Horror", "Horror")),
+            item("d", status = WatchStatus.Dropped, tags = listOf("Horror")),
+            item("e", status = WatchStatus.OnHold, tags = listOf("Drama")),
+        )
+        // Action counted once per title (a, b) with most-common casing;
+        // Horror never appears: its titles cannot be spun.
+        assertEquals(listOf("Action", "Drama"), spinTopTags(items))
+    }
+
+    @Test
+    fun tagFilterTrimsStoredTags() {
+        val items = listOf(item("a", tags = listOf("  Action  ")))
+        assertEquals(
+            listOf("a"),
+            spinCandidates(items, SpinFilters(tag = "action")).map { it.id }
+        )
+    }
+
+    @Test
+    fun previewSegmentsSpreadAcrossPoolAndAreStable() {
+        val pool = (1..40).map { item("p$it") }
+        val preview = spinPreviewSegments(pool)
+        assertEquals(SPIN_MAX_SEGMENTS, preview.size)
+        assertEquals(preview, spinPreviewSegments(pool))
+        // Not simply the first 12 in library order.
+        assertTrue(preview.map { it.id } != pool.take(12).map { it.id })
+        val small = (1..5).map { item("s$it") }
+        assertEquals(small, spinPreviewSegments(small))
+    }
+
+    @Test
+    fun persistedStateRoundTripsAndRejectsGarbage() {
+        val state = SpinPersistedState(
+            filters = SpinFilters(
+                statuses = setOf(WatchStatus.Watching, WatchStatus.OnHold),
+                tag = "Slice of Life",
+                type = MediaType.Movie,
+                maxDurationMin = 60,
+                excludeRecent = false
+            ),
+            recentIds = listOf("id-1", "id|2")
+        )
+        assertEquals(state, decodeSpinState(encodeSpinState(state)))
+        assertEquals(
+            SpinPersistedState(),
+            decodeSpinState(encodeSpinState(SpinPersistedState()))
+        )
+        assertEquals(null, decodeSpinState(null))
+        assertEquals(null, decodeSpinState(""))
+        assertEquals(null, decodeSpinState("garbage"))
+        assertEquals(null, decodeSpinState("v1|Nope||||true|"))
+    }
 }

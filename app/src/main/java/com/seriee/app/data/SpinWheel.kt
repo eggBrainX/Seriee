@@ -43,7 +43,9 @@ fun spinCandidates(
     val matching = items.filter { item ->
         item.status in filters.statuses &&
             (filters.type == null || item.type == filters.type) &&
-            (filters.tag == null || item.tags.any { it.equals(filters.tag, ignoreCase = true) }) &&
+            (filters.tag == null || item.tags.any {
+                it.trim().equals(filters.tag.trim(), ignoreCase = true)
+            }) &&
             (filters.maxDurationMin == null ||
                 (item.episodeDurationMin in 1..filters.maxDurationMin))
     }
@@ -115,4 +117,108 @@ fun spinSegmentAtPointer(rotation: Float, segmentCount: Int): Int {
     val sweep = 360f / segmentCount
     val turned = (-rotation).mod(360f)
     return floor(turned / sweep).toInt().coerceIn(0, segmentCount - 1)
+}
+
+/** Statuses the Spin dialog can ever select; tag chips only count these. */
+val SPIN_ELIGIBLE_STATUSES: Set<WatchStatus> = setOf(
+    WatchStatus.PlanToWatch, WatchStatus.Watching, WatchStatus.OnHold
+)
+
+/**
+ * Most common tags among spin-eligible titles (#516). Completed/Dropped
+ * titles used to contribute chips that could only produce an empty
+ * pool, and "Action"/"action "/" Action" counted as separate tags.
+ * Grouping is trim/case-insensitive, each title counts once per tag,
+ * and the displayed label is the most frequent original casing.
+ */
+fun spinTopTags(
+    items: List<MediaItem>,
+    limit: Int = 10,
+    eligibleStatuses: Set<WatchStatus> = SPIN_ELIGIBLE_STATUSES,
+): List<String> {
+    val counts = mutableMapOf<String, Int>()
+    val casings = mutableMapOf<String, MutableMap<String, Int>>()
+    items.filter { it.status in eligibleStatuses }.forEach { item ->
+        val seen = mutableSetOf<String>()
+        item.tags.forEach { raw ->
+            val label = raw.trim()
+            if (label.isEmpty()) return@forEach
+            val key = label.lowercase()
+            if (!seen.add(key)) return@forEach
+            counts[key] = (counts[key] ?: 0) + 1
+            val byCasing = casings.getOrPut(key) { mutableMapOf() }
+            byCasing[label] = (byCasing[label] ?: 0) + 1
+        }
+    }
+    return counts.entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .take(limit)
+        .map { (key, _) ->
+            casings.getValue(key).entries
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .first().key
+        }
+}
+
+/**
+ * Preview segments before a spin (#516): pools larger than the wheel
+ * used to preview the first 12 titles in library order, so the same
+ * titles always showed. A shuffle seeded by the pool's ids is stable
+ * for a given pool (no flicker on recomposition) but spreads the
+ * preview across the whole pool.
+ */
+fun spinPreviewSegments(
+    candidates: List<MediaItem>,
+    maxSegments: Int = SPIN_MAX_SEGMENTS,
+): List<MediaItem> {
+    if (candidates.size <= maxSegments) return candidates
+    val seed = candidates.fold(17) { acc, item -> acc * 31 + item.id.hashCode() }
+    return candidates.shuffled(Random(seed)).take(maxSegments)
+}
+
+/** Filters + recent picks persisted across dialog sessions (#516). */
+data class SpinPersistedState(
+    val filters: SpinFilters = SpinFilters(),
+    val recentIds: List<String> = emptyList(),
+)
+
+/** Line-based encoding for SharedPreferences; fields are URL-encoded. */
+fun encodeSpinState(state: SpinPersistedState): String {
+    fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8")
+    val f = state.filters
+    return listOf(
+        "v1",
+        f.statuses.joinToString(",") { it.name },
+        enc(f.tag.orEmpty()),
+        f.type?.name.orEmpty(),
+        f.maxDurationMin?.toString().orEmpty(),
+        f.excludeRecent.toString(),
+        state.recentIds.joinToString(",") { enc(it) },
+    ).joinToString("|")
+}
+
+/** Inverse of [encodeSpinState]; null on any malformed/foreign value. */
+fun decodeSpinState(raw: String?): SpinPersistedState? {
+    if (raw.isNullOrBlank()) return null
+    fun dec(value: String) = runCatching {
+        java.net.URLDecoder.decode(value, "UTF-8")
+    }.getOrNull()
+    val parts = raw.split("|")
+    if (parts.size != 7 || parts[0] != "v1") return null
+    val statuses = parts[1].split(',').filter { it.isNotEmpty() }
+        .mapNotNull { runCatching { WatchStatus.valueOf(it) }.getOrNull() }.toSet()
+    if (statuses.isEmpty()) return null
+    val decodedTag = dec(parts[2]) ?: return null
+    val tag = decodedTag.takeIf { it.isNotEmpty() }
+    val type = if (parts[3].isEmpty()) null
+        else runCatching { MediaType.valueOf(parts[3]) }.getOrNull() ?: return null
+    val maxDuration = if (parts[4].isEmpty()) null
+        else parts[4].toIntOrNull() ?: return null
+    val excludeRecent = parts[5].toBooleanStrictOrNull() ?: return null
+    val recent = if (parts[6].isEmpty()) emptyList()
+        else parts[6].split(',').map { dec(it) ?: return null }
+    return SpinPersistedState(
+        filters = SpinFilters(statuses, tag, type, maxDuration, excludeRecent),
+        recentIds = recent.take(10),
+    )
 }

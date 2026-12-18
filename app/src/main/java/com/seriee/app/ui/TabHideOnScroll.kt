@@ -30,9 +30,22 @@ internal class TabHideController(
     private var upAccumPx = 0f
 
     fun setEnabled(value: Boolean) {
+        val wasEnabled = enabled
         enabled = value
-        if (!value) show()
+        // Toggling either way starts from a visible bar: disabling must
+        // never strand it hidden, and enabling promises the FAB stays
+        // put, so a stale hidden state must not carry over (#516).
+        if (!value || !wasEnabled) show()
     }
+
+    /**
+     * Feed one fling (NestedScrollSource.SideEffect) delta (#516).
+     * Fling momentum is still scrolling: a downward fling keeps the
+     * bar hidden (and the shell restarts its idle timer per fling
+     * delta, so the bar cannot reappear mid-fling), while an upward
+     * fling reveals it without waiting for the idle timeout.
+     */
+    fun onFlingDelta(deltaY: Float) = onScrollDelta(deltaY)
 
     /** Feed one user-input vertical scroll delta (NestedScroll sign). */
     fun onScrollDelta(deltaY: Float) {

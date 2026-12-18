@@ -81,16 +81,38 @@ internal class DiscoverStateHolder(
     private val chartCache = mutableMapOf<String, Pair<List<MetadataResult>, Long>>()
     private val chartFailedAt = mutableMapOf<String, Long>()
 
+    /** A forced chart refresh requested while a load was in flight (#516). */
+    private var pendingChartForceRefresh = false
+
+    /** Unfiltered lineup size for the "showing X of Y" honesty label. */
+    val chartTotalCount: Int get() = chartResults.size
+
+    // Memoised chartView (#516): display results and tag options are
+    // both read on every composition, and each used to re-run the
+    // sort+filter+tag scan. The cache key is the exact input tuple;
+    // chartResults is replaced (never mutated) on load, so identity
+    // comparison is a sound invalidation check.
+    private var chartViewCacheKey: List<Any?>? = null
+    private var chartViewCache: Pair<List<MetadataResult>, List<String>>? = null
+
+    private fun chartViewCached(): Pair<List<MetadataResult>, List<String>> {
+        val key = listOf(chartResults, chartSort, chartTypeFilter, chartTagFilter)
+        val cached = chartViewCache
+        if (cached != null && chartViewCacheKey == key) return cached
+        val view = chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter)
+        chartViewCacheKey = key
+        chartViewCache = view
+        return view
+    }
+
     /** Sorted and filtered view of the current chart selection for the grid. */
-    fun chartDisplayResults(): List<MetadataResult> =
-        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).first
+    fun chartDisplayResults(): List<MetadataResult> = chartViewCached().first
 
     /**
      * Tag choices for the dropdown. Derived from the full season lineup,
      * not the filtered grid, so narrowing the grid cannot hide other tags.
      */
-    fun chartTagOptions(): List<String> =
-        chartView(chartResults, chartSort, chartTypeFilter, chartTagFilter).second
+    fun chartTagOptions(): List<String> = chartViewCached().second
 
     fun selectChartSeason(season: AnimeSeason) =
         selectChartSelection(chartSelection.copy(season = season))
@@ -129,12 +151,25 @@ internal class DiscoverStateHolder(
     }
 
     fun loadChart(force: Boolean = false) {
-        if (chartLoading) return
+        if (chartLoading) {
+            // Pull-to-refresh during a load used to be swallowed; queue
+            // it like loadDiscover does (#516).
+            if (force) pendingChartForceRefresh = true
+            return
+        }
         val selection = chartSelection
         val now = System.currentTimeMillis()
         val cached = chartCache[selection.cacheKey]
         if (!force && cached != null && RefreshPolicy.isDiscoverCacheFresh(cached.second, now)) {
             chartResults = cached.first
+            return
+        }
+        // Data saver on metered data (#516): the chart auto-load used
+        // to bypass the gate loadDiscover honours, so entering Chart
+        // mode or changing season/year spent mobile data. Serve the
+        // cache (possibly stale) instead; force still bypasses.
+        if (!force && !backgroundLoadAllowed()) {
+            if (cached != null) chartResults = cached.first
             return
         }
         if (!force && RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[selection.cacheKey] ?: 0L, now)) return
@@ -152,9 +187,16 @@ internal class DiscoverStateHolder(
                 if (chartSelection == selection) chartFailed = true
             }
             chartLoading = false
-            // Selection changed mid-load: serve the new one from cache
-            // or fetch it now (the guard above skipped it while loading).
-            if (chartSelection != selection) loadChart()
+            when {
+                pendingChartForceRefresh -> {
+                    pendingChartForceRefresh = false
+                    loadChart(force = true)
+                }
+                // Selection changed mid-load: serve the new one from
+                // cache or fetch it now (the guard above skipped it
+                // while loading).
+                chartSelection != selection -> loadChart()
+            }
         }
     }
 

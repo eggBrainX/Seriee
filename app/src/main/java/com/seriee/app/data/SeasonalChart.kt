@@ -64,15 +64,24 @@ enum class SeasonalSort {
      * to the top of an ascending airing sort; ties keep AniList's
      * popularity order (the fetch order), so the grid is stable.
      */
-    fun sorted(results: List<MetadataResult>): List<MetadataResult> = when (this) {
+    fun sorted(
+        results: List<MetadataResult>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): List<MetadataResult> = when (this) {
         POPULARITY -> results.sortedByDescending { it.popularity }
         SCORE -> results.sortedWith(
             compareByDescending<MetadataResult> { it.averageScore }
                 .thenByDescending { it.popularity }
         )
+        // "Airing soon" means the next FUTURE air/release time. A past
+        // releaseAt used to float long-finished titles to the top,
+        // ahead of episodes that are actually about to air (#516).
         AIRING -> results.sortedWith(
-            compareBy<MetadataResult> { it.nextAirAt ?: it.releaseAt ?: Long.MAX_VALUE }
-                .thenByDescending { it.popularity }
+            compareBy<MetadataResult> { result ->
+                listOfNotNull(result.nextAirAt, result.releaseAt)
+                    .filter { it > nowMillis }
+                    .minOrNull() ?: Long.MAX_VALUE
+            }.thenByDescending { it.popularity }
         )
     }
 }
@@ -113,10 +122,23 @@ internal fun filterChartResults(
     type: ChartTypeFilter,
     tag: String?,
 ): List<MetadataResult> {
+    // Format-aware (#516): AniList OVA/ONA/SPECIAL/MUSIC entries are
+    // mapped to MediaType.Series for the library, but they are not TV
+    // series, so "Series" here means TV/TV_SHORT only. A missing format
+    // (non-AniList rows) falls back to the mapped type.
     val byType = when (type) {
         ChartTypeFilter.ALL -> results
-        ChartTypeFilter.SERIES -> results.filter { it.type == MediaType.Series }
-        ChartTypeFilter.MOVIE -> results.filter { it.type == MediaType.Movie }
+        ChartTypeFilter.SERIES -> results.filter {
+            when (it.format?.uppercase()) {
+                null, "" -> it.type == MediaType.Series
+                "TV", "TV_SHORT" -> true
+                else -> false
+            }
+        }
+        ChartTypeFilter.MOVIE -> results.filter {
+            it.format?.uppercase() == "MOVIE" ||
+                (it.format.isNullOrBlank() && it.type == MediaType.Movie)
+        }
     }
     val wanted = tag?.trim()
     if (wanted.isNullOrEmpty()) return byType
@@ -134,13 +156,26 @@ internal fun chartBadge(
     result: MetadataResult,
     isTopPopularity: Boolean,
     today: LocalDate = LocalDate.now(),
+    viewedSelection: SeasonalSelection? = null,
 ): String? {
     if (isTopPopularity) return "TOP"
-    if (result.nextAirAt != null) return "HOT"
-    val released = result.releaseAt?.let {
-        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    // HOT only when the next episode is actually imminent (within a
+    // week, not in the past and not months away) (#516).
+    val zone = java.time.ZoneId.systemDefault()
+    val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    val nextAirAt = result.nextAirAt
+    if (nextAirAt != null && nextAirAt >= todayStart &&
+        nextAirAt <= todayStart + 7L * 24 * 60 * 60 * 1000
+    ) {
+        return "HOT"
     }
-    if (released != null && SeasonalSelection.current(released) == SeasonalSelection.current(today)) {
+    val released = result.releaseAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+    }
+    // NEW is relative to the season being viewed, not today's season:
+    // browsing a past season should still mark that season's debuts.
+    val reference = viewedSelection ?: SeasonalSelection.current(today)
+    if (released != null && SeasonalSelection.current(released) == reference) {
         return "NEW"
     }
     val seasonNo = result.seasonNumbers.firstOrNull() ?: 1
@@ -181,3 +216,14 @@ internal fun chartView(
     tag: String?,
 ): Pair<List<MetadataResult>, List<String>> =
     filterChartResults(sort.sorted(allResults), type, tag) to chartTagOptions(allResults)
+
+/**
+ * Merges successive AniList chart pages into one lineup, dropping
+ * repeated (source, type, sourceId) rows if pages overlap. Rows with a
+ * blank sourceId have no identity to dedupe on and are all kept.
+ */
+internal fun mergeChartPages(pages: List<List<MetadataResult>>): List<MetadataResult> =
+    pages.flatten().withIndex().distinctBy { (index, result) ->
+        if (result.sourceId.isBlank()) "blank-$index"
+        else "${result.source}-${result.type}-${result.sourceId}"
+    }.map { it.value }

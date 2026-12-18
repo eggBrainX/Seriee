@@ -443,7 +443,8 @@ fun SerieeOverflowMenu(
     onChangelog: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onAutomation: () -> Unit
+    onAutomation: () -> Unit,
+    onOpenLookAndFeel: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -689,8 +690,31 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.about_title),
                         stringResource(R.string.settings_group_about), "about tentang version versi"
                     )
+                    // Look & Feel settings live in the palette menu,
+                    // outside Settings (#516): index them here so a
+                    // search for "theme/tab/data saver/ukuran" finds a
+                    // shortcut row instead of an empty result. Only
+                    // shown while searching, to avoid duplicating the
+                    // whole Look & Feel page in the root list.
+                    val lookAndFeelMatches = buildList {
+                        if (settingsQuery.isNotBlank()) {
+                            LOOK_AND_FEEL_SETTINGS.forEach { setting ->
+                                if (settingsRowMatches(
+                                        settingsQuery,
+                                        stringResource(setting.titleRes),
+                                        stringResource(R.string.settings_group_appearance),
+                                        stringResource(R.string.theme),
+                                        setting.keywords
+                                    )
+                                ) {
+                                    add(setting)
+                                }
+                            }
+                        }
+                    }
                     val showGroupGeneral = languageMatches || startTabMatches || hapticsMatches
-                    val showGroupAppearance = posterLanguageMatches || countdownMatches
+                    val showGroupAppearance = posterLanguageMatches || countdownMatches ||
+                        lookAndFeelMatches.isNotEmpty()
                     val showGroupLibrary = importMatches || folderScanMatches || healthMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
@@ -739,6 +763,16 @@ fun SerieeOverflowMenu(
                                 value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
                                     ?: stringResource(R.string.countdown_widget_automatic)
                             ) { page = MenuPage.CountdownWidget }
+                        }
+                        lookAndFeelMatches.forEach { setting ->
+                            SettingRow(
+                                icon = Icons.Filled.Palette,
+                                title = stringResource(setting.titleRes),
+                                value = stringResource(R.string.theme)
+                            ) {
+                                onDismiss()
+                                onOpenLookAndFeel()
+                            }
                         }
                     }
                     if (showGroupLibrary) {
