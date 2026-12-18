@@ -166,9 +166,11 @@ class ContrastTokensTest {
         // a chip over it 3.16/2.12:1. Worst case is the raw stop (and the
         // chip wash composited over it), with no glass surface in between.
         val p = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Liquid)
-        assertAa("Liquid Dark muted on gradient", p.muted, p.gradient)
-        assertAa("Liquid Dark text on gradient", p.text, p.gradient)
-        val chipOverStops = p.gradient.map { stop -> p.chip.compositeOver(stop) }
+        val stops = p.gradient.orEmpty()
+        assertTrue("Liquid Dark has gradient stops", stops.isNotEmpty())
+        assertAa("Liquid Dark muted on gradient", p.muted, stops)
+        assertAa("Liquid Dark text on gradient", p.text, stops)
+        val chipOverStops = stops.map { stop -> p.chip.compositeOver(stop) }
         assertAa("Liquid Dark text on chip/gradient", p.text, chipOverStops)
         assertAa("Liquid Dark muted on chip/gradient", p.muted, chipOverStops)
     }
