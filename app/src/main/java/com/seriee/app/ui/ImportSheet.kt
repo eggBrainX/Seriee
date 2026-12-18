@@ -584,12 +584,22 @@ fun ImportSheet(
                                     color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.muted
                                 )
                                 Text(
-                                    stringResource(
-                                        R.string.import_preview_breakdown,
-                                        preview.newCount,
-                                        preview.updatedCount,
-                                        preview.unchangedCount
-                                    ),
+                                    // Replace counts are not merge counts:
+                                    // say what will actually happen.
+                                    if (state.mode == ImportMode.Replace) {
+                                        stringResource(
+                                            R.string.import_preview_replace_breakdown,
+                                            preview.total,
+                                            preview.currentCount
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.import_preview_breakdown,
+                                            preview.newCount,
+                                            preview.updatedCount,
+                                            preview.unchangedCount
+                                        )
+                                    },
                                     fontSize = 11.sp,
                                     fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
                                     fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,

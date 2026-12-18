@@ -277,7 +277,7 @@ internal class StagedBackup internal constructor(
     /**
      * True when a rollback could not put every original back. [discard]
      * then preserves the staging area (journal + unrestored originals) so
-     * [recoverInterruptedRestore] can finish the job on the next restore
+     * [recoverInterruptedRestore] can finish the job at the next startup
      * instead of deleting the only copy (issue #296).
      */
     private var rollbackIncomplete = false
@@ -308,7 +308,11 @@ internal class StagedBackup internal constructor(
     fun commitFiles(replace: Boolean = false) {
         val staging = stagingDir ?: return
         val appFiles = filesDir ?: return
-        if (stagedFiles.isEmpty() && !replace) {
+        // Merge restores the library only: bundled theme files must not
+        // overwrite this phone's theme image while its extras stay.
+        val filesToCommit = if (replace) stagedFiles else
+            stagedFiles.filterNot { it.entryName.startsWith("files/theme/") }
+        if (filesToCommit.isEmpty() && !replace) {
             committed = true
             return
         }
@@ -320,7 +324,7 @@ internal class StagedBackup internal constructor(
             // the commit journal: if the process dies mid-commit, the next
             // restore can tell exactly which originals to put back and
             // which newly-placed files to remove (issue #296).
-            val plan = stagedFiles.mapIndexed { index, staged ->
+            val plan = filesToCommit.mapIndexed { index, staged ->
                 // Re-resolve immediately before writing: the destination may
                 // have become a symlink or a directory since staging.
                 val destination = resolveBackupDestination(appFiles, staged.entryName)
@@ -480,7 +484,7 @@ internal class StagedBackup internal constructor(
 
     fun discard() {
         // Never delete staging that still holds unrestored originals: the
-        // journal recovery on the next restore needs them (issue #296).
+        // journal recovery at the next startup needs them (issue #296).
         if (rollbackIncomplete) return
         val staging = stagingDir ?: return
         if (dataCommitted) {
@@ -905,6 +909,8 @@ internal fun readBackupJsonForPreview(
     var backupJson: String? = null
     var totalBytes = 0L
     var entryCount = 0
+    val seenEntryNames = mutableSetOf<String>()
+    val seenNormalizedEntryNames = mutableSetOf<String>()
     ZipInputStream(input.buffered()).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
@@ -916,11 +922,21 @@ internal fun readBackupJsonForPreview(
             if (name.contains('\\') || name.contains('\u0000')) {
                 throw BackupArchiveException("Unsupported backup entry name")
             }
+            // Same duplicate rejection as staging: a preview must never
+            // bless an archive restore then refuses wholesale.
+            if (!seenEntryNames.add(name) ||
+                !seenNormalizedEntryNames.add(normalizedEntryName(name))
+            ) {
+                throw BackupArchiveException("Duplicate backup entry: $name")
+            }
             val perEntryLimit = when {
                 name == BACKUP_ENTRY_NAME -> limits.maxBackupJsonBytes
                 name == THEME_EXTRAS_ENTRY_NAME -> limits.maxExtrasJsonBytes
                 name == THEME_PRESET_ENTRY_NAME -> limits.maxThemePresetBytes
-                name.startsWith("files/") && !entry.isDirectory ->
+                // Only the exact bundled shape staging would restore gets
+                // the restored-file budget; any other files/* entry is
+                // unknown there and capped as such here too.
+                isBundledBackupEntryName(name) && !entry.isDirectory ->
                     limits.maxRestoredFileBytes
                 else -> limits.maxUnknownEntryBytes
             }
@@ -996,6 +1012,16 @@ internal data class BackupSettingsSnapshot(
             )
         }
     }
+}
+
+/** True for the exact `files/(posters|theme)/<safe-name>` bundled shape. */
+private fun isBundledBackupEntryName(name: String): Boolean {
+    if (!name.startsWith("files/")) return false
+    val relative = name.removePrefix("files/")
+    val separator = relative.indexOf('/')
+    if (separator <= 0 || separator != relative.lastIndexOf('/')) return false
+    if (relative.substring(0, separator) !in BACKUP_FILE_DIRS) return false
+    return isSafeBackupFileName(relative.substring(separator + 1))
 }
 
 private object NullOutputStream : OutputStream() {

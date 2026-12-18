@@ -58,9 +58,11 @@ class SerieeApplication : Application(), ImageLoaderFactory {
             // init to be complete when it returns; the warm thread would
             // race that seeding. It is a performance overlap only, so
             // under Robolectric it runs inline exactly as before.
+            recoverInterruptedRestoreAtStartup()
             runCatching { SerieeRepository.shared(this) }
         } else {
             Thread({
+                recoverInterruptedRestoreAtStartup()
                 runCatching { SerieeRepository.shared(this) }
             }, "seriee-startup-warm").apply { isDaemon = true }.start()
         }
@@ -160,6 +162,25 @@ class SerieeApplication : Application(), ImageLoaderFactory {
     private fun terminate(): Nothing {
         Process.killProcess(Process.myPid())
         exitProcess(1)
+    }
+
+    /**
+     * Rolls back a restore that died mid-commit before anything reads
+     * poster/theme files or exports them. This used to wait for the
+     * next restore, so a half-committed file state could live for days
+     * and ride into exports/auto-backups. A recovery failure preserves
+     * the journal (originals are never silently deleted) and the next
+     * restore retries it, exactly as before.
+     */
+    private fun recoverInterruptedRestoreAtStartup() {
+        runCatching {
+            com.seriee.app.data.recoverInterruptedRestore(
+                filesDir,
+                java.io.File(filesDir, ".restore-staging")
+            )
+        }.onFailure {
+            AppLogger.i("App", "Interrupted-restore recovery deferred: ${it.message}")
+        }
     }
 
     companion object {

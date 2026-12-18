@@ -297,7 +297,7 @@
     <string name="restore_description">Impor kembali file cadangan (.json, backup lengkap .zip beserta gambar, atau backup terenkripsi password .enc) dari memori HP. Anda dapat menggabungkan dengan data yang ada atau menimpanya.</string>
     <string name="restore_method">Metode Pemulihan:</string>
     <string name="merge_data">Gabungkan Data (Direkomendasikan)</string>
-    <string name="merge_data_desc">Menambah item baru dan menggabungkan item yang sudah ada per bidang, mempertahankan progres terjauhmu</string>
+    <string name="merge_data_desc">Menambah item baru dan menggabungkan item yang sudah ada per bidang, mempertahankan progres terjauhmu. Tema, pengaturan, dan streak-mu tetap seperti sekarang</string>
     <string name="replace_data">Timpa / Ganti Seluruh Data</string>
     <string name="replace_data_desc">Semua data sekarang akan diganti dengan isi file cadangan</string>
     <string name="pick_backup_file">Pilih File Cadangan (.json / .zip / .enc)</string>
@@ -723,13 +723,14 @@
     <string name="changelog_85">Perbaikan: pindai episode kini cocok dengan judul tergabung/salah ketik dan spesial OVA, catatan pembaruan tampil bersih, gulir Pustaka tidak lagi melompat, dan pembaruan dicek setiap kali aplikasi dibuka</string>
     <string name="changelog_86">Seasonal Chart kini dapat menjelajahi tahun hingga 1970 lewat dropdown tahun langsung, ditambah filter tipe dan tag terpisah untuk Seri/Film serta tag musim</string>
     <string name="changelog_87">Widget kini segar dengan andal dari keadaan dingin, rantai pengingat tidak lagi putus diam-diam, pengingat terbengkalai menjaga waktunya, dan ubin Pengaturan Cepat memajukan tepat judul yang ditampilkannya</string>
+    <string name="changelog_88">Pemulihan lebih aman: menggabungkan cadangan kini mempertahankan tema, pengaturan, dan streak-mu, pemulihan yang terputus dipulihkan saat aplikasi dibuka, dan edit selama pemulihan tidak pernah ditimpa</string>
     <string name="settings_data_saver_poster_language_note">Bahasa poster bukan Original, jadi pencarian metadata membuat satu permintaan gambar TMDB ekstra per hasil, bahkan di data seluler</string>
 
     <!-- Same list as values/strings.xml; without it Indonesian users
          fell back to the English What's New (hunt4-I). -->
     <string-array name="changelog_current">
-        <item>@string/changelog_86</item>
         <item>@string/changelog_87</item>
+        <item>@string/changelog_88</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -739,6 +740,7 @@
     <string name="error_empty_backup">File cadangan kosong atau format tidak sesuai</string>
     <string name="error_backup_too_large">File cadangan memiliki terlalu banyak entri untuk dipulihkan dengan aman</string>
     <string name="error_import_in_progress">Pemulihan lain masih berjalan</string>
+    <string name="error_restore_library_changed">Pustakamu berubah saat pemulihan berjalan, jadi tidak ada yang ditimpa. Coba pulihkan lagi.</string>
     <string name="restore_in_progress">Memulihkan cadangan…</string>
 
     <!-- Statuses: On Hold / Dropped -->
@@ -997,7 +999,7 @@
     <string name="import_mode_merge">Gabungkan dengan pustaka saat ini</string>
     <string name="import_mode_merge_desc">Menambah judul baru dan tidak menurunkan progres</string>
     <string name="import_mode_replace">Ganti seluruh pustaka</string>
-    <string name="import_mode_replace_desc">Hapus pustaka saat ini lebih dulu</string>
+    <string name="import_mode_replace_desc">Hapus pustaka saat ini beserta riwayat tontonannya lebih dulu; tema dan pengaturan tetap</string>
     <string name="import_anilist_username">Nama pengguna AniList</string>
     <string name="import_anilist_hint">nama pengguna publikmu…</string>
     <string name="import_anilist_privacy">Hanya daftar publik. Nama pengguna dikirim ke graphql.anilist.co dan tidak disimpan.</string>
@@ -1037,6 +1039,7 @@
     <string name="import_preview_title">Siap diimpor</string>
     <string name="import_preview_counts">%1$d entri · %2$d serial · %3$d film</string>
     <string name="import_preview_breakdown">%1$d baru · %2$d diperbarui · %3$d tetap</string>
+    <string name="import_preview_replace_breakdown">%1$d judul hasil impor akan mengganti %2$d judulmu saat ini; riwayat tontonan akan dibersihkan</string>
     <string name="import_preview_truncated">Daftar ini lebih panjang dari batas impor (atau sebagian tidak terbaca) — hanya entri di atas yang akan diimpor.</string>
     <string name="import_result_title">Impor selesai</string>
     <string name="import_result_added">%1$d ditambahkan</string>
@@ -1720,7 +1723,7 @@
     <string name="migration_received_title">Migrasi diterima</string>
     <string name="migration_received_desc">Diterima %1$s data terenkripsi. Masukkan sandi yang dibuat di HP pengirim, lalu pilih cara menerapkannya.</string>
     <string name="migration_merge">Merge (disarankan)</string>
-    <string name="migration_merge_desc">Gabungkan kedua library; perubahan terbaru yang menang.</string>
+    <string name="migration_merge_desc">Gabungkan kedua library; perubahan terbaru yang menang. HP ini mempertahankan tema, pengaturan, dan streak-nya.</string>
     <string name="migration_replace">Replace</string>
     <string name="migration_replace_desc">Timpa semua data di HP ini dengan data migrasi.</string>
     <string name="migration_apply">Terapkan migrasi</string>

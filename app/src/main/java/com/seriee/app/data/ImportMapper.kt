@@ -256,7 +256,8 @@ object ImportMapper {
             unchangedCount = unchanged,
             seriesCount = unique.count { it.type == MediaType.Series },
             movieCount = unique.count { it.type == MediaType.Movie },
-            truncated = truncated
+            truncated = truncated,
+            currentCount = existing.size
         )
     }
 

@@ -325,7 +325,7 @@
     <string name="restore_description">Import a backup file (.json, a full .zip backup with images, or a password-encrypted .enc backup) from your device storage. You can merge it with existing data or replace it.</string>
     <string name="restore_method">Restore method:</string>
     <string name="merge_data">Merge data (Recommended)</string>
-    <string name="merge_data_desc">Adds new items and merges existing ones field by field, keeping your furthest progress</string>
+    <string name="merge_data_desc">Adds new items and merges existing ones field by field, keeping your furthest progress. Your theme, settings and streak stay as they are</string>
     <string name="replace_data">Replace all data</string>
     <string name="replace_data_desc">All current data will be replaced with the backup file contents</string>
     <string name="pick_backup_file">Pick backup file (.json / .zip / .enc)</string>
@@ -730,6 +730,7 @@
     <string name="changelog_85">Fixes: episode scan matches joined/mistyped titles and OVA specials, update notes display cleanly, Library scrolling no longer jumps, and updates check on every open</string>
     <string name="changelog_86">Seasonal Chart can now browse years back to 1970 with a direct year dropdown, plus separate Type and Tag filters for Series/Movie and season tags</string>
     <string name="changelog_87">Widgets refresh reliably from a cold start, reminder chains no longer break silently, stale reminders keep their time, and the Quick Settings tile advances exactly the title it shows</string>
+    <string name="changelog_88">Safer restore: merging a backup now keeps your theme, settings and streak, an interrupted restore recovers at startup, and edits made during a restore are never overwritten</string>
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -738,8 +739,8 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_86</item>
         <item>@string/changelog_87</item>
+        <item>@string/changelog_88</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -749,6 +750,7 @@
     <string name="error_empty_backup">Backup file is empty or format is not supported</string>
     <string name="error_backup_too_large">Backup has too many entries to restore safely</string>
     <string name="error_import_in_progress">Another restore is still running</string>
+    <string name="error_restore_library_changed">Your library changed while the restore was running, so nothing was overwritten. Please try the restore again.</string>
     <string name="restore_in_progress">Restoring backup…</string>
 
     <!-- Statuses: On Hold / Dropped -->
@@ -1014,7 +1016,7 @@
     <string name="import_mode_merge">Merge with current library</string>
     <string name="import_mode_merge_desc">Adds new titles and never lowers progress</string>
     <string name="import_mode_replace">Replace entire library</string>
-    <string name="import_mode_replace_desc">Deletes the current library first</string>
+    <string name="import_mode_replace_desc">Deletes the current library and its watch history first; theme and settings stay</string>
     <string name="import_anilist_username">AniList username</string>
     <string name="import_anilist_hint">your public username…</string>
     <string name="import_anilist_privacy">Public lists only. The username is sent to graphql.anilist.co and is not stored.</string>
@@ -1054,6 +1056,7 @@
     <string name="import_preview_title">Ready to import</string>
     <string name="import_preview_counts">%1$d entries · %2$d series · %3$d movies</string>
     <string name="import_preview_breakdown">%1$d new · %2$d updated · %3$d unchanged</string>
+    <string name="import_preview_replace_breakdown">%1$d imported titles will replace your current %2$d titles; watch history will be cleared</string>
     <string name="import_preview_truncated">This list is longer than the import limit (or part of it could not be read) — only the entries above will be imported.</string>
     <string name="import_result_title">Import complete</string>
     <string name="import_result_added">%1$d added</string>
@@ -1738,7 +1741,7 @@
     <string name="migration_received_title">Migration received</string>
     <string name="migration_received_desc">Received %1$s of encrypted data. Enter the password set on the sending phone, then choose how to apply it.</string>
     <string name="migration_merge">Merge (recommended)</string>
-    <string name="migration_merge_desc">Combine both libraries; the newest change wins.</string>
+    <string name="migration_merge_desc">Combine both libraries; the newest change wins. This phone keeps its theme, settings and streak.</string>
     <string name="migration_replace">Replace</string>
     <string name="migration_replace_desc">Replace everything on this phone with the migrated data.</string>
     <string name="migration_apply">Apply migration</string>

@@ -51,9 +51,19 @@ object SharedList {
 
     /** Builds the payload for [listName] from the titles that belong to it. */
     fun payloadFor(listName: String, items: List<MediaItem>): Payload {
-        val entries = items
+        val inList = items
             .filter { item -> item.lists.any { it.equals(listName, ignoreCase = true) } }
-            .take(MAX_ENTRIES)
+        // Over the cap, keep the most recently changed titles (the ones
+        // the sender is actively curating) instead of the list head;
+        // the selected entries keep their original list order.
+        val selected = if (inList.size <= MAX_ENTRIES) {
+            inList
+        } else {
+            val keepIds = inList.sortedByDescending { it.updatedAt }
+                .take(MAX_ENTRIES).map { it.id }.toSet()
+            inList.filter { it.id in keepIds }
+        }
+        val entries = selected
             .map { item ->
                 Entry(
                     title = item.title.take(200),
@@ -272,25 +282,43 @@ object SharedList {
     }
 
     private fun normalizeTitle(title: String): String =
-        title.lowercase().filter { it.isLetterOrDigit() }
+        // Word boundaries survive as single spaces: "A B" and "AB" are
+        // different titles and must not collapse onto one key.
+        title.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+
+    private fun yearOf(item: MediaItem): Int = item.releaseDate?.let { millis ->
+        java.util.Calendar.getInstance().apply { timeInMillis = millis }
+            .get(java.util.Calendar.YEAR)
+    } ?: 0
 
     private fun match(existing: List<MediaItem>, entry: Entry): MediaItem? {
         if (entry.source.isNotBlank() && entry.sourceId.isNotBlank()) {
-            existing.firstOrNull {
-                // Type must agree: TMDB movie/TV share one numeric id
-                // space, so a shared movie must not join the series
-                // carrying the same id (or vice versa).
+            // Type must agree: TMDB movie/TV share one numeric id
+            // space, so a shared movie must not join the series
+            // carrying the same id (or vice versa). Duplicates are
+            // ambiguous and never guessed.
+            existing.filter {
                 it.type == entry.type &&
                     it.source.equals(entry.source, ignoreCase = true) &&
                     it.sourceId.trimStart('0').ifEmpty { "0" } ==
                     entry.sourceId.trimStart('0').ifEmpty { "0" }
-            }?.let { return it }
+            }.singleOrNull()?.let { return it }
         }
         val key = normalizeTitle(entry.title)
-        return existing.firstOrNull { it.type == entry.type && normalizeTitle(it.title) == key }
-            ?: existing.firstOrNull { item ->
-                item.type == entry.type && item.altTitles.any { normalizeTitle(it) == key }
-            }
+        // Title matches must also agree on year when both sides know it
+        // (remakes share titles), and must be unique: an ambiguous match
+        // joins the list as a new title instead of the wrong old one.
+        fun yearAgrees(item: MediaItem): Boolean =
+            entry.year <= 0 || yearOf(item) <= 0 || yearOf(item) == entry.year
+        return existing.filter {
+            it.type == entry.type && normalizeTitle(it.title) == key && yearAgrees(it)
+        }.singleOrNull()
+            ?: existing.filter { item ->
+                item.type == entry.type && yearAgrees(item) &&
+                    item.altTitles.any { normalizeTitle(it) == key }
+            }.singleOrNull()
     }
 
     /** Preview: which entries are new, which already exist locally. */

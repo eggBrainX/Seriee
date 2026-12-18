@@ -100,12 +100,31 @@ class BackupArchiveTest {
         assertFalse(File(f.filesDir, "theme/bg.jpg").exists())
         assertEquals(2, f.stagingDir.listFiles()?.size)
 
-        staged.commitFiles()
+        // Replace commits every bundled file, theme included.
+        staged.commitFiles(replace = true)
         assertEquals("poster", File(f.filesDir, "posters/p1.jpg").readText())
         assertEquals("background", File(f.filesDir, "theme/bg.jpg").readText())
         assertTrue(staged.isCommitted)
         staged.discard()
         assertFalse(f.stagingDir.exists())
+    }
+
+    @Test
+    fun `merge commit keeps local theme files and commits posters`() {
+        val f = fixture()
+        val theme = File(f.filesDir, "theme").apply { mkdirs() }
+        File(theme, "bg.jpg").writeText("local background")
+        val staged = stage(
+            f,
+            validBackup(
+                "files/posters/p1.jpg" to "poster".toByteArray(),
+                "files/theme/bg.jpg" to "backup background".toByteArray()
+            )
+        )
+        staged.commitFiles(replace = false)
+        assertEquals("poster", File(f.filesDir, "posters/p1.jpg").readText())
+        assertEquals("local background", File(theme, "bg.jpg").readText())
+        staged.discard()
     }
 
     @Test
@@ -306,7 +325,7 @@ class BackupArchiveTest {
         )
 
         try {
-            staged.commitFiles()
+            staged.commitFiles(replace = true)
             fail("Expected the second destination to fail validation")
         } catch (_: BackupArchiveException) {
             // expected

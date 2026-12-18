@@ -77,7 +77,11 @@ object WatchTogetherSync {
 
     fun packetFrom(items: List<MediaItem>, exportedAt: Long): Packet = Packet(
         exportedAt = exportedAt,
-        titles = items.take(MAX_TITLES).map { item ->
+        // Most recently changed first: when the packet cap truncates,
+        // the titles the partner is actively watching survive instead
+        // of whichever happened to sit at the head of the library.
+        titles = items.sortedByDescending { it.updatedAt }
+            .take(MAX_TITLES).map { item ->
             TitleSync(
                 id = item.id,
                 source = item.source,
@@ -245,15 +249,22 @@ object WatchTogetherSync {
         if (incoming.source.isNotBlank() && incoming.sourceId.isNotBlank()) {
             // Type must agree too: TMDB movie/TV share one numeric id
             // space, so a movie packet must never land on the series
-            // that happens to carry the same id.
-            local.firstOrNull {
+            // that happens to carry the same id. Duplicate local copies
+            // carrying the same identity are ambiguous: never guess.
+            local.filter {
                 it.type == incoming.type &&
                     it.source.equals(incoming.source, ignoreCase = true) &&
                     it.sourceId == incoming.sourceId
-            }?.let { return it }
+            }.singleOrNull()?.let { return it }
         }
         if (incoming.id.isNotBlank()) {
-            local.firstOrNull { it.id == incoming.id }?.let { return it }
+            // A local id alone is not identity: ids like "anilist-<id>"
+            // are predictable, so a crafted packet could aim progress at
+            // any title. The id only counts when type and title agree.
+            local.filter {
+                it.id == incoming.id && it.type == incoming.type &&
+                    normalizeTitle(it.title) == normalizeTitle(incoming.title)
+            }.singleOrNull()?.let { return it }
         }
         val needle = normalizeTitle(incoming.title)
         val byTitle = local.filter {
@@ -308,9 +319,10 @@ object WatchTogetherSync {
         val incomingNewer = incomingStamp >= local.updatedAt
 
         val localSeasons = local.effectiveSeasons
-        // Only locally-known seasons merge, and a known local total is
-        // authoritative: a packet cannot invent seasons or balloon
-        // totals (which would regress Completed and collapse percent).
+        // A known local total is authoritative: a packet cannot balloon
+        // it (which would regress Completed and collapse percent).
+        // Partner-only seasons are adopted below with decode-clamped
+        // totals so their progress is not silently dropped.
         val mergedSeasons = if (local.seasons.isEmpty() && incoming.seasons.size > 1) {
             // Flat legacy item: effectiveSeasons synthesises one season
             // carrying the aggregate flat counters. Materialising that
@@ -331,7 +343,7 @@ object WatchTogetherSync {
                 )
             }
         } else {
-            localSeasons.map { l ->
+            val known = localSeasons.map { l ->
                 val r = incoming.seasons.firstOrNull { it.number == l.number }
                 val total = if (l.totalEp > 0) l.totalEp else (r?.totalEp ?: 0)
                 val current = maxOf(l.currentEp, r?.currentEp ?: 0)
@@ -343,20 +355,39 @@ object WatchTogetherSync {
                     episodes = l.episodes
                 )
             }
+            // A season only the partner has (it aired after this copy
+            // was added) carries real progress: adopt it instead of
+            // dropping it and letting the local total call the title
+            // Completed. Totals/currents were already clamped at decode.
+            val knownNumbers = localSeasons.map { it.number }.toSet()
+            val adopted = incoming.seasons
+                .filter { it.number !in knownNumbers && it.number > 0 }
+                .map { r ->
+                    Season(
+                        number = r.number,
+                        currentEp = r.currentEp
+                            .let { if (r.totalEp > 0) it.coerceAtMost(r.totalEp) else it },
+                        totalEp = r.totalEp
+                    )
+                }
+            (known + adopted).sortedBy { it.number }
         }
         val activeSeason = mergedSeasons.firstOrNull { it.currentEp < it.totalEp }
             ?: mergedSeasons.lastOrNull()
 
-        val rating = if (incomingNewer && incoming.rating > 0) incoming.rating else local.rating
+        // The newer copy's ratings are authoritative, including a
+        // deliberate clear (rating 0 / removed episode or season
+        // ratings): unioning resurrected deletions on every sync.
+        val rating = if (incomingNewer) incoming.rating else local.rating
         val episodeRatings = if (incomingNewer) {
-            local.episodeRatings + incoming.episodeRatings
+            incoming.episodeRatings
         } else {
-            incoming.episodeRatings + local.episodeRatings
+            local.episodeRatings
         }
         val seasonRatings = if (incomingNewer) {
-            local.seasonRatings + incoming.seasonRatings
+            incoming.seasonRatings
         } else {
-            incoming.seasonRatings + local.seasonRatings
+            local.seasonRatings
         }
 
         val watched = mergedSeasons.sumOf { it.currentEp }

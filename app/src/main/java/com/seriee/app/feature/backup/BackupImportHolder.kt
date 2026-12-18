@@ -45,6 +45,7 @@ import com.seriee.app.data.mergeBackupItemsWithSummary
 import com.seriee.app.data.planFullBackupExport
 import com.seriee.app.data.recoverInterruptedRestore
 import com.seriee.app.data.readBackupJsonForPreview
+import com.seriee.app.data.RestoreConcurrentModificationException
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.stageBackupArchive
 import com.seriee.app.data.validatePlainBackupExportSize
@@ -76,6 +77,7 @@ internal class BackupImportHolder(
     private val loadIssueProvider: () -> LibraryLoadIssue?,
     private val commitItems: (List<MediaItem>) -> Unit,
     private val onRestored: (finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) -> Unit,
+    private val clearHistory: () -> Unit = {},
 ) {
     private val aniListClient = AniListListClient()
     private val traktClient = TraktImportClient()
@@ -85,6 +87,14 @@ internal class BackupImportHolder(
         internal set
 
     private var importJob: Job? = null
+
+    /**
+     * Bumped whenever a new import fetch/session supersedes the old one.
+     * The fetch clients block on HttpURLConnection and do not cooperate
+     * with cancellation, so a cancelled fetch can still finish later;
+     * its result is dropped unless its generation is still current.
+     */
+    private val importGeneration = java.util.concurrent.atomic.AtomicInteger(0)
     private val _importState = mutableStateOf(ImportUiState())
     val importState: ImportUiState get() = _importState.value
 
@@ -159,8 +169,21 @@ internal class BackupImportHolder(
     var autoBackupPasswordSet by mutableStateOf(false)
         internal set
 
+    // Password reads/writes run strictly in call order: an unsequenced
+    // set-then-remove (or a slow refresh landing after a set) could
+    // otherwise leave the UI state disagreeing with what is stored.
+    private var autoBackupPasswordJob: Job? = null
+
+    private fun launchAutoBackupPasswordOp(block: suspend () -> Unit) {
+        val previous = autoBackupPasswordJob
+        autoBackupPasswordJob = scope.launch {
+            previous?.join()
+            block()
+        }
+    }
+
     fun refreshAutoBackupPasswordState() {
-        scope.launch {
+        launchAutoBackupPasswordOp {
             val set = withContext(Dispatchers.IO) {
                 repo.loadAutoBackupPassword().isNotEmpty() ||
                     repo.autoBackupPasswordUnreadable()
@@ -171,7 +194,7 @@ internal class BackupImportHolder(
 
     /** Sets (or with null/empty, removes) the auto-backup password. */
     fun setAutoBackupPassword(password: String?) {
-        scope.launch {
+        launchAutoBackupPasswordOp {
             withContext(Dispatchers.IO) {
                 repo.saveAutoBackupPassword(password.orEmpty())
             }
@@ -184,8 +207,10 @@ internal class BackupImportHolder(
     private val constructedAtMs = System.currentTimeMillis()
 
     init {
-        // Sweep decrypted-backup temp plaintext left behind by a process
-        // death mid-restore (issue #461). Only files older than this
+        // Sweep temp plaintext left behind by a process death: decrypted
+        // backups mid-restore (issue #461) and the plain archive/export
+        // temps an encrypted full export builds before encrypting.
+        // Only files older than this
         // holder are touched, so a temp created by a restore started
         // after construction can never be swept from under it.
         scope.launch(Dispatchers.IO) {
@@ -193,7 +218,9 @@ internal class BackupImportHolder(
                 .forEach { dir ->
                     runCatching {
                         dir.listFiles()?.forEach { file ->
-                            if (file.name.startsWith("seriee-decrypted-") &&
+                            if ((file.name.startsWith("seriee-decrypted-") ||
+                                    file.name.startsWith("seriee-backup-") ||
+                                    file.name.startsWith("seriee-export-")) &&
                                 file.lastModified() < constructedAtMs
                             ) {
                                 file.delete()
@@ -222,6 +249,7 @@ internal class BackupImportHolder(
     }
 
     fun beginImport() {
+        importGeneration.incrementAndGet()
         importJob?.cancel()
         // Replace never persists across import sessions (same rule as the
         // backup-restore sheet, issue #291): every session starts on Merge.
@@ -229,6 +257,7 @@ internal class BackupImportHolder(
     }
 
     fun setImportSource(source: ImportSource) {
+        importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
             source = source,
@@ -245,6 +274,7 @@ internal class BackupImportHolder(
     }
 
     fun fetchAniList(username: String) {
+        val generation = importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
             phase = ImportPhase.Loading,
@@ -256,6 +286,7 @@ internal class BackupImportHolder(
             try {
                 val fetched = aniListClient.fetchResult(username)
                 val mapped = ImportMapper.fromAniList(fetched.entries)
+                if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
@@ -266,14 +297,17 @@ internal class BackupImportHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
             } catch (e: Exception) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
             }
         }
     }
 
     fun fetchTrakt(username: String) {
+        val generation = importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
             phase = ImportPhase.Loading,
@@ -285,6 +319,7 @@ internal class BackupImportHolder(
             try {
                 val fetched = traktClient.fetchResult(username, repo.loadTraktClientId())
                 val mapped = ImportMapper.fromTrakt(fetched.entries)
+                if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
@@ -295,14 +330,17 @@ internal class BackupImportHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
             } catch (e: Exception) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
             }
         }
     }
 
     fun fetchSimkl() {
+        val generation = importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
             phase = ImportPhase.Loading,
@@ -316,6 +354,7 @@ internal class BackupImportHolder(
                     repo.loadSimklClientId(), repo.loadSimklToken()
                 )
                 val mapped = ImportMapper.fromSimkl(fetched.entries)
+                if (generation != importGeneration.get()) return@launch
                 if (mapped.isEmpty()) throw ImportException(ImportError.ListPrivateOrEmpty)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
@@ -326,14 +365,17 @@ internal class BackupImportHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
             } catch (e: Exception) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.Unknown)
             }
         }
     }
 
     fun loadMalFile(context: Context, uri: Uri, displayName: String) {
+        val generation = importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
             phase = ImportPhase.Loading,
@@ -350,6 +392,7 @@ internal class BackupImportHolder(
                     } ?: throw ImportException(ImportError.FileInvalid)
                     ImportMapper.fromMal(MalXmlParser.parseBytes(bytes))
                 }
+                if (generation != importGeneration.get()) return@launch
                 if (result.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
@@ -358,8 +401,10 @@ internal class BackupImportHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
             } catch (e: Exception) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
             }
         }
@@ -372,6 +417,7 @@ internal class BackupImportHolder(
      * replace flow afterwards is shared.
      */
     fun loadImportFile(context: Context, uri: Uri, displayName: String) {
+        val generation = importGeneration.incrementAndGet()
         val source = _importState.value.source
         importJob?.cancel()
         _importState.value = _importState.value.copy(
@@ -402,6 +448,7 @@ internal class BackupImportHolder(
                             throw ImportException(ImportError.FileInvalid)
                     }
                 }
+                if (generation != importGeneration.get()) return@launch
                 if (result.entries.isEmpty()) throw ImportException(ImportError.NoEntries)
                 _importState.value = _importState.value.copy(
                     phase = ImportPhase.Preview,
@@ -412,8 +459,10 @@ internal class BackupImportHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = e.error)
             } catch (e: Exception) {
+                if (generation != importGeneration.get()) return@launch
                 _importState.value = _importState.value.copy(phase = ImportPhase.Error, error = ImportError.FileInvalid)
             }
         }
@@ -430,6 +479,11 @@ internal class BackupImportHolder(
             }
             val (finalItems, result) = ImportMapper.replace(preview.entries)
             commitItems(finalItems)
+            // History entries snapshot the replaced library's titles;
+            // keeping them would point the timeline at a library that
+            // no longer exists. Theme/settings/streak are not carried
+            // by an import and stay untouched.
+            clearHistory()
             result
         } else {
             val (finalItems, result) = ImportMapper.merge(preview.entries, itemsProvider())
@@ -450,6 +504,7 @@ internal class BackupImportHolder(
     }
 
     fun dismissImport() {
+        importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = ImportUiState(source = _importState.value.source)
     }
@@ -743,8 +798,10 @@ internal class BackupImportHolder(
     /**
      * Writes a manual export without truncating the destination first:
      * [build] fills a temp file, and only a complete payload is copied
-     * over the picked document. A failed copy deletes the partial
-     * document instead of leaving a corrupt backup behind.
+     * over the picked document. A failed copy leaves the partial
+     * document in place and reports the error: deleting it would also
+     * destroy a pre-existing file the user deliberately picked to
+     * overwrite, and SAF offers no atomic rename to do better.
      */
     private fun writeExportToDestination(
         context: Context,
@@ -754,20 +811,11 @@ internal class BackupImportHolder(
         val temp = java.io.File.createTempFile("seriee-export-", ".bin", app.cacheDir)
         try {
             temp.outputStream().use(build)
-            try {
-                val out = context.contentResolver.openOutputStream(uri, "wt")
-                    ?: error(app.getString(R.string.error_open_output))
-                out.use { destination ->
-                    temp.inputStream().use { it.copyTo(destination) }
-                    destination.flush()
-                }
-            } catch (error: Throwable) {
-                runCatching {
-                    android.provider.DocumentsContract.deleteDocument(
-                        context.contentResolver, uri
-                    )
-                }
-                throw error
+            val out = context.contentResolver.openOutputStream(uri, "wt")
+                ?: error(app.getString(R.string.error_open_output))
+            out.use { destination ->
+                temp.inputStream().use { it.copyTo(destination) }
+                destination.flush()
             }
         } finally {
             temp.delete()
@@ -1184,9 +1232,23 @@ internal class BackupImportHolder(
                     val staged = prepared.staged
                     try {
                         val imported = prepared.parsed.payload.items
-                        if (imported.isEmpty()) error(app.getString(R.string.error_empty_backup))
+                        // An explicitly empty backup is a valid empty
+                        // library in Replace mode; in Merge mode it
+                        // carries nothing and stays an error.
+                        if (imported.isEmpty() && !replace) {
+                            error(app.getString(R.string.error_empty_backup))
+                        }
 
-                        val previousItems = itemsProvider()
+                        // Merge from the newest stored snapshot, paired
+                        // with its versions: the in-memory provider can
+                        // lag a widget/automation save, and the version
+                        // check at data commit is what stops this
+                        // restore overwriting an edit made meanwhile.
+                        val (storedItems, itemsVersion) =
+                            withContext(Dispatchers.IO) { repo.loadItemsWithVersion() }
+                        val (storedHistory, historyVersion) =
+                            withContext(Dispatchers.IO) { repo.loadHistoryWithVersion() }
+                        val previousItems = storedItems
                         // Field-wise merge (issue #292): a same-ID local
                         // title is merged with the backup copy instead of
                         // being overwritten wholesale, so newer local
@@ -1195,14 +1257,14 @@ internal class BackupImportHolder(
                         // deleted; the conflict counts ride along to the
                         // result summary. Replace stays exact.
                         val mergeOutcome = if (replace) null else
-                            mergeBackupItemsWithSummary(itemsProvider(), imported)
+                            mergeBackupItemsWithSummary(storedItems, imported)
                         val finalItems = (mergeOutcome?.items ?: imported)
                             .distinctBy { it.id }
                         // A backup without a history field (pre-history
                         // format) keeps the current history, like an absent
                         // streak; only an explicit history replaces or merges.
                         val historyOutcome = WatchHistoryRules.restoreOutcome(
-                            current = historyProvider(),
+                            current = storedHistory,
                             imported = prepared.parsed.payload.history,
                             replace = replace
                         )
@@ -1223,15 +1285,24 @@ internal class BackupImportHolder(
                                 // withRestoredImagePath keeps it only when the
                                 // backup actually restored the bundled file, and
                                 // drops the making device's absolute path otherwise.
-                                val resolvedExtras = staged.extrasJson?.let { raw ->
-                                    CustomThemeExtras.fromJson(raw)
-                                        .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
-                                }
+                                // Merge restores the library only:
+                                // streak, theme extras and settings stay
+                                // exactly as they are on this phone, so
+                                // merging an old backup cannot silently
+                                // regress them. Replace applies the
+                                // backup's copies, as its label promises.
+                                val resolvedExtras = if (!replace) null else
+                                    staged.extrasJson?.let { raw ->
+                                        CustomThemeExtras.fromJson(raw)
+                                            .withRestoredImagePath(java.io.File(app.filesDir, "theme"))
+                                    }
                                 if (!repo.saveRestoredData(
                                         finalItems,
                                         restoredHistory,
-                                        prepared.parsed.streak,
-                                        resolvedExtras
+                                        if (replace) prepared.parsed.streak else null,
+                                        resolvedExtras,
+                                        expectedItemsVersion = itemsVersion,
+                                        expectedHistoryVersion = historyVersion
                                     )
                                 ) {
                                     throw IllegalStateException(
@@ -1247,6 +1318,12 @@ internal class BackupImportHolder(
                                 runCatching { staged.rollbackFiles() }
                                     .exceptionOrNull()
                                     ?.let { error.addSuppressed(it) }
+                            }
+                            if (error is RestoreConcurrentModificationException) {
+                                throw IllegalStateException(
+                                    app.getString(R.string.error_restore_library_changed),
+                                    error
+                                )
                             }
                             throw error
                         }
@@ -1276,10 +1353,14 @@ internal class BackupImportHolder(
                         // current theme; an invalid code is ignored rather
                         // than failing the whole restore.
                         postCommit {
-                            staged.themePresetCode?.let { settings.applyThemeCode(it) }
+                            if (replace) {
+                                staged.themePresetCode?.let { settings.applyThemeCode(it) }
+                            }
                         }
                         postCommit {
-                            if (extras != null) {
+                            if (!replace) {
+                                // Merge keeps this phone's theme extras.
+                            } else if (extras != null) {
                                 settings.applyRestoredCustomExtras(extras)
                             } else if (replace) {
                                 // No extras in the backup: the local theme
@@ -1293,7 +1374,9 @@ internal class BackupImportHolder(
                                 )
                             }
                         }
-                        postCommit { applySettingsSnapshot(staged.extrasJson) }
+                        postCommit {
+                            if (replace) applySettingsSnapshot(staged.extrasJson)
+                        }
                         restorePostCommitWarning = postCommitFailed
 
                         // Reminder re-arming and the backup nudge are side
