@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
@@ -181,17 +182,13 @@ fun DiscoverScreen(
             modifier = Modifier.weight(1f)
         )
         if (mode == 2) {
-            Text(
-                stringResource(R.string.chart_grid_columns, chartGridColumns),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = p.muted,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(role = Role.Button) { onToggleChartGridColumns() }
-                    .background(p.chip)
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            IconButton(onClick = onToggleChartGridColumns) {
+                Icon(
+                    Icons.Filled.GridView,
+                    contentDescription = stringResource(R.string.chart_grid_columns_toggle),
+                    tint = p.muted
+                )
+            }
         }
     }
     Row(
@@ -503,11 +500,29 @@ private fun SeasonalChartSection(
         // wrap), the label opens the direct year jump.
         val firstCell = SeasonalSelection(AnimeSeason.WINTER, SeasonalSelection.MIN_CHART_YEAR)
         val lastCell = SeasonalSelection(AnimeSeason.FALL, current.year + 1)
+        val activeFilters = activeChartFilters(sort, typeFilter, tagFilter)
+        fun clearFilter(filter: ActiveChartFilter) {
+            when (filter.kind) {
+                ChartFilterKind.SORT -> onSort(SeasonalSort.POPULARITY)
+                ChartFilterKind.TYPE -> onTypeFilter(ChartTypeFilter.ALL)
+                ChartFilterKind.TAG -> onTagFilter(null)
+            }
+        }
+        fun resetFilters() {
+            onSort(SeasonalSort.POPULARITY)
+            onTypeFilter(ChartTypeFilter.ALL)
+            onTagFilter(null)
+        }
+        var filterSheet by remember { mutableStateOf(false) }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.Center
+            ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -567,21 +582,32 @@ private fun SeasonalChartSection(
                     )
                 }
             }
-        }
-        val activeFilters = activeChartFilters(sort, typeFilter, tagFilter)
-        fun clearFilter(filter: ActiveChartFilter) {
-            when (filter.kind) {
-                ChartFilterKind.SORT -> onSort(SeasonalSort.POPULARITY)
-                ChartFilterKind.TYPE -> onTypeFilter(ChartTypeFilter.ALL)
-                ChartFilterKind.TAG -> onTagFilter(null)
+            }
+            OutlinedButton(onClick = { filterSheet = true }) {
+                Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = null,
+                    tint = p.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chart_filter_button), color = p.text)
+                if (activeFilters.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.size(18.dp).background(p.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            activeFilters.size.toString(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.onPrimary
+                        )
+                    }
+                }
             }
         }
-        fun resetFilters() {
-            onSort(SeasonalSort.POPULARITY)
-            onTypeFilter(ChartTypeFilter.ALL)
-            onTagFilter(null)
-        }
-        var filterSheet by remember { mutableStateOf(false) }
         if (filterSheet) {
             ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
                 Column(
@@ -660,39 +686,12 @@ private fun SeasonalChartSection(
                 }
             }
         }
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(onClick = { filterSheet = true }) {
-                Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = null,
-                    tint = p.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.chart_filter_button), color = p.text)
-                if (activeFilters.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier.size(18.dp).background(p.primary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            activeFilters.size.toString(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.onPrimary
-                        )
-                    }
-                }
-            }
+        if (activeFilters.isNotEmpty()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
