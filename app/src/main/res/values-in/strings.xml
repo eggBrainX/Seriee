@@ -728,7 +728,7 @@
     <string name="changelog_85">Perbaikan: pindai episode kini cocok dengan judul tergabung/salah ketik dan spesial OVA, catatan pembaruan tampil bersih, gulir Pustaka tidak lagi melompat, dan pembaruan dicek setiap kali aplikasi dibuka</string>
     <string name="changelog_87">Perbaikan Discover dan Putar: Seasonal Chart memuat seluruh lineup musim, menghormati Hemat Data, dan bertanya sebelum menambah; roda Putar menunjuk pemenangnya setelah rotasi dan mengingat filternya; pencarian Pengaturan kini menemukan pengaturan Look &amp; Feel</string>
     <string name="changelog_86">Seasonal Chart kini dapat menjelajahi tahun hingga 1970 lewat dropdown tahun langsung, ditambah filter tipe dan tag terpisah untuk Seri/Film serta tag musim</string>
-    <string name="changelog_87">Widget kini segar dengan andal dari keadaan dingin, rantai pengingat tidak lagi putus diam-diam, pengingat terbengkalai menjaga waktunya, dan ubin Pengaturan Cepat memajukan tepat judul yang ditampilkannya</string>
+    <string name="changelog_90">Widget kini segar dengan andal dari keadaan dingin, rantai pengingat tidak lagi putus diam-diam, pengingat terbengkalai menjaga waktunya, dan ubin Pengaturan Cepat memajukan tepat judul yang ditampilkannya</string>
     <string name="changelog_88">Pemulihan lebih aman: menggabungkan cadangan kini mempertahankan tema, pengaturan, dan streak-mu, pemulihan yang terputus dipulihkan saat aplikasi dibuka, dan edit selama pemulihan tidak pernah ditimpa</string>
     <string name="changelog_89">Perbaikan tema: widget mempertahankan aksen setelah restart, teks Liquid Dark lebih mudah dibaca, dialog mengikuti ukuran tampilan, dan rotasi tidak lagi menutup Pengaturan atau menghilangkan kunci API yang diketik</string>
 
@@ -740,6 +740,7 @@
         <item>@string/changelog_87</item>
         <item>@string/changelog_88</item>
         <item>@string/changelog_89</item>
+        <item>@string/changelog_90</item>
     </string-array>
 
     <!-- ViewModel messages -->
