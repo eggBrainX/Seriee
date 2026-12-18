@@ -156,4 +156,57 @@ class UpdateCheckerTest {
             UpdateChecker.cleanNotesForDisplay(body)
         )
     }
+
+    @Test
+    fun `exact asset name beats a stale suffix match`() {
+        // hunt5 D-M7: a stale asset from an older naming scheme left on a
+        // re-published release must not shadow the current version's APK.
+        val info = UpdateChecker.parseRelease(
+            """{"tag_name":"v0.8.3","assets":[
+                {"name":"Seriee-v0.8.2-arm64-v8a.apk","browser_download_url":"https://github.com/eggBrainX/Seriee/releases/download/v0.8.3/Seriee-v0.8.2-arm64-v8a.apk"},
+                {"name":"Seriee-v0.8.3-arm64-v8a.apk","browser_download_url":"https://github.com/eggBrainX/Seriee/releases/download/v0.8.3/Seriee-v0.8.3-arm64-v8a.apk"}]}""",
+            deviceAbis = listOf("arm64-v8a")
+        )
+        assertEquals(
+            "https://github.com/eggBrainX/Seriee/releases/download/v0.8.3/Seriee-v0.8.3-arm64-v8a.apk",
+            info?.apkUrl
+        )
+    }
+
+    @Test
+    fun `apk for another abi is never offered`() {
+        // hunt5 D-L4: no device-ABI asset and no universal -> null, so the
+        // dialog falls back to the release page instead of an APK the
+        // installer rejects.
+        val info = UpdateChecker.parseRelease(
+            """{"tag_name":"v0.8.3","assets":[
+                {"name":"Seriee-v0.8.3-arm64-v8a.apk","browser_download_url":"https://github.com/eggBrainX/Seriee/releases/download/v0.8.3/Seriee-v0.8.3-arm64-v8a.apk"}]}""",
+            deviceAbis = listOf("x86_64")
+        )
+        assertNull(info?.apkUrl)
+    }
+
+    @Test
+    fun `update file name sanitizes tag characters`() {
+        // hunt5 D-L10: a slash in the tag must not become a subpath.
+        assertEquals("seriee-1-2.apk", UpdateChecker.updateFileName("1/2"))
+        assertEquals("seriee-0.8.3-beta.1.apk", UpdateChecker.updateFileName("0.8.3-beta.1"))
+        assertFalse(UpdateChecker.updateFileName("..\\evil").contains("/"))
+        assertFalse(UpdateChecker.updateFileName("..\\evil").contains("\\"))
+    }
+
+    @Test
+    fun `huge numeric identifiers compare without overflow`() {
+        // hunt5 D-L10: identifiers past Int range compare numerically.
+        assertTrue(
+            UpdateChecker.compareVersions("0.8.3-99999999999999999999", "0.8.3-2") > 0
+        )
+        assertTrue(
+            UpdateChecker.compareVersions("99999999999999999999.0.0", "2.0.0") > 0
+        )
+        assertEquals(
+            0,
+            UpdateChecker.compareVersions("0.8.3-0002", "0.8.3-2")
+        )
+    }
 }

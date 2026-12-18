@@ -12,7 +12,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Only PR runs cancel each other: cancelling a push-to-main run leaves that
+  # main commit with no completed CI and no debug artifact (hunt5 D-M6).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -20,6 +22,8 @@ jobs:
     # job means updating required status checks, or PRs to main will block.
     name: Lint, test, and build
     runs-on: ubuntu-latest
+    # A hung Gradle step must not burn the 6-hour default (hunt5 D-L9).
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +96,8 @@ jobs:
           # rejects; run_id is always slash-free (hunt4-I).
           name: Seriee-${{ github.event.pull_request.number || github.run_id }}-debug-apk
           if-no-files-found: error
+          # Short retention: Actions storage hit 100% once already (hunt5 D-M6).
+          retention-days: 14
           path: dist/*
 
       - name: Upload reports
@@ -100,6 +106,7 @@ jobs:
         with:
           name: reports
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             app/build/reports/lint-results-debug.html
             app/build/reports/tests/testDebugUnitTest/
@@ -108,6 +115,7 @@ jobs:
     name: Dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write

@@ -44,8 +44,15 @@ object UpdateChecker {
 
     const val RELEASES_PAGE_URL = "https://github.com/eggBrainX/Seriee/releases"
 
-    /** File name an update APK is stored under, inside the app's own updates dir. */
-    internal fun updateFileName(version: String): String = "seriee-$version.apk"
+    /**
+     * File name an update APK is stored under, inside the app's own updates
+     * dir. The version comes from the release tag, so anything that is not a
+     * plain file-name character (a slash above all, hunt5 D-L10) is replaced:
+     * an unsanitized tag like `v1/2` would point the download at a subpath
+     * that does not exist and fail silently.
+     */
+    internal fun updateFileName(version: String): String =
+        "seriee-" + version.replace(Regex("[^A-Za-z0-9._-]"), "-") + ".apk"
 
     /** Hosts an update URL may point at (#338): GitHub pages + release asset CDN. */
     private val TRUSTED_UPDATE_HOSTS = setOf("github.com", "objects.githubusercontent.com")
@@ -116,24 +123,48 @@ object UpdateChecker {
         return out.joinToString("\n")
     }
 
+    /** ABI suffixes a release asset name can carry, universal included. */
+    private val KNOWN_ABI_SUFFIXES =
+        listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal")
+
     /**
      * Picks the APK asset for this device: the first ABI in [deviceAbis]
-     * with a matching `-<abi>.apk` asset wins, then the universal APK, then
-     * the first APK with a trusted URL. #338: only a pinned GitHub HTTPS
-     * download URL is ever handed to ACTION_VIEW; #290: an asset without
-     * one is skipped, not returned blank.
+     * with a matching asset wins, then the universal APK, then a generic
+     * APK that carries no ABI suffix at all (the pre-split single-APK
+     * naming). An APK built for a *different* ABI is never returned: when
+     * neither the device ABI nor universal is on the release, null sends
+     * the user to the release page instead of an installer rejection
+     * (hunt5 D-L4). Within one ABI the exact `Seriee-v<version>-<abi>.apk`
+     * name beats any other suffix match, so a stale asset left on a
+     * re-published release cannot shadow the current one (hunt5 D-M7).
+     * #338: only a pinned GitHub HTTPS download URL is ever handed to
+     * ACTION_VIEW; #290: an asset without one is skipped, not blank.
      */
-    internal fun pickApkUrl(assets: List<Pair<String, String?>>, deviceAbis: List<String>): String? {
+    internal fun pickApkUrl(
+        assets: List<Pair<String, String?>>,
+        deviceAbis: List<String>,
+        version: String? = null,
+    ): String? {
         fun trusted(url: String?): String? =
             url?.trim()?.takeIf { it.isNotEmpty() && isTrustedUpdateUrl(it) }
         val apks = assets.filter { it.first.endsWith(".apk", ignoreCase = true) }
-        for (abi in deviceAbis) {
-            val match = apks.firstOrNull { it.first.endsWith("-$abi.apk", ignoreCase = true) } ?: continue
-            trusted(match.second)?.let { return it }
+        fun pickFor(abi: String): String? {
+            val exactNames = version?.let {
+                listOf("Seriee-v$it-$abi.apk", "Seriee-$it-$abi.apk")
+            }.orEmpty()
+            val ordered = apks.filter { apk ->
+                exactNames.any { apk.first.equals(it, ignoreCase = true) }
+            } + apks.filter { it.first.endsWith("-$abi.apk", ignoreCase = true) }
+            return ordered.firstNotNullOfOrNull { trusted(it.second) }
         }
-        val universal = apks.firstOrNull { it.first.contains("universal", ignoreCase = true) }
-        trusted(universal?.second)?.let { return it }
-        return apks.firstNotNullOfOrNull { trusted(it.second) }
+        for (abi in deviceAbis) {
+            pickFor(abi)?.let { return it }
+        }
+        pickFor("universal")?.let { return it }
+        val generic = apks.filter { apk ->
+            KNOWN_ABI_SUFFIXES.none { apk.first.endsWith("-$it.apk", ignoreCase = true) }
+        }
+        return generic.firstNotNullOfOrNull { trusted(it.second) }
     }
 
     /**
@@ -146,12 +177,14 @@ object UpdateChecker {
         val root = decodeNetworkJson<GithubReleaseDto>(text)
         val tag = root.tag_name.orEmpty().trim()
         if (tag.isBlank()) return null
+        val version = tag.removePrefix("v").removePrefix("V")
         val apk = pickApkUrl(
             root.assets.map { it.name.orEmpty() to it.browser_download_url },
-            deviceAbis
+            deviceAbis,
+            version
         )
         return UpdateInfo(
-            version = tag.removePrefix("v").removePrefix("V"),
+            version = version,
             notes = cleanNotesForDisplay(root.body.orEmpty()),
             pageUrl = root.html_url?.takeIf { isTrustedUpdateUrl(it) } ?: RELEASES_PAGE_URL,
             apkUrl = apk
@@ -168,9 +201,17 @@ object UpdateChecker {
      * prefix of the longer.
      */
     fun compareVersions(candidate: String, current: String): Int {
-        fun core(v: String): List<Int> =
+        // Numeric identifiers compare by (trimmed length, then lexically)
+        // instead of toIntOrNull: a huge identifier must neither overflow
+        // the subtraction nor collapse to 0 (hunt5 D-L10).
+        fun compareNumeric(x: String, y: String): Int {
+            val a = x.trimStart('0').ifEmpty { "0" }
+            val b = y.trimStart('0').ifEmpty { "0" }
+            return if (a.length != b.length) a.length - b.length else a.compareTo(b)
+        }
+        fun core(v: String): List<String> =
             v.substringBefore('-').substringBefore('+')
-                .split('.').map { it.toIntOrNull() ?: 0 }
+                .split('.').map { if (it.isNotEmpty() && it.all(Char::isDigit)) it else "0" }
         fun prerelease(v: String): List<String>? {
             val tail = v.substringAfter('-', "").substringBefore('+')
             return if (tail.isEmpty()) null else tail.split('.')
@@ -178,7 +219,7 @@ object UpdateChecker {
         val a = core(candidate)
         val b = core(current)
         for (i in 0 until maxOf(a.size, b.size)) {
-            val d = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            val d = compareNumeric(a.getOrElse(i) { "0" }, b.getOrElse(i) { "0" })
             if (d != 0) return d
         }
         val preA = prerelease(candidate)
@@ -189,12 +230,12 @@ object UpdateChecker {
         for (i in 0 until maxOf(preA.size, preB.size)) {
             val x = preA.getOrNull(i) ?: return -1
             val y = preB.getOrNull(i) ?: return 1
-            val xn = x.toIntOrNull()
-            val yn = y.toIntOrNull()
+            val xNumeric = x.isNotEmpty() && x.all(Char::isDigit)
+            val yNumeric = y.isNotEmpty() && y.all(Char::isDigit)
             val d = when {
-                xn != null && yn != null -> xn - yn
-                xn != null -> -1 // numeric < alphanumeric
-                yn != null -> 1
+                xNumeric && yNumeric -> compareNumeric(x, y)
+                xNumeric -> -1 // numeric < alphanumeric
+                yNumeric -> 1
                 else -> x.compareTo(y)
             }
             if (d != 0) return d
