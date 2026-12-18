@@ -1799,11 +1799,15 @@ class SerieeRepository(context: Context) {
     )
 
     fun saveAutomationConfig(config: AutomationConfig) {
+        // Commit, not apply (hunt5 D-L7): the acted records must be
+        // durable once the item changes they describe are, or a
+        // swipe-kill in between lets the next cold start redo a
+        // change the user manually undid.
         prefs.edit()
             .putBoolean(KEY_AUTOMATION_MASTER, config.masterEnabled)
             .putString(KEY_AUTOMATION_RULES, config.encodeRules())
             .putString(KEY_AUTOMATION_ACTED, config.encodeActed())
-            .apply()
+            .commit()
     }
 
     fun loadAutomationLog(): List<AutomationLogEntry> =

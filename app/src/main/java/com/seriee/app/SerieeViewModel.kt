@@ -278,12 +278,24 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val currentConfig = automationConfig
         val result = AutomationRules.applyTracked(items, currentConfig, now)
         val actions = result.actions
-        if (actions.isNotEmpty()) commit(result.items)
+        var flushed = true
+        if (actions.isNotEmpty()) {
+            commit(result.items)
+            // Hunt5 D-L7: commit() only queues the items write. Flush
+            // it to Room BEFORE persisting the acted records, so a
+            // process death cannot leave acted records for changes
+            // that never landed (which would block the rule from ever
+            // redoing them). The reverse window — items landed, acted
+            // lost — only re-offers the change once.
+            flushed = repo.flushPendingWrites()
+        }
         // Persist the acted records even on an action-free run: pruning
         // records whose trigger lapsed is what lets a later re-trigger
         // act, and losing the new records would let the next cold start
-        // redo changes the user manually undid.
-        if (result.config != currentConfig) {
+        // redo changes the user manually undid. After a failed flush the
+        // queued write stays pending for retry, so the old records are
+        // kept rather than recording acts for changes that never landed.
+        if (result.config != currentConfig && flushed) {
             _automationConfig.value = result.config
             repo.saveAutomationConfig(result.config)
         }

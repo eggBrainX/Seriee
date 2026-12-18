@@ -37,11 +37,19 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val repo = SerieeRepository.shared(appContext)
                 val items = repo.loadItems()
+                // Hunt5 D-M5: sweep EVERY title, not only reminder-
+                // enabled ones. On the exact-alarm-permission path old
+                // alarms are still alive, and scheduleReminder cancels
+                // muted/disabled/completed/dropped titles itself —
+                // skipping them left orphan alarms waking the device.
+                // Deleted titles are unreachable from the list, so
+                // cancel their persisted armed ids explicitly.
                 items.forEach { item ->
-                    if (item.reminderEnabled) {
-                        ReminderScheduler.scheduleReminder(appContext, item)
-                    }
+                    ReminderScheduler.scheduleReminder(appContext, item)
                 }
+                ReminderScheduler.cancelOrphanedReminders(
+                    appContext, items.mapTo(HashSet()) { it.id },
+                )
                 // Stale continue-watching alarms (#432) do not survive
                 // reboot/update either; re-arm from stored history.
                 StaleWatchingReminderScheduler.scheduleAll(

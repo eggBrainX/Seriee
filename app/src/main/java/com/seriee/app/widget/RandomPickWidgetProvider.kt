@@ -30,17 +30,17 @@ import kotlin.random.Random
 class RandomPickWidgetProvider : SerieeWidgetBase() {
 
     /**
-     * Drop removed instances' persisted picks. The provider is
-     * exported, so a spoofed APPWIDGET_DELETED must not clear state
-     * for arbitrary ids: only ids the system still lists as placed
-     * for this provider lose their pick.
+     * Drop removed instances' persisted picks. Hunt5 D-M2: onDeleted
+     * runs after the system has already unplaced the ids, so the old
+     * "only clear ids still placed" anti-spoof check inverted the
+     * cleanup — legitimate deletions never cleared anything and a
+     * reused appWidgetId inherited the stale pick. Accept the ids as
+     * given: the worst a spoofed APPWIDGET_DELETED can do is clear a
+     * pick, which the next render simply re-rolls.
      */
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        val placed = android.appwidget.AppWidgetManager.getInstance(context)
-            .getAppWidgetIds(android.content.ComponentName(context, javaClass)).toSet()
-        appWidgetIds.filter { it in placed }
-            .forEach { writePick(context.applicationContext, it, null) }
+        appWidgetIds.forEach { writePick(context.applicationContext, it, null) }
     }
 
     /**

@@ -68,6 +68,25 @@ object NextEpisodeTileLogic {
     /** (season, episode) a tap would mark watched, without mutating [item]. */
     fun nextEpisode(item: MediaItem): Pair<Int, Int>? =
         EpisodeProgressRules.increment(item)?.let { it.season to it.episode }
+
+    /**
+     * Hunt5 D-M9: which title a tap advances. The subtitle the user
+     * read names [displayedId], so the tap must advance exactly that
+     * title (revalidated by the increment path) — never a recomputed
+     * candidate that changed while the QS panel was open. Only when
+     * the tile was showing the locked state (no title displayed, tap
+     * went through unlock) may the candidate be computed fresh.
+     * Returns null when the tap should just open the app.
+     */
+    fun tapTargetId(
+        displayedId: String?,
+        displayedLocked: Boolean,
+        recomputedId: String?,
+    ): String? = when {
+        displayedId != null -> displayedId
+        displayedLocked -> recomputedId
+        else -> null
+    }
 }
 
 /**
@@ -110,12 +129,35 @@ class NextEpisodeTileService : TileService() {
                     openAppForUnlock()
                     return@execute
                 }
-                val candidate = NextEpisodeTileLogic.candidate(repo.loadItems(), repo.loadHistory())
-                if (candidate == null) {
+                // Hunt5 D-M9: advance the title the subtitle named,
+                // not whatever history points at now. A displayed
+                // title that no longer advances (finished/deleted via
+                // widget meanwhile) opens the app instead of silently
+                // advancing a different title.
+                val targetId = NextEpisodeTileLogic.tapTargetId(
+                    displayedId = displayedCandidateId,
+                    displayedLocked = displayedLocked,
+                    recomputedId = if (displayedCandidateId == null && displayedLocked) {
+                        NextEpisodeTileLogic.candidate(
+                            repo.loadItems(), repo.loadHistory(),
+                        )?.id
+                    } else {
+                        null
+                    },
+                )
+                if (targetId == null) {
                     openAppForUnlock()
                     return@execute
                 }
-                val result = SerieeWidgetProvider.incrementFromWidget(this, candidate.id)
+                val result = SerieeWidgetProvider.incrementFromWidget(this, targetId)
+                if (result == null) {
+                    // Displayed title no longer advanceable; refresh
+                    // the subtitle rather than guessing another title.
+                    requestListeningState(
+                        this, ComponentName(this, NextEpisodeTileService::class.java),
+                    )
+                    return@execute
+                }
                 SerieeWidgetProvider.notifyChanged(this)
                 if (result != null) {
                     // The device may have re-locked while the write ran;
@@ -157,6 +199,10 @@ class NextEpisodeTileService : TileService() {
                 NextEpisodeTileLogic.candidate(repo.loadItems(), repo.loadHistory())
             }
             mainHandler.post {
+                // Remember exactly what the subtitle is about to name
+                // so a tap advances that title (hunt5 D-M9).
+                displayedCandidateId = candidate?.id
+                displayedLocked = locked
                 tile.label = getString(R.string.tile_next_episode)
                 when {
                     locked -> {
@@ -223,6 +269,14 @@ class NextEpisodeTileService : TileService() {
     private companion object {
         /** One tap at a time: a double-tap advances one episode (#462). */
         val tapInFlight = AtomicBoolean(false)
+
+        /** Title the subtitle currently names (hunt5 D-M9). */
+        @Volatile
+        var displayedCandidateId: String? = null
+
+        /** True while the subtitle shows the locked state. */
+        @Volatile
+        var displayedLocked: Boolean = true
         val executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "seriee-tile").apply { isDaemon = true }
         }

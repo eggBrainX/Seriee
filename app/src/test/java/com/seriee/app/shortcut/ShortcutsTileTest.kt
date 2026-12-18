@@ -102,4 +102,29 @@ class ShortcutsTileTest {
         assertNull(randomShortcutPick(emptyList(), Random(1)))
         assertTrue(AppShortcuts.destinations.containsAll(setOf("add", "search", "tonight", "random")))
     }
+
+    @Test
+    fun tileTapAdvancesDisplayedTitleNotRecomputed() {
+        // Hunt5 D-M9: history moved while the panel was open; the tap
+        // still targets the title the subtitle named.
+        assertEquals(
+            "shown",
+            NextEpisodeTileLogic.tapTargetId(
+                displayedId = "shown", displayedLocked = false, recomputedId = "other",
+            ),
+        )
+        // Locked subtitle named nothing: after unlock, compute fresh.
+        assertEquals(
+            "fresh",
+            NextEpisodeTileLogic.tapTargetId(
+                displayedId = null, displayedLocked = true, recomputedId = "fresh",
+            ),
+        )
+        // "Nothing to continue" subtitle: tap opens the app.
+        assertNull(
+            NextEpisodeTileLogic.tapTargetId(
+                displayedId = null, displayedLocked = false, recomputedId = "other",
+            ),
+        )
+    }
 }

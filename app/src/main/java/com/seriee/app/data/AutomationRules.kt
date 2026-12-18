@@ -262,34 +262,54 @@ object AutomationRules {
         }
         var current = items
         val actions = mutableListOf<AutomationAction>()
-        var acted = config.acted
-        for (rule in AutomationRule.entries) {
+        // Hunt5 D-L6: records for titles no longer in the library are
+        // dead weight that can evict live override records at the cap.
+        // applyTracked is always handed the full library (cold start,
+        // dialog run, widget reconcile), so prune them up front.
+        val liveIds = items.mapTo(HashSet()) { it.id }
+        var acted = config.acted.filter { it.itemId in liveIds }.toSet()
+        // Hunt5 D-L6: index acted by (rule, item) once instead of an
+        // acted.any/filterNot scan per changed item (O(rule x item x
+        // acted) on the cold-start thread).
+        val actedByKey = acted.associateBy { it.rule to it.itemId }.toMutableMap()
+        // Hunt5 D-M8: ComingSoonAired runs BEFORE NewEpisodePin, and a
+        // title it transitions in this same run is pin-eligible even
+        // when it aired more than the pin window ago (the app simply
+        // was not opened) — otherwise the pin depended on open timing.
+        val executionOrder = listOf(
+            AutomationRule.ComingSoonAired,
+            AutomationRule.StaleFinaleOnHold,
+            AutomationRule.TopRatedFavorites,
+            AutomationRule.CompletedLeavesWatchlist,
+            AutomationRule.NewEpisodePin,
+        )
+        val transitionedIds = mutableSetOf<String>()
+        for (rule in executionOrder) {
             if (!config.isActive(rule)) continue
             // A record whose trigger inputs have lapsed (rating dropped,
             // a new episode got scheduled, the title left Completed…)
             // no longer describes a standing manual override: forget it
-            // so a later re-trigger is treated as fresh. Records for
-            // items not in this list are kept — apply() may be handed a
-            // subset, and forgetting them would re-arm overridden rules.
+            // so a later re-trigger is treated as fresh.
             val byId = current.associateBy { it.id }
-            acted = acted.filterNot { record ->
-                record.rule == rule &&
-                    byId[record.itemId]?.let { item ->
-                        !triggerInputsHold(rule, item, nowMillis)
+            val lapsedKeys = actedByKey.keys.filter { key ->
+                key.first == rule &&
+                    byId[key.second]?.let { item ->
+                        !triggerInputsHold(rule, item, nowMillis) &&
+                            !(rule == AutomationRule.NewEpisodePin &&
+                                item.id in transitionedIds)
                     } == true
-            }.toSet()
+            }
+            lapsedKeys.forEach { actedByKey.remove(it) }
             current = current.map { item ->
-                val updated = applyRule(rule, item, nowMillis)
+                val justTransitioned = rule == AutomationRule.NewEpisodePin &&
+                    item.id in transitionedIds
+                val updated = applyRule(rule, item, nowMillis, justTransitioned)
                 if (updated == item) {
                     item
                 } else {
                     val fingerprint = fingerprint(rule, item)
-                    val alreadyActed = acted.any { record ->
-                        record.rule == rule &&
-                            record.itemId == item.id &&
-                            record.fingerprint == fingerprint
-                    }
-                    if (alreadyActed) {
+                    val existing = actedByKey[rule to item.id]
+                    if (existing != null && existing.fingerprint == fingerprint) {
                         // The rule already made this exact change and the
                         // item no longer shows it: the user undid it.
                         // Their override stands until the trigger facts
@@ -297,9 +317,10 @@ object AutomationRules {
                         item
                     } else {
                         actions += AutomationAction(rule, item.id, item.title)
-                        acted = acted.filterNot { record ->
-                            record.rule == rule && record.itemId == item.id
-                        }.toSet() + AutomationActedRecord(
+                        if (rule == AutomationRule.ComingSoonAired) {
+                            transitionedIds += item.id
+                        }
+                        actedByKey[rule to item.id] = AutomationActedRecord(
                             rule = rule,
                             itemId = item.id,
                             fingerprint = fingerprint,
@@ -314,6 +335,7 @@ object AutomationRules {
                 }
             }
         }
+        acted = actedByKey.values.toSet()
         if (acted.size > AutomationConfig.MAX_ACTED_RECORDS) {
             acted = acted
                 .sortedWith(
@@ -399,8 +421,17 @@ object AutomationRules {
         rule: AutomationRule,
         item: MediaItem,
         nowMillis: Long,
+        justTransitioned: Boolean = false,
     ): MediaItem {
-        if (!triggerInputsHold(rule, item, nowMillis)) return item
+        // Hunt5 D-M8: a title ComingSoonAired moved to Plan to Watch
+        // in this same run pins even outside the 2-day window — the
+        // transition is what is new, however long ago it aired.
+        val pinEligible = justTransitioned &&
+            rule == AutomationRule.NewEpisodePin &&
+            item.status == WatchStatus.PlanToWatch &&
+            item.watchedEpisodes < item.totalEpisodes &&
+            (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis
+        if (!pinEligible && !triggerInputsHold(rule, item, nowMillis)) return item
         return when (rule) {
             AutomationRule.StaleFinaleOnHold ->
                 if (item.status == WatchStatus.Watching) {

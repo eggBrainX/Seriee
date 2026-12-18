@@ -56,6 +56,56 @@ object ReminderScheduler {
 
     private val armedReminders = ConcurrentHashMap<String, ArmedReminder>()
 
+    /**
+     * Hunt5 D-M5: ids with an armed alarm, persisted so a boot /
+     * permission-change sweep can cancel alarms whose title was
+     * deleted (and is therefore unreachable from the library list).
+     * Device-local bookkeeping only; the alarm itself is the truth.
+     */
+    private const val ARMED_PREFS = "reminder_armed_ids"
+    private const val ARMED_KEY = "ids"
+
+    private fun persistedArmedIds(context: Context): MutableSet<String> =
+        runCatching {
+            context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+                .getStringSet(ARMED_KEY, emptySet())?.toMutableSet() ?: mutableSetOf()
+        }.getOrDefault(mutableSetOf())
+
+    private fun persistArmedId(context: Context, itemId: String, armed: Boolean) {
+        runCatching {
+            val ids = persistedArmedIds(context)
+            val changed = if (armed) ids.add(itemId) else ids.remove(itemId)
+            if (changed) {
+                context.getSharedPreferences(ARMED_PREFS, Context.MODE_PRIVATE)
+                    .edit().putStringSet(ARMED_KEY, ids).apply()
+            }
+        }.onFailure { err -> AppLogger.w("Reminder", "Could not persist armed ids", err) }
+    }
+
+    /**
+     * Cancels alarms for persisted ids that are no longer in the
+     * library (hunt5 D-M5). Call from full sweeps (boot, exact-alarm
+     * permission change) with the live id set.
+     */
+    fun cancelOrphanedReminders(context: Context, liveIds: Set<String>) {
+        persistedArmedIds(context)
+            .filter { it !in liveIds }
+            .forEach { cancelReminder(context, it) }
+    }
+
+    /**
+     * Hunt5 D-M4: the one-shot alarm for [itemId] has fired, so its
+     * armed-cache entry is stale the moment the receiver runs. The
+     * fired PendingIntent still exists, and without this a later
+     * sweep computing the same target would skip re-arming an alarm
+     * that was already consumed (early fire + clock moving back).
+     * Mirrors the stale reminder's invalidate-on-fire.
+     */
+    fun onReminderFired(context: Context, itemId: String) {
+        armedReminders.remove(itemId)
+        persistArmedId(context, itemId, armed = false)
+    }
+
     @Volatile
     private var channelEnsured = false
 
@@ -210,9 +260,24 @@ object ReminderScheduler {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pendingIntent)
             }
             armedReminders[item.id] = desired
+            persistArmedId(context, item.id, armed = true)
         } catch (e: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, target, pendingIntent)
-            armedReminders[item.id] = desired.copy(exact = false)
+            // Hunt5 D-L1: the plain-alarm fallback can throw too (OEM
+            // gating). Only cache/persist when an alarm really armed;
+            // otherwise the next sweep must retry, not skip on a
+            // cache entry for an alarm that does not exist.
+            runCatching {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, target, pendingIntent)
+            }.onSuccess {
+                armedReminders[item.id] = desired.copy(exact = false)
+                persistArmedId(context, item.id, armed = true)
+            }.onFailure { err ->
+                armedReminders.remove(item.id)
+                AppLogger.w("Reminder", "Could not arm reminder for ${item.id}", err)
+            }
+        } catch (e: Exception) {
+            armedReminders.remove(item.id)
+            AppLogger.w("Reminder", "Could not arm reminder for ${item.id}", e)
         }
     }
 
@@ -226,6 +291,7 @@ object ReminderScheduler {
 
     fun cancelReminder(context: Context, itemId: String) {
         armedReminders.remove(itemId)
+        persistArmedId(context, itemId, armed = false)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         // Cancel the current alarm plus both legacy armings (data-qualified
         // under the old bare-hash request code, and pre-data-URI), so
