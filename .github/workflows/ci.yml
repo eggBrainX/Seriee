@@ -11,9 +11,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Only PR runs cancel each other: cancelling a push-to-main run leaves that
-  # main commit with no completed CI and no debug artifact (hunt5 D-M6).
+  # Push runs are grouped per commit: with a plain ref group, GitHub still
+  # cancels a *pending* run when a newer one arrives, leaving that main
+  # commit with no completed CI and no debug artifact (hunt5 D-M6).
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  # Only PR runs cancel each other.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
