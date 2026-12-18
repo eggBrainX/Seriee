@@ -38,6 +38,18 @@ dialog is generated from the `changelog_*` strings in
   "Latest" release, and re-publishing a release removes stale assets.
   Update downloads also pick the exact current-version APK for your
   device and never offer an APK built for another CPU architecture.
+- **Restore merge scope**: merging a backup (or a phone migration) now
+  restores the library and history only — theme, custom extras, settings
+  (automation, data saver, collection view, poster language) and streak
+  stay as they are on this phone instead of regressing to the backup's
+  copies; Replace still applies them. An interrupted restore now
+  recovers at startup instead of waiting for the next restore, a restore
+  refuses to overwrite edits made while it ran, Replace from an empty
+  backup works, import Replace clears the old watch history and previews
+  its real counts, stale import fetches can no longer overwrite newer
+  ones, backup preview matches restore validation, future-format
+  backups are refused, and WatchTogether/SharedList matching no longer
+  guesses on ambiguous or year-mismatched titles.
 - **Update notes** now show the release header (version and signed-release
   line) together with the What's new section.
 - **Update APK matching**: the download now matches your device's CPU

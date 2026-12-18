@@ -100,7 +100,10 @@ object FileImportParsers {
                 break
             }
         }
-        if (!truncated && (field.isNotEmpty() || row.isNotEmpty())) endRow()
+        // A truncated field/column earlier in the file must not drop the
+        // final row: endRow() itself enforces the row cap, so it is safe
+        // to flush whatever partial row remains.
+        if (field.isNotEmpty() || row.isNotEmpty()) endRow()
         return ImportFetchResult(rows, truncated)
     }
 

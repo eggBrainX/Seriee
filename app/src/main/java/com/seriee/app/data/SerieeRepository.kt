@@ -22,6 +22,17 @@ data class BackupStreak(
     val watchDays: Set<String>
 )
 
+/** Newest backup format [SerieeRepository.parseBackupJson] understands. */
+internal const val MAX_SUPPORTED_BACKUP_VERSION = 4
+
+/**
+ * The library/history changed after a restore computed its merge from a
+ * snapshot; committing would overwrite that concurrent edit. The restore
+ * must abort (files rolled back) and be retried from fresh data.
+ */
+internal class RestoreConcurrentModificationException :
+    Exception("Library changed during restore")
+
 data class ParsedBackup(
     val payload: BackupPayload,
     val streak: BackupStreak?,
@@ -1534,7 +1545,9 @@ class SerieeRepository(context: Context) {
         items: List<MediaItem>,
         history: List<WatchEvent>,
         streak: BackupStreak?,
-        extras: CustomThemeExtras?
+        extras: CustomThemeExtras?,
+        expectedItemsVersion: Long? = null,
+        expectedHistoryVersion: Long? = null
     ): Boolean {
         // Settle any pending pre-Room legacy import first (issue #461):
         // restoring before the first load must not leave legacy keys
@@ -1548,6 +1561,17 @@ class SerieeRepository(context: Context) {
             .distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
             .sortedByDescending { it.watchedAt }
         synchronized(writeLock) {
+            // Concurrency guard: the caller computed [items]/[history]
+            // from the snapshots belonging to these versions. Any save
+            // since (UI edit, widget, automation) bumped a version, and
+            // committing the snapshot would silently overwrite that edit.
+            if ((expectedItemsVersion != null &&
+                    expectedItemsVersion != ws.itemsVersion) ||
+                (expectedHistoryVersion != null &&
+                    expectedHistoryVersion != ws.historyVersion)
+            ) {
+                throw RestoreConcurrentModificationException()
+            }
             // Snapshot what is being replaced, for the write-back below.
             // Library and history live in Room now; streak/extras in prefs.
             // Wrong-typed prefs values read as null; restoring then removes
@@ -2991,6 +3015,24 @@ class SerieeRepository(context: Context) {
             )
         }
         val root = JSONObject(json)
+        // Format gate: a backup written by a newer format (or another
+        // app) must refuse loudly instead of parsing best-effort and
+        // letting Replace silently drop fields this version cannot see.
+        // Absent fields stay accepted: pre-versioning backups carry
+        // neither, and the items array below is still required.
+        if (root.has("appName") && root.optString("appName") != "Seriee") {
+            throw IllegalArgumentException("Backup was not written by Seriee")
+        }
+        if (root.has("version")) {
+            val version = (root.opt("version") as? Number)?.toInt()
+                ?: throw IllegalArgumentException("Backup version is not a number")
+            if (version < 1 || version > MAX_SUPPORTED_BACKUP_VERSION) {
+                throw IllegalArgumentException(
+                    "Unsupported backup version $version " +
+                        "(this app understands up to $MAX_SUPPORTED_BACKUP_VERSION)"
+                )
+            }
+        }
         // Restore streak when the backup carries it (v3+); older backups keep current streak.
         val streak = if (root.has("streakDays")) {
             val daysArr = root.optJSONArray("watchDays")

@@ -376,4 +376,40 @@ class SerieeRepositoryBackupRestoreTest {
         assertEquals(listOf("new"), fresh.loadItems().map { it.id })
         assertEquals(listOf("new"), fresh.loadHistory().map { it.itemId })
     }
+
+    @Test
+    fun `future backup version and foreign appName are refused`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("""{"version":99,"appName":"Seriee","items":[]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("""{"version":4,"appName":"OtherApp","items":[]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.parseBackupJson("""{"version":"4","items":[]}""")
+        }
+        // Legacy backups without either field still parse, and an
+        // explicitly empty items array is a valid empty library.
+        assertEquals(0, repo.parseBackupJson("""{"items":[]}""").payload.items.size)
+    }
+
+    @Test
+    fun `saveRestoredData refuses when library changed since snapshot`() {
+        val (_, itemsVersion) = repo.loadItemsWithVersion()
+        val (_, historyVersion) = repo.loadHistoryWithVersion()
+        // A concurrent edit lands after the restore snapshot was taken.
+        repo.saveItemsAsync(listOf(mediaItem("concurrent", 1)))
+        assertThrows(RestoreConcurrentModificationException::class.java) {
+            repo.saveRestoredData(
+                listOf(mediaItem("restored", 1)),
+                emptyList(),
+                streak = null,
+                extras = null,
+                expectedItemsVersion = itemsVersion,
+                expectedHistoryVersion = historyVersion,
+            )
+        }
+        // The concurrent edit survives; the stale restore did not land.
+        assertEquals(listOf("concurrent"), repo.loadItems().map { it.id })
+    }
 }

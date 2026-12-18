@@ -113,10 +113,22 @@ object WatchHistoryRules {
         imported: List<WatchEvent>?,
         replace: Boolean,
         now: Long = System.currentTimeMillis(),
-    ): TrimOutcome = when {
-        imported == null -> trimOutcome(current, now)
-        replace -> trimOutcome(imported, now)
-        else -> trimOutcome(current + imported, now)
+    ): TrimOutcome {
+        // No imported history: trimming the local list is routine
+        // retention, not restore loss, so it is not reported as skipped.
+        if (imported == null) return TrimOutcome(trim(current, now), skipped = 0)
+        val outcome = trimOutcome(if (replace) imported else current + imported, now)
+        // Report only imported events that did not survive: local events
+        // evicted by the cap/retention are not malformed backup entries,
+        // and counting them hid how much of the backup was actually lost
+        // when a full local history crowded the imported one out.
+        val kept = outcome.events
+            .map { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+            .toSet()
+        val importedLost = imported.count {
+            (it.itemId to (it.season to (it.episode to it.watchedAt))) !in kept
+        }
+        return TrimOutcome(outcome.events, skipped = importedLost)
     }
 
     /** Appends an event and applies the usual trim/retention rules. */

@@ -133,6 +133,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         loadIssueProvider = { libraryLoadIssue },
         commitItems = { commit(it) },
         onRestored = { finalItems, restoredHistory -> applyRestoredLibrary(finalItems, restoredHistory) },
+        clearHistory = { clearHistory() },
     )
     private val progressHolder = ProgressHolder(
         repo = repo,

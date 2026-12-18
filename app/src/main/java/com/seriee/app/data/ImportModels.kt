@@ -99,7 +99,10 @@ data class SimklEntry(
 /** Imported rows plus whether a cap/partial fetch cut the source short. */
 data class ImportFetchResult<T>(
     val entries: List<T>,
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    /** Library size when the preview was computed; Replace preview and
+     *  confirmation count what will be removed against this. */
+    val currentCount: Int = 0
 )
 
 data class ImportPreview(
