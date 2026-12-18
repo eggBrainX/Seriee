@@ -413,7 +413,9 @@ private fun LiquidAddOrb(
                 .shadow(12.dp, cyberShape)
                 .clip(cyberShape)
                 .background(p.primary)
-                .border(1.5.dp, p.accent, cyberShape)
+                // Cyber's accent equals its primary, so an accent outline
+                // would be invisible; the border token stays contrasting.
+                .border(1.5.dp, p.border, cyberShape)
                 .semantics(mergeDescendants = true) { contentDescription = addLabel }
                 .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center

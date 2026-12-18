@@ -1585,8 +1585,10 @@ fun DetailDialog(
                                 val isSel = idx == safeSeasonIdx
                                 if (p.isNeoBrutalist) {
                                     NeoBrutalistBox(
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         onClick = { selectedSeasonIdx = idx },
                                         role = Role.Tab,
+                                        selected = isSel,
                                         backgroundColor = if (isSel) NeoBrutalistColors.Yellow else p.chip,
                                         borderColor = p.border,
                                         shadowColor = NeoBrutalistColors.Black,
