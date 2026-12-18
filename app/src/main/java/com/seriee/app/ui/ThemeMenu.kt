@@ -468,20 +468,20 @@ fun SerieeOverflowMenu(
         }
     }
 
-    BackHandler(enabled = expanded) {
-        if (page == MenuPage.Root) onDismiss() else page = MenuPage.Root
-    }
-
     if (expanded) {
         Dialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            // Back presses are delivered to the popup's own window, so the same
-            // handler is registered inside the dialog too: on the Language page
-            // back returns to Root before the popup closes.
-            BackHandler {
-                if (page == MenuPage.Root) onDismiss() else page = MenuPage.Root
+            // Back presses are delivered to the popup's own window. Only
+            // intercept on sub-pages (return to Root); at Root, let the
+            // Dialog's own predictive-back handling dismiss via
+            // onDismissRequest. Intercepting at Root called onDismiss()
+            // mid-gesture, disposing the window while the system progress
+            // animator still delivered events to its removed navigation
+            // input (crash 2026-12-18).
+            BackHandler(enabled = page != MenuPage.Root) {
+                page = MenuPage.Root
             }
             val backdrop = overflowBackdropSpec(p)
             OverflowPopupBackdrop(backdrop)
