@@ -16,7 +16,13 @@ import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.SerieeRepository
+import com.seriee.app.ui.CyberAccent
+import com.seriee.app.ui.CyberColors
 import com.seriee.app.ui.CustomThemeColors
+import com.seriee.app.ui.MetroAccent
+import com.seriee.app.ui.MetroColors
+import com.seriee.app.ui.NeoBrutalistColors
+import com.seriee.app.ui.NeoTone
 import com.seriee.app.ui.SeriePalette
 import com.seriee.app.ui.effectiveThemeStyle
 import com.seriee.app.ui.applyPosterAccent
@@ -59,6 +65,16 @@ internal fun loadWidgetPalette(context: Context): SeriePalette {
     } else {
         null
     }
+    // Mirror the stored Metro/Cyber/Neo accent (hunt5): the accent lives
+    // in snapshot-state singletons whose only other initialisation is the
+    // app ViewModel, so a cold-process widget update (reboot, force-stop,
+    // periodic refresh) resolved the default Cyan/Cyan/Yellow instead of
+    // the user's pick until the app was opened again.
+    applyStoredWidgetAccents(
+        metroAccentName = repo.loadMetroAccent(),
+        cyberAccentName = repo.loadCyberAccent(),
+        neoToneName = repo.loadNeoTone(),
+    )
     // Mirror the poster-following accent the app is showing (hunt4-I):
     // the open detail's colour is persisted for exactly this, and the
     // Metro/Cyber singletons get the same override the app applies.
@@ -89,6 +105,22 @@ internal fun loadWidgetPalette(context: Context): SeriePalette {
         dynamicScheme = dynamicScheme,
         reduceTransparency = repo.loadReduceTransparency(),
     ), posterAccent)
+}
+
+/**
+ * Pushes the persisted Metro/Cyber/Neo accent choices into their
+ * singletons so [resolvePalette] sees the user's pick in a cold process.
+ * Split out of [loadWidgetPalette] so it is unit-testable without a
+ * Context/repository.
+ */
+internal fun applyStoredWidgetAccents(
+    metroAccentName: String?,
+    cyberAccentName: String?,
+    neoToneName: String?,
+) {
+    MetroColors.setAccent(MetroAccent.fromName(metroAccentName))
+    CyberColors.setAccent(CyberAccent.fromName(cyberAccentName))
+    NeoBrutalistColors.setTone(NeoTone.fromName(neoToneName))
 }
 
 /** Which widget surface a bitmap backs; drives radius/border/shadow. */

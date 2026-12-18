@@ -731,6 +731,8 @@
     <string name="changelog_86">Seasonal Chart can now browse years back to 1970 with a direct year dropdown, plus separate Type and Tag filters for Series/Movie and season tags</string>
     <string name="changelog_87">Widgets refresh reliably from a cold start, reminder chains no longer break silently, stale reminders keep their time, and the Quick Settings tile advances exactly the title it shows</string>
     <string name="changelog_88">Safer restore: merging a backup now keeps your theme, settings and streak, an interrupted restore recovers at startup, and edits made during a restore are never overwritten</string>
+    <string name="changelog_89">Theme fixes: widgets keep your accent after reboot, Liquid Dark text is easier to read, dialogs follow display size, and rotation no longer closes Settings or loses a typed API key</string>
+
     <string name="settings_data_saver_poster_language_note">Poster language is not Original, so metadata search makes one extra TMDB image request per result, even on mobile data</string>
 
     <!-- Current release, in display order. The What's New dialog and the
@@ -741,6 +743,7 @@
     <string-array name="changelog_current">
         <item>@string/changelog_87</item>
         <item>@string/changelog_88</item>
+        <item>@string/changelog_89</item>
     </string-array>
 
     <!-- ViewModel messages -->

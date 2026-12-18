@@ -254,8 +254,9 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
         ),
         containerColor = p.elevated,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = p.muted) }
+        dragHandle = { ProvideUiScaleDensity { BottomSheetDefaults.DragHandle(color = p.muted) } }
     ) {
+        ProvideUiScaleDensity {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -303,7 +304,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                             stringResource(
                                 R.string.shared_list_truncated, fittedEntryCount, entryCount
                             ),
-                            color = p.warning, fontSize = 13.sp
+                            color = p.warningForeground, fontSize = 13.sp
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -353,7 +354,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     } else if (chunks.isNotEmpty()) {
                         Text(
                             stringResource(R.string.shared_list_too_big_qr),
-                            color = p.warning, fontSize = 13.sp
+                            color = p.warningForeground, fontSize = 13.sp
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -409,7 +410,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                     }
                     statusText?.let {
                         Spacer(Modifier.height(10.dp))
-                        Text(it, color = p.warning, fontSize = 13.sp)
+                        Text(it, color = p.warningForeground, fontSize = 13.sp)
                     }
                 } else {
                     val plan = remember(currentPreview, vm.items) {
@@ -466,6 +467,7 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                 }
             }
         }
+}
     }
 }
 

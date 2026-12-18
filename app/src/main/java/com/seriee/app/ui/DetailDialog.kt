@@ -1608,8 +1608,16 @@ fun DetailDialog(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(100.dp))
                                             .background(if (isSel) p.primary else p.chip)
-                                            .clickable { selectedSeasonIdx = idx }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            // TalkBack (hunt5): announce as a
+                                            // selected tab, 48dp target
+                                            // (was ~27dp, no role/selected).
+                                            .semantics { selected = isSel }
+                                            .clickable(role = Role.Tab) {
+                                                selectedSeasonIdx = idx
+                                            }
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             stringResource(R.string.season_format, s.number),

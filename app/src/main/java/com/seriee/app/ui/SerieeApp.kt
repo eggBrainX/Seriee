@@ -742,11 +742,19 @@ fun SerieeApp(
     // composed outside this provider, so their own content still
     // animates; the FAB picker preview lives in the top-bar menu, which
     // does not set a dialog flag, so previews keep animating too.
+    // Every dialog/sheet hosted below must be listed (hunt5): the six
+    // missing flags (automation, shared list, folder scan, changelog,
+    // update, debug overlay — plus the crash dialog) left the shell back
+    // ladder armed under their windows and kept animations/tickers
+    // running underneath them.
     val shellDialogOpen = shell.showForm || shell.detailId != null ||
         shell.showBackupRestore || shell.showQrMigration || shell.showApiKeys || shell.showAbout ||
         shell.showThemeStudio || shell.showImport || shell.showWatchTogether ||
         shell.showNotifications ||
-        shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth
+        shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth ||
+        shell.showAutomation || shell.showSharedList || showFolderScan ||
+        vm.showChangelog || vm.updateInfo != null || shell.showDebugOverlay ||
+        pendingCrash != null
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
     // search & filter, Insights history) are composed inside the pager
     // after this one, so they close transient UI first; this handler then
@@ -1889,8 +1897,9 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     }
     AlertDialog(
         onDismissRequest = { vm.dismissUpdate() },
-        title = { Text(stringResource(R.string.update_available_title, info.version)) },
+        title = { ProvideUiScaleDensity { Text(stringResource(R.string.update_available_title, info.version)) } },
         text = {
+          ProvideUiScaleDensity {
             Column(
                 modifier = Modifier
                     .heightIn(max = 320.dp)
@@ -1902,8 +1911,10 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                     lineHeight = 19.sp
                 )
             }
+          }
         },
         confirmButton = {
+          ProvideUiScaleDensity {
             TextButton(onClick = {
                 val id = UpdateDownloader.enqueue(context, info)
                 if (id != null) {
@@ -1918,11 +1929,14 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
             }) {
                 Text(stringResource(R.string.update_download))
             }
+          }
         },
         dismissButton = {
+          ProvideUiScaleDensity {
             TextButton(onClick = { vm.dismissUpdate() }) {
                 Text(stringResource(R.string.update_later))
             }
+          }
         }
     )
 }
@@ -1980,8 +1994,10 @@ private fun SerieeTopBar(
     onSchedule: () -> Unit
 ) {
     val p = LocalPalette.current
-    var optionsMenu by remember { mutableStateOf(false) }
-    var themeMenu by remember { mutableStateOf(false) }
+    // Saveable (hunt5): plain remember closed Settings/Look & Feel on
+    // every rotation; the menus now reopen where the user left them.
+    var optionsMenu by rememberSaveable { mutableStateOf(false) }
+    var themeMenu by rememberSaveable { mutableStateOf(false) }
 
     // Narrow widths (#166, e.g. 125% display size on a 360dp phone =
     // ~288dp logical): tighten padding/gaps and let the wordmark

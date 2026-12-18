@@ -622,8 +622,9 @@ fun BackupRestoreDialog(
         containerColor = if (p.isGlass) p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f) else p.surface,
         tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
         scrimColor = Color.Black.copy(alpha = 0.55f),
-        dragHandle = { SheetDragHandle() }
+        dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
     ) {
+        ProvideUiScaleDensity {
         LiquidSheetHost {
             Column(
                 modifier = Modifier
@@ -1387,6 +1388,7 @@ fun BackupRestoreDialog(
 
             }
         }
+}
     }
 
     val pendingUri = pendingReplaceUri

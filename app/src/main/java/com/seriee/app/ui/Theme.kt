@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -511,12 +513,14 @@ private val LiquidDark = basePalette(
     card = Color(0x401E293B),
     surface = Color(0xBF0D1526),
     elevated = Color(0xD9172238),
-    chip = Color(0x38FFFFFF),
+    // Chip wash stays thin (hunt5): at the old 0x38 alpha, text/muted on a
+    // chip over the bright gradient stops fell to 3.16/2.12:1.
+    chip = Color(0x1FFFFFFF),
     border = Color(0x59FFFFFF),
     primary = Color(0xFF2F6BEE),
     accent = Color(0xFF2FB9EC),
     text = Color(0xFFF8FAFF),
-    muted = Color(0xFFC2D0E6),
+    muted = Color(0xFFE2EDFC),
     success = Color(0xFF30D158),
     warning = Color(0xFFFFD60A),
     danger = Color(0xFFFF453A),
@@ -524,7 +528,10 @@ private val LiquidDark = basePalette(
     reminder = Color(0xFFFF9F0A),
     star = Color(0xFFFFD60A),
     isLight = false,
-    gradient = listOf(Color(0xFF1E50C8), Color(0xFF070D1D), Color(0xFF0E7C9C), Color(0xFF9D2BB5)),
+    // Stops darkened (hunt5) so muted clears AA on every stop (worst
+    // 6.26:1, was 3.07:1 on the old teal) and text/muted clear AA on a
+    // chip composited over any stop (worst 5.30/4.68:1).
+    gradient = listOf(Color(0xFF1A44AA), Color(0xFF070D1D), Color(0xFF0A5D75), Color(0xFF85259A)),
     isGlass = true,
     isLiquidGlass = true,
     animatedGradient = true
@@ -1133,9 +1140,29 @@ fun paletteFromScheme(scheme: ColorScheme): SeriePalette {
  */
 @Composable
 fun rememberMaterialYouScheme(enabled: Boolean, dark: Boolean): ColorScheme? {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val context = LocalContext.current
-    return remember(context, dark) {
+    // Wallpaper changes while the app lives (hunt5): the scheme was only
+    // remembered per (context, dark), so a new wallpaper kept the old
+    // colours until a dark toggle or restart. Bump a tick on the system
+    // wallpaper broadcast and re-derive.
+    var wallpaperTick by remember { mutableStateOf(0) }
+    DisposableEffect(context, enabled) {
+        if (!enabled) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                wallpaperTick++
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    return remember(context, dark, wallpaperTick) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
 }
@@ -1312,6 +1339,32 @@ private fun SeriePalette.animatedColors(reduceMotion: Boolean): SeriePalette {
 private val FallbackPalette = ClassicDark
 
 val LocalPalette = compositionLocalOf { FallbackPalette }
+
+/**
+ * Display-size (uiScale) density for dialog/sheet windows (hunt5).
+ *
+ * MainActivity scales [LocalDensity] for the activity composition, but a
+ * Dialog/ModalBottomSheet window's AndroidComposeView provides its own
+ * window density, overriding the scaled one — so dialogs rendered at
+ * 100% while the shell sat at the user's 85–125%. MainActivity publishes
+ * the scaled density here (same singleton pattern as the accent colours)
+ * and dialog content wraps itself in [ProvideUiScaleDensity] to match
+ * the shell. Popup windows (DropdownMenu) keep capturing and
+ * re-providing the density at their call sites, as before.
+ */
+object UiScaleDensity {
+    var current by mutableStateOf<Density?>(null)
+}
+
+@Composable
+fun ProvideUiScaleDensity(content: @Composable () -> Unit) {
+    val scaled = UiScaleDensity.current
+    if (scaled == null) {
+        content()
+    } else {
+        CompositionLocalProvider(LocalDensity provides scaled) { content() }
+    }
+}
 
 /**
  * The style actually rendered: battery-saver AMOLED only ever replaces

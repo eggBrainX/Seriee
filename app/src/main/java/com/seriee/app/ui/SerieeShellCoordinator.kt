@@ -122,6 +122,7 @@ internal class SerieeShellCoordinator(
                     shell.showAutomation,
                     shell.showSpinWheel,
                     shell.showWatchTogether,
+                    shell.showSharedList,
                 )
             },
             restore = { saved ->
@@ -142,6 +143,9 @@ internal class SerieeShellCoordinator(
                     showAutomation = saved.getOrNull(12) as? Boolean ?: false
                     showSpinWheel = saved.getOrNull(13) as? Boolean ?: false
                     showWatchTogether = saved.getOrNull(14) as? Boolean ?: false
+                    // Hunt5: was missing from the saver, so rotation /
+                    // process death closed the SharedList sheet.
+                    showSharedList = saved.getOrNull(15) as? Boolean ?: false
                 }
             },
         )

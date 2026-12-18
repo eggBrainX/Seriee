@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -610,6 +613,7 @@ private fun SeasonalChartSection(
         }
         if (filterSheet) {
             ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
+                ProvideUiScaleDensity {
                 Column(
                     Modifier
                         .padding(horizontal = 16.dp)
@@ -684,6 +688,7 @@ private fun SeasonalChartSection(
                         Text(stringResource(R.string.chart_filter_reset), color = p.text)
                     }
                 }
+}
             }
         }
         if (activeFilters.isNotEmpty()) {
@@ -705,14 +710,23 @@ private fun SeasonalChartSection(
                     ) {
                         Text(chartFilterLabel(filter), fontSize = 11.sp, color = p.text)
                         Spacer(Modifier.width(2.dp))
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.chart_filter_clear),
-                            tint = p.muted,
+                        // 48dp touch target with button role (hunt5); the
+                        // glyph itself stays 14dp.
+                        val clearLabel = stringResource(R.string.chart_filter_clear)
+                        Box(
                             modifier = Modifier
-                                .size(14.dp)
-                                .clickable { clearFilter(filter) }
-                        )
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = clearLabel }
+                                .clickable(role = Role.Button) { clearFilter(filter) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -54,6 +54,7 @@ fun AutomationRulesDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ProvideUiScaleDensity {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -234,6 +235,7 @@ fun AutomationRulesDialog(
                 )
             }
         }
+}
     }
 }
 
