@@ -799,11 +799,20 @@ class MetadataRepository {
                 val pages = mutableListOf<List<MetadataResult>>()
                 var page = 1
                 while (page <= maxPages.coerceAtLeast(1)) {
-                    val (results, hasNext) = anilistPageResult(
-                        """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
-                        perPage = perPage,
-                        page = page,
-                    )
+                    // A later page failing keeps the pages already fetched:
+                    // most of the season is far more useful than an error
+                    // grid. Page 1 failing still fails the whole load.
+                    val fetched = runCatching {
+                        anilistPageResult(
+                            """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
+                            perPage = perPage,
+                            page = page,
+                        )
+                    }.getOrElse { error ->
+                        if (page == 1) throw error
+                        break
+                    }
+                    val (results, hasNext) = fetched
                     pages += results
                     if (!hasNext || results.isEmpty()) break
                     page++
