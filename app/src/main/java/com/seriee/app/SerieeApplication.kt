@@ -164,11 +164,7 @@ class SerieeApplication : Application(), ImageLoaderFactory {
         exitProcess(1)
     }
 
-    companion object {
-        const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
-        private const val SAFE_MODE_CRASH_STREAK = 2
-
-        /**
+    /**
      * Rolls back a restore that died mid-commit before anything reads
      * poster/theme files or exports them. This used to wait for the
      * next restore, so a half-committed file state could live for days
@@ -187,7 +183,11 @@ class SerieeApplication : Application(), ImageLoaderFactory {
         }
     }
 
-    /** True under Robolectric unit tests; the class is absent from the APK. */
+    companion object {
+        const val EXTRA_SHOW_CRASH_DIALOG = "com.seriee.app.EXTRA_SHOW_CRASH_DIALOG"
+        private const val SAFE_MODE_CRASH_STREAK = 2
+
+        /** True under Robolectric unit tests; the class is absent from the APK. */
         private fun isUnitTestRuntime(): Boolean =
             runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
 

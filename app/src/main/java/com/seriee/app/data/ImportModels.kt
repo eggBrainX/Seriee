@@ -99,10 +99,7 @@ data class SimklEntry(
 /** Imported rows plus whether a cap/partial fetch cut the source short. */
 data class ImportFetchResult<T>(
     val entries: List<T>,
-    val truncated: Boolean = false,
-    /** Library size when the preview was computed; Replace preview and
-     *  confirmation count what will be removed against this. */
-    val currentCount: Int = 0
+    val truncated: Boolean = false
 )
 
 data class ImportPreview(
@@ -115,7 +112,10 @@ data class ImportPreview(
     val movieCount: Int,
     /** The source list had more entries than the fetch cap; the preview
      *  only covers part of it and the UI must say so. */
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    /** Library size when the preview was computed; Replace preview and
+     *  confirmation count what will be removed against this. */
+    val currentCount: Int = 0
 )
 
 data class ImportResult(
