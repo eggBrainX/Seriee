@@ -28,7 +28,7 @@
     <string name="chart_sort_score">Skor</string>
     <string name="chart_sort_airing">Segera tayang</string>
     <string name="chart_filter_button">Filter</string>
-    <string name="chart_grid_columns">%1$d Kolom</string>
+    <string name="chart_grid_columns_toggle">Ganti jumlah kolom</string>
     <string name="chart_filter_sort">Urutkan</string>
     <string name="chart_filter_reset">Atur ulang</string>
     <string name="chart_filter_clear">Hapus filter</string>
