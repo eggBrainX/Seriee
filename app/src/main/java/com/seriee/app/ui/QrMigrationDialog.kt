@@ -664,6 +664,9 @@ fun QrMigrationDialog(
                         )
                     }
 
+                    // Scan renders as its own full-screen dialog above.
+                    MigrationStep.Scan -> Unit
+
                     MigrationStep.Failed -> {
                         Text(
                             errorText ?: failedText,
