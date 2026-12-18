@@ -453,15 +453,17 @@ class QrMigrationTest {
                         pairing.token, receiverNonce, senderNonce
                     )
                     channel.show(code)
-                    out.write(
-                        ("CONFIRM " + QrMigration.confirmProof(
+                    // Receiver sends the confirm proof; sender answers GO.
+                    assertEquals(
+                        "CONFIRM " + QrMigration.confirmProof(
                             pairing.token,
                             code.filter { it.isDigit() },
                             receiverNonce, senderNonce
-                        ) + "\n").toByteArray()
+                        ),
+                        reader.readLine()
                     )
+                    out.write("GO\n".toByteArray())
                     out.flush()
-                    assertEquals("GO", reader.readLine())
                     out.write(
                         "DATA 1000000 ${"00".repeat(12)}\n".toByteArray()
                     )
@@ -561,15 +563,17 @@ class QrMigrationTest {
                         pairing.token, receiverNonce, senderNonce
                     )
                     channel.show(code)
-                    out.write(
-                        ("CONFIRM " + QrMigration.confirmProof(
+                    // Receiver sends the confirm proof; sender answers GO.
+                    assertEquals(
+                        "CONFIRM " + QrMigration.confirmProof(
                             pairing.token,
                             code.filter { it.isDigit() },
                             receiverNonce, senderNonce
-                        ) + "\n").toByteArray()
+                        ),
+                        reader.readLine()
                     )
+                    out.write("GO\n".toByteArray())
                     out.flush()
-                    assertEquals("GO", reader.readLine())
                     out.write(
                         ("DATA ${QrMigration.MAX_PAYLOAD_BYTES + 100} " +
                             "${"00".repeat(12)}\n").toByteArray()
