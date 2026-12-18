@@ -125,6 +125,40 @@ internal fun filterChartResults(
     }
 }
 
+/**
+ * The single corner badge for a chart card, first match wins:
+ * TOP (most popular on screen), HOT (airing now), NEW (released this
+ * season), S{n} (a continuation), then the source format.
+ */
+internal fun chartBadge(
+    result: MetadataResult,
+    isTopPopularity: Boolean,
+    today: LocalDate = LocalDate.now(),
+): String? {
+    if (isTopPopularity) return "TOP"
+    if (result.nextAirAt != null) return "HOT"
+    val released = result.releaseAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    }
+    if (released != null && SeasonalSelection.current(released) == SeasonalSelection.current(today)) {
+        return "NEW"
+    }
+    val seasonNo = result.seasonNumbers.firstOrNull() ?: 1
+    if (seasonNo > 1) return "S$seasonNo"
+    return when (result.format?.uppercase()) {
+        "TV", "TV_SHORT" -> "TV"
+        "MOVIE" -> "MOV"
+        "OVA" -> "OVA"
+        "ONA" -> "ONA"
+        "SPECIAL" -> "SP"
+        else -> null
+    }
+}
+
+/** `★ 8.4` for AniList's 0-100 score, one decimal and locale-independent; null when unrated. */
+internal fun chartScoreLabel(score: Int): String? =
+    if (score <= 0) null else "★ ${String.format(java.util.Locale.US, "%.1f", score / 10.0)}"
+
 /** Chart grid columns: only 2 or 3 are valid; anything else falls back to 3. */
 internal fun chartGridColumns(stored: Int): Int = if (stored == 2) 2 else 3
 

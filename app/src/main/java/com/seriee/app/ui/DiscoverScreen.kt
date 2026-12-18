@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
@@ -74,6 +75,8 @@ import com.seriee.app.data.AnimeSeason
 import com.seriee.app.data.ChartFilterKind
 import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.activeChartFilters
+import com.seriee.app.data.chartBadge
+import com.seriee.app.data.chartScoreLabel
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
@@ -179,17 +182,13 @@ fun DiscoverScreen(
             modifier = Modifier.weight(1f)
         )
         if (mode == 2) {
-            Text(
-                stringResource(R.string.chart_grid_columns, chartGridColumns),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = p.muted,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(role = Role.Button) { onToggleChartGridColumns() }
-                    .background(p.chip)
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            IconButton(onClick = onToggleChartGridColumns) {
+                Icon(
+                    Icons.Filled.GridView,
+                    contentDescription = stringResource(R.string.chart_grid_columns_toggle),
+                    tint = p.muted
+                )
+            }
         }
     }
     Row(
@@ -491,17 +490,39 @@ private fun SeasonalChartSection(
     // grid. Hoisted above the when so the spinner interlude keeps it.
     val gridState = rememberLazyGridState()
     val displayResults = remember(results) { results.distinctDiscoverResults() }
+    // The TOP badge goes to the most popular card on screen, once.
+    val topId = remember(displayResults) {
+        displayResults.filter { it.popularity > 0 }.maxByOrNull { it.popularity }?.sourceId
+    }
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(4.dp))
         // One pill for both dimensions: chevrons step whole seasons (years
         // wrap), the label opens the direct year jump.
         val firstCell = SeasonalSelection(AnimeSeason.WINTER, SeasonalSelection.MIN_CHART_YEAR)
         val lastCell = SeasonalSelection(AnimeSeason.FALL, current.year + 1)
+        val activeFilters = activeChartFilters(sort, typeFilter, tagFilter)
+        fun clearFilter(filter: ActiveChartFilter) {
+            when (filter.kind) {
+                ChartFilterKind.SORT -> onSort(SeasonalSort.POPULARITY)
+                ChartFilterKind.TYPE -> onTypeFilter(ChartTypeFilter.ALL)
+                ChartFilterKind.TAG -> onTagFilter(null)
+            }
+        }
+        fun resetFilters() {
+            onSort(SeasonalSort.POPULARITY)
+            onTypeFilter(ChartTypeFilter.ALL)
+            onTagFilter(null)
+        }
+        var filterSheet by remember { mutableStateOf(false) }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.Center
+            ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -561,21 +582,32 @@ private fun SeasonalChartSection(
                     )
                 }
             }
-        }
-        val activeFilters = activeChartFilters(sort, typeFilter, tagFilter)
-        fun clearFilter(filter: ActiveChartFilter) {
-            when (filter.kind) {
-                ChartFilterKind.SORT -> onSort(SeasonalSort.POPULARITY)
-                ChartFilterKind.TYPE -> onTypeFilter(ChartTypeFilter.ALL)
-                ChartFilterKind.TAG -> onTagFilter(null)
+            }
+            OutlinedButton(onClick = { filterSheet = true }) {
+                Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = null,
+                    tint = p.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chart_filter_button), color = p.text)
+                if (activeFilters.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.size(18.dp).background(p.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            activeFilters.size.toString(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.onPrimary
+                        )
+                    }
+                }
             }
         }
-        fun resetFilters() {
-            onSort(SeasonalSort.POPULARITY)
-            onTypeFilter(ChartTypeFilter.ALL)
-            onTagFilter(null)
-        }
-        var filterSheet by remember { mutableStateOf(false) }
         if (filterSheet) {
             ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
                 Column(
@@ -654,39 +686,12 @@ private fun SeasonalChartSection(
                 }
             }
         }
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(onClick = { filterSheet = true }) {
-                Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = null,
-                    tint = p.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.chart_filter_button), color = p.text)
-                if (activeFilters.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier.size(18.dp).background(p.primary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            activeFilters.size.toString(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.onPrimary
-                        )
-                    }
-                }
-            }
+        if (activeFilters.isNotEmpty()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -788,6 +793,11 @@ private fun SeasonalChartSection(
                 ) { _, r ->
                     val alreadyAdded = r.sourceId.isNotBlank() &&
                         Triple(r.source, r.sourceId, r.type) in addedKeys
+                    val badge = chartBadge(
+                        r,
+                        isTopPopularity = r.popularity > 0 && r.sourceId == topId
+                    )
+                    val scoreLabel = chartScoreLabel(r.averageScore)
                     Column(
                         modifier = Modifier
                             .animateItem(
@@ -815,6 +825,32 @@ private fun SeasonalChartSection(
                                 // fetch every poster on mobile data.
                                 deferOnMetered = true
                             )
+                            badge?.let {
+                                Text(
+                                    it,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .background(p.chip, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            scoreLabel?.let {
+                                Text(
+                                    it,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .background(p.chip, RoundedCornerShape(50))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                             if (alreadyAdded) {
                                 Row(
                                     modifier = Modifier
@@ -850,9 +886,6 @@ private fun SeasonalChartSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = listOfNotNull(
-                            r.averageScore.takeIf { it > 0 }?.let {
-                                stringResource(R.string.chart_score, it)
-                            },
                             r.nextEpisode?.takeIf { r.nextAirAt != null }?.let {
                                 stringResource(R.string.chart_next_episode, it)
                             },

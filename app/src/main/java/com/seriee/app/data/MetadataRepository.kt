@@ -64,6 +64,8 @@ data class MetadataResult(
     val type: MediaType = MediaType.Series,
     /** Season number per entry in [seasonEpisodeCounts] (parallel list). Empty = [1]. */
     val seasonNumbers: List<Int> = emptyList(),
+    /** Source format string (AniList `format`: TV, OVA, MOVIE...); null when unknown. */
+    val format: String? = null,
     /** Epoch millis of the first air time when the source exposes it. */
     val releaseAt: Long? = null,
     /** Nothing has aired yet (exactly `!airingStarted` for AniList/TVmaze). */
@@ -252,6 +254,7 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         year = year,
         type = mediaType,
         seasonNumbers = seasonNumbers,
+        format = media.format,
         releaseAt = if (info.airingStarted) null else info.nextAirAt ?: startAt,
         upcoming = !info.airingStarted,
         altTitles = altTitles,

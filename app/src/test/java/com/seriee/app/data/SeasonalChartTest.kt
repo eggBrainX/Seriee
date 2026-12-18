@@ -108,6 +108,38 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `card badge follows the fixed precedence`() {
+        val today = LocalDate.of(2026, 12, 18) // WINTER 2027
+        val plain = result("a", popularity = 5)
+        // 1. TOP beats everything.
+        assertEquals("TOP", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = true, today = today))
+        // 2. HOT when airing.
+        assertEquals("HOT", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = false, today = today))
+        // 3. NEW when released this season.
+        val thisSeason = plain.copy(releaseAt = LocalDate.of(2026, 12, 20).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), format = "OVA")
+        assertEquals("NEW", chartBadge(thisSeason, isTopPopularity = false, today = today))
+        val oldSeason = plain.copy(releaseAt = LocalDate.of(2015, 10, 4).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+        // 4. S{n} for continuations.
+        assertEquals("S3", chartBadge(oldSeason.copy(seasonNumbers = listOf(3)), isTopPopularity = false, today = today))
+        // 5. Format fallback.
+        assertEquals("TV", chartBadge(plain.copy(format = "TV_SHORT"), isTopPopularity = false, today = today))
+        assertEquals("MOV", chartBadge(plain.copy(format = "MOVIE"), isTopPopularity = false, today = today))
+        assertEquals("OVA", chartBadge(plain.copy(format = "OVA"), isTopPopularity = false, today = today))
+        assertEquals("ONA", chartBadge(plain.copy(format = "ONA"), isTopPopularity = false, today = today))
+        assertEquals("SP", chartBadge(plain.copy(format = "SPECIAL"), isTopPopularity = false, today = today))
+        assertEquals(null, chartBadge(plain.copy(format = "MUSIC"), isTopPopularity = false, today = today))
+        assertEquals(null, chartBadge(oldSeason, isTopPopularity = false, today = today))
+    }
+
+    @Test
+    fun `score pill formats out of ten only when rated`() {
+        assertEquals(null, chartScoreLabel(0))
+        assertEquals("★ 8.4", chartScoreLabel(84))
+        assertEquals("★ 10.0", chartScoreLabel(100))
+        assertEquals("★ 0.7", chartScoreLabel(7))
+    }
+
+    @Test
     fun `grid columns accept only two or three`() {
         assertEquals(2, chartGridColumns(2))
         assertEquals(3, chartGridColumns(3))
