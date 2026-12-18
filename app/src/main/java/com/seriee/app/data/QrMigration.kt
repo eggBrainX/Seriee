@@ -31,8 +31,11 @@ import javax.crypto.spec.SecretKeySpec
  * of payload until the receiver has proved it holds the token from the
  * scanned QR. The sender then displays a 6-digit code derived from the
  * session transcript; the person holding the receiving phone must type
- * that code in before any data moves, so a QR photo forwarded to a
- * remote third party is not enough to receive the library. The payload
+ * that code in before any data moves. That defeats a blind QR photo
+ * forward (the stock app on the far side asks a human to type it), but it
+ * is not authentication against a malicious receiver app: whichever peer
+ * generated the scanned QR knows the token and both nonces and can derive
+ * the code itself. The payload
  * (already password-encrypted with [BackupCrypto]) additionally travels
  * inside an AES-256-GCM session keyed from the token, so a passive
  * listener on shared Wi-Fi captures neither the token nor the

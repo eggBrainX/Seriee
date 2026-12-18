@@ -758,6 +758,11 @@ fun QrMigrationDialog(
                                     // own file and cannot touch the new
                                     // generation's state.
                                     sessions.current?.requestCancel()
+                                    // A transfer that just completed has no
+                                    // further use once the user asks for a
+                                    // new code; deletion is deferred while
+                                    // an apply is reading the file.
+                                    sessions.current?.cleanupFiles()
                                     transferJob?.cancel()
                                     awaitingConfirm = false
                                     retryWaiting = false
