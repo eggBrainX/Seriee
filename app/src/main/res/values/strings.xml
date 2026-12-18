@@ -739,7 +739,6 @@
          strings and listing them here. Never renumber existing changelog_N
          entries: the numbering is monotonic across releases. -->
     <string-array name="changelog_current">
-        <item>@string/changelog_86</item>
         <item>@string/changelog_87</item>
     </string-array>
 
