@@ -56,9 +56,11 @@
     <string name="chart_filter_type">Type</string>
     <string name="chart_filter_tag">Tag</string>
     <string name="chart_filter_all">All</string>
-    <string name="chart_previous_year">Previous year</string>
+    <string name="chart_previous_season">Previous season</string>
     <string name="chart_select_year">Select year</string>
-    <string name="chart_next_year">Next year</string>
+    <string name="chart_next_season">Next season</string>
+    <string name="chart_year_selected">Selected year</string>
+    <string name="chart_showing_count">Showing %1$d of %2$d titles</string>
     <string name="chart_score">Score %1$d</string>
     <string name="chart_next_episode">Ep %1$d soon</string>
     <string name="chart_in_library">In library</string>
@@ -66,6 +68,9 @@
     <string name="chart_remove_title">Remove %1$s</string>
     <string name="discover_remove_confirm_title">Remove from library?</string>
     <string name="discover_remove_confirm_message">\"%1$s\" will be removed from your library.</string>
+    <string name="discover_add_confirm_title">Add to library?</string>
+    <string name="discover_add_confirm_message">Add \"%1$s\" to your library?</string>
+    <string name="discover_add_confirm_action">Add</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Backup &amp; Restore</string>
@@ -728,8 +733,9 @@
     <string name="changelog_83">Settings is now categorized and searchable, and Spin to watch moved to the Progress header and the Library toolbar - the app shortcut still works</string>
     <string name="changelog_84">Bug fixes: Library filter labels are visible again, the Monthly challenges month renders normally, and floating controls sit a bit higher</string>
     <string name="changelog_85">Fixes: episode scan matches joined/mistyped titles and OVA specials, update notes display cleanly, Library scrolling no longer jumps, and updates check on every open</string>
+    <string name="changelog_87">Discover and Spin fixes: the Seasonal Chart loads the full season lineup, respects Data Saver, and asks before adding; the Spin wheel points at its winner after rotation and remembers its filters; Settings search now finds Look &amp; Feel settings</string>
     <string name="changelog_86">Seasonal Chart can now browse years back to 1970 with a direct year dropdown, plus separate Type and Tag filters for Series/Movie and season tags</string>
-    <string name="changelog_87">Widgets refresh reliably from a cold start, reminder chains no longer break silently, stale reminders keep their time, and the Quick Settings tile advances exactly the title it shows</string>
+    <string name="changelog_90">Widgets refresh reliably from a cold start, reminder chains no longer break silently, stale reminders keep their time, and the Quick Settings tile advances exactly the title it shows</string>
     <string name="changelog_88">Safer restore: merging a backup now keeps your theme, settings and streak, an interrupted restore recovers at startup, and edits made during a restore are never overwritten</string>
     <string name="changelog_89">Theme fixes: widgets keep your accent after reboot, Liquid Dark text is easier to read, dialogs follow display size, and rotation no longer closes Settings or loses a typed API key</string>
 
@@ -744,6 +750,7 @@
         <item>@string/changelog_87</item>
         <item>@string/changelog_88</item>
         <item>@string/changelog_89</item>
+        <item>@string/changelog_90</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1619,11 +1626,12 @@
     <string name="spin_again">Spin again</string>
     <string name="spin_open_detail">Open detail</string>
     <string name="spin_result_label">TONIGHT YOU WATCH</string>
-    <string name="spin_pool_count">%1$d titles on the wheel</string>
+    <string name="spin_pool_count">%1$d titles in the pool · %2$d on the wheel</string>
     <string name="spin_empty">No titles match these filters. Loosen a filter or add something to Plan to Watch.</string>
     <string name="spin_exclude_recent">Exclude recent</string>
     <string name="spin_duration_any">Any length</string>
     <string name="spin_duration_max">≤ %1$d min</string>
+    <string name="spin_duration_value">%1$d min/ep</string>
     <string name="spin_tag_any">Any genre</string>
     <!-- Monthly challenges and badges (issue #416) -->
     <string name="challenges_title">Monthly challenges</string>

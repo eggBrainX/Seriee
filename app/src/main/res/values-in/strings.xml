@@ -36,9 +36,11 @@
     <string name="chart_filter_type">Jenis</string>
     <string name="chart_filter_tag">Tag</string>
     <string name="chart_filter_all">Semua</string>
-    <string name="chart_previous_year">Tahun sebelumnya</string>
+    <string name="chart_previous_season">Musim sebelumnya</string>
     <string name="chart_select_year">Pilih tahun</string>
-    <string name="chart_next_year">Tahun berikutnya</string>
+    <string name="chart_next_season">Musim berikutnya</string>
+    <string name="chart_year_selected">Tahun terpilih</string>
+    <string name="chart_showing_count">Menampilkan %1$d dari %2$d judul</string>
     <string name="chart_score">Skor %1$d</string>
     <string name="chart_next_episode">Ep %1$d segera</string>
     <string name="chart_in_library">Di library</string>
@@ -46,6 +48,9 @@
     <string name="chart_remove_title">Hapus %1$s</string>
     <string name="discover_remove_confirm_title">Hapus dari library?</string>
     <string name="discover_remove_confirm_message">\"%1$s\" akan dihapus dari library Anda.</string>
+    <string name="discover_add_confirm_title">Tambah ke library?</string>
+    <string name="discover_add_confirm_message">Tambahkan \"%1$s\" ke library Anda?</string>
+    <string name="discover_add_confirm_action">Tambah</string>
 
     <!-- Top bar -->
     <string name="backup_restore">Cadangkan &amp; Pulihkan</string>
@@ -721,8 +726,9 @@
     <string name="changelog_83">Pengaturan kini berkategori dan bisa dicari, dan Putar buat nonton pindah ke header Progres dan toolbar Pustaka - pintasan aplikasi tetap berfungsi</string>
     <string name="changelog_84">Perbaikan bug: label filter Pustaka kini terlihat lagi, bulan Tantangan bulanan tampil normal, dan kontrol melayang sedikit lebih tinggi</string>
     <string name="changelog_85">Perbaikan: pindai episode kini cocok dengan judul tergabung/salah ketik dan spesial OVA, catatan pembaruan tampil bersih, gulir Pustaka tidak lagi melompat, dan pembaruan dicek setiap kali aplikasi dibuka</string>
+    <string name="changelog_87">Perbaikan Discover dan Putar: Seasonal Chart memuat seluruh lineup musim, menghormati Hemat Data, dan bertanya sebelum menambah; roda Putar menunjuk pemenangnya setelah rotasi dan mengingat filternya; pencarian Pengaturan kini menemukan pengaturan Look &amp; Feel</string>
     <string name="changelog_86">Seasonal Chart kini dapat menjelajahi tahun hingga 1970 lewat dropdown tahun langsung, ditambah filter tipe dan tag terpisah untuk Seri/Film serta tag musim</string>
-    <string name="changelog_87">Widget kini segar dengan andal dari keadaan dingin, rantai pengingat tidak lagi putus diam-diam, pengingat terbengkalai menjaga waktunya, dan ubin Pengaturan Cepat memajukan tepat judul yang ditampilkannya</string>
+    <string name="changelog_90">Widget kini segar dengan andal dari keadaan dingin, rantai pengingat tidak lagi putus diam-diam, pengingat terbengkalai menjaga waktunya, dan ubin Pengaturan Cepat memajukan tepat judul yang ditampilkannya</string>
     <string name="changelog_88">Pemulihan lebih aman: menggabungkan cadangan kini mempertahankan tema, pengaturan, dan streak-mu, pemulihan yang terputus dipulihkan saat aplikasi dibuka, dan edit selama pemulihan tidak pernah ditimpa</string>
     <string name="changelog_89">Perbaikan tema: widget mempertahankan aksen setelah restart, teks Liquid Dark lebih mudah dibaca, dialog mengikuti ukuran tampilan, dan rotasi tidak lagi menutup Pengaturan atau menghilangkan kunci API yang diketik</string>
 
@@ -734,6 +740,7 @@
         <item>@string/changelog_87</item>
         <item>@string/changelog_88</item>
         <item>@string/changelog_89</item>
+        <item>@string/changelog_90</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1601,11 +1608,12 @@
     <string name="spin_again">Putar lagi</string>
     <string name="spin_open_detail">Buka detail</string>
     <string name="spin_result_label">MALAM INI KAMU NONTON</string>
-    <string name="spin_pool_count">%1$d judul di roda</string>
+    <string name="spin_pool_count">%1$d judul di pool · %2$d di roda</string>
     <string name="spin_empty">Tidak ada judul yang cocok dengan filter ini. Longgarkan filter atau tambah judul ke Plan to Watch.</string>
     <string name="spin_exclude_recent">Kecualikan terakhir</string>
     <string name="spin_duration_any">Durasi bebas</string>
     <string name="spin_duration_max">≤ %1$d mnt</string>
+    <string name="spin_duration_value">%1$d mnt/ep</string>
     <string name="spin_tag_any">Genre bebas</string>
     <!-- Tantangan bulanan dan badge (issue #416) -->
     <string name="challenges_title">Tantangan bulanan</string>

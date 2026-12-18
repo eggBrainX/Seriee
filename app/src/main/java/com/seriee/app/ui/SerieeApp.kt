@@ -477,11 +477,20 @@ fun SerieeApp(
     LaunchedEffect(vm.hideTabsWhileScrolling) {
         tabHide.setEnabled(vm.hideTabsWhileScrolling)
         tabBarVisibleState.value = tabHide.visible
+        // Enabling tab-hide promises the FAB stays visible (#516); a
+        // FAB hidden by the old scroll behaviour must come back now,
+        // not on the next scroll up.
+        if (vm.hideTabsWhileScrolling) shell.fabVisible = true
     }
 
     LaunchedEffect(pagerState.currentPage) {
         tabHide.onTabSwitch()
         tabBarVisibleState.value = tabHide.visible
+        // Swipe tab switches reset the chrome like taps do (#516):
+        // goToTab restored FAB/top bar, but a swipe left them hidden
+        // on the new tab until the next scroll up.
+        shell.fabVisible = true
+        shell.topBarVisible = true
         // A far tap teleports beside the target before animating, so
         // currentPage briefly passes through a page the user did not pick.
         // Follow the tap target instead; otherwise `shell.tab` (which gates FAB
@@ -609,12 +618,26 @@ fun SerieeApp(
     // ~24dp of accumulated downward scroll hides the top bar, while any
     // upward scroll brings it straight back.
     val topBarHideThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val scrollConnection = remember {
+    // Keyed on the threshold (#516): a plain remember captured the
+    // density at first composition, so a UI-scale change left a stale
+    // top-bar threshold until recreation.
+    val scrollConnection = remember(topBarHideThresholdPx) {
         object : NestedScrollConnection {
             var downAccumPx = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    tabHide.onScrollDelta(available.y)
+                // Fling momentum arrives as SideEffect (#516): it is
+                // still scrolling, so it feeds tab-hide/chrome and
+                // restarts the idle timer via scrollPulse — the bar
+                // no longer reappears mid-fling, and an upward fling
+                // reveals it without waiting for idle.
+                if (source == NestedScrollSource.UserInput ||
+                    source == NestedScrollSource.SideEffect
+                ) {
+                    if (source == NestedScrollSource.SideEffect) {
+                        tabHide.onFlingDelta(available.y)
+                    } else {
+                        tabHide.onScrollDelta(available.y)
+                    }
                     tabBarVisibleState.value = tabHide.visible
                     if (tabHide.enabled) {
                         shell.fabVisible = true
@@ -640,7 +663,10 @@ fun SerieeApp(
                 source: NestedScrollSource
             ): Offset {
                 // Unconsumed upward scroll means the list is at its top.
-                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                if (available.y > 0f &&
+                    (source == NestedScrollSource.UserInput ||
+                        source == NestedScrollSource.SideEffect)
+                ) {
                     tabHide.onReachedTop()
                     tabBarVisibleState.value = tabHide.visible
                 }
@@ -942,6 +968,7 @@ fun SerieeApp(
                                 onChartTypeFilter = vm::selectChartTypeFilter,
                                 onChartTagFilter = vm::selectChartTagFilter,
                                 chartTagOptions = vm.chartTagOptions(),
+                                chartTotalCount = vm.chartTotalCount,
                                 chartGridColumns = vm.chartGridColumns,
                                 onToggleChartGridColumns = vm::toggleChartGridColumns
                             )
@@ -2165,7 +2192,11 @@ private fun SerieeTopBar(
                     onChangelog = onOpenChangelog,
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates,
-                    onAutomation = onOpenAutomation
+                    onAutomation = onOpenAutomation,
+                    onOpenLookAndFeel = {
+                        optionsMenu = false
+                        themeMenu = true
+                    }
                 )
             }
         }

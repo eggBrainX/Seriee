@@ -80,6 +80,29 @@ class TabHideOnScrollTest {
     }
 
     @Test
+    fun `fling deltas hide and reveal like user scroll`() {
+        // #516: fling (SideEffect) used to be ignored entirely.
+        val c = controller()
+        c.onFlingDelta(-150f)
+        assertFalse(c.visible)
+        c.onFlingDelta(60f)
+        assertTrue(c.visible)
+    }
+
+    @Test
+    fun `enabling starts from a visible bar`() {
+        val c = controller(enabled = false)
+        c.setEnabled(true)
+        assertTrue(c.visible)
+        c.onScrollDelta(-150f)
+        assertFalse(c.visible)
+        c.setEnabled(false)
+        assertTrue(c.visible)
+        c.setEnabled(true)
+        assertTrue(c.visible)
+    }
+
+    @Test
     fun `zero delta is ignored`() {
         val c = controller()
         c.onScrollDelta(0f)

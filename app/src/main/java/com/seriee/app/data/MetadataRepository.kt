@@ -51,6 +51,9 @@ fun parseSeasonNumberFromText(text: String?): Int? {
     return null
 }
 
+/** Runaway guard for chart paging: 6 pages x 50 = up to 300 titles. */
+internal const val CHART_MAX_PAGES = 6
+
 data class MetadataResult(
     val source: String,
     val sourceId: String,
@@ -106,7 +109,15 @@ internal data class AniListMediaDataDto(val Media: AniListMediaDto? = null)
 @Serializable
 internal data class AniListPageDto(
     @Serializable(with = LenientListSerializer::class)
-    val media: List<AniListMediaDto> = emptyList()
+    val media: List<AniListMediaDto> = emptyList(),
+    val pageInfo: AniListChartPageInfoDto? = null
+)
+
+@Serializable
+internal data class AniListChartPageInfoDto(
+    val hasNextPage: Boolean? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val total: Int? = null,
 )
 
 @Serializable
@@ -181,9 +192,18 @@ internal data class AniListQueryOnlyDto(val query: String)
  * AniList publishes each season as a separate entry, so search must return
  * every match instead of the single `Media(search:)` hit.
  */
-internal fun parseAniListPage(json: String, query: String): List<MetadataResult> {
-    val media = decodeNetworkJson<AniListPageResponseDto>(json).data?.Page?.media.orEmpty()
-    return media.mapNotNull { mapAniListMedia(it, query) }
+internal fun parseAniListPage(json: String, query: String): List<MetadataResult> =
+    parseAniListPageWithInfo(json, query).first
+
+/** Page results plus AniList's hasNextPage flag (false when absent). */
+internal fun parseAniListPageWithInfo(
+    json: String,
+    query: String,
+): Pair<List<MetadataResult>, Boolean> {
+    val page = decodeNetworkJson<AniListPageResponseDto>(json).data?.Page
+    val media = page?.media.orEmpty()
+    return media.mapNotNull { mapAniListMedia(it, query) } to
+        (page?.pageInfo?.hasNextPage == true)
 }
 
 internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataResult? {
@@ -758,30 +778,63 @@ class MetadataRepository {
 
     /** F5 (Discover): anime of the current season on AniList, by popularity. */
     suspend fun discoverSeasonal(): Result<List<MetadataResult>> =
-        seasonalChart(SeasonalSelection.current(), perPage = 20)
+        seasonalChart(SeasonalSelection.current(), perPage = 20, maxPages = 1)
 
     /**
-     * Seasonal chart (issue #425): one AniList season by popularity,
-     * up to 50 titles so the grid covers the season's real lineup.
-     * Season/year are enum/int values from our own picker, never raw
-     * user text, so interpolating them into the query is safe.
+     * Seasonal chart (issue #425): one AniList season by popularity.
+     * Pages through the whole lineup (#516: the old single top-50 page
+     * meant sort/Type/Tag filters only ever saw 50 titles, and a
+     * movie/tag outside them could never appear), capped at
+     * [CHART_MAX_PAGES] pages as a runaway guard. Season/year are
+     * enum/int values from our own picker, never raw user text, so
+     * interpolating them into the query is safe.
      */
-    suspend fun seasonalChart(selection: SeasonalSelection, perPage: Int = 50): Result<List<MetadataResult>> =
+    suspend fun seasonalChart(
+        selection: SeasonalSelection,
+        perPage: Int = 50,
+        maxPages: Int = CHART_MAX_PAGES,
+    ): Result<List<MetadataResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                anilistPage(
-                    """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
-                    perPage = perPage,
-                )
+                val pages = mutableListOf<List<MetadataResult>>()
+                var page = 1
+                while (page <= maxPages.coerceAtLeast(1)) {
+                    // A later page failing keeps the pages already fetched:
+                    // most of the season is far more useful than an error
+                    // grid. Page 1 failing still fails the whole load.
+                    val fetched = runCatching {
+                        anilistPageResult(
+                            """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
+                            perPage = perPage,
+                            page = page,
+                        )
+                    }.getOrElse { error ->
+                        if (page == 1) throw error
+                        break
+                    }
+                    val (results, hasNext) = fetched
+                    pages += results
+                    if (!hasNext || results.isEmpty()) break
+                    page++
+                }
+                mergeChartPages(pages)
             }
         }
 
-    private fun anilistPage(args: String, perPage: Int = 20): List<MetadataResult> {
+    private fun anilistPage(args: String, perPage: Int = 20): List<MetadataResult> =
+        anilistPageResult(args, perPage = perPage, page = 1).first
+
+    private fun anilistPageResult(
+        args: String,
+        perPage: Int = 20,
+        page: Int = 1,
+    ): Pair<List<MetadataResult>, Boolean> {
         val body = NetworkJson.instance.encodeToString(
             AniListQueryOnlyDto.serializer(),
             AniListQueryOnlyDto("""
                 query {
-                  Page(page: 1, perPage: $perPage) {
+                  Page(page: $page, perPage: $perPage) {
+                    pageInfo { hasNextPage total }
                     media(type: ANIME, $args) {
                       id title { english romaji native } synonyms
                       coverImage { large } description genres episodes duration format status popularity averageScore
@@ -793,7 +846,7 @@ class MetadataRepository {
                 }
             """.trimIndent()),
         )
-        return parseAniListPage(postJsonText("https://graphql.anilist.co", body), "")
+        return parseAniListPageWithInfo(postJsonText("https://graphql.anilist.co", body), "")
     }
 
     private fun searchAniList(query: String): List<MetadataResult> {

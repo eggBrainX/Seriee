@@ -1,5 +1,8 @@
 package com.seriee.app.ui
 
+import androidx.annotation.StringRes
+import com.seriee.app.R
+
 /**
  * Pure matching for the categorized Settings search field.
  *
@@ -15,3 +18,34 @@ internal fun settingsRowMatches(query: String, vararg texts: String): Boolean {
     val haystacks = texts.map { it.lowercase() }
     return tokens.all { token -> haystacks.any { it.contains(token) } }
 }
+
+/** One Look & Feel setting that Settings search can find (#516). */
+internal data class LookAndFeelSetting(
+    @StringRes val titleRes: Int,
+    val keywords: String,
+)
+
+/**
+ * Look & Feel (palette menu) settings indexed by Settings search.
+ * These live outside the Settings dialog, so search used to return
+ * nothing for "theme", "hide tabs", "data saver" or "display size";
+ * a match shows a shortcut row that opens Look & Feel. Keywords cover
+ * English and Indonesian terms regardless of the UI language.
+ */
+internal val LOOK_AND_FEEL_SETTINGS: List<LookAndFeelSetting> = listOf(
+    LookAndFeelSetting(R.string.theme, "look feel tema theme appearance tampilan palette warna color dark light gelap terang mode gaya style"),
+    LookAndFeelSetting(R.string.theme_style, "tema theme gaya style classic frost liquid metro cyber neo brutalism material you amoled kaca glass"),
+    LookAndFeelSetting(R.string.theme_customize, "custom kustom warna color accent aksen gradient gradien studio"),
+    LookAndFeelSetting(R.string.settings_hide_tabs_scrolling, "tab hide sembunyikan scroll gulir bar navigasi"),
+    LookAndFeelSetting(R.string.settings_data_saver, "data saver hemat kuota metered wifi mobile seluler"),
+    LookAndFeelSetting(R.string.settings_ui_size, "ukuran display size scale skala font besar kecil zoom"),
+    LookAndFeelSetting(R.string.settings_reduce_motion, "motion animasi animation kurangi reduce gerak"),
+    LookAndFeelSetting(R.string.theme_reduce_transparency, "transparency transparansi blur kaca glass"),
+    LookAndFeelSetting(R.string.settings_poster_accent, "poster accent aksen warna cover"),
+    LookAndFeelSetting(R.string.settings_animated_poster, "poster animated animasi bergerak cover"),
+    LookAndFeelSetting(R.string.theme_battery_amoled, "amoled battery baterai hitam black saver hemat"),
+    LookAndFeelSetting(R.string.settings_hide_status_bar, "status bar sembunyikan hide jam notifikasi"),
+    LookAndFeelSetting(R.string.settings_hide_nav_bar, "navigation nav bar sembunyikan hide tombol"),
+    LookAndFeelSetting(R.string.settings_keep_screen_on, "screen layar menyala on awake tidur sleep"),
+    LookAndFeelSetting(R.string.settings_fab_style, "fab add button tombol tambah plus kucing cat"),
+)

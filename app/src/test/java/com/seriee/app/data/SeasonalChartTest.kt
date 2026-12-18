@@ -113,8 +113,26 @@ class SeasonalChartTest {
         val plain = result("a", popularity = 5)
         // 1. TOP beats everything.
         assertEquals("TOP", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = true, today = today))
-        // 2. HOT when airing.
-        assertEquals("HOT", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = false, today = today))
+        // 2. HOT when the next episode is imminent (within a week).
+        val tomorrow = today.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals("HOT", chartBadge(plain.copy(nextAirAt = tomorrow, format = "OVA"), isTopPopularity = false, today = today))
+        // Past or far-future nextAirAt is not HOT (#516).
+        assertEquals("OVA", chartBadge(plain.copy(nextAirAt = 1L, format = "OVA"), isTopPopularity = false, today = today))
+        val farFuture = today.plusDays(60).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals("OVA", chartBadge(plain.copy(nextAirAt = farFuture, format = "OVA"), isTopPopularity = false, today = today))
+        // NEW is relative to the viewed season (#516): a FALL 2015
+        // debut is NEW when browsing FALL 2015, not only this season.
+        val fall2015 = plain.copy(
+            releaseAt = LocalDate.of(2015, 10, 4).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            format = "OVA"
+        )
+        assertEquals(
+            "NEW",
+            chartBadge(
+                fall2015, isTopPopularity = false, today = today,
+                viewedSelection = SeasonalSelection(AnimeSeason.FALL, 2015)
+            )
+        )
         // 3. NEW when released this season.
         val thisSeason = plain.copy(releaseAt = LocalDate.of(2026, 12, 20).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), format = "OVA")
         assertEquals("NEW", chartBadge(thisSeason, isTopPopularity = false, today = today))
@@ -307,15 +325,65 @@ class SeasonalChartTest {
 
     @Test
     fun `airing sort is soonest first with unknown times last`() {
+        val now = 1_000_000L
         val sorted = SeasonalSort.AIRING.sorted(
             listOf(
                 result("a", popularity = 999),
-                result("b", nextAirAt = 2_000L),
-                result("c", releaseAt = 1_000L),
-                result("d", nextAirAt = 500L),
-            )
+                result("b", nextAirAt = now + 2_000L),
+                result("c", releaseAt = now + 1_000L),
+                result("d", nextAirAt = now + 500L),
+            ),
+            nowMillis = now
         )
         assertEquals(listOf("d", "c", "b", "a"), sorted.map { it.sourceId })
+    }
+
+    @Test
+    fun `airing sort sinks past releases below future episodes`() {
+        // #516: releaseAt fallback used to float finished titles first.
+        val now = 1_000_000L
+        val sorted = SeasonalSort.AIRING.sorted(
+            listOf(
+                result("old", popularity = 999, releaseAt = now - 500_000L),
+                result("soon", popularity = 1, nextAirAt = now + 60_000L),
+                result("past-next", popularity = 500, nextAirAt = now - 1_000L),
+            ),
+            nowMillis = now
+        )
+        assertEquals(listOf("soon", "old", "past-next"), sorted.map { it.sourceId })
+    }
+
+    @Test
+    fun `series filter is TV only and excludes OVA ONA SPECIAL MUSIC`() {
+        val tv = result("tv").copy(format = "TV")
+        val tvShort = result("tvs").copy(format = "TV_SHORT")
+        val ova = result("ova").copy(format = "OVA")
+        val ona = result("ona").copy(format = "ONA")
+        val special = result("sp").copy(format = "SPECIAL")
+        val music = result("mu").copy(format = "MUSIC")
+        val movie = result("mv").copy(format = "MOVIE", type = MediaType.Movie)
+        val unknown = result("un") // format null: mapped-type fallback
+        val all = listOf(tv, ova, movie, tvShort, ona, special, music, unknown)
+        assertEquals(
+            listOf("tv", "tvs", "un"),
+            filterChartResults(all, ChartTypeFilter.SERIES, null).map { it.sourceId }
+        )
+        assertEquals(
+            listOf("mv"),
+            filterChartResults(all, ChartTypeFilter.MOVIE, null).map { it.sourceId }
+        )
+        assertEquals(all, filterChartResults(all, ChartTypeFilter.ALL, null))
+    }
+
+    @Test
+    fun `merge chart pages dedupes overlap and keeps order`() {
+        val page1 = listOf(result("a"), result("b"))
+        val page2 = listOf(result("b"), result("c"), result("").copy(title = "blank"))
+        assertEquals(
+            listOf("a", "b", "c", ""),
+            mergeChartPages(listOf(page1, page2)).map { it.sourceId }
+        )
+        assertEquals(emptyList<MetadataResult>(), mergeChartPages(emptyList()))
     }
 
     @Test

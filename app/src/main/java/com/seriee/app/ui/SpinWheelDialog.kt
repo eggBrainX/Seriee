@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,7 +72,13 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.SpinFilters
 import com.seriee.app.data.WatchStatus
+import com.seriee.app.data.SPIN_MAX_SEGMENTS
+import com.seriee.app.data.decodeSpinState
+import com.seriee.app.data.encodeSpinState
+import com.seriee.app.data.SpinPersistedState
 import com.seriee.app.data.pickSpinWinnerIndex
+import com.seriee.app.data.spinPreviewSegments
+import com.seriee.app.data.spinTopTags
 import com.seriee.app.data.spinCandidates
 import com.seriee.app.data.spinTargetRotation
 import com.seriee.app.data.spinWheelSegments
@@ -137,11 +145,30 @@ fun SpinWheelDialog(
     // pending winner/target (set when a spin starts) are all saveable;
     // the winner/target let the restore effect below land a spin that
     // was interrupted mid-animation.
+    // Filters + recent picks persist to disk (#516), not just across
+    // rotation: reopening Spin tomorrow keeps the same pool setup.
+    val context = LocalContext.current
+    val spinPrefs = remember {
+        context.getSharedPreferences("spin_wheel", android.content.Context.MODE_PRIVATE)
+    }
+    val persisted = remember { decodeSpinState(spinPrefs.getString("state", null)) }
     var filters by rememberSaveable(stateSaver = SpinFiltersSaver) {
-        mutableStateOf(SpinFilters())
+        mutableStateOf(persisted?.filters ?: SpinFilters())
     }
     var recentIds by rememberSaveable(stateSaver = RecentIdsSaver) {
-        mutableStateOf(mutableStateListOf<String>())
+        mutableStateOf(
+            mutableStateListOf<String>().apply {
+                addAll(persisted?.recentIds.orEmpty())
+            }
+        )
+    }
+    LaunchedEffect(filters, recentIds.toList()) {
+        spinPrefs.edit()
+            .putString(
+                "state",
+                encodeSpinState(SpinPersistedState(filters, recentIds.toList()))
+            )
+            .apply()
     }
     val candidates = remember(items, filters, recentIds.toList()) {
         spinCandidates(items, filters, recentIds)
@@ -155,13 +182,21 @@ fun SpinWheelDialog(
     val result = resultId?.let { rid -> items.firstOrNull { it.id == rid } }
     var pendingWinnerId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingTarget by rememberSaveable { mutableStateOf(0f) }
-    val rotation = remember { Animatable(0f) }
+    // The landed rotation is saveable too (#516): segments/result were
+    // restored after rotation but the wheel restarted at 0 degrees, so
+    // the pointer no longer indicated the winner on the result card.
+    var wheelRotation by rememberSaveable { mutableStateOf(0f) }
+    val rotation = remember { Animatable(wheelRotation) }
 
     // Mid-spin recreation cancelled the animation: land on the winner
     // that was already picked when the spin started.
     LaunchedEffect(Unit) {
         val pending = pendingWinnerId
-        if (pending != null && resultId == null) {
+        if (resultId != null) {
+            // Completed result restored: point at the winner again.
+            rotation.snapTo(wheelRotation)
+        } else if (pending != null) {
+            wheelRotation = pendingTarget
             rotation.snapTo(pendingTarget)
             resultId = pending
             pendingWinnerId = null
@@ -193,26 +228,21 @@ fun SpinWheelDialog(
             return@LaunchedEffect
         }
         if (!spinning) {
-            segmentIds = spinCandidates(items, filters, recentIds).take(12).map { it.id }
+            segmentIds = spinPreviewSegments(spinCandidates(items, filters, recentIds)).map { it.id }
             resultId = null
             pendingWinnerId = null
+            wheelRotation = 0f
+            rotation.snapTo(0f)
         }
     }
     LaunchedEffect(items) {
         if (!spinning && resultId == null) {
-            segmentIds = spinCandidates(items, filters, recentIds).take(12).map { it.id }
+            segmentIds = spinPreviewSegments(spinCandidates(items, filters, recentIds)).map { it.id }
         }
     }
 
-    val topTags = remember(items) {
-        items.flatMap { it.tags }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .take(10)
-            .map { it.key }
-    }
+    // Eligible statuses only, trim/case-insensitive grouping (#516).
+    val topTags = remember(items) { spinTopTags(items) }
 
     fun spin() {
         if (spinning || candidates.isEmpty()) return
@@ -234,6 +264,7 @@ fun SpinWheelDialog(
         // still land on exactly this result.
         pendingWinnerId = pool[winnerIndex].id
         pendingTarget = target
+        wheelRotation = target
         scope.launch {
             if (reduceMotion) {
                 rotation.snapTo(target)
@@ -278,7 +309,14 @@ fun SpinWheelDialog(
             LiquidSheetHost {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 760.dp)
+                        // Screen-height cap like Settings (#516):
+                        // landscape/split-screen could clip the dialog.
+                        .heightIn(
+                            max = minOf(
+                                760.dp,
+                                LocalConfiguration.current.screenHeightDp.dp * 0.90f
+                            ).coerceAtLeast(200.dp)
+                        )
                         .verticalScroll(rememberScrollState())
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -320,6 +358,7 @@ fun SpinWheelDialog(
                             WatchStatus.OnHold
                         ).forEach { status ->
                             FilterChip(
+                                enabled = !spinning,
                                 label = stringResource(status.labelRes),
                                 selected = status in filters.statuses,
                                 onClick = {
@@ -341,18 +380,21 @@ fun SpinWheelDialog(
                     // Type filter.
                     SpinChipRow {
                         FilterChip(
+                            enabled = !spinning,
                             label = stringResource(R.string.filter_all),
                             selected = filters.type == null,
                             onClick = { if (!spinning) filters = filters.copy(type = null) }
                         )
                         MediaType.entries.forEach { type ->
                             FilterChip(
+                                enabled = !spinning,
                                 label = stringResource(type.labelRes),
                                 selected = filters.type == type,
                                 onClick = { if (!spinning) filters = filters.copy(type = type) }
                             )
                         }
                         FilterChip(
+                            enabled = !spinning,
                             label = stringResource(R.string.spin_exclude_recent),
                             selected = filters.excludeRecent,
                             onClick = {
@@ -365,6 +407,7 @@ fun SpinWheelDialog(
                     // Max episode duration.
                     SpinChipRow {
                         FilterChip(
+                            enabled = !spinning,
                             label = stringResource(R.string.spin_duration_any),
                             selected = filters.maxDurationMin == null,
                             onClick = {
@@ -373,6 +416,7 @@ fun SpinWheelDialog(
                         )
                         listOf(30, 60, 120).forEach { minutes ->
                             FilterChip(
+                                enabled = !spinning,
                                 label = stringResource(R.string.spin_duration_max, minutes),
                                 selected = filters.maxDurationMin == minutes,
                                 onClick = {
@@ -387,18 +431,27 @@ fun SpinWheelDialog(
                     if (topTags.isNotEmpty()) {
                         SpinChipRow {
                             FilterChip(
+                                enabled = !spinning,
                                 label = stringResource(R.string.spin_tag_any),
                                 selected = filters.tag == null,
                                 onClick = { if (!spinning) filters = filters.copy(tag = null) }
                             )
                             topTags.forEach { tag ->
                                 FilterChip(
+                                    enabled = !spinning,
                                     label = tag,
                                     selected = filters.tag.equals(tag, ignoreCase = true),
                                     onClick = {
                                         if (!spinning) {
                                             filters = filters.copy(
-                                                tag = if (filters.tag == tag) null else tag
+                                                tag = if (
+                                                    filters.tag?.trim()
+                                                        .equals(tag, ignoreCase = true)
+                                                ) {
+                                                    null
+                                                } else {
+                                                    tag
+                                                }
                                             )
                                         }
                                     }
@@ -408,7 +461,13 @@ fun SpinWheelDialog(
                     }
 
                     Text(
-                        stringResource(R.string.spin_pool_count, candidates.size),
+                        // Honest label (#516): pool size vs the at most
+                        // 12 segments actually drawn on the wheel.
+                        stringResource(
+                            R.string.spin_pool_count,
+                            candidates.size,
+                            minOf(candidates.size, SPIN_MAX_SEGMENTS)
+                        ),
                         fontSize = 12.sp,
                         color = p.muted
                     )
@@ -482,7 +541,7 @@ fun SpinWheelDialog(
                                         stringResource(winner.type.labelRes),
                                         stringResource(winner.status.labelRes),
                                         winner.episodeDurationMin.takeIf { it > 0 }?.let {
-                                            stringResource(R.string.spin_duration_max, it)
+                                            stringResource(R.string.spin_duration_value, it)
                                         },
                                         winner.tags.firstOrNull()
                                     ).joinToString(" • "),
