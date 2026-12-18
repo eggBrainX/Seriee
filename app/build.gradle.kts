@@ -182,7 +182,13 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.biometric:biometric:1.4.0")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    // Aligned with Compose BOM 2026.12 (ui 1.13.1 pulls navigationevent
+    // 1.1.0): activity 1.9.2 predates NavigationEventDispatcher support in
+    // ComponentActivity/ComponentDialog, so a predictive-back gesture that
+    // dismissed a dialog/sheet could remove the navigation input while the
+    // system BackProgressAnimator was still delivering progress, crashing
+    // with "This input is not added to any dispatcher" (2026-12-18 log).
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     // Declared explicitly: ~25 files import kotlinx.coroutines directly, so

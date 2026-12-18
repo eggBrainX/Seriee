@@ -23,6 +23,11 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Predictive-back crash**: swiping back to dismiss a sheet/dialog no
+  longer crashes with "This input is not added to any dispatcher" —
+  redundant in-window back handlers that disposed the window mid-gesture
+  were removed and AndroidX Activity was aligned with the Compose BOM's
+  navigation-event dispatcher.
 - **Update notes** now show the release header (version and signed-release
   line) together with the What's new section.
 - **Update APK matching**: the download now matches your device's CPU

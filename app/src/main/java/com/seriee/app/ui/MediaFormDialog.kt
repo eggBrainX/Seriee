@@ -3,7 +3,6 @@ package com.seriee.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -300,6 +299,14 @@ internal val SeasonDraftsSaver: Saver<MutableList<SeasonDraft>, String> = Saver(
         out
     }
 )
+
+/**
+ * Whether the media-form sheet may hide (predictive back / swipe / scrim).
+ * The sheet owns back for its window; this gate is what routes a dirty or
+ * busy form to the discard confirmation instead of disposing mid-gesture.
+ */
+internal fun mediaSheetCanHide(pickerBusy: Boolean, dirty: Boolean): Boolean =
+    !pickerBusy && !dirty
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -801,7 +808,7 @@ fun MediaFormDialog(
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
-            target != SheetValue.Hidden || (!pickerBusy && !isDirtyNow())
+            target != SheetValue.Hidden || mediaSheetCanHide(pickerBusy, isDirtyNow())
         }
     )
 
@@ -936,7 +943,12 @@ fun MediaFormDialog(
         dragHandle = { SheetDragHandle() }
     ) {
         LiquidSheetHost {
-            BackHandler { requestDismiss() }
+            // No BackHandler here: ModalBottomSheet owns predictive back
+            // for its window and routes dismissal through onDismissRequest
+            // + confirmValueChange above. A second handler calling
+            // requestDismiss() disposed the sheet mid-gesture while the
+            // system progress animator was still delivering events to the
+            // removed navigation input (crash 2026-12-18).
             if (showDiscardConfirm) {
                 AlertDialog(
                     onDismissRequest = { showDiscardConfirm = false },
