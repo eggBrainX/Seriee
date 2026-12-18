@@ -925,15 +925,16 @@ fun SerieeApp(
                                 chartResults = vm.chartDisplayResults(),
                                 chartLoading = vm.chartLoading,
                                 chartFailed = vm.chartFailed,
-                                onChartSeason = vm::selectChartSeason,
-                                onChartYearShift = vm::shiftChartYear,
+                                onChartSeasonShift = vm::shiftChartSeason,
                                 onChartYear = vm::selectChartYear,
                                 onChartSort = vm::selectChartSort,
                                 chartTypeFilter = vm.chartTypeFilter,
                                 chartTagFilter = vm.chartTagFilter,
                                 onChartTypeFilter = vm::selectChartTypeFilter,
                                 onChartTagFilter = vm::selectChartTagFilter,
-                                chartTagOptions = vm.chartTagOptions()
+                                chartTagOptions = vm.chartTagOptions(),
+                                chartGridColumns = vm.chartGridColumns,
+                                onToggleChartGridColumns = vm::toggleChartGridColumns
                             )
                         }
                       }

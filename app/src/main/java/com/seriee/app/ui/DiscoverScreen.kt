@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
@@ -62,8 +69,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.data.ActiveChartFilter
 import com.seriee.app.data.AnimeSeason
+import com.seriee.app.data.ChartFilterKind
 import com.seriee.app.data.ChartTypeFilter
+import com.seriee.app.data.activeChartFilters
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.SeasonalSelection
@@ -100,15 +110,16 @@ fun DiscoverScreen(
     chartResults: List<MetadataResult> = emptyList(),
     chartLoading: Boolean = false,
     chartFailed: Boolean = false,
-    onChartSeason: (AnimeSeason) -> Unit = {},
-    onChartYearShift: (Int) -> Unit = {},
+    onChartSeasonShift: (Int) -> Unit = {},
     onChartYear: (Int) -> Unit = {},
     onChartSort: (SeasonalSort) -> Unit = {},
     chartTypeFilter: ChartTypeFilter = ChartTypeFilter.ALL,
     chartTagFilter: String? = null,
     onChartTypeFilter: (ChartTypeFilter) -> Unit = {},
     onChartTagFilter: (String?) -> Unit = {},
-    chartTagOptions: List<String> = emptyList()
+    chartTagOptions: List<String> = emptyList(),
+    chartGridColumns: Int = 3,
+    onToggleChartGridColumns: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One lookup set for the whole results list; the row used to scan the
@@ -154,11 +165,73 @@ fun DiscoverScreen(
     // they are all kept and keyed by index below.
     val displayResults = remember(results) { results.distinctDiscoverResults() }
 
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+    // Fixed header shared by every mode: the title plus underline tabs.
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.nav_discover),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            modifier = Modifier.weight(1f)
+        )
+        if (mode == 2) {
+            Text(
+                stringResource(R.string.chart_grid_columns, chartGridColumns),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = p.muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { onToggleChartGridColumns() }
+                    .background(p.chip)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+    }
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        listOf(
+            0 to R.string.discover_trending,
+            1 to R.string.discover_this_season,
+            2 to R.string.discover_seasonal_chart
+        ).forEach { (index, label) ->
+            val selected = mode == index
+            Text(
+                stringResource(label),
+                fontSize = 13.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) p.text else p.muted,
+                modifier = Modifier
+                    .clickable(role = Role.Tab) { onModeChange(index) }
+                    .padding(vertical = 6.dp)
+                    .drawBehind {
+                        if (selected) {
+                            drawLine(
+                                color = p.primary,
+                                start = Offset(0f, size.height),
+                                end = Offset(size.width, size.height),
+                                strokeWidth = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
     PullToRefreshBox(
         isRefreshing = if (mode == 2) chartLoading && chartResults.isNotEmpty()
             else loading && results.isNotEmpty(),
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+        modifier = Modifier.fillMaxSize()
     ) {
         if (mode == 2) {
             SeasonalChartSection(
@@ -169,9 +242,7 @@ fun DiscoverScreen(
                 loading = chartLoading,
                 failed = chartFailed,
                 addedKeys = addedKeys,
-                onModeChange = onModeChange,
-                onSeason = onChartSeason,
-                onYearShift = onChartYearShift,
+                onSeasonShift = onChartSeasonShift,
                 onYear = onChartYear,
                 onSort = onChartSort,
                 typeFilter = chartTypeFilter,
@@ -179,6 +250,7 @@ fun DiscoverScreen(
                 onTypeFilter = onChartTypeFilter,
                 onTagFilter = onChartTagFilter,
                 tagOptions = chartTagOptions,
+                columns = chartGridColumns,
                 onRefresh = onRefresh,
                 onAddFromMetadata = onAddFromMetadata,
                 onRequestRemove = { pendingRemoval = it }
@@ -189,38 +261,6 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            item {
-                Text(
-                    stringResource(R.string.nav_discover),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        label = stringResource(R.string.discover_trending),
-                        selected = mode == 0,
-                        onClick = { onModeChange(0) }
-                    )
-                    FilterChip(
-                        label = stringResource(R.string.discover_this_season),
-                        selected = mode == 1,
-                        onClick = { onModeChange(1) }
-                    )
-                    FilterChip(
-                        label = stringResource(R.string.discover_seasonal_chart),
-                        selected = mode == 2,
-                        onClick = { onModeChange(2) }
-                    )
-                }
-            }
             if (loading && results.isEmpty()) {
                 item {
                     Row(
@@ -381,14 +421,31 @@ fun DiscoverScreen(
             item { Spacer(Modifier.height(72.dp)) }
         }
     }
+    }
+}
+
+/** Localised label for one non-default chart filter chip. */
+@Composable
+private fun chartFilterLabel(filter: ActiveChartFilter): String = when (filter.kind) {
+    ChartFilterKind.SORT -> stringResource(
+        when (filter.label) {
+            SeasonalSort.SCORE.name -> R.string.chart_sort_score
+            SeasonalSort.AIRING.name -> R.string.chart_sort_airing
+            else -> R.string.chart_sort_popularity
+        }
+    )
+    ChartFilterKind.TYPE -> stringResource(
+        if (filter.label == ChartTypeFilter.MOVIE.name) R.string.type_movie else R.string.type_series
+    )
+    ChartFilterKind.TAG -> filter.label
 }
 
 /**
  * Seasonal chart (issue #425): poster grid for one AniList season with
  * a season/year picker and popularity/score/airing sort. Tapping a
- * title adds it; titles already in the library carry an "In library"
- * badge and no longer react to taps.
+ * title adds it; tapping an added title asks before removing it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeasonalChartSection(
     padding: PaddingValues,
@@ -398,9 +455,7 @@ private fun SeasonalChartSection(
     loading: Boolean,
     failed: Boolean,
     addedKeys: Set<Triple<String, String, com.seriee.app.data.MediaType>>,
-    onModeChange: (Int) -> Unit,
-    onSeason: (AnimeSeason) -> Unit,
-    onYearShift: (Int) -> Unit,
+    onSeasonShift: (Int) -> Unit,
     onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
     typeFilter: ChartTypeFilter,
@@ -408,6 +463,7 @@ private fun SeasonalChartSection(
     onTypeFilter: (ChartTypeFilter) -> Unit,
     onTagFilter: (String?) -> Unit,
     tagOptions: List<String>,
+    columns: Int,
     onRefresh: () -> Unit,
     onAddFromMetadata: (MetadataResult) -> Unit,
     onRequestRemove: (MetadataResult) -> Unit
@@ -436,186 +492,221 @@ private fun SeasonalChartSection(
     val gridState = rememberLazyGridState()
     val displayResults = remember(results) { results.distinctDiscoverResults() }
     Column(Modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.nav_discover),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(stringResource(R.string.discover_trending), false, onClick = { onModeChange(0) })
-            FilterChip(stringResource(R.string.discover_this_season), false, onClick = { onModeChange(1) })
-            FilterChip(stringResource(R.string.discover_seasonal_chart), true, onClick = { onModeChange(2) })
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AnimeSeason.entries.forEach { season ->
-                FilterChip(
-                    label = stringResource(
-                        when (season) {
-                            AnimeSeason.WINTER -> R.string.season_winter
-                            AnimeSeason.SPRING -> R.string.season_spring
-                            AnimeSeason.SUMMER -> R.string.season_summer
-                            AnimeSeason.FALL -> R.string.season_fall
-                        }
-                    ),
-                    selected = selection.season == season,
-                    onClick = { onSeason(season) }
-                )
-            }
-        }
-        // Year stepper on its own compact row: sharing a row with the
-        // season chips clipped the last chip into a dark sliver beside
-        // the chevrons.
+        Spacer(Modifier.height(4.dp))
+        // One pill for both dimensions: chevrons step whole seasons (years
+        // wrap), the label opens the direct year jump.
+        val firstCell = SeasonalSelection(AnimeSeason.WINTER, SeasonalSelection.MIN_CHART_YEAR)
+        val lastCell = SeasonalSelection(AnimeSeason.FALL, current.year + 1)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            IconButton(onClick = { onYearShift(-1) }, enabled = selection.year > SeasonalSelection.MIN_CHART_YEAR) {
-                Icon(
-                    Icons.Filled.ChevronLeft,
-                    contentDescription = stringResource(R.string.chart_previous_year),
-                    tint = p.text
-                )
-            }
-            var yearExpanded by remember { mutableStateOf(false) }
-            Box {
-                Text(
-                    selection.year.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.chart_select_year)
-                        ) { yearExpanded = true }
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-                DropdownMenu(
-                    expanded = yearExpanded,
-                    onDismissRequest = { yearExpanded = false }
-                ) {
-                    chartYears(current.year).forEach { year ->
-                        DropdownMenuItem(
-                            text = { Text(year.toString()) },
-                            onClick = {
-                                onYear(year)
-                                yearExpanded = false
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(p.chip)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { onSeasonShift(-1) }, enabled = selection != firstCell) {
+                    Icon(
+                        Icons.Filled.ChevronLeft,
+                        contentDescription = stringResource(R.string.chart_previous_year),
+                        tint = p.text
+                    )
+                }
+                var yearExpanded by remember { mutableStateOf(false) }
+                Box {
+                    Text(
+                        "${stringResource(
+                            when (selection.season) {
+                                AnimeSeason.WINTER -> R.string.season_winter
+                                AnimeSeason.SPRING -> R.string.season_spring
+                                AnimeSeason.SUMMER -> R.string.season_summer
+                                AnimeSeason.FALL -> R.string.season_fall
                             }
+                        )} ${selection.year}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.chart_select_year)
+                            ) { yearExpanded = true }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    DropdownMenu(
+                        expanded = yearExpanded,
+                        onDismissRequest = { yearExpanded = false }
+                    ) {
+                        chartYears(current.year).forEach { year ->
+                            DropdownMenuItem(
+                                text = { Text(year.toString()) },
+                                onClick = {
+                                    onYear(year)
+                                    yearExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { onSeasonShift(1) }, enabled = selection != lastCell) {
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = stringResource(R.string.chart_next_year),
+                        tint = p.text
+                    )
+                }
+            }
+        }
+        val activeFilters = activeChartFilters(sort, typeFilter, tagFilter)
+        fun clearFilter(filter: ActiveChartFilter) {
+            when (filter.kind) {
+                ChartFilterKind.SORT -> onSort(SeasonalSort.POPULARITY)
+                ChartFilterKind.TYPE -> onTypeFilter(ChartTypeFilter.ALL)
+                ChartFilterKind.TAG -> onTagFilter(null)
+            }
+        }
+        fun resetFilters() {
+            onSort(SeasonalSort.POPULARITY)
+            onTypeFilter(ChartTypeFilter.ALL)
+            onTagFilter(null)
+        }
+        var filterSheet by remember { mutableStateOf(false) }
+        if (filterSheet) {
+            ModalBottomSheet(onDismissRequest = { filterSheet = false }) {
+                Column(
+                    Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.chart_filter_sort),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = p.muted
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            label = stringResource(R.string.chart_sort_popularity),
+                            selected = sort == SeasonalSort.POPULARITY,
+                            onClick = { onSort(SeasonalSort.POPULARITY) }
                         )
+                        FilterChip(
+                            label = stringResource(R.string.chart_sort_score),
+                            selected = sort == SeasonalSort.SCORE,
+                            onClick = { onSort(SeasonalSort.SCORE) }
+                        )
+                        FilterChip(
+                            label = stringResource(R.string.chart_sort_airing),
+                            selected = sort == SeasonalSort.AIRING,
+                            onClick = { onSort(SeasonalSort.AIRING) }
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.chart_filter_type),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = p.muted
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            label = stringResource(R.string.chart_filter_all),
+                            selected = typeFilter == ChartTypeFilter.ALL,
+                            onClick = { onTypeFilter(ChartTypeFilter.ALL) }
+                        )
+                        FilterChip(
+                            label = stringResource(R.string.type_series),
+                            selected = typeFilter == ChartTypeFilter.SERIES,
+                            onClick = { onTypeFilter(ChartTypeFilter.SERIES) }
+                        )
+                        FilterChip(
+                            label = stringResource(R.string.type_movie),
+                            selected = typeFilter == ChartTypeFilter.MOVIE,
+                            onClick = { onTypeFilter(ChartTypeFilter.MOVIE) }
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.chart_filter_tag),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = p.muted
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            label = stringResource(R.string.chart_filter_all),
+                            selected = tagFilter == null,
+                            onClick = { onTagFilter(null) }
+                        )
+                        tagOptions.forEach { tag ->
+                            FilterChip(
+                                label = tag,
+                                selected = tagFilter == tag,
+                                onClick = { onTagFilter(tag) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = { resetFilters() }) {
+                        Text(stringResource(R.string.chart_filter_reset), color = p.text)
                     }
                 }
             }
-            IconButton(onClick = { onYearShift(1) }, enabled = selection.year < current.year + 1) {
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = stringResource(R.string.chart_next_year),
-                    tint = p.text
-                )
-            }
         }
         Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
-                label = stringResource(R.string.chart_sort_popularity),
-                selected = sort == SeasonalSort.POPULARITY,
-                onClick = { onSort(SeasonalSort.POPULARITY) }
-            )
-            FilterChip(
-                label = stringResource(R.string.chart_sort_score),
-                selected = sort == SeasonalSort.SCORE,
-                onClick = { onSort(SeasonalSort.SCORE) }
-            )
-            FilterChip(
-                label = stringResource(R.string.chart_sort_airing),
-                selected = sort == SeasonalSort.AIRING,
-                onClick = { onSort(SeasonalSort.AIRING) }
-            )
-        }
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            var typeExpanded by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { typeExpanded = true }) {
-                    Text(
-                        "${stringResource(R.string.chart_filter_type)}: ${stringResource(
-                            when (typeFilter) {
-                                ChartTypeFilter.ALL -> R.string.chart_filter_all
-                                ChartTypeFilter.SERIES -> R.string.type_series
-                                ChartTypeFilter.MOVIE -> R.string.type_movie
-                            }
-                        )}",
-                        color = p.text
-                    )
-                }
-                DropdownMenu(
-                    expanded = typeExpanded,
-                    onDismissRequest = { typeExpanded = false }
-                ) {
-                    listOf(
-                        ChartTypeFilter.ALL to R.string.chart_filter_all,
-                        ChartTypeFilter.SERIES to R.string.type_series,
-                        ChartTypeFilter.MOVIE to R.string.type_movie,
-                    ).forEach { (value, label) ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(label)) },
-                            onClick = {
-                                onTypeFilter(value)
-                                typeExpanded = false
-                            }
+            OutlinedButton(onClick = { filterSheet = true }) {
+                Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = null,
+                    tint = p.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chart_filter_button), color = p.text)
+                if (activeFilters.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.size(18.dp).background(p.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            activeFilters.size.toString(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.onPrimary
                         )
                     }
                 }
             }
-            var tagExpanded by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { tagExpanded = true }) {
-                    Text(
-                        "${stringResource(R.string.chart_filter_tag)}: ${tagFilter ?: stringResource(R.string.chart_filter_all)}",
-                        color = p.text
-                    )
-                }
-                DropdownMenu(
-                    expanded = tagExpanded,
-                    onDismissRequest = { tagExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chart_filter_all)) },
-                        onClick = {
-                            onTagFilter(null)
-                            tagExpanded = false
-                        }
-                    )
-                    tagOptions.forEach { tag ->
-                        DropdownMenuItem(
-                            text = { Text(tag) },
-                            onClick = {
-                                onTagFilter(tag)
-                                tagExpanded = false
-                            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                activeFilters.forEach { filter ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(p.chip)
+                            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(chartFilterLabel(filter), fontSize = 11.sp, color = p.text)
+                        Spacer(Modifier.width(2.dp))
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.chart_filter_clear),
+                            tint = p.muted,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickable { clearFilter(filter) }
                         )
                     }
                 }
@@ -663,14 +754,22 @@ private fun SeasonalChartSection(
             results.isEmpty() -> EmptyState(
                 icon = Icons.Filled.SearchOff,
                 title = stringResource(R.string.discover_empty_title),
-                hint = stringResource(R.string.discover_empty_hint),
-                ctaLabel = stringResource(R.string.discover_retry),
-                onCta = onRefresh,
+                hint = if (activeFilters.isNotEmpty()) {
+                    stringResource(R.string.chart_filter_empty_hint)
+                } else {
+                    stringResource(R.string.discover_empty_hint)
+                },
+                ctaLabel = if (activeFilters.isNotEmpty()) {
+                    stringResource(R.string.chart_filter_reset)
+                } else {
+                    stringResource(R.string.discover_retry)
+                },
+                onCta = if (activeFilters.isNotEmpty()) ({ resetFilters() }) else onRefresh,
                 modifier = Modifier.padding(top = 24.dp)
             )
             else -> LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = 104.dp),
+                columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 16.dp, top = 8.dp,

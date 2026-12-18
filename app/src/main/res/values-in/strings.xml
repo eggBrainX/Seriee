@@ -27,6 +27,12 @@
     <string name="chart_sort_popularity">Populer</string>
     <string name="chart_sort_score">Skor</string>
     <string name="chart_sort_airing">Segera tayang</string>
+    <string name="chart_filter_button">Filter</string>
+    <string name="chart_grid_columns">%1$d Kolom</string>
+    <string name="chart_filter_sort">Urutkan</string>
+    <string name="chart_filter_reset">Atur ulang</string>
+    <string name="chart_filter_clear">Hapus filter</string>
+    <string name="chart_filter_empty_hint">Tidak ada judul yang cocok dengan filter ini.</string>
     <string name="chart_filter_type">Jenis</string>
     <string name="chart_filter_tag">Tag</string>
     <string name="chart_filter_all">Semua</string>

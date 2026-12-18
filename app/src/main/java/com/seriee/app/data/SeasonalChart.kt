@@ -80,6 +80,23 @@ enum class SeasonalSort {
 /** Type filter for the seasonal chart grid. */
 enum class ChartTypeFilter { ALL, SERIES, MOVIE }
 
+/** Which control an active chart filter came from. */
+enum class ChartFilterKind { SORT, TYPE, TAG }
+
+/** One non-default chart filter, labelled with its raw value for the UI to localise. */
+data class ActiveChartFilter(val kind: ChartFilterKind, val label: String)
+
+/** Non-default filters in display order (sort, type, tag). */
+internal fun activeChartFilters(
+    sort: SeasonalSort,
+    type: ChartTypeFilter,
+    tag: String?,
+): List<ActiveChartFilter> = buildList {
+    if (sort != SeasonalSort.POPULARITY) add(ActiveChartFilter(ChartFilterKind.SORT, sort.name))
+    if (type != ChartTypeFilter.ALL) add(ActiveChartFilter(ChartFilterKind.TYPE, type.name))
+    tag?.let { add(ActiveChartFilter(ChartFilterKind.TAG, it)) }
+}
+
 /** Distinct, sorted, non-blank tags present in [results], keeping source casing. */
 internal fun chartTagOptions(results: List<MetadataResult>): List<String> =
     results.asSequence()
@@ -107,6 +124,9 @@ internal fun filterChartResults(
         result.tags.any { it.trim().equals(wanted, ignoreCase = true) }
     }
 }
+
+/** Chart grid columns: only 2 or 3 are valid; anything else falls back to 3. */
+internal fun chartGridColumns(stored: Int): Int = if (stored == 2) 2 else 3
 
 /**
  * Selectable chart years, newest first, from [SeasonalSelection.MIN_CHART_YEAR]

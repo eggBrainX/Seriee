@@ -2143,6 +2143,13 @@ class SerieeRepository(context: Context) {
     }
 
     /** Data saver (#18): low-res posters, Wi-Fi-only background refresh. */
+    /** Chart grid columns (2 or 3); a corrupt stored value falls back to 3. */
+    fun loadChartGridColumns(): Int = chartGridColumns(prefs.safeGetInt(KEY_CHART_GRID_COLUMNS, 3))
+
+    fun saveChartGridColumns(value: Int) {
+        prefs.edit().putInt(KEY_CHART_GRID_COLUMNS, chartGridColumns(value)).apply()
+    }
+
     fun loadDataSaver(): Boolean = prefs.safeGetBoolean(KEY_DATA_SAVER, false)
 
     fun saveDataSaver(value: Boolean) {
@@ -3232,6 +3239,7 @@ class SerieeRepository(context: Context) {
         const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
         const val KEY_HIDE_TABS_WHILE_SCROLLING = "seriee_hide_tabs_while_scrolling"
         const val KEY_DATA_SAVER = "seriee_data_saver"
+        const val KEY_CHART_GRID_COLUMNS = "seriee_chart_grid_columns"
         const val KEY_TMDB = "tmdb_api_key"
         const val KEY_ANILIST_TOKEN = "anilist_access_token"
         const val KEY_OMDB = "omdb_api_key"
