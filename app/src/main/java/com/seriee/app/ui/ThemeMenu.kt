@@ -433,6 +433,7 @@ fun SerieeOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onBackupRestore: () -> Unit,
+    onQrMigration: () -> Unit,
     onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
     onImport: () -> Unit,
@@ -648,6 +649,10 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.backup_restore),
                         stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import"
                     )
+                    val migrationMatches = settingsRowMatches(
+                        settingsQuery, stringResource(R.string.migration_title),
+                        stringResource(R.string.settings_group_data_backup), "migrasi migration pindah hp phone qr offline sinkron sync transfer"
+                    )
                     val apiKeysMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.api_keys),
                         stringResource(R.string.settings_group_data_backup), "api keys kunci token tmdb omdb"
@@ -688,7 +693,7 @@ fun SerieeOverflowMenu(
                     val showGroupAppearance = posterLanguageMatches || countdownMatches
                     val showGroupLibrary = importMatches || folderScanMatches || healthMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
-                    val showGroupData = backupMatches || apiKeysMatches || appLockMatches
+                    val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
                     val showGroupAutomation = automationMatches || experimentalMatches || staleReminderMatches
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
@@ -796,6 +801,15 @@ fun SerieeOverflowMenu(
                             ) {
                                 onDismiss()
                                 onBackupRestore()
+                            }
+                        }
+                        if (migrationMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.QrCode2,
+                                title = stringResource(R.string.migration_title)
+                            ) {
+                                onDismiss()
+                                onQrMigration()
                             }
                         }
                         if (apiKeysMatches) {
