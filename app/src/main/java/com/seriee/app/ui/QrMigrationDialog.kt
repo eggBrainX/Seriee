@@ -20,6 +20,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,10 +52,14 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.QrMigration
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -64,25 +69,64 @@ private enum class MigrationStep {
     Choose, Receive, ReceiveApply, Scan, SendConfirm, Transferring, Done, Failed
 }
 
-/** Socket/file handles so cancel + dispose can stop blocking IO. */
+/**
+ * One migration attempt's handles. Every generation (new QR code, send,
+ * retry) gets its own session, so a stale job can only ever close or
+ * delete its own sockets/files — never the current generation's — and
+ * its callbacks are ignored once it is no longer current. Cancel
+ * closes the listener AND the accepted peer socket, so blocking IO
+ * stops immediately instead of running to completion behind the UI.
+ */
 private class MigrationSession {
     @Volatile var server: ServerSocket? = null
+    @Volatile var accepted: Socket? = null
     @Volatile var client: Socket? = null
     @Volatile var tempFile: File? = null
     @Volatile var cancelled: Boolean = false
+    @Volatile var applying: Boolean = false
+    @Volatile var confirmLatch: CountDownLatch? = null
+    @Volatile var enteredCode: String? = null
 
     fun closeSockets() {
         runCatching { server?.close() }
+        runCatching { accepted?.close() }
         runCatching { client?.close() }
-        server = null
-        client = null
+        // Release a receiver job blocked waiting for the typed code.
+        confirmLatch?.countDown()
     }
 
-    fun cleanup() {
+    fun requestCancel() {
+        cancelled = true
         closeSockets()
+    }
+
+    /**
+     * Deletes this session's temp file. While an apply is reading it,
+     * deletion is deferred to the apply callback — the file is never
+     * pulled from under [SerieeViewModel.importBackup].
+     */
+    fun cleanupFiles() {
+        if (applying) return
         tempFile?.delete()
         tempFile = null
     }
+}
+
+private class MigrationSessionHolder {
+    @Volatile var current: MigrationSession? = null
+
+    fun newSession(): MigrationSession {
+        current?.requestCancel()
+        return MigrationSession().also { current = it }
+    }
+
+    fun isCurrent(session: MigrationSession): Boolean =
+        current === session && !session.cancelled
+}
+
+private fun formatMigrationCountdown(remainingMs: Long): String {
+    val totalSeconds = (remainingMs + 999) / 1000
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 private fun formatMigrationSize(bytes: Long): String = when {
@@ -93,8 +137,9 @@ private fun formatMigrationSize(bytes: Long): String = when {
 
 /**
  * Offline phone-to-phone migration (issue #503): receiver shows a QR
- * pairing code, sender scans it, both compare the 6-digit code, and the
- * existing password-encrypted full backup travels over the local
+ * pairing code, sender scans it, the receiving phone's operator types
+ * the 6-digit session code shown on the sender, and the existing
+ * password-encrypted full backup travels over the local
  * network. Merge/replace reuses the normal restore path, so tombstones,
  * settings snapshot and staging safety all behave exactly like a file
  * restore. API keys stay in the device SecretStore, as with backups.
@@ -108,7 +153,7 @@ fun QrMigrationDialog(
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val session = remember { MigrationSession() }
+    val sessions = remember { MigrationSessionHolder() }
 
     var step by remember { mutableStateOf(MigrationStep.Choose) }
     var pairing by remember { mutableStateOf<QrMigration.Pairing?>(null) }
@@ -125,6 +170,17 @@ fun QrMigrationDialog(
     var confirm by remember { mutableStateOf("") }
     var applyPassword by remember { mutableStateOf("") }
     var transferJob by remember { mutableStateOf<Job?>(null) }
+    // Receiver code entry / sender code display (session transcript code).
+    var awaitingConfirm by remember { mutableStateOf(false) }
+    var confirmAttempt by remember { mutableIntStateOf(1) }
+    var enteredCode by remember { mutableStateOf("") }
+    var senderCode by remember { mutableStateOf<String?>(null) }
+    var confirmRejected by remember { mutableStateOf(false) }
+    var retryWaiting by remember { mutableStateOf(false) }
+    // Same-code send retry window after an authenticated failure.
+    var sendRetryUntilMs by remember { mutableStateOf(0L) }
+    var failedWasSend by remember { mutableStateOf(false) }
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     val failedText = stringResource(R.string.migration_failed)
     val expiredText = stringResource(R.string.migration_expired)
@@ -137,16 +193,31 @@ fun QrMigrationDialog(
     }
 
     fun cancelAndDismiss() {
-        session.cancelled = true
+        // An apply in flight owns the received file until its callback;
+        // the sheet cannot be dismissed out from under it.
+        if (applying) return
+        sessions.current?.requestCancel()
         transferJob?.cancel()
-        session.cleanup()
+        sessions.current?.cleanupFiles()
         onDismiss()
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            session.cancelled = true
-            session.cleanup()
+            sessions.current?.requestCancel()
+            // Deferred while applying; the apply callback deletes it.
+            sessions.current?.cleanupFiles()
+        }
+    }
+
+    // 1s tick for the pairing countdowns while they are on screen.
+    LaunchedEffect(step) {
+        if (step != MigrationStep.Receive &&
+            step != MigrationStep.SendConfirm
+        ) return@LaunchedEffect
+        while (true) {
+            nowTickMs = System.currentTimeMillis()
+            delay(1000)
         }
     }
 
@@ -155,18 +226,29 @@ fun QrMigrationDialog(
         if (step != MigrationStep.Receive) return@LaunchedEffect
         pairing = null
         progress = 0f
+        awaitingConfirm = false
+        retryWaiting = false
+        enteredCode = ""
+        val session = sessions.newSession()
         val job = scope.launch(Dispatchers.IO) {
             var keepReceived = false
             try {
                 val host = QrMigration.localAddress()
                     ?: throw QrMigration.MigrationException(noNetworkText)
-                val server = ServerSocket(0)
+                // Bind only the advertised address — never wildcard, so
+                // cellular/VPN interfaces do not expose the listener.
+                val server = ServerSocket(0, 1, InetAddress.getByName(host))
                 session.server = server
+                if (session.cancelled) {
+                    runCatching { server.close() }
+                    return@launch
+                }
                 val fresh = QrMigration.newPairing(
                     host, server.localPort, System.currentTimeMillis()
                 )
-                withContext(Dispatchers.Main) { pairing = fresh }
-                server.soTimeout = QrMigration.PAIRING_TTL_MS.toInt()
+                withContext(Dispatchers.Main) {
+                    if (sessions.isCurrent(session)) pairing = fresh
+                }
                 val destination = File.createTempFile(
                     "seriee-migration-", ".enc", context.cacheDir
                 )
@@ -174,46 +256,106 @@ fun QrMigrationDialog(
                 var lastPercent = -1
                 val received = QrMigration.receivePayload(
                     server,
-                    QrMigration.PairingGate(fresh.token, fresh.expiresAtMs),
-                    destination
+                    fresh,
+                    QrMigration.PairingGate(fresh.expiresAtMs),
+                    destination,
+                    onAcceptedSocket = { socket ->
+                        session.accepted = socket
+                        if (session.cancelled) {
+                            runCatching { socket.close() }
+                        }
+                    },
+                    confirmCode = { attempt ->
+                        // Block this IO job until the operator types the
+                        // code shown on the sending phone (or cancels).
+                        if (session.cancelled) null else run {
+                        val latch = CountDownLatch(1)
+                        session.enteredCode = null
+                        session.confirmLatch = latch
+                        if (session.cancelled) latch.countDown()
+                        if (sessions.isCurrent(session)) {
+                            confirmAttempt = attempt
+                            enteredCode = ""
+                            awaitingConfirm = true
+                            retryWaiting = false
+                        }
+                        val answered = latch.await(
+                            QrMigration.CONFIRM_TIMEOUT_MS,
+                            TimeUnit.MILLISECONDS
+                        )
+                        if (!answered || session.cancelled) {
+                            null
+                        } else {
+                            session.enteredCode
+                        }
+                        }
+                    },
+                    onConfirmed = {
+                        if (sessions.isCurrent(session)) {
+                            awaitingConfirm = false
+                            progress = 0f
+                        }
+                    },
+                    onWaitingForRetry = {
+                        if (sessions.isCurrent(session)) {
+                            awaitingConfirm = false
+                            retryWaiting = true
+                            progress = 0f
+                            lastPercent = -1
+                        }
+                    }
                 ) { done, total ->
                     val percent = if (total > 0) {
                         (done * 100 / total).toInt()
                     } else 0
-                    if (percent != lastPercent) {
+                    if (percent != lastPercent &&
+                        sessions.isCurrent(session)
+                    ) {
                         lastPercent = percent
                         progress = percent / 100f
                     }
                 }
                 keepReceived = true
                 withContext(Dispatchers.Main) {
-                    receivedBytes = received
-                    applyMode = QrMigration.ApplyMode.Merge
-                    applyPassword = ""
-                    step = MigrationStep.ReceiveApply
+                    if (sessions.isCurrent(session)) {
+                        receivedBytes = received
+                        applyMode = QrMigration.ApplyMode.Merge
+                        applyPassword = ""
+                        awaitingConfirm = false
+                        step = MigrationStep.ReceiveApply
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: QrMigration.MigrationExpiredException) {
+                if (sessions.isCurrent(session)) {
+                    withContext(Dispatchers.Main) {
+                        if (sessions.isCurrent(session)) fail(expiredText)
+                    }
+                }
             } catch (error: SocketTimeoutException) {
-                if (!session.cancelled) {
-                    withContext(Dispatchers.Main) { fail(expiredText) }
+                if (sessions.isCurrent(session)) {
+                    withContext(Dispatchers.Main) {
+                        if (sessions.isCurrent(session)) fail(expiredText)
+                    }
                 }
             } catch (error: Throwable) {
-                if (!session.cancelled) {
+                if (sessions.isCurrent(session)) {
                     withContext(Dispatchers.Main) {
-                        fail(error.message?.takeIf { it == noNetworkText }
-                            ?: failedText)
+                        if (sessions.isCurrent(session)) {
+                            fail(
+                                error.message?.takeIf { it == noNetworkText }
+                                    ?: failedText
+                            )
+                        }
                     }
                 }
             } finally {
                 runCatching { session.server?.close() }
-                session.server = null
-                // A failed or timed-out transfer leaves a useless partial
-                // encrypted file; only a completed one is kept for apply.
-                if (!keepReceived) {
-                    session.tempFile?.delete()
-                    session.tempFile = null
-                }
+                runCatching { session.accepted?.close() }
+                // Only this generation's file, and only when the
+                // transfer did not complete for the apply step.
+                if (!keepReceived) session.cleanupFiles()
             }
         }
         transferJob = job
@@ -224,9 +366,18 @@ fun QrMigrationDialog(
         if (QrMigration.checkPassword(password, confirm) !=
             QrMigration.PasswordCheck.Ok
         ) return
-        session.cancelled = false
+        val now = System.currentTimeMillis()
+        val retryAllowed = now < sendRetryUntilMs
+        if (now >= target.expiresAtMs && !retryAllowed) {
+            failedWasSend = true
+            fail(expiredText)
+            return
+        }
+        val session = sessions.newSession()
         transferringIsSend = true
         progress = 0f
+        senderCode = null
+        confirmRejected = false
         step = MigrationStep.Transferring
         val sendPassword = password.toCharArray()
         password = ""
@@ -241,38 +392,86 @@ fun QrMigrationDialog(
                     context, Uri.fromFile(temp), sendPassword
                 )
                 exported.getOrThrow()
+                // The pairing may have expired while the (possibly
+                // large) backup was exporting; do not connect with a
+                // dead code unless an authenticated retry window is open.
+                if (System.currentTimeMillis() >= target.expiresAtMs &&
+                    System.currentTimeMillis() >= sendRetryUntilMs
+                ) {
+                    throw QrMigration.MigrationExpiredException()
+                }
+                if (session.cancelled) throw CancellationException()
                 withContext(Dispatchers.IO) {
                     var lastPercent = -1
                     QrMigration.sendPayload(
                         target, temp,
-                        onSocket = { session.client = it }
+                        allowExpiredRetry = retryAllowed,
+                        onSocket = { socket ->
+                            session.client = socket
+                            if (session.cancelled) {
+                                runCatching { socket.close() }
+                            }
+                        },
+                        onConfirmationCode = { code ->
+                            if (sessions.isCurrent(session)) {
+                                senderCode = code
+                            }
+                        },
+                        onConfirmationRejected = {
+                            if (sessions.isCurrent(session)) {
+                                confirmRejected = true
+                            }
+                        }
                     ) { done, total ->
                         val percent = if (total > 0) {
                             (done * 100 / total).toInt()
                         } else 0
-                        if (percent != lastPercent) {
+                        if (percent != lastPercent &&
+                            sessions.isCurrent(session)
+                        ) {
                             lastPercent = percent
                             progress = percent / 100f
                         }
                     }
                 }
-                step = MigrationStep.Done
+                if (sessions.isCurrent(session)) step = MigrationStep.Done
             } catch (error: CancellationException) {
                 if (!session.cancelled) throw error
-                fail(cancelledText)
+                if (sessions.current === session) fail(cancelledText)
+            } catch (error: QrMigration.MigrationExpiredException) {
+                if (sessions.isCurrent(session)) {
+                    failedWasSend = true
+                    fail(expiredText)
+                }
             } catch (error: Throwable) {
-                if (session.cancelled) fail(cancelledText) else fail(failedText)
+                if (session.cancelled) {
+                    if (sessions.current === session) fail(cancelledText)
+                } else if (sessions.isCurrent(session)) {
+                    // An authenticated failure leaves the receiver
+                    // listening for a same-code retry; mirror its window.
+                    if ((error as? QrMigration.MigrationException)
+                            ?.authenticated == true
+                    ) {
+                        sendRetryUntilMs = System.currentTimeMillis() +
+                            QrMigration.RETRY_WINDOW_MS
+                    }
+                    failedWasSend = true
+                    fail(failedText)
+                }
             } finally {
                 sendPassword.fill('\u0000')
-                session.cleanup()
+                runCatching { session.client?.close() }
+                session.cleanupFiles()
             }
         }
     }
 
     fun applyReceived() {
+        val session = sessions.current ?: return
         val file = session.tempFile ?: return
-        if (applyPassword.isEmpty() || applying) return
+        if (applyPassword.isEmpty() || applying || session.cancelled) return
         applying = true
+        session.applying = true
         errorText = null
         vm.importBackup(
             context,
@@ -280,11 +479,18 @@ fun QrMigrationDialog(
             applyMode.replace,
             applyPassword.toCharArray()
         ) { result ->
+            session.applying = false
+            // A callback for a cancelled/superseded session only
+            // releases its file; it never resurrects UI state.
+            if (!sessions.isCurrent(session)) {
+                session.cleanupFiles()
+                return@importBackup
+            }
             applying = false
             applyPassword = ""
             result.fold(
                 onSuccess = {
-                    session.cleanup()
+                    session.cleanupFiles()
                     step = MigrationStep.Done
                 },
                 onFailure = { error ->
@@ -307,6 +513,7 @@ fun QrMigrationDialog(
                 scanned = QrMigration.decode(code, System.currentTimeMillis())
                 password = ""
                 confirm = ""
+                sendRetryUntilMs = 0L
                 step = if (scanned != null) {
                     MigrationStep.SendConfirm
                 } else {
@@ -321,7 +528,13 @@ fun QrMigrationDialog(
 
     ModalBottomSheet(
         onDismissRequest = ::cancelAndDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            // Swipe-to-dismiss is refused while an apply is running.
+            confirmValueChange = { target ->
+                target != SheetValue.Hidden || !applying
+            }
+        ),
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
@@ -365,7 +578,6 @@ fun QrMigrationDialog(
                         PrimaryButton(
                             text = stringResource(R.string.migration_receive),
                             onClick = {
-                                session.cancelled = false
                                 receiveGeneration++
                                 step = MigrationStep.Receive
                             },
@@ -395,50 +607,142 @@ fun QrMigrationDialog(
 
                     MigrationStep.Receive -> {
                         val current = pairing
-                        if (current == null) {
-                            Text(
-                                stringResource(R.string.migration_waiting),
-                                fontSize = 14.sp,
-                                color = p.muted,
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
+                        when {
+                            awaitingConfirm -> {
+                                // Sender proved the pairing; the operator
+                                // of THIS phone types the code shown on
+                                // the sending phone before data moves.
+                                Text(
+                                    stringResource(
+                                        R.string.migration_enter_code_title
+                                    ),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.migration_enter_code_desc
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = p.muted
+                                )
+                                if (confirmAttempt > 1) {
+                                    Text(
+                                        stringResource(
+                                            R.string.migration_code_wrong
+                                        ),
+                                        fontSize = 13.sp,
+                                        color = p.dangerForeground,
+                                        modifier = Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                    )
                                 }
-                            )
-                        } else {
-                            val qr = remember(current) {
-                                themeQrBitmap(current.encode())
-                            }
-                            if (qr != null) {
-                                val qrDescription = stringResource(
-                                    R.string.migration_qr_description
+                                SField(
+                                    value = enteredCode,
+                                    onChange = { value ->
+                                        enteredCode = value
+                                            .filter { it.isDigit() }
+                                            .take(6)
+                                    },
+                                    placeholder = stringResource(
+                                        R.string.migration_enter_code_label
+                                    ),
+                                    label = stringResource(
+                                        R.string.migration_enter_code_label
+                                    ),
+                                    keyboardType = KeyboardType.NumberPassword
                                 )
-                                Image(
-                                    bitmap = qr.asImageBitmap(),
-                                    contentDescription = qrDescription,
-                                    modifier = Modifier
-                                        .size(240.dp)
-                                        .align(Alignment.CenterHorizontally)
-                                        .background(Color.White, RoundedCornerShape(16.dp))
-                                        .padding(12.dp)
+                                PrimaryButton(
+                                    text = stringResource(
+                                        R.string.migration_confirm_code
+                                    ),
+                                    onClick = {
+                                        val session = sessions.current
+                                        session?.enteredCode = enteredCode
+                                        session?.confirmLatch?.countDown()
+                                    },
+                                    enabled = enteredCode.length == 6,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Text(
-                                stringResource(R.string.migration_qr_hint),
-                                fontSize = 13.sp,
-                                color = p.muted
-                            )
-                            MigrationCodeBlock(current.confirmationCode())
-                            if (progress > 0f) {
-                                MigrationProgress(progress)
-                            } else {
+                            current == null -> {
                                 Text(
                                     stringResource(R.string.migration_waiting),
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     color = p.muted,
                                     modifier = Modifier.semantics {
                                         liveRegion = LiveRegionMode.Polite
                                     }
                                 )
+                            }
+                            else -> {
+                                val qr = remember(current) {
+                                    themeQrBitmap(current.encode())
+                                }
+                                if (qr != null) {
+                                    val qrDescription = stringResource(
+                                        R.string.migration_qr_description
+                                    )
+                                    Image(
+                                        bitmap = qr.asImageBitmap(),
+                                        contentDescription = qrDescription,
+                                        modifier = Modifier
+                                            .size(240.dp)
+                                            .align(Alignment.CenterHorizontally)
+                                            .background(
+                                                Color.White,
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                            .padding(12.dp)
+                                    )
+                                }
+                                Text(
+                                    stringResource(R.string.migration_qr_hint),
+                                    fontSize = 13.sp,
+                                    color = p.muted
+                                )
+                                val remainingMs =
+                                    (current.expiresAtMs - nowTickMs)
+                                        .coerceAtLeast(0L)
+                                Text(
+                                    stringResource(
+                                        R.string.migration_expires_in,
+                                        formatMigrationCountdown(remainingMs)
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = p.muted
+                                )
+                                if (retryWaiting) {
+                                    Text(
+                                        stringResource(
+                                            R.string.migration_retry_waiting
+                                        ),
+                                        fontSize = 13.sp,
+                                        color = p.dangerForeground,
+                                        modifier = Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                    )
+                                }
+                                if (progress > 0f) {
+                                    MigrationProgress(progress)
+                                } else {
+                                    Text(
+                                        stringResource(
+                                            R.string.migration_waiting
+                                        ),
+                                        fontSize = 13.sp,
+                                        color = p.muted,
+                                        modifier = Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                    )
+                                }
                             }
                         }
                         Row(
@@ -448,9 +752,16 @@ fun QrMigrationDialog(
                             SecondaryButton(
                                 text = stringResource(R.string.migration_new_code),
                                 onClick = {
-                                    session.closeSockets()
-                                    session.tempFile?.delete()
-                                    session.tempFile = null
+                                    // Cancel the old generation fully
+                                    // (listener + accepted peer + code
+                                    // latch); its job cleans only its
+                                    // own file and cannot touch the new
+                                    // generation's state.
+                                    sessions.current?.requestCancel()
+                                    transferJob?.cancel()
+                                    awaitingConfirm = false
+                                    retryWaiting = false
+                                    pairing = null
                                     receiveGeneration++
                                 },
                                 modifier = Modifier.weight(1f)
@@ -458,9 +769,10 @@ fun QrMigrationDialog(
                             SecondaryButton(
                                 text = stringResource(R.string.cancel),
                                 onClick = {
-                                    session.cancelled = true
+                                    sessions.current?.requestCancel()
                                     transferJob?.cancel()
-                                    session.cleanup()
+                                    sessions.current?.cleanupFiles()
+                                    awaitingConfirm = false
                                     step = MigrationStep.Choose
                                 },
                                 modifier = Modifier.weight(1f)
@@ -471,7 +783,30 @@ fun QrMigrationDialog(
                     MigrationStep.SendConfirm -> {
                         val target = scanned
                         if (target != null) {
-                            MigrationCodeBlock(target.confirmationCode())
+                            val deadlineMs = maxOf(
+                                target.expiresAtMs, sendRetryUntilMs
+                            )
+                            val remainingMs = (deadlineMs - nowTickMs)
+                                .coerceAtLeast(0L)
+                            Text(
+                                if (remainingMs > 0) {
+                                    stringResource(
+                                        R.string.migration_expires_in,
+                                        formatMigrationCountdown(remainingMs)
+                                    )
+                                } else {
+                                    stringResource(R.string.migration_expired)
+                                },
+                                fontSize = 13.sp,
+                                color = if (remainingMs > 0) {
+                                    p.muted
+                                } else {
+                                    p.dangerForeground
+                                },
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                            )
                         }
                         Text(
                             stringResource(R.string.migration_includes),
@@ -529,7 +864,11 @@ fun QrMigrationDialog(
                             onClick = ::startSend,
                             enabled = QrMigration.checkPassword(
                                 password, confirm
-                            ) == QrMigration.PasswordCheck.Ok,
+                            ) == QrMigration.PasswordCheck.Ok &&
+                                scanned != null &&
+                                nowTickMs < maxOf(
+                                    scanned!!.expiresAtMs, sendRetryUntilMs
+                                ),
                             modifier = Modifier.fillMaxWidth()
                         )
                         SecondaryButton(
@@ -555,13 +894,42 @@ fun QrMigrationDialog(
                                 liveRegion = LiveRegionMode.Polite
                             }
                         )
+                        val codeToShow = senderCode
+                        if (transferringIsSend && codeToShow != null) {
+                            MigrationCodeBlock(codeToShow)
+                            Text(
+                                stringResource(
+                                    R.string.migration_waiting_confirm
+                                ),
+                                fontSize = 13.sp,
+                                color = p.muted,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                            )
+                            if (confirmRejected) {
+                                Text(
+                                    stringResource(
+                                        R.string.migration_code_rejected
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = p.dangerForeground,
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
+                                )
+                            }
+                        }
                         MigrationProgress(progress)
                         SecondaryButton(
                             text = stringResource(R.string.cancel),
                             onClick = {
-                                session.cancelled = true
+                                // Close the peer socket so blocking IO
+                                // stops now; the job's own finally
+                                // deletes only its temp file and its
+                                // callbacks cannot overwrite this step.
+                                sessions.current?.requestCancel()
                                 transferJob?.cancel()
-                                session.cleanup()
                                 fail(cancelledText)
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -586,6 +954,7 @@ fun QrMigrationDialog(
                         SField(
                             value = applyPassword,
                             onChange = { applyPassword = it },
+                            enabled = !applying,
                             placeholder = stringResource(
                                 R.string.backup_password_label
                             ),
@@ -615,7 +984,9 @@ fun QrMigrationDialog(
                                 selected = applyMode ==
                                     QrMigration.ApplyMode.Merge,
                                 onClick = {
-                                    applyMode = QrMigration.ApplyMode.Merge
+                                    if (!applying) {
+                                        applyMode = QrMigration.ApplyMode.Merge
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -627,7 +998,10 @@ fun QrMigrationDialog(
                                 selected = applyMode ==
                                     QrMigration.ApplyMode.Replace,
                                 onClick = {
-                                    applyMode = QrMigration.ApplyMode.Replace
+                                    if (!applying) {
+                                        applyMode =
+                                            QrMigration.ApplyMode.Replace
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -641,12 +1015,25 @@ fun QrMigrationDialog(
                             enabled = applyPassword.isNotEmpty() && !applying,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (applying) {
+                            Text(
+                                stringResource(
+                                    R.string.migration_applying_no_cancel
+                                ),
+                                fontSize = 12.sp,
+                                color = p.muted
+                            )
+                        }
                         SecondaryButton(
                             text = stringResource(R.string.cancel),
                             onClick = {
-                                session.cleanup()
-                                step = MigrationStep.Choose
+                                if (!applying) {
+                                    sessions.current?.requestCancel()
+                                    sessions.current?.cleanupFiles()
+                                    step = MigrationStep.Choose
+                                }
                             },
+                            enabled = !applying,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -685,13 +1072,32 @@ fun QrMigrationDialog(
                                 liveRegion = LiveRegionMode.Polite
                             }
                         )
+                        val canRetrySend = failedWasSend &&
+                            scanned != null &&
+                            System.currentTimeMillis() < maxOf(
+                                scanned!!.expiresAtMs, sendRetryUntilMs
+                            )
                         PrimaryButton(
-                            text = stringResource(R.string.migration_retry),
+                            text = stringResource(
+                                if (canRetrySend) {
+                                    R.string.migration_retry_send
+                                } else {
+                                    R.string.migration_retry
+                                }
+                            ),
                             onClick = {
-                                session.cleanup()
-                                session.cancelled = false
                                 errorText = null
-                                step = MigrationStep.Choose
+                                if (canRetrySend) {
+                                    // Receiver is still listening for
+                                    // this pairing; re-enter the
+                                    // password and send again.
+                                    password = ""
+                                    confirm = ""
+                                    step = MigrationStep.SendConfirm
+                                } else {
+                                    sessions.current?.cleanupFiles()
+                                    step = MigrationStep.Choose
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
