@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,40 @@ import com.seriee.app.SerieeViewModel
  */
 internal fun sanitizeApiKeyInput(raw: String): String = raw.filterNot { it.isWhitespace() }
 
+/**
+ * Unsaved API-key drafts across rotation (hunt5).
+ *
+ * Deliberately process memory only — never saved-instance-state (#271:
+ * a draft secret must not sit in a Bundle or resurrect after process
+ * death). Rotation recreates the activity inside the same process, so
+ * the draft survives it; dismissing the sheet (or the app lock clearing
+ * it) wipes the holder, and process death wipes it by construction.
+ * Each draft remembers the saved value it diverged from, so a save/clear
+ * from elsewhere invalidates a stale draft instead of reviving it.
+ */
+internal object ApiKeyDrafts {
+    private val drafts = mutableMapOf<String, Pair<String, String>>()
+
+    fun draftFor(sectionId: String, savedKey: String): String? =
+        drafts[sectionId]?.takeIf { it.first == savedKey }?.second
+
+    fun put(sectionId: String, savedKey: String, input: String) {
+        if (sanitizeApiKeyInput(input) == savedKey) {
+            drafts.remove(sectionId)
+        } else {
+            drafts[sectionId] = savedKey to input
+        }
+    }
+
+    fun clear(sectionId: String) {
+        drafts.remove(sectionId)
+    }
+
+    fun clearAll() {
+        drafts.clear()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApiKeysDialog(
@@ -84,6 +119,15 @@ fun ApiKeysDialog(
     val simklTokenSavedToast = stringResource(R.string.simkl_token_saved)
     val simklTokenClearedToast = stringResource(R.string.simkl_token_cleared)
     var dirtySections by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Wipe drafts when the sheet really goes away (dismiss, app lock);
+    // a configuration-change recreate (rotation) keeps them (hunt5).
+    DisposableEffect(context) {
+        onDispose {
+            if (context.findActivity()?.isChangingConfigurations != true) {
+                ApiKeyDrafts.clearAll()
+            }
+        }
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     fun requestDismiss() {
         if (dirtySections.isEmpty()) onDismiss() else confirmDiscard = true
@@ -131,8 +175,9 @@ fun ApiKeysDialog(
         containerColor = if (p.isGlass) p.surface.copy(alpha = if (p.isLight) 0.90f else 0.84f) else p.surface,
         tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
         scrimColor = Color.Black.copy(alpha = 0.55f),
-        dragHandle = { SheetDragHandle() }
+        dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
     ) {
+        ProvideUiScaleDensity {
         LiquidSheetHost {
             Column(
                 modifier = Modifier
@@ -246,6 +291,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.tmdb_api_key_title),
+                    draftKey = "tmdb_api_key_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "tmdb_api_key_title" else dirtySections - "tmdb_api_key_title"
                     },
@@ -265,6 +311,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.anilist_token_title),
+                    draftKey = "anilist_token_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "anilist_token_title" else dirtySections - "anilist_token_title"
                     },
@@ -284,6 +331,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.omdb_api_key_title),
+                    draftKey = "omdb_api_key_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "omdb_api_key_title" else dirtySections - "omdb_api_key_title"
                     },
@@ -303,6 +351,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.trakt_client_id_title),
+                    draftKey = "trakt_client_id_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "trakt_client_id_title" else dirtySections - "trakt_client_id_title"
                     },
@@ -322,6 +371,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.simkl_client_id_title),
+                    draftKey = "simkl_client_id_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "simkl_client_id_title" else dirtySections - "simkl_client_id_title"
                     },
@@ -341,6 +391,7 @@ fun ApiKeysDialog(
 
                 ApiKeySection(
                     title = stringResource(R.string.simkl_token_title),
+                    draftKey = "simkl_token_title",
                     onDirtyChange = { dirty ->
                         dirtySections = if (dirty) dirtySections + "simkl_token_title" else dirtySections - "simkl_token_title"
                     },
@@ -359,12 +410,14 @@ fun ApiKeysDialog(
                 )
             }
         }
+}
     }
 }
 
 @Composable
 private fun ApiKeySection(
     title: String,
+    draftKey: String,
     onDirtyChange: (Boolean) -> Unit,
     hint: String,
     savedKey: String,
@@ -378,8 +431,11 @@ private fun ApiKeySection(
     // value. Deliberately NOT saveable: a draft secret and its revealed
     // state must not sit in saved-instance-state or resurrect after the
     // sheet is dismissed (issue #271); unsaved edits are guarded by the
-    // discard confirmation instead.
-    var input by remember(savedKey) { mutableStateOf(savedKey) }
+    // discard confirmation instead. Rotation is covered by the
+    // process-memory ApiKeyDrafts holder (hunt5), seeded here.
+    var input by remember(savedKey) {
+        mutableStateOf(ApiKeyDrafts.draftFor(draftKey, savedKey) ?: savedKey)
+    }
     var revealed by remember(savedKey) { mutableStateOf(savedKey.isBlank()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val saved = savedKey.isNotBlank()
@@ -398,7 +454,8 @@ private fun ApiKeySection(
                 confirmColor = NeoBrutalistColors.CoralRed,
                 onConfirm = {
                     confirmDelete = false
-                    onClear()
+                    ApiKeyDrafts.clear(draftKey)
+                        onClear()
                     input = ""
                     revealed = true
                 },
@@ -412,6 +469,7 @@ private fun ApiKeySection(
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDelete = false
+                        ApiKeyDrafts.clear(draftKey)
                         onClear()
                         input = ""
                         revealed = true
@@ -471,6 +529,7 @@ private fun ApiKeySection(
             value = input,
             onChange = {
                 input = it
+                ApiKeyDrafts.put(draftKey, savedKey, it)
                 // Reveal while typing so the user can verify, hide again on save.
                 if (!revealed && saved && it != savedKey) revealed = true
             },
@@ -555,6 +614,7 @@ private fun ApiKeySection(
                     modifier = Modifier.alpha(if (saveEnabled) 1f else 0.5f),
                     onClick = {
                         if (saveEnabled) {
+                            ApiKeyDrafts.clear(draftKey)
                             onSave(sanitized)
                             input = sanitized
                             revealed = false
@@ -609,6 +669,7 @@ private fun ApiKeySection(
                         .background(p.primary)
                         .clickable(role = Role.Button) {
                             if (saveEnabled) {
+                                ApiKeyDrafts.clear(draftKey)
                                 onSave(sanitized)
                                 input = sanitized
                                 revealed = false

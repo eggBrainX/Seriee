@@ -50,6 +50,15 @@ import com.seriee.app.ui.CustomThemeColors
 import com.seriee.app.ui.LocalReduceMotion
 import com.seriee.app.ui.motionSpec
 import com.seriee.app.ui.SerieeApp
+import com.seriee.app.ui.UiScaleDensity
+import com.seriee.app.ui.effectiveThemeStyle
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import android.os.PowerManager
+import android.content.Context
+import androidx.compose.runtime.SideEffect
+import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.ui.SerieeSplash
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.applyPreferredRefreshRate
@@ -259,6 +268,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                // Publish for dialog/sheet windows, whose own density
+                // would otherwise ignore the display-size setting (hunt5).
+                SideEffect { UiScaleDensity.current = uiDensity }
                 CompositionLocalProvider(
                     LocalLensBackdrop provides if (lensAllowed) lensBackdrop else null,
                     LocalDensity provides uiDensity,
@@ -474,10 +486,36 @@ class MainActivity : AppCompatActivity() {
         val repo = SerieeRepository.shared(this)
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val palette = resolvePalette(
-            mode = repo.loadThemeMode(),
+        // Mirror the app's effective style (hunt5): MaterialYou needs its
+        // dynamic scheme and battery-saver AMOLED its switch, or the
+        // pre-first-frame window flashed the Classic background.
+        val mode = repo.loadThemeMode()
+        val dark = when (mode) {
+            AppThemeMode.System -> systemDark
+            AppThemeMode.Light -> false
+            AppThemeMode.Dark -> true
+        }
+        val powerSave = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.isPowerSaveMode == true
+        val effectiveStyle = effectiveThemeStyle(
             style = repo.loadThemeStyle(),
+            dark = dark,
+            batterySaverAmoled = repo.loadBatterySaverAmoled(),
+            powerSave = powerSave,
+        )
+        val dynamicScheme = if (
+            effectiveStyle == AppThemeStyle.MaterialYou &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        ) {
+            if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+        } else {
+            null
+        }
+        val palette = resolvePalette(
+            mode = mode,
+            style = effectiveStyle,
             systemDark = systemDark,
+            dynamicScheme = dynamicScheme,
             custom = CustomThemeColors(
                 accent = Color(repo.loadCustomAccent()),
                 backgroundStart = Color(repo.loadCustomBackgroundStart()),

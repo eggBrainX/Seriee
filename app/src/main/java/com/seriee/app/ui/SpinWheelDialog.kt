@@ -261,6 +261,7 @@ fun SpinWheelDialog(
         onDismissRequest = { if (!spinning) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ProvideUiScaleDensity {
         Surface(
             shape = RoundedCornerShape(if (p.isNeoBrutalist) 12.dp else 24.dp),
             color = p.surface,
@@ -517,6 +518,7 @@ fun SpinWheelDialog(
                 }
             }
         }
+}
     }
 }
 

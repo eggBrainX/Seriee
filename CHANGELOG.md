@@ -50,6 +50,15 @@ dialog is generated from the `changelog_*` strings in
   ones, backup preview matches restore validation, future-format
   backups are refused, and WatchTogether/SharedList matching no longer
   guesses on ambiguous or year-mismatched titles.
+- **Theme/UI polish (hunt round 5)**: widgets keep your Metro/Cyber/Neo
+  accent after a reboot instead of resetting to the default; Liquid Dark
+  muted text and chips clear AA contrast on every gradient stop;
+  SharedList warnings are readable in Neo/Frost/Metro Light; dialogs and
+  sheets follow the display-size setting like the main UI; rotating no
+  longer closes Settings or the SharedList sheet or loses a typed API
+  key; Material You follows wallpaper changes live; the Cyber add
+  button is a chamfered neon slab; season chips and filter-clear buttons
+  announce correctly to TalkBack with 48dp targets.
 - **Update notes** now show the release header (version and signed-release
   line) together with the What's new section.
 - **Update APK matching**: the download now matches your device's CPU

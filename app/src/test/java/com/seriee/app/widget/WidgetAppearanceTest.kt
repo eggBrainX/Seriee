@@ -3,6 +3,12 @@ package com.seriee.app.widget
 import androidx.compose.ui.graphics.toArgb
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.ui.CyberAccent
+import com.seriee.app.ui.CyberColors
+import com.seriee.app.ui.MetroAccent
+import com.seriee.app.ui.MetroColors
+import com.seriee.app.ui.NeoBrutalistColors
+import com.seriee.app.ui.NeoTone
 import com.seriee.app.ui.effectiveThemeStyle
 import com.seriee.app.ui.resolvePalette
 import org.junit.Assert.assertEquals
@@ -78,6 +84,34 @@ class WidgetAppearanceTest {
         val light = palette(AppThemeStyle.NeoBrutalism, dark = false)
         val lightStyle = widgetSurfaceStyle(light, WidgetSurfaceKind.Card, density = 1f)
         assertEquals(light.border.toArgb(), lightStyle.shadow)
+    }
+
+    @Test
+    fun `stored accents reach the widget palette in a cold process`() {
+        // Hunt5: loadWidgetPalette never seeded the accent singletons, so
+        // a reboot/periodic widget update used the default Cyan/Cyan/
+        // Yellow until the app was opened. Simulate the cold defaults,
+        // then apply the stored picks exactly as loadWidgetPalette does.
+        try {
+            MetroColors.setAccent(MetroAccent.Cyan)
+            CyberColors.setAccent(CyberAccent.Cyan)
+            NeoBrutalistColors.setTone(NeoTone.Yellow)
+            applyStoredWidgetAccents(
+                metroAccentName = MetroAccent.Magenta.name,
+                cyberAccentName = CyberAccent.Matrix.name,
+                neoToneName = NeoTone.Pink.name,
+            )
+            assertEquals(MetroAccent.Magenta.color, palette(AppThemeStyle.Metro).primary)
+            assertEquals(CyberAccent.Matrix.color, palette(AppThemeStyle.Cyber).primary)
+            assertEquals(NeoTone.Pink.color, palette(AppThemeStyle.NeoBrutalism, dark = false).primary)
+            // Unknown/missing names fall back to the defaults, never crash.
+            applyStoredWidgetAccents(null, "nope", "")
+            assertEquals(MetroAccent.Cyan.color, palette(AppThemeStyle.Metro).primary)
+        } finally {
+            MetroColors.setAccent(MetroAccent.Cyan)
+            CyberColors.setAccent(CyberAccent.Cyan)
+            NeoBrutalistColors.setTone(NeoTone.Yellow)
+        }
     }
 
     @Test

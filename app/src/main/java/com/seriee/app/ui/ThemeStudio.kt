@@ -229,6 +229,7 @@ fun ThemeStudioDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ProvideUiScaleDensity {
         Box(Modifier.fillMaxSize()) {
             SerieeBackground(p)
             Column(
@@ -565,6 +566,7 @@ fun ThemeStudioDialog(
                 }
             }
         }
+}
     }
 
     if (showGallery) {

@@ -57,6 +57,7 @@ fun AboutDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         val innerContent: @Composable () -> Unit = {
+            ProvideUiScaleDensity {
             LiquidSheetHost {
                 Column(
                     modifier = Modifier
@@ -187,6 +188,7 @@ fun AboutDialog(
                     )
                 }
             }
+}
         }
 
         if (p.isNeoBrutalist) {

@@ -229,8 +229,9 @@ fun WatchTogetherDialog(
         },
         tonalElevation = if (p.isNeoBrutalist) 0.dp else BottomSheetDefaults.Elevation,
         scrimColor = Color.Black.copy(alpha = 0.55f),
-        dragHandle = { SheetDragHandle() }
+        dragHandle = { ProvideUiScaleDensity { SheetDragHandle() } }
     ) {
+        ProvideUiScaleDensity {
         LiquidSheetHost {
             Column(
                 modifier = Modifier
@@ -509,6 +510,7 @@ fun WatchTogetherDialog(
                 }
             }
         }
+}
     }
 }
 

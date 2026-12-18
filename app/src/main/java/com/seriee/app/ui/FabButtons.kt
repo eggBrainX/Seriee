@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -397,6 +398,32 @@ private fun LiquidAddOrb(
                 Icons.Filled.Add,
                 contentDescription = null,
                 tint = p.onAccent,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        return
+    }
+    if (p.isCyber) {
+        // Chamfered neon slab (hunt5): Cyber used to fall through to the
+        // round liquid-glass orb, unlike every other Cyber surface.
+        // RoundedCornerShape resolves to the Cyber chamfer in this package.
+        val cyberShape = RoundedCornerShape(18.dp)
+        Box(
+            modifier = modifier
+                .shadow(12.dp, cyberShape)
+                .clip(cyberShape)
+                .background(p.primary)
+                // Cyber's accent equals its primary, so an accent outline
+                // would be invisible; the border token stays contrasting.
+                .border(1.5.dp, p.border, cyberShape)
+                .semantics(mergeDescendants = true) { contentDescription = addLabel }
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = null,
+                tint = p.onPrimary,
                 modifier = Modifier.size(28.dp)
             )
         }

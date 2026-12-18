@@ -1,6 +1,7 @@
 package com.seriee.app.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import org.junit.After
@@ -156,6 +157,35 @@ class ContrastTokensTest {
         val p = resolvePalette(AppThemeMode.Light, AppThemeStyle.Liquid)
         listOf(p.success, p.warning, p.danger, p.info, p.reminder, p.star).forEach { signal ->
             assertAa("Liquid Light signal $signal", signal, listOf(p.bg))
+        }
+    }
+
+    @Test
+    fun `liquid dark muted and chip text clear AA on every gradient stop`() {
+        // Hunt5: muted was 3.07:1 on the old teal stop and text/muted on
+        // a chip over it 3.16/2.12:1. Worst case is the raw stop (and the
+        // chip wash composited over it), with no glass surface in between.
+        val p = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Liquid)
+        val stops = p.gradient.orEmpty()
+        assertTrue("Liquid Dark has gradient stops", stops.isNotEmpty())
+        assertAa("Liquid Dark muted on gradient", p.muted, stops)
+        assertAa("Liquid Dark text on gradient", p.text, stops)
+        val chipOverStops = stops.map { stop -> p.chip.compositeOver(stop) }
+        assertAa("Liquid Dark text on chip/gradient", p.text, chipOverStops)
+        assertAa("Liquid Dark muted on chip/gradient", p.muted, chipOverStops)
+    }
+
+    @Test
+    fun `shared list warning foreground clears AA in light families`() {
+        // Hunt5: SharedList warning text used the raw warning fill
+        // (1.20:1 in Neo Light, 1.54 Metro Light, 2.39 Frost Light); it
+        // now uses warningForeground like every other signal text.
+        for (style in listOf(
+            AppThemeStyle.NeoBrutalism, AppThemeStyle.Metro, AppThemeStyle.Frost,
+            AppThemeStyle.Classic, AppThemeStyle.Liquid,
+        )) {
+            val p = resolvePalette(AppThemeMode.Light, style)
+            assertAa("$style Light warningForeground", p.warningForeground, p.foregroundBackgrounds())
         }
     }
 
