@@ -128,10 +128,13 @@ sufficient for releases.
 vMAJOR.MINOR.PATCH
 ```
 
-Examples in this repo include `v0.6.0-stable`, `v0.5.0-alpha`, `v0.5.0`, and
-`v0.6.1`. The release workflow triggers on any `v*` tag. Follow maintainers'
-naming for suffixes, but do not publish `0.6.1`, `release-0.6.1`, or `stable`
-without the `v*` prefix for the release workflow.
+Historical examples in this repo include `v0.6.0-stable` and `v0.5.0-alpha`.
+The release workflow triggers on any `v*` tag, but a tag with **any** suffix
+(`-stable`, `-alpha`, `-preview.N`, ...) is published as a pre-release and
+never becomes the "Latest" release; only a plain `vMAJOR.MINOR.PATCH` does.
+The workflow also refuses a tag whose version does not match `versionName` in
+the APK. Do not publish `0.6.1`, `release-0.6.1`, or `stable` without the `v*`
+prefix for the release workflow.
 
 ### Release checklist (summary; see docs/RELEASING.md)
 
@@ -147,8 +150,9 @@ without the `v*` prefix for the release workflow.
    git tag -a vX.Y.Z -m "Seriee X.Y.Z"
    git push origin vX.Y.Z
    ```
-   Use `vX.Y.Z-stable` / `vX.Y.Z-alpha` only if that is the established suffix
-   for that release track.
+   For a stable release use the plain `vX.Y.Z` tag: any suffix marks the
+   release as a pre-release. Reserve suffixes (`-alpha`, `-preview.N`) for
+   pre-release tracks.
 6. Wait for `build-apk.yml`; approve the `release` environment. Published
    artifacts include per-ABI APKs (`Seriee-v<version>-<abi>.apk`) plus a
    universal APK, `SHA256SUMS.txt`, and
