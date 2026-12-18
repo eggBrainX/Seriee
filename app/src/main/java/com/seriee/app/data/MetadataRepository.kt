@@ -110,11 +110,11 @@ internal data class AniListMediaDataDto(val Media: AniListMediaDto? = null)
 internal data class AniListPageDto(
     @Serializable(with = LenientListSerializer::class)
     val media: List<AniListMediaDto> = emptyList(),
-    val pageInfo: AniListPageInfoDto? = null
+    val pageInfo: AniListChartPageInfoDto? = null
 )
 
 @Serializable
-internal data class AniListPageInfoDto(
+internal data class AniListChartPageInfoDto(
     val hasNextPage: Boolean? = null,
     @Serializable(with = LenientIntSerializer::class)
     val total: Int? = null,
