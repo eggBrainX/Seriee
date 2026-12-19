@@ -23,6 +23,32 @@ private val ROMAN_SEASONS = mapOf(
 )
 
 /**
+ * Sequel number for an entry. A named season ("Season N", "Nth Season",
+ * roman numerals) anywhere wins over a bare split-cour "Part M": the title
+ * is checked first, then the synonyms (AniList often names the season only
+ * there), then the query. The part number is only the fallback.
+ */
+internal fun detectSeasonNumber(title: String?, synonyms: List<String>, query: String?): Int? {
+    val texts = listOfNotNull(title) + synonyms + listOfNotNull(query)
+    for (text in texts) parseExplicitSeasonNumber(text)?.let { return it }
+    for (text in texts) parseSeasonNumberFromText(text)?.let { return it }
+    return null
+}
+
+/** Named season only ("Season N", "Nth Season", roman), without the "Part M" fallback. */
+private fun parseExplicitSeasonNumber(text: String): Int? {
+    fun num(s: String?): Int? = s?.toIntOrNull()?.takeIf { it in 1..50 }
+    fun roman(s: String?): Int? = s?.lowercase()?.let { ROMAN_SEASONS[it] }
+    Regex("""\b0*(\d{1,2})(?:st|nd|rd|th)\s*season\b""", RegexOption.IGNORE_CASE)
+        .find(text)?.let { if (num(it.groupValues[1]) != null) return num(it.groupValues[1]) }
+    Regex("""\bseason\s*[-:=]?\s*0*(\d{1,2})\b""", RegexOption.IGNORE_CASE)
+        .find(text)?.let { if (num(it.groupValues[1]) != null) return num(it.groupValues[1]) }
+    Regex("""\bseason\s*[-:=]?\s*(viii|vii|vi|iv|ix|iii|ii|x|v|i)\b""", RegexOption.IGNORE_CASE)
+        .find(text)?.let { if (roman(it.groupValues[1]) != null) return roman(it.groupValues[1]) }
+    return null
+}
+
+/**
  * Extracts the season number a source entry *is* from its title / query text.
  * AniList splits later seasons into separate entries ("… - Season 4"); TMDB
  * titles usually don't, so the search query is checked too.
@@ -252,7 +278,7 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
     // field is the release season (WINTER/SPRING…), not the sequel number,
     // so the number comes from the entry's title (then the search query).
     val detectedSeason = if (isMovie) null
-        else parseSeasonNumberFromText(title) ?: parseSeasonNumberFromText(query)
+        else detectSeasonNumber(title, media.synonyms, query)
     val seasons = when {
         isMovie -> listOf(1)
         inferredTotal != null -> listOf(inferredTotal)
@@ -794,12 +820,18 @@ class MetadataRepository {
 
     /** F5 (Discover): currently trending anime on AniList. */
     suspend fun discoverTrending(): Result<List<MetadataResult>> = withContext(Dispatchers.IO) {
-        runCatching { anilistPage("""sort: TRENDING_DESC""") }
+        // isAdult false: Discover never fetches adult titles, so counts,
+        // badges and tag options only ever see the filtered set.
+        runCatching { anilistPage("""sort: TRENDING_DESC, isAdult: false""") }
     }
 
-    /** F5 (Discover): anime of the current season on AniList, by popularity. */
+    /**
+     * F5 (Discover): anime of the current season on AniList, by popularity.
+     * The full lineup (up to [CHART_MAX_PAGES] pages), not just the top 20,
+     * so This Season covers everything the chart does.
+     */
     suspend fun discoverSeasonal(): Result<List<MetadataResult>> =
-        seasonalChart(SeasonalSelection.current(), perPage = 20, maxPages = 1)
+        seasonalChart(SeasonalSelection.current())
 
     /**
      * Seasonal chart (issue #425): one AniList season by popularity.
@@ -825,7 +857,7 @@ class MetadataRepository {
                     // grid. Page 1 failing still fails the whole load.
                     val fetched = runCatching {
                         anilistPageResult(
-                            """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC""",
+                            """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC, isAdult: false""",
                             perPage = perPage,
                             page = page,
                         )
