@@ -61,6 +61,8 @@ data class MetadataResult(
     val posterUrl: String,
     val description: String,
     val tags: List<String>,
+    /** AniList community tags (rank-filtered, adult ones never included). */
+    val communityTags: List<String> = emptyList(),
     val seasonEpisodeCounts: List<Int>,
     val streamCandidates: List<StreamCandidate>,
     val year: String = "",
@@ -131,6 +133,8 @@ internal data class AniListMediaDto(
     val description: String? = null,
     @Serializable(with = LenientListSerializer::class)
     val genres: List<String> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
+    val tags: List<AniListTagDto> = emptyList(),
     @Serializable(with = LenientIntSerializer::class)
     val episodes: Int? = null,
     @Serializable(with = LenientIntSerializer::class)
@@ -152,6 +156,14 @@ internal data class AniListTitleDto(
     val english: String? = null,
     val romaji: String? = null,
     val native: String? = null,
+)
+
+@Serializable
+internal data class AniListTagDto(
+    val name: String? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val rank: Int? = null,
+    val isAdult: Boolean? = null,
 )
 
 @Serializable
@@ -219,6 +231,14 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
     val poster = media.coverImage?.large.orEmpty()
     val desc = stripHtml(media.description.orEmpty())
     val tags = media.genres
+    // Community tags, adult ones excluded silently, kept only when AniList
+    // ranks them as strongly relevant to this title.
+    val communityTags = media.tags.asSequence()
+        .filter { it.isAdult != true && (it.rank ?: 0) >= MIN_COMMUNITY_TAG_RANK }
+        .sortedByDescending { it.rank ?: 0 }
+        .mapNotNull { it.name?.trim()?.takeIf { name -> name.isNotEmpty() } }
+        .distinct()
+        .toList()
     val totalFromSource = media.episodes?.takeIf { it > 0 }
     val nextEpisodeRaw = media.nextAiringEpisode?.episode?.takeIf { it > 0 }
     // Long-running ongoing shows (e.g. ONE PIECE) leave `episodes` null. Their
@@ -273,6 +293,7 @@ internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataRes
         streamCandidates = streams,
         year = year,
         type = mediaType,
+        communityTags = communityTags,
         seasonNumbers = seasonNumbers,
         format = media.format,
         releaseAt = if (info.airingStarted) null else info.nextAirAt ?: startAt,
@@ -838,6 +859,7 @@ class MetadataRepository {
                     media(type: ANIME, $args) {
                       id title { english romaji native } synonyms
                       coverImage { large } description genres episodes duration format status popularity averageScore
+                      tags { name rank isAdult }
                       startDate { year month day }
                       nextAiringEpisode { airingAt episode }
                       externalLinks { url site type }
