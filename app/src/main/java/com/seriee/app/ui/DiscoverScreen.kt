@@ -800,17 +800,18 @@ private fun SeasonalChartSection(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(p.chip)
-                            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(chartFilterLabel(filter), fontSize = 11.sp, color = p.text)
                         Spacer(Modifier.width(2.dp))
-                        // 48dp touch target with button role (hunt5); the
-                        // glyph itself stays 14dp.
+                        // Compact clear target on purpose (user request): the
+                        // chip row is a summary, and the same filters can be
+                        // cleared from the sheet; the glyph stays 14dp.
                         val clearLabel = stringResource(R.string.chart_filter_clear)
                         Box(
                             modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .sizeIn(minWidth = 32.dp, minHeight = 32.dp)
                                 .semantics { contentDescription = clearLabel }
                                 .clickable(role = Role.Button) { clearFilter(filter) },
                             contentAlignment = Alignment.Center
