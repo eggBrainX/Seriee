@@ -41,7 +41,6 @@ import com.seriee.app.reminder.ReminderScheduler
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 /**
  * Ongoing & seasons settings in the detail sheet: active season, aired
@@ -59,6 +58,7 @@ internal fun OngoingSection(
     onUpdateStatus: ((WatchStatus) -> Unit)?,
 ) {
     val p = LocalPalette.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val zone = remember { ZoneId.systemDefault() }
     val active = OngoingSeasonRules.activeSeason(item) ?: return
     val aired = OngoingSeasonRules.airedCount(item, active, now)
@@ -114,7 +114,7 @@ internal fun OngoingSection(
         Text(
             stringResource(
                 R.string.ongoing_weekly_schedule,
-                schedule.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()),
+                schedule.dayOfWeek.getDisplayName(TextStyle.FULL, locale),
                 schedule.time.format(DateTimeFormatter.ofPattern("HH:mm")),
             ) + " · " + stringResource(
                 if (schedule.manual) R.string.ongoing_schedule_manual
@@ -201,7 +201,7 @@ internal fun OngoingSection(
         ) {
             (1..7).forEach { day ->
                 val name = java.time.DayOfWeek.of(day)
-                    .getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                    .getDisplayName(TextStyle.SHORT, locale)
                 OngoingChip(name, selected = item.scheduleOverrideDay == day) {
                     onUpdate(
                         item.copy(
@@ -247,6 +247,7 @@ internal fun OngoingSection(
 @Composable
 private fun OngoingChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Box(
         Modifier.heightIn(min = 48.dp)
             .clip(RoundedCornerShape(50))
@@ -265,6 +266,7 @@ private fun OngoingChip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun OngoingToggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable(role = Role.Switch) { onChange(!checked) }
