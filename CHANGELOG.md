@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The in-app "What's New"
 dialog is generated from the `changelog_*` strings in
 `app/src/main/res/values/strings.xml`.
 
+## [0.8.3.1] — 2026-12-19
+
+### Changed
+
+- **Seasonal Chart**: This Season now loads the full season lineup (not
+  the top 20), adult titles are excluded from Discover, and a split-cour
+  "Part 2" entry takes its season number from an explicit season name
+  (title, then synonyms, then the query) before falling back to the part
+  number.
+
+### Fixed
+
+- **UI polish**: compact active-filter chips in Discover, a tighter
+  Collections row in the Library, and the catch-up estimate on Progress
+  wraps instead of being cut off.
+
 ## [0.8.3] — 2026-12-19
 
 ### Added

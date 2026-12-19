@@ -58,8 +58,8 @@ android {
         applicationId = "com.seriee.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.8.3"
+        versionCode = 25
+        versionName = "0.8.3.1"
 
         // The app only ships English and Indonesian strings. Drop the dozens of
         // locales that appcompat/material bring in to shrink the APK.

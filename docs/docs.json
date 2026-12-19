@@ -18,6 +18,7 @@
       {
         "group": "Releases",
         "pages": [
+          "releases/0.8.3.1",
           "releases/0.8.3",
           "releases/0.8.2",
           "releases/0.8.1.5",

@@ -737,15 +737,8 @@
     <!-- Same list as values/strings.xml; without it Indonesian users
          fell back to the English What's New (hunt4-I). -->
     <string-array name="changelog_current">
-        <item>@string/changelog_87</item>
-        <item>@string/changelog_88</item>
-        <item>@string/changelog_89</item>
-        <item>@string/changelog_90</item>
-        <item>@string/changelog_91</item>
-        <item>@string/changelog_92</item>
-        <item>@string/changelog_93</item>
-        <item>@string/changelog_94</item>
-        <item>@string/changelog_95</item>
+        <item>@string/changelog_96</item>
+        <item>@string/changelog_97</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1797,4 +1790,6 @@
     <string name="changelog_93">Desain ulang Jelajahi: tab garis bawah, satu pil musim/tahun dengan lompatan tahun langsung hingga 1970, lembar filter untuk urutan, jenis dan tag dengan chip filter aktif, kisi 2/3 kolom, lencana kartu dan pil skor, serta konfirmasi sebelum menghapus judul yang sudah ditambahkan</string>
     <string name="changelog_94">Pembaruan diunduh di dalam Seriee ke foldernya sendiri lalu membuka pemasang sistem; APK kini cocok dengan arsitektur CPU ponsel Anda dan catatan menampilkan header rilis</string>
     <string name="changelog_95">Geser kembali untuk menutup sheet atau dialog tidak lagi crash</string>
+    <string name="changelog_96">Chart Musiman: Musim Ini memuat seluruh lineup, judul dewasa dikecualikan dari Jelajahi, dan entri &quot;Part 2&quot; mengambil nomor musim dari nama musim eksplisit bila ada</string>
+    <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
 </resources>
