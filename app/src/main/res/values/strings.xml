@@ -1775,7 +1775,7 @@
     <string name="migration_expired">The pairing code expired. Create a new code and scan it again.</string>
     <string name="migration_cancelled">Migration cancelled.</string>
     <string name="migration_retry">Try again</string>
-    <string name="ongoing_section">Ongoing & seasons</string>
+    <string name="ongoing_section">Ongoing &amp; seasons</string>
     <string name="ongoing_active_season">Active season %1$d</string>
     <string name="ongoing_aired_progress">%1$d / %2$d aired · %3$d total</string>
     <string name="ongoing_catchup">%1$d aired episode(s) to catch up</string>

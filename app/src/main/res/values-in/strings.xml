@@ -1757,7 +1757,7 @@
     <string name="migration_expired">Kode pairing kedaluwarsa. Buat kode baru dan pindai lagi.</string>
     <string name="migration_cancelled">Migrasi dibatalkan.</string>
     <string name="migration_retry">Coba lagi</string>
-    <string name="ongoing_section">Ongoing & season</string>
+    <string name="ongoing_section">Ongoing &amp; season</string>
     <string name="ongoing_active_season">Season aktif %1$d</string>
     <string name="ongoing_aired_progress">%1$d / %2$d tayang · total %3$d</string>
     <string name="ongoing_catchup">%1$d episode tayang belum ditonton</string>
