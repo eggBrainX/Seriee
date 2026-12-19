@@ -20,11 +20,13 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val episode = intent.getIntExtra(EXTRA_EPISODE, 0)
+        val season = intent.getIntExtra(EXTRA_SEASON, 0)
+        val snoozeMs = intent.getLongExtra(EXTRA_SNOOZE_MS, 0L)
         val appContext = context.applicationContext
         val pending = goAsync()
         Thread {
             try {
-                handle(appContext, id, episode)
+                handle(appContext, id, episode, season, snoozeMs)
             } catch (err: Throwable) {
                 AppLogger.w("Reminder", "Failed to handle reminder for $id", err)
             } finally {
@@ -33,7 +35,16 @@ class ReminderReceiver : BroadcastReceiver() {
         }.start()
     }
 
-    private fun handle(context: Context, id: String, episode: Int) {
+    private fun handle(context: Context, id: String, episode: Int, season: Int = 0, snoozeMs: Long = 0L) {
+        if (snoozeMs > 0) {
+            // Snooze action: dismiss now, re-notify after the delay via a
+            // one-shot alarm that carries no snooze extra of its own chain
+            // limit (the re-fired notification offers snooze again).
+            androidx.core.app.NotificationManagerCompat.from(context)
+                .cancel(reminderNotificationId(REMINDER_NS_AIRING, id))
+            ReminderScheduler.scheduleSnooze(context, id, episode, season, snoozeMs)
+            return
+        }
         // Hunt5 D-M4: this one-shot alarm has fired — invalidate its
         // armed-cache entry up front (as the stale receiver does), or
         // a later sweep with the same target skips re-arming an alarm
@@ -59,7 +70,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         try {
-            notify(context, item, episode)
+            notify(context, item, episode, season)
         } finally {
             // Hunt5 D-M4: re-arm the next episode even when notify()
             // throws (resource/OEM failure) — one bad post must not
@@ -68,7 +79,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun notify(context: Context, item: MediaItem, episode: Int) {
+    private fun notify(context: Context, item: MediaItem, episode: Int, season: Int = 0) {
         val typeLabel = context.getString(item.type.labelRes)
 
         ReminderScheduler.createNotificationChannel(context)
@@ -93,6 +104,10 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(tapPending)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .addAction(0, context.getString(R.string.reminder_snooze_1h),
+                snoozePendingIntent(context, item.id, episode, season, 60L * 60 * 1000))
+            .addAction(0, context.getString(R.string.reminder_snooze_tomorrow),
+                snoozePendingIntent(context, item.id, episode, season, snoozeTomorrowMs()))
             .build()
 
         try {
@@ -138,10 +153,34 @@ class ReminderReceiver : BroadcastReceiver() {
         ReminderScheduler.scheduleReminder(context, updated)
     }
 
+    private fun snoozePendingIntent(
+        context: Context, id: String, episode: Int, season: Int, delayMs: Long,
+    ): android.app.PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            data = android.net.Uri.parse("seriee://reminder/snooze/${android.net.Uri.encode(id)}/$delayMs")
+            putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_EPISODE, episode)
+            putExtra(EXTRA_SEASON, season)
+            putExtra(EXTRA_SNOOZE_MS, delayMs)
+        }
+        return android.app.PendingIntent.getBroadcast(
+            context, ("snooze:$id:$delayMs").hashCode(), intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun snoozeTomorrowMs(): Long {
+        val zone = java.time.ZoneId.systemDefault()
+        val target = java.time.LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone)
+        return (target.toInstant().toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(60_000L)
+    }
+
     companion object {
         const val EXTRA_ID = "extra_media_id"
         const val EXTRA_TITLE = "extra_media_title"
         const val EXTRA_TYPE = "extra_media_type"
         const val EXTRA_EPISODE = "extra_episode"
+        const val EXTRA_SEASON = "extra_season"
+        const val EXTRA_SNOOZE_MS = "extra_snooze_ms"
     }
 }

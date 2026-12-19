@@ -44,8 +44,27 @@ class BootReceiver : BroadcastReceiver() {
                 // skipping them left orphan alarms waking the device.
                 // Deleted titles are unreachable from the list, so
                 // cancel their persisted armed ids explicitly.
+                val now = System.currentTimeMillis()
                 items.forEach { item ->
                     ReminderScheduler.scheduleReminder(appContext, item)
+                    // Catch-up: an episode that aired while the device was
+                    // off (or the alarm was missed) still gets one notice,
+                    // and the weekly chain above is already re-armed.
+                    if (item.reminderEnabled && !item.notificationsMuted &&
+                        com.seriee.app.data.OngoingSeasonRules.missedEpisode(item, now)
+                    ) {
+                        val season = com.seriee.app.data.OngoingSeasonRules.reminderSeason(item)
+                        val key = "${item.id}:${season?.number}:${item.nextEpisode}:${item.lastAiredEpisode}"
+                        val prefs = appContext.getSharedPreferences("reminder_catchup", Context.MODE_PRIVATE)
+                        if (prefs.getString("last", null) != key) {
+                            prefs.edit().putString("last", key).apply()
+                            ReminderScheduler.sendImmediateNotification(
+                                appContext, item.title,
+                                appContext.getString(com.seriee.app.R.string.reminder_catchup_body, item.title),
+                                item.id,
+                            )
+                        }
+                    }
                 }
                 ReminderScheduler.cancelOrphanedReminders(
                     appContext, items.mapTo(HashSet()) { it.id },

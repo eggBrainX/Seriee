@@ -1352,7 +1352,9 @@ fun SerieeApp(
                 animatedPoster = vm.animatedPoster,
                 globalPosterLanguage = vm.posterLanguage,
                 onUpdatePosterLanguage = { language -> vm.setItemPosterLanguage(item.id, language) },
-                onRefetchPoster = { vm.refetchPoster(item.id) }
+                onRefetchPoster = { vm.refetchPoster(item.id) },
+                onUpdateOngoing = { updated -> vm.upsert(updated) },
+                watchHistory = vm.history
             )
         }
     }

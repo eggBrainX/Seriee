@@ -196,6 +196,8 @@ internal fun sanitizeVideoUriString(raw: String): String? {
     return trimmed
 }
 
+enum class ReminderTiming { AtRelease, OneHourBefore, MorningOf, DayBefore }
+
 @Immutable
 data class Season(
     val number: Int,
@@ -341,7 +343,19 @@ data class MediaItem(
      * view (issue #430). Blank = no manual collection; the grouping
      * heuristic may still place the title with its franchise siblings.
      */
-    val collection: String = ""
+    val collection: String = "",
+    /** When the episode reminder fires relative to the air time. */
+    val reminderTiming: ReminderTiming = ReminderTiming.AtRelease,
+    /** Season the reminder follows; null = the active (airing) season. */
+    val reminderSeason: Int? = null,
+    /** Keep reminding for the next season's premiere after this one ends. */
+    val followNextSeason: Boolean = false,
+    /** Manual weekly schedule override: ISO day-of-week 1=Mon..7=Sun. */
+    val scheduleOverrideDay: Int? = null,
+    /** Manual weekly schedule override: minute of day 0..1439. */
+    val scheduleOverrideMinute: Int? = null,
+    /** Hide unaired-episode details until they air. */
+    val spoilerGuardUnaired: Boolean = true
 ) {
     val effectiveSeasons: List<Season>
         get() = if (seasons.isNotEmpty()) seasons else {

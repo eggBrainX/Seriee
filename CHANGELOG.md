@@ -8,6 +8,15 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Ongoing per season**: progress and reminders follow the active
+  season (header total stays combined), aired episodes unlock weekly
+  while unaired ones cannot be checked, reminder timing choices
+  (release / 1h before / morning of / day before) with snooze, weekly
+  schedule detection + manual override, catch-up notice after a missed
+  episode or reboot, premiere follow, hiatus/finale/newly-aired badges,
+  calendar and countdown widget per active season, spoiler guard for
+  unaired episodes, and day-H / weekly-streak stats.
+
 - **Phone migration**: Settings > Data & Backup > Migrate between phones
   moves the library, progress, history, settings and theme to another
   phone offline — the receiver shows a one-time QR pairing code, both
