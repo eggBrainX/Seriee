@@ -228,6 +228,19 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `tag options include community tags and filter matches them`() {
+        val items = listOf(
+            result("a").copy(tags = listOf("Action"), communityTags = listOf("Isekai")),
+            result("b").copy(tags = listOf("Drama")),
+        )
+        assertEquals(listOf("Action", "Drama", "Isekai"), chartTagOptions(items))
+        assertEquals(
+            listOf("a"),
+            filterChartResults(items, ChartTypeFilter.ALL, "isekai").map { it.sourceId }
+        )
+    }
+
+    @Test
     fun `tag options are distinct sorted and non-blank`() {
         val items = listOf(
             result("a").copy(tags = listOf("Drama", "", "Action")),

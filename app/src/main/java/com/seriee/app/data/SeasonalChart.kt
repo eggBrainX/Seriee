@@ -106,10 +106,16 @@ internal fun activeChartFilters(
     tag?.let { add(ActiveChartFilter(ChartFilterKind.TAG, it)) }
 }
 
+/** AniList tag rank below which a community tag is not offered as a filter. */
+internal const val MIN_COMMUNITY_TAG_RANK = 80
+
+/** Every tag a chart result can be filtered by: genres, then community tags. */
+internal fun MetadataResult.allTagNames(): List<String> = tags + communityTags
+
 /** Distinct, sorted, non-blank tags present in [results], keeping source casing. */
 internal fun chartTagOptions(results: List<MetadataResult>): List<String> =
     results.asSequence()
-        .flatMap { it.tags.asSequence() }
+        .flatMap { it.allTagNames().asSequence() }
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .distinctBy { it.lowercase() }
@@ -143,7 +149,7 @@ internal fun filterChartResults(
     val wanted = tag?.trim()
     if (wanted.isNullOrEmpty()) return byType
     return byType.filter { result ->
-        result.tags.any { it.trim().equals(wanted, ignoreCase = true) }
+        result.allTagNames().any { it.trim().equals(wanted, ignoreCase = true) }
     }
 }
 

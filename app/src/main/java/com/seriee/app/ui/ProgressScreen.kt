@@ -1265,7 +1265,9 @@ private fun ProgressCard(
                             fontSize = 11.sp,
                             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal,
                             color = p.muted,
-                            maxLines = 1,
+                            // Two lines: the catch-up estimate was cut to
+                            // "… at y…" on a phone-width card.
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
