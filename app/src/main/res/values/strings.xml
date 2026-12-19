@@ -751,6 +751,7 @@
         <item>@string/changelog_88</item>
         <item>@string/changelog_89</item>
         <item>@string/changelog_90</item>
+        <item>@string/changelog_91</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1774,4 +1775,36 @@
     <string name="migration_expired">The pairing code expired. Create a new code and scan it again.</string>
     <string name="migration_cancelled">Migration cancelled.</string>
     <string name="migration_retry">Try again</string>
+    <string name="ongoing_section">Ongoing & seasons</string>
+    <string name="ongoing_active_season">Active season %1$d</string>
+    <string name="ongoing_aired_progress">%1$d / %2$d aired · %3$d total</string>
+    <string name="ongoing_catchup">%1$d aired episode(s) to catch up</string>
+    <string name="ongoing_catchup_estimate">About %1$d min to catch up</string>
+    <string name="ongoing_next_episode">Next: S%1$d E%2$d · %3$s</string>
+    <string name="ongoing_weekly_schedule">Weekly: %1$s %2$s</string>
+    <string name="ongoing_schedule_manual">Manual schedule</string>
+    <string name="ongoing_schedule_auto">Automatic from air dates</string>
+    <string name="ongoing_reminder_timing">Remind me</string>
+    <string name="reminder_timing_release">At release</string>
+    <string name="reminder_timing_1h">1 hour before</string>
+    <string name="reminder_timing_morning">Morning of (08:00)</string>
+    <string name="reminder_timing_day_before">Day before</string>
+    <string name="ongoing_reminder_season">Reminder season</string>
+    <string name="ongoing_reminder_season_auto">Active season (auto)</string>
+    <string name="ongoing_follow_next">Follow next season premiere</string>
+    <string name="ongoing_spoiler_guard">Spoiler guard for unaired episodes</string>
+    <string name="ongoing_hiatus">On hiatus</string>
+    <string name="ongoing_finale">Finale</string>
+    <string name="ongoing_newly_aired">Newly aired</string>
+    <string name="ongoing_not_aired">Not aired yet</string>
+    <string name="ongoing_stats">Day-H watching %1$d%% · %2$d-week streak</string>
+    <string name="ongoing_completed_offer">Season finished — mark Completed?</string>
+    <string name="reminder_snooze_1h">Snooze 1h</string>
+    <string name="reminder_snooze_tomorrow">Tomorrow morning</string>
+    <string name="reminder_catchup_body">%1$s aired while you were away — catch up when ready.</string>
+    <string name="calendar_season_group">Season %1$d</string>
+    <string name="ongoing_schedule_day">Schedule day</string>
+    <string name="ongoing_schedule_time">Schedule time</string>
+    <string name="ongoing_clear_override">Use automatic schedule</string>
+    <string name="changelog_91">Ongoing per season: aired episodes unlock weekly, reminders follow the active season with timing choices and snooze, catch-up after a missed episode, weekly schedule override, spoiler guard and day-H stats</string>
 </resources>

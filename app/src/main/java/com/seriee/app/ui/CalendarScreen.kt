@@ -207,7 +207,7 @@ fun CalendarScreen(
                             item.nextEpisode != null ->
                                 stringResource(R.string.calendar_episode_label, item.nextEpisode) +
                                     (item.nextEpisodeSeason?.let { season ->
-                                        " " + stringResource(R.string.calendar_season_suffix, season)
+                                        " " + stringResource(R.string.calendar_season_group, season)
                                     } ?: "")
                             else -> stringResource(R.string.calendar_airing)
                         }
@@ -275,7 +275,10 @@ internal fun groupCalendarEntries(
     val entries = list.mapNotNull { item ->
         // Earliest upcoming of the two known dates: a stale past
         // nextAirAt must not hide a future releaseDate (issue #288).
-        val at = listOfNotNull(item.nextAirAt, item.releaseDate)
+        val projected = com.seriee.app.data.OngoingSeasonRules.projectedNextAir(
+            item, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone
+        )
+        val at = listOfNotNull(projected, item.nextAirAt, item.releaseDate)
             .filter { !Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) }
             .minOrNull() ?: return@mapNotNull null
         val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()

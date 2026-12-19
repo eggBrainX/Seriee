@@ -37,9 +37,12 @@ object EpisodeProgressRules {
     }
 
     /** True when [item] has at least one episode left to watch. */
-    fun canIncrement(item: MediaItem): Boolean = when {
+    fun canIncrement(item: MediaItem, now: Long = System.currentTimeMillis()): Boolean = when {
         item.type == MediaType.Movie -> item.currentEp < 1
-        item.seasons.isNotEmpty() -> item.seasons.any { it.currentEp < it.totalEp }
+        // Progressive reveal: only aired episodes can be advanced into.
+        item.seasons.isNotEmpty() -> item.effectiveSeasons.any {
+            it.currentEp < OngoingSeasonRules.airedCount(item, it, now)
+        }
         else -> item.currentEp < item.totalEp
     }
 
@@ -66,7 +69,7 @@ object EpisodeProgressRules {
             // Defensive normalization (issue #193): active-season selection
             // is by season number, never by stored list position.
             val seasons = normalizeSeasons(item.seasons)
-            val index = seasons.indexOfFirst { it.currentEp < it.totalEp }
+            val index = seasons.indexOfFirst { it.currentEp < OngoingSeasonRules.airedCount(item, it, now) }
             if (index < 0) return null
             val newSeasons = seasons.mapIndexed { i, season ->
                 if (i == index) season.copy(currentEp = (season.currentEp + 1).coerceAtMost(season.totalEp)) else season

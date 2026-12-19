@@ -741,6 +741,7 @@
         <item>@string/changelog_88</item>
         <item>@string/changelog_89</item>
         <item>@string/changelog_90</item>
+        <item>@string/changelog_91</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1756,4 +1757,36 @@
     <string name="migration_expired">Kode pairing kedaluwarsa. Buat kode baru dan pindai lagi.</string>
     <string name="migration_cancelled">Migrasi dibatalkan.</string>
     <string name="migration_retry">Coba lagi</string>
+    <string name="ongoing_section">Ongoing & season</string>
+    <string name="ongoing_active_season">Season aktif %1$d</string>
+    <string name="ongoing_aired_progress">%1$d / %2$d tayang · total %3$d</string>
+    <string name="ongoing_catchup">%1$d episode tayang belum ditonton</string>
+    <string name="ongoing_catchup_estimate">Sekitar %1$d menit untuk mengejar</string>
+    <string name="ongoing_next_episode">Berikutnya: S%1$d E%2$d · %3$s</string>
+    <string name="ongoing_weekly_schedule">Mingguan: %1$s %2$s</string>
+    <string name="ongoing_schedule_manual">Jadwal manual</string>
+    <string name="ongoing_schedule_auto">Otomatis dari tanggal tayang</string>
+    <string name="ongoing_reminder_timing">Ingatkan saya</string>
+    <string name="reminder_timing_release">Saat rilis</string>
+    <string name="reminder_timing_1h">1 jam sebelum</string>
+    <string name="reminder_timing_morning">Pagi hari H (08:00)</string>
+    <string name="reminder_timing_day_before">Sehari sebelum</string>
+    <string name="ongoing_reminder_season">Season reminder</string>
+    <string name="ongoing_reminder_season_auto">Season aktif (otomatis)</string>
+    <string name="ongoing_follow_next">Ikuti premiere season berikutnya</string>
+    <string name="ongoing_spoiler_guard">Spoiler guard episode belum tayang</string>
+    <string name="ongoing_hiatus">Sedang hiatus</string>
+    <string name="ongoing_finale">Finale</string>
+    <string name="ongoing_newly_aired">Baru tayang</string>
+    <string name="ongoing_not_aired">Belum tayang</string>
+    <string name="ongoing_stats">Nonton hari-H %1$d%% · streak %2$d minggu</string>
+    <string name="ongoing_completed_offer">Season selesai — tandai Completed?</string>
+    <string name="reminder_snooze_1h">Tunda 1 jam</string>
+    <string name="reminder_snooze_tomorrow">Besok pagi</string>
+    <string name="reminder_catchup_body">%1$s tayang saat kamu pergi — kejar saat siap.</string>
+    <string name="calendar_season_group">Season %1$d</string>
+    <string name="ongoing_schedule_day">Hari jadwal</string>
+    <string name="ongoing_schedule_time">Jam jadwal</string>
+    <string name="ongoing_clear_override">Pakai jadwal otomatis</string>
+    <string name="changelog_91">Ongoing per season: episode tayang terbuka mingguan, reminder mengikuti season aktif dengan pilihan waktu dan tunda, catch-up episode terlewat, override jadwal mingguan, spoiler guard dan statistik hari-H</string>
 </resources>

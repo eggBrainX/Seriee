@@ -2549,6 +2549,12 @@ class SerieeRepository(context: Context) {
         put("linkedSeason", m.linkedSeason ?: -1)
         put("posterLanguage", m.posterLanguage?.name ?: "")
         put("collection", m.collection)
+        put("reminderTiming", m.reminderTiming.name)
+        put("reminderSeason", m.reminderSeason ?: -1)
+        put("followNextSeason", m.followNextSeason)
+        put("scheduleOverrideDay", m.scheduleOverrideDay ?: -1)
+        put("scheduleOverrideMinute", m.scheduleOverrideMinute ?: -1)
+        put("spoilerGuardUnaired", m.spoilerGuardUnaired)
         val altTitlesArr = JSONArray()
         m.altTitles.forEach { altTitlesArr.put(it) }
         put("altTitles", altTitlesArr)
@@ -2800,6 +2806,12 @@ class SerieeRepository(context: Context) {
                 .takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
             posterLanguage = PosterLanguage.fromNameOrNull(o.optString("posterLanguage")),
             collection = o.optString("collection").trim().take(80),
+            reminderTiming = runCatching { ReminderTiming.valueOf(o.optString("reminderTiming")) }.getOrDefault(ReminderTiming.AtRelease),
+            reminderSeason = o.optInt("reminderSeason", -1).takeIf { it in 1..BackupDataCaps.MAX_SEASON_NUMBER },
+            followNextSeason = o.optBoolean("followNextSeason", false),
+            scheduleOverrideDay = o.optInt("scheduleOverrideDay", -1).takeIf { it in 1..7 },
+            scheduleOverrideMinute = o.optInt("scheduleOverrideMinute", -1).takeIf { it in 0..1439 },
+            spoilerGuardUnaired = o.optBoolean("spoilerGuardUnaired", true),
             altTitles = parsedAltTitles,
             airing = o.optBoolean("airing", false),
             airingStarted = o.optBoolean("airingStarted", false),

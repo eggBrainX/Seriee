@@ -23,15 +23,18 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** The single future timestamp an item's alarm should use, if any. */
 internal fun reminderTarget(item: MediaItem, now: Long): Long? {
-    val candidates = if (item.status == WatchStatus.ComingSoon) {
-        listOfNotNull(item.releaseDate)
-    } else {
-        listOfNotNull(item.releaseDate, item.nextAirAt)
+    if (item.status == WatchStatus.ComingSoon) {
+        val release = item.releaseDate?.takeIf { it > now } ?: return null
+        val moment = com.seriee.app.data.OngoingSeasonRules.reminderMoment(
+            item.reminderTiming, release, java.time.ZoneId.systemDefault()
+        )
+        return if (moment > now) moment else release
     }
-    // Filter to the future before taking the earliest: a premiere date that
-    // is already past must not win the min and discard a future nextAirAt
-    // (the common Discover/metadata shape — past releaseDate, future air).
-    return candidates.filter { it > now }.minOrNull()
+    // Per-season ongoing target: projected weekly chain of the reminder
+    // season (a past premiere date never wins), shifted by timing.
+    return com.seriee.app.data.OngoingSeasonRules.reminderTarget(
+        item, now, java.time.ZoneId.systemDefault()
+    ) ?: item.releaseDate?.takeIf { it > now }
 }
 
 object ReminderScheduler {
@@ -52,6 +55,8 @@ object ReminderScheduler {
         val type: String,
         val episode: Int?,
         val exact: Boolean,
+        val season: Int? = null,
+        val timing: String = "",
     )
 
     private val armedReminders = ConcurrentHashMap<String, ArmedReminder>()
@@ -190,14 +195,11 @@ object ReminderScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             alarmManager.canScheduleExactAlarms()
-        val episode = if (item.status != WatchStatus.ComingSoon &&
-            target == item.nextAirAt
-        ) {
-            item.nextEpisode
-        } else {
-            null
-        }
-        val desired = ArmedReminder(target, item.title, item.type.name, episode, exact)
+        val episode = if (item.status != WatchStatus.ComingSoon) item.nextEpisode else null
+        val seasonNo = if (item.status != WatchStatus.ComingSoon) {
+            com.seriee.app.data.OngoingSeasonRules.reminderSeason(item)?.number
+        } else null
+        val desired = ArmedReminder(target, item.title, item.type.name, episode, exact, seasonNo, item.reminderTiming.name)
         if (armedReminders[item.id] == desired &&
             existingReminderPendingIntent(context, item.id) != null
         ) {
@@ -245,6 +247,9 @@ object ReminderScheduler {
             if (episode != null) {
                 putExtra(ReminderReceiver.EXTRA_EPISODE, episode)
             }
+            if (seasonNo != null) {
+                putExtra(ReminderReceiver.EXTRA_SEASON, seasonNo)
+            }
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -279,6 +284,29 @@ object ReminderScheduler {
             armedReminders.remove(item.id)
             AppLogger.w("Reminder", "Could not arm reminder for ${item.id}", e)
         }
+    }
+
+    /** One-shot re-notify alarm for a snoozed reminder. */
+    fun scheduleSnooze(context: Context, itemId: String, episode: Int, season: Int, delayMs: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            data = Uri.parse("seriee://reminder/snoozed/${Uri.encode(itemId)}")
+            putExtra(ReminderReceiver.EXTRA_ID, itemId)
+            putExtra(ReminderReceiver.EXTRA_EPISODE, episode)
+            putExtra(ReminderReceiver.EXTRA_SEASON, season)
+        }
+        val pending = PendingIntent.getBroadcast(
+            context, ("snoozed:$itemId").hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val at = System.currentTimeMillis() + delayMs
+        runCatching {
+            if (canScheduleExactAlarms(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            }
+        }.onFailure { err -> AppLogger.w("Reminder", "Could not snooze reminder", err) }
     }
 
     private fun existingReminderPendingIntent(context: Context, itemId: String): PendingIntent? =

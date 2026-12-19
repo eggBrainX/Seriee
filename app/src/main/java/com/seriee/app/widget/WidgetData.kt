@@ -164,7 +164,10 @@ object WidgetData {
 
     /** The earlier future release/air date of [item], or null when none. */
     private fun countdownTarget(item: MediaItem, now: Long): Long? =
-        listOfNotNull(item.releaseDate, item.nextAirAt).filter { it > now }.minOrNull()
+        // Active-season projected next air (weekly chain survives a
+        // missed episode), falling back to a future premiere date.
+        com.seriee.app.data.OngoingSeasonRules.projectedNextAir(item, now, ZoneId.systemDefault())
+            ?: item.releaseDate?.takeIf { it > now }
 
     private fun countdownOf(item: MediaItem, target: Long, now: Long, zone: ZoneId, pinned: Boolean): Countdown {
         // Decompose the actual elapsed span: mixing calendar-date diffs
@@ -205,7 +208,7 @@ object WidgetData {
         return items.asSequence()
             .filter {
                 it.status != WatchStatus.Completed && it.status != WatchStatus.Dropped &&
-                    (AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon)
+                    (AiringRules.isComingSoon(it) || it.status == WatchStatus.ComingSoon || AiringRules.isOngoing(it))
             }
             .mapNotNull { item -> countdownTarget(item, now)?.let { item to it } }
             .minByOrNull { it.second }

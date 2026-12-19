@@ -165,7 +165,9 @@ fun DetailDialog(
     animatedPoster: Boolean = true,
     globalPosterLanguage: PosterLanguage = PosterLanguage.Original,
     onUpdatePosterLanguage: ((PosterLanguage?) -> Unit)? = null,
-    onRefetchPoster: (() -> Unit)? = null
+    onRefetchPoster: (() -> Unit)? = null,
+    onUpdateOngoing: ((MediaItem) -> Unit)? = null,
+    watchHistory: List<com.seriee.app.data.WatchEvent> = emptyList()
 ) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
@@ -1167,7 +1169,10 @@ fun DetailDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            val airedInSeason = com.seriee.app.data.OngoingSeasonRules
+                                .airedCount(item, activeSeason, System.currentTimeMillis())
                             for (ep in pageFirstEp..pageLastEp) {
+                                val unaired = ep > airedInSeason
                                 val watched = ep <= activeSeason.currentEp
                                 val isCurrent = activeSeason.currentEp > 0 && ep == activeSeason.currentEp
                                 // #115: stored per-episode data surfaced on
@@ -1199,6 +1204,10 @@ fun DetailDialog(
                                                 R.string.detail_episode_noted_desc
                                             )
                                         )
+                                    }
+                                    if (unaired) {
+                                        append(", ")
+                                        append(stringResource(R.string.ongoing_not_aired))
                                     }
                                 }
                                 // #199: grow the circle with the system
@@ -1251,7 +1260,11 @@ fun DetailDialog(
                                                     null
                                                 },
                                                 onClick = {
-                                                    onSelectEpisode?.invoke(activeSeason.number, ep)
+                                                    // Progressive reveal: unaired
+                                                    // episodes cannot be checked.
+                                                    if (!unaired) {
+                                                        onSelectEpisode?.invoke(activeSeason.number, ep)
+                                                    }
                                                 }
                                             )
                                             .semantics {
@@ -1262,7 +1275,7 @@ fun DetailDialog(
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Text(
-                                                "$ep",
+                                                if (unaired && item.spoilerGuardUnaired) "?" else "$ep",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (watched) p.onPrimary else p.muted,
@@ -1376,6 +1389,16 @@ fun DetailDialog(
                             }
                         }
                     }
+                }
+
+                if (item.type == MediaType.Series && onUpdateOngoing != null) {
+                    OngoingSection(
+                        item = item,
+                        history = watchHistory,
+                        now = System.currentTimeMillis(),
+                        onUpdate = onUpdateOngoing,
+                        onUpdateStatus = onUpdateStatus,
+                    )
                 }
 
                 // F6: custom lists membership now lives in the Add to
