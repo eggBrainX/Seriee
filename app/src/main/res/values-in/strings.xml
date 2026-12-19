@@ -742,6 +742,10 @@
         <item>@string/changelog_89</item>
         <item>@string/changelog_90</item>
         <item>@string/changelog_91</item>
+        <item>@string/changelog_92</item>
+        <item>@string/changelog_93</item>
+        <item>@string/changelog_94</item>
+        <item>@string/changelog_95</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1789,4 +1793,8 @@
     <string name="ongoing_schedule_time">Jam jadwal</string>
     <string name="ongoing_clear_override">Pakai jadwal otomatis</string>
     <string name="changelog_91">Ongoing per season: episode tayang terbuka mingguan, reminder mengikuti season aktif dengan pilihan waktu dan tunda, catch-up episode terlewat, override jadwal mingguan, spoiler guard dan statistik hari-H</string>
+    <string name="changelog_92">Migrasi antar ponsel: pindahkan pustaka, progres, riwayat, pengaturan dan tema ke ponsel lain secara offline lewat Wi-Fi atau hotspot, dengan kode QR, konfirmasi 6 digit dan cadangan terenkripsi sandi yang sudah ada</string>
+    <string name="changelog_93">Desain ulang Jelajahi: tab garis bawah, satu pil musim/tahun dengan lompatan tahun langsung hingga 1970, lembar filter untuk urutan, jenis dan tag dengan chip filter aktif, kisi 2/3 kolom, lencana kartu dan pil skor, serta konfirmasi sebelum menghapus judul yang sudah ditambahkan</string>
+    <string name="changelog_94">Pembaruan diunduh di dalam Seriee ke foldernya sendiri lalu membuka pemasang sistem; APK kini cocok dengan arsitektur CPU ponsel Anda dan catatan menampilkan header rilis</string>
+    <string name="changelog_95">Geser kembali untuk menutup sheet atau dialog tidak lagi crash</string>
 </resources>

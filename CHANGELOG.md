@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The in-app "What's New"
 dialog is generated from the `changelog_*` strings in
 `app/src/main/res/values/strings.xml`.
 
-## [Unreleased]
+## [0.8.3] — 2026-12-19
 
 ### Added
 
@@ -19,22 +19,17 @@ dialog is generated from the `changelog_*` strings in
 
 - **Phone migration**: Settings > Data & Backup > Migrate between phones
   moves the library, progress, history, settings and theme to another
-  phone offline — the receiver shows a one-time QR pairing code, both
-  phones compare a 6-digit confirmation code, and the existing
-  password-encrypted full backup travels over the same Wi-Fi or a
-  hotspot. Merge (default) or Replace on arrival; no account or server.
-  API keys stay on the device, as with backups.
-- **Discover redesign**: mode tabs (Trending / This Season / Seasonal
-  Chart) with a season and year picker, a filter sheet for sort, type and
-  genre/tag with active-filter chips, a two/three-column grid toggle, and
-  score badges with a quick-add button on every poster.
-  phone offline — the receiver shows a one-time QR pairing code, the
+  phone offline. The receiver shows a one-time QR pairing code, the
   receiving phone's operator types in the 6-digit session code shown on
   the sender, and the existing password-encrypted full backup travels
   over the same Wi-Fi or a hotspot inside a token-keyed encrypted
   session. Merge (default) or Replace on arrival; no account or server.
   API keys stay on the device, as with backups. Both phones must run
   this version: older pairing codes are rejected.
+- **Discover redesign**: mode tabs (Trending / This Season / Seasonal
+  Chart) with a season and year picker, a filter sheet for sort, type and
+  genre/tag with active-filter chips, a two/three-column grid toggle, and
+  score badges with a quick-add button on every poster.
 - **Discover removal**: tapping a title already in your library now offers
   to remove it, behind a confirmation dialog, instead of ignoring the tap.
 - **In-app update download**: updates download into Seriee's own folder
