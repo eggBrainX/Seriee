@@ -752,6 +752,10 @@
         <item>@string/changelog_89</item>
         <item>@string/changelog_90</item>
         <item>@string/changelog_91</item>
+        <item>@string/changelog_92</item>
+        <item>@string/changelog_93</item>
+        <item>@string/changelog_94</item>
+        <item>@string/changelog_95</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1807,4 +1811,8 @@
     <string name="ongoing_schedule_time">Schedule time</string>
     <string name="ongoing_clear_override">Use automatic schedule</string>
     <string name="changelog_91">Ongoing per season: aired episodes unlock weekly, reminders follow the active season with timing choices and snooze, catch-up after a missed episode, weekly schedule override, spoiler guard and day-H stats</string>
+    <string name="changelog_92">Phone migration: move your library, progress, history, settings and theme to another phone offline over Wi-Fi or a hotspot, with a QR pairing code, a 6-digit confirmation and the existing password-encrypted backup</string>
+    <string name="changelog_93">Discover redesign: underline tabs, one season/year pill with a direct year jump back to 1970, a filter sheet for sort, type and tag with active-filter chips, a 2/3-column grid, card badges and score pills, and a confirmation before removing a title you already added</string>
+    <string name="changelog_94">Updates download inside Seriee into its own folder and open the system installer; the APK now matches your phone\'s CPU architecture and the notes show the release header</string>
+    <string name="changelog_95">Swiping back to dismiss a sheet or dialog no longer crashes</string>
 </resources>

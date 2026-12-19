@@ -8,11 +8,17 @@
     "groups": [
       {
         "group": "Guide",
-        "pages": ["index", "development/GIT-WORKFLOW", "development/ARCHITECTURE", "development/RELEASING"]
+        "pages": [
+          "index",
+          "development/GIT-WORKFLOW",
+          "development/ARCHITECTURE",
+          "development/RELEASING"
+        ]
       },
       {
         "group": "Releases",
         "pages": [
+          "releases/0.8.3",
           "releases/0.8.2",
           "releases/0.8.1.5",
           "releases/0.8.1",
