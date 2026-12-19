@@ -790,7 +790,7 @@ fun LibraryScreen(
                     tint = p.text,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.collection_view),
