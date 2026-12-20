@@ -31,18 +31,27 @@ internal class DownloadTooLargeException : IOException("download exceeds the siz
 internal class DownloadSizeMismatchException(done: Long, total: Long) :
     IOException("download size mismatch: got $done bytes, expected $total")
 
-/** Leftover update files older than this are swept before a new download. */
+/** Leftover `.part` files older than this are swept before a new download. */
 internal const val STALE_DOWNLOAD_AGE_MS = 60L * 60 * 1000
 
+/** Completed APKs older than this are swept; shorter-lived ones may still be
+ *  waiting for the installer handoff. */
+internal const val STALE_APK_AGE_MS = 24L * 60 * 60 * 1000
+
 /**
- * Removes files in [dir] last touched before [now] minus
- * [STALE_DOWNLOAD_AGE_MS]. Fresh files are kept because a cancelled attempt
+ * Removes stale update files in [dir]: `.part` files last touched before
+ * [now] minus [STALE_DOWNLOAD_AGE_MS] and `.apk` files before [now] minus
+ * [STALE_APK_AGE_MS]. Fresh part files are kept because a cancelled attempt
  * may still be finishing its cleanup, and a retry creates new part files
- * alongside them.
+ * alongside them. Unrelated files are never touched.
  */
 internal fun cleanStaleDownloads(dir: File, now: Long = System.currentTimeMillis()) {
-    val cutoff = now - STALE_DOWNLOAD_AGE_MS
     dir.listFiles()?.forEach { file ->
+        val cutoff = when {
+            file.name.endsWith(".part") -> now - STALE_DOWNLOAD_AGE_MS
+            file.name.endsWith(".apk") -> now - STALE_APK_AGE_MS
+            else -> return@forEach
+        }
         if (file.lastModified() < cutoff) runCatching { file.delete() }
     }
 }
@@ -105,8 +114,18 @@ class UpdateDownloader(private val context: Context) {
         url: String,
         fileName: String,
         onProgress: (done: Long, total: Long) -> Unit,
+    ): File? = download(url, fileName, onProgress, UpdateChecker::isTrustedUpdateUrl)
+
+    internal suspend fun download(
+        url: String,
+        fileName: String,
+        onProgress: (done: Long, total: Long) -> Unit,
+        isTrustedUrl: (String) -> Boolean,
     ): File? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
+        // Defense in depth: the ViewModel already checks this, but the
+        // downloader itself must never fetch an unpinned URL.
+        if (!isTrustedUrl(url)) return@withContext null
         val dir = context.getExternalFilesDir(DIR) ?: return@withContext null
         dir.mkdirs()
         cleanStaleDownloads(dir)
@@ -149,7 +168,9 @@ class UpdateDownloader(private val context: Context) {
                     currentUrl = next
                     continue
                 }
-                if (code !in 200..299) {
+                if (code != HttpURLConnection.HTTP_OK) {
+                    // A 204/206 or other non-200 response is not a complete
+                    // APK; reject instead of handing an empty/partial file on.
                     conn.disconnect()
                     connection = null
                     part.delete()
@@ -172,11 +193,19 @@ class UpdateDownloader(private val context: Context) {
                 return@withContext null
             }
             val total = active.contentLengthLong
-            part.outputStream().buffered().use { out ->
+            if (total == 0L) {
+                active.disconnect()
+                connection = null
+                part.delete()
+                return@withContext null
+            }
+            currentCoroutineContext().ensureActive()
+            val copied = part.outputStream().buffered().use { out ->
                 active.inputStream.use { input ->
                     copyWithProgress(input, out, total, MAX_BYTES, onProgress)
                 }
             }
+            if (copied <= 0L) throw IOException("empty update download")
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
                 part.delete()

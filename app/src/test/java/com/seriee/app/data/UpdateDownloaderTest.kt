@@ -163,21 +163,38 @@ class UpdateDownloaderTest {
     }
 
     @Test
-    fun `stale cleanup removes old leftovers but keeps recent files`() {
+    fun `stale cleanup removes old leftovers but keeps recent and unrelated files`() {
         val dir = Files.createTempDirectory("seriee-updates").toFile()
         try {
-            val now = STALE_DOWNLOAD_AGE_MS * 2
-            val old = File(dir, "old.part").apply {
+            val now = STALE_APK_AGE_MS * 2
+            val oldPart = File(dir, "old.part").apply {
                 writeText("old")
                 setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
             }
-            val fresh = File(dir, "fresh.part").apply {
+            val freshPart = File(dir, "fresh.part").apply {
                 writeText("fresh")
                 setLastModified(now - 1_000)
             }
+            val oldApk = File(dir, "old.apk").apply {
+                writeText("apk")
+                setLastModified(now - STALE_APK_AGE_MS - 1)
+            }
+            // A completed APK from a recent update is kept long enough for the
+            // pending installer handoff, even past the part-file cutoff.
+            val recentApk = File(dir, "recent.apk").apply {
+                writeText("apk")
+                setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
+            }
+            val other = File(dir, "notes.txt").apply {
+                writeText("keep")
+                setLastModified(now - STALE_APK_AGE_MS - 1)
+            }
             cleanStaleDownloads(dir, now)
-            assertFalse(old.exists())
-            assertTrue(fresh.exists())
+            assertFalse(oldPart.exists())
+            assertTrue(freshPart.exists())
+            assertFalse(oldApk.exists())
+            assertTrue(recentApk.exists())
+            assertTrue(other.exists())
         } finally {
             dir.deleteRecursively()
         }
