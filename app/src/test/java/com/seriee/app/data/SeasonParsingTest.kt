@@ -23,6 +23,19 @@ class SeasonParsingTest {
     fun `parses ordinal season and split cour`() {
         assertEquals(2, parseSeasonNumberFromText("Some Show 2nd Season"))
         assertEquals(2, parseSeasonNumberFromText("Some Show Part 2"))
+        assertEquals(2, parseSeasonNumberFromText("Some Show Cour 2"))
+        assertEquals(2, parseSeasonNumberFromText("Some Show 2nd Cour"))
+    }
+
+    @Test
+    fun `cour counts as part only without a named season`() {
+        assertEquals(
+            2,
+            detectSeasonNumber("Though I Am an Inept Villainess Cour 2", emptyList(), null)
+        )
+        // A named season still wins over the cour number.
+        assertEquals(3, detectSeasonNumber("Show Season 3 Cour 2", emptyList(), null))
+        assertNull(parseSeasonNumberFromText("Some Show Court 2"))
     }
 
     @Test

@@ -68,8 +68,11 @@ fun parseSeasonNumberFromText(text: String?): Int? {
     // "Season IV"
     Regex("""\bseason\s*[-:=]?\s*(viii|vii|vi|iv|ix|iii|ii|x|v|i)\b""", RegexOption.IGNORE_CASE)
         .find(text)?.let { if (roman(it.groupValues[1]) != null) return roman(it.groupValues[1]) }
-    // "Part 2" (split-cour continuation treated as next season)
-    Regex("""\bpart\s*[-:=]?\s*0*(\d{1,2})\b""", RegexOption.IGNORE_CASE)
+    // "Part 2" / "Cour 2" (split-cour continuation treated as next season)
+    Regex("""\b(?:part|cour)\s*[-:=]?\s*0*(\d{1,2})\b""", RegexOption.IGNORE_CASE)
+        .find(text)?.let { if (num(it.groupValues[1]) != null) return num(it.groupValues[1]) }
+    // "2nd Cour"
+    Regex("""\b0*(\d{1,2})(?:st|nd|rd|th)\s*cour\b""", RegexOption.IGNORE_CASE)
         .find(text)?.let { if (num(it.groupValues[1]) != null) return num(it.groupValues[1]) }
     // "S4" / " S04 " (standalone code, not inside a word)
     Regex("""(?:^|[\s\-:])S0*(\d{1,2})(?=$|[\s\-:.])""", RegexOption.IGNORE_CASE)
