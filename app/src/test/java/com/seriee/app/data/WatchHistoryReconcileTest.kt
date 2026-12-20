@@ -2,7 +2,9 @@ package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /** Re-pointing history events whose item id vanished onto the library item now carrying the same title. */
 class WatchHistoryReconcileTest {
@@ -208,6 +210,74 @@ class WatchHistoryReconcileTest {
         assertEquals("current", reconciled.single().itemId)
         assertEquals(20L, reconciled.single().watchedAt)
         assertEquals(10, reconciled.single().count)
+    }
+
+    @Test
+    fun currentRewatchEventsSurviveAndOrphanKeepsUncoveredEpisodes() {
+        // Current-ID events — including a genuine rewatch — are never modified
+        // or removed. Coverage only trims the remapped orphan's overlapping
+        // episodes (episode 1 is covered, 2..3 remain).
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 1, count = 1, watchedAt = 40L),
+            event("current", "The Apothecary Diaries Season 3", episode = 1, count = 1, watchedAt = 30L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 3, count = 3, watchedAt = 20L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        val currentEvents = reconciled.filter { it.watchedAt != 20L }
+        assertEquals(listOf(40L, 30L), currentEvents.map { it.watchedAt })
+        assertTrue(currentEvents.all { it.itemId == "current" && it.episode == 1 && it.count == 1 })
+        val remapped = reconciled.single { it.watchedAt == 20L }
+        assertEquals("current", remapped.itemId)
+        assertEquals(3, remapped.episode)
+        assertEquals(2, remapped.count)
+        assertEquals(4, reconciled.sumOf { it.count })
+    }
+
+    @Test
+    fun sameTimestampOrphansKeepOriginalOrder() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("oldA", "The Apothecary Diaries Season 3", episode = 10, count = 5, watchedAt = 20L),
+            event("oldB", "The Apothecary Diaries Season 3", episode = 8, count = 8, watchedAt = 20L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        // First event wins the tie: it keeps 6..10, the second leaves 1..5.
+        assertEquals(setOf(10 to 5, 5 to 5), reconciled.map { it.episode to it.count }.toSet())
+        assertEquals(2, reconciled.size)
+    }
+
+    @Test
+    fun titleMatchingIsLocaleIndependent() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val items = listOf(item("current", "GIZEM"))
+            val events = listOf(
+                event("deleted", "gizem", episode = 1, count = 1, watchedAt = 10L)
+            )
+
+            assertEquals("current", WatchHistoryRules.reconcile(events, items).single().itemId)
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun titleMatchingAnAliasAndAnotherPrimaryIsAmbiguous() {
+        val items = listOf(
+            item("a", "Alpha"),
+            item("b", "Beta", altTitles = listOf("Alpha"))
+        )
+        val events = listOf(event("deleted", "Alpha", watchedAt = 10L))
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        assertEquals("deleted", reconciled.single().itemId)
     }
 
     @Test

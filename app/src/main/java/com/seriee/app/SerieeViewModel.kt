@@ -950,13 +950,17 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         val startedAt = stateVersion
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                val (storedItems, itemsVersion) = repo.loadItemsWithVersion()
-                val (storedHistory, historyVersion) = repo.loadHistoryWithVersion()
+                // Repair under the repository lock so the transform sees the
+                // newest history and library together, and persist the repair
+                // atomically.
+                val repair = repo.repairHistory { latest, latestItems ->
+                    WatchHistoryRules.reconcile(latest, latestItems).takeIf { it != latest }
+                }
                 StorageSnapshot(
-                    items = storedItems,
-                    history = WatchHistoryRules.reconcile(storedHistory, storedItems),
-                    itemsVersion = itemsVersion,
-                    historyVersion = historyVersion,
+                    items = repair.items,
+                    history = repair.history,
+                    itemsVersion = repair.itemsVersion,
+                    historyVersion = repair.historyVersion,
                     streakDays = repo.loadStreakDays(),
                     bestStreak = repo.loadBestStreak(),
                     watchDays = repo.loadWatchDays(),
@@ -1043,21 +1047,20 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                val (storedItems, itemsVersion) = repo.loadItemsWithVersion()
-                val (storedHistory, historyVersion) = repo.loadHistoryWithVersion()
                 // Re-point events whose item id vanished (delete + re-add
                 // gives the title a new UUID) at the current item and persist
-                // the repair atomically, so posters and tap-to-open work.
-                val reconciled = WatchHistoryRules.reconcile(storedHistory, storedItems)
-                val history = if (reconciled != storedHistory) {
-                    val (saved, savedVersion) = repo.updateHistory {
-                        WatchHistoryRules.reconcile(it, storedItems)
-                    }
-                    saved to savedVersion
-                } else {
-                    storedHistory to historyVersion
+                // the repair atomically. repairHistory reads the newest items
+                // inside its write lock, so a concurrent library edit cannot
+                // mis-remap events against a stale snapshot.
+                val repair = repo.repairHistory { latest, latestItems ->
+                    WatchHistoryRules.reconcile(latest, latestItems).takeIf { it != latest }
                 }
-                LoadedData(storedItems, itemsVersion, history.first, history.second)
+                LoadedData(
+                    repair.items,
+                    repair.itemsVersion,
+                    repair.history,
+                    repair.historyVersion
+                )
             }
             knownItemsVersion = loaded.itemsVersion
             knownHistoryVersion = loaded.historyVersion

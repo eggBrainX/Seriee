@@ -3,6 +3,7 @@ package com.seriee.app.data
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * A compact log of explicit watch actions.
@@ -55,7 +56,7 @@ object WatchHistoryRules {
         events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
 
     private fun normalizeTitle(title: String): String =
-        title.trim().lowercase().replace(Regex("\\s+"), " ")
+        title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
     private data class EpisodeRange(val start: Long, val end: Long)
 
@@ -116,7 +117,9 @@ object WatchHistoryRules {
      * current item's own events already cover (and against newer orphans),
      * so the same watch does not count twice in Insights totals after a
      * delete + re-add: fully covered events are dropped, partially covered
-     * ones keep only their uncovered episode ranges.
+     * ones keep only their uncovered episode ranges. Coverage is episode
+     * state, not watch count: current-ID events — including genuine rewatches
+     * — are never modified or removed.
      */
     fun reconcile(events: List<WatchEvent>, items: List<MediaItem>): List<WatchEvent> {
         if (events.isEmpty() || items.isEmpty()) return events
@@ -169,7 +172,10 @@ object WatchHistoryRules {
             var covered = mergeRanges(currentRanges[key].orEmpty())
             // Newest orphan first: if two stale ids logged the same episodes,
             // the newer event keeps them and the older one is trimmed away.
-            val newestFirst = orphanIndices.sortedByDescending { resolved[it].watchedAt }
+            // Ties keep the original event order so the outcome is stable.
+            val newestFirst = orphanIndices.sortedWith(
+                compareByDescending<Int> { resolved[it].watchedAt }.thenBy { it }
+            )
             for (index in newestFirst) {
                 val event = resolved[index]
                 val range = eventRange(event)

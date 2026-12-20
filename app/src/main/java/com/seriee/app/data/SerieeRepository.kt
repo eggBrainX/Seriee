@@ -1424,6 +1424,34 @@ class SerieeRepository(context: Context) {
         next to saveHistory(next)
     }
 
+    /**
+     * Window into a consistent library+history repair: [transform] runs under
+     * the write lock with the newest items and history together, so a repair
+     * can never remap events using a stale library snapshot. Returning null
+     * leaves history storage untouched; a non-null result is saved atomically
+     * and its new version returned along with the same items snapshot.
+     */
+    fun repairHistory(
+        transform: (List<WatchEvent>, List<MediaItem>) -> List<WatchEvent>?,
+    ): HistoryRepairSnapshot = synchronized(writeLock) {
+        val currentHistory = loadHistory()
+        val currentItems = loadItems()
+        val itemsVersion = ws.itemsVersion
+        val next = transform(currentHistory, currentItems)
+        if (next == null) {
+            HistoryRepairSnapshot(currentItems, itemsVersion, currentHistory, ws.historyVersion)
+        } else {
+            HistoryRepairSnapshot(currentItems, itemsVersion, next, saveHistory(next))
+        }
+    }
+
+    data class HistoryRepairSnapshot(
+        val items: List<MediaItem>,
+        val itemsVersion: Long,
+        val history: List<WatchEvent>,
+        val historyVersion: Long,
+    )
+
     /** History twin of [updateItemsAsync]. */
     fun updateHistoryAsync(
         transform: (List<WatchEvent>) -> List<WatchEvent>,
