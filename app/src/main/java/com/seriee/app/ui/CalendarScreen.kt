@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -555,7 +556,7 @@ private fun WeekStrip(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
                     fontSize = 11.sp,
                     color = if (isSelected) p.onAccent else p.muted,
                     maxLines = 1
@@ -704,7 +705,7 @@ private fun MonthGrid(
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach { day ->
                 Text(
-                    day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                    day.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.muted,
