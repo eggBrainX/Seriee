@@ -1,11 +1,8 @@
 package com.seriee.app.ui
 
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -74,6 +71,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -145,7 +143,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
@@ -159,6 +156,8 @@ import com.seriee.app.data.QuarantineSlot
 import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
 import com.seriee.app.data.UpdateDownloader
+import com.seriee.app.data.downloadFraction
+import com.seriee.app.data.formatDownloadSize
 import java.text.DateFormat
 import java.util.Date
 import com.seriee.app.ui.lens.LocalLensBackdrop
@@ -1890,42 +1889,19 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     val info = vm.updateInfo ?: return
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
-    val downloadingMessage = stringResource(R.string.update_downloading)
+    val download = vm.updateDownload
     val downloadFailedMessage = stringResource(R.string.update_download_failed)
-    // Download approach A: the APK lands in the app's own files dir, and
-    // this receiver hands it to the installer once DownloadManager reports
-    // it complete (only while the dialog is up).
-    var downloadId by remember { mutableStateOf<Long?>(null) }
-    DisposableEffect(downloadId) {
-        val id = downloadId ?: return@DisposableEffect onDispose { }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
-                val status = UpdateDownloader.downloadStatus(context, id)
-                if (!UpdateDownloader.installAfterDownload(status)) {
-                    // The broadcast fires for failures too: drop the partial
-                    // file, keep the dialog up so Download can be retried.
-                    UpdateDownloader.cleanOldDownloads(context)
-                    downloadId = null
-                    Toast.makeText(context, downloadFailedMessage, Toast.LENGTH_SHORT).show()
-                    return
-                }
-                UpdateDownloader.installIntent(context, info.version)?.let { install ->
-                    runCatching { context.startActivity(install) }
-                }
-                vm.dismissUpdate()
-            }
+    // The finished APK is handed to the system installer from the UI.
+    LaunchedEffect(vm.pendingUpdateInstall) {
+        val file = vm.pendingUpdateInstall ?: return@LaunchedEffect
+        UpdateDownloader(context.applicationContext).installIntent(file)?.let { install ->
+            runCatching { context.startActivity(install) }
         }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        vm.consumePendingUpdateInstall()
+        vm.dismissUpdate()
     }
     AlertDialog(
-        onDismissRequest = { vm.dismissUpdate() },
+        onDismissRequest = { if (!download.running) vm.dismissUpdate() },
         title = { ProvideUiScaleDensity { Text(stringResource(R.string.update_available_title, info.version)) } },
         text = {
           ProvideUiScaleDensity {
@@ -1934,6 +1910,25 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                     .heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (download.running) {
+                    LinearProgressIndicator(
+                        progress = { downloadFraction(download.done, download.total) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(
+                            R.string.update_download_progress,
+                            formatDownloadSize(download.done),
+                            if (download.total > 0) formatDownloadSize(download.total) else "…"
+                        ),
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                } else if (download.failed) {
+                    Text(downloadFailedMessage, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(
                     if (info.notes.isBlank()) stringResource(R.string.update_notes_empty) else info.notes,
                     fontSize = 13.sp,
@@ -1944,26 +1939,31 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         },
         confirmButton = {
           ProvideUiScaleDensity {
-            TextButton(onClick = {
-                val id = UpdateDownloader.enqueue(context, info)
-                if (id != null) {
-                    downloadId = id
-                    Toast.makeText(context, downloadingMessage, Toast.LENGTH_SHORT).show()
-                } else {
-                    // No APK asset (or enqueue failed): fall back to the page.
-                    val target = info.apkUrl ?: info.pageUrl
-                    if (target.isNotBlank()) runCatching { uriHandler.openUri(target) }
-                    vm.dismissUpdate()
+            if (download.running) {
+                TextButton(onClick = vm::cancelUpdateDownload) {
+                    Text(stringResource(R.string.cancel))
                 }
-            }) {
-                Text(stringResource(R.string.update_download))
+            } else {
+                TextButton(onClick = {
+                    if (info.apkUrl == null) {
+                        // No APK asset: fall back to the release page.
+                        if (info.pageUrl.isNotBlank()) runCatching { uriHandler.openUri(info.pageUrl) }
+                        vm.dismissUpdate()
+                    } else {
+                        vm.startUpdateDownload(context)
+                    }
+                }) {
+                    Text(stringResource(R.string.update_download))
+                }
             }
           }
         },
         dismissButton = {
-          ProvideUiScaleDensity {
-            TextButton(onClick = { vm.dismissUpdate() }) {
-                Text(stringResource(R.string.update_later))
+          if (!download.running) {
+            ProvideUiScaleDensity {
+                TextButton(onClick = { vm.dismissUpdate() }) {
+                    Text(stringResource(R.string.update_later))
+                }
             }
           }
         }

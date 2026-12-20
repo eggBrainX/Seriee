@@ -2,6 +2,7 @@ package com.seriee.app
 
 import android.app.Application
 import android.content.Context
+import java.io.File
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
@@ -87,6 +88,7 @@ import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
 import com.seriee.app.ui.NeoTone
 import com.seriee.app.data.UpdateChecker
+import com.seriee.app.data.UpdateDownloader
 import com.seriee.app.data.UpdateInfo
 import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchHistoryRules
@@ -205,6 +207,42 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     // In-app update check (GitHub Releases). Non-null [updateInfo] shows the dialog.
     private val _updateInfo = mutableStateOf<UpdateInfo?>(null)
     val updateInfo: UpdateInfo? get() = _updateInfo.value
+
+    // In-app update download (own downloader): progress for the dialog's bar
+    // and Cancel, plus the finished file the UI hands to the installer.
+    var updateDownload by mutableStateOf(UpdateDownloadState())
+        private set
+    var pendingUpdateInstall by mutableStateOf<File?>(null)
+        private set
+    private var updateDownloadJob: Job? = null
+
+    fun startUpdateDownload(context: Context) {
+        val info = _updateInfo.value ?: return
+        val url = info.apkUrl ?: return
+        if (updateDownload.running) return
+        updateDownload = UpdateDownloadState(running = true)
+        val appContext = context.applicationContext
+        updateDownloadJob = viewModelScope.launch {
+            val file = UpdateDownloader(appContext).download(
+                url,
+                UpdateChecker.updateFileName(info.version)
+            ) { done, total ->
+                updateDownload = updateDownload.copy(done = done, total = total)
+            }
+            updateDownload = updateDownload.copy(running = false, failed = file == null)
+            if (file != null) pendingUpdateInstall = file
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        updateDownload = UpdateDownloadState()
+    }
+
+    fun consumePendingUpdateInstall() {
+        pendingUpdateInstall = null
+    }
 
     // Library load health (issue #88): non-null while a damaged stored
     // library awaits restore, export or discard; drives the recovery banner.
@@ -1649,6 +1687,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** A finished restore: how many items came in, plus the backup entries skipped while parsing. */
+/** In-app update download progress: bytes so far, total when known, failure flag. */
+data class UpdateDownloadState(
+    val running: Boolean = false,
+    val done: Long = 0,
+    val total: Long = 0,
+    val failed: Boolean = false,
+)
+
 data class BackupImportResult(
     val restoredCount: Int,
     val skippedMalformed: Int,
