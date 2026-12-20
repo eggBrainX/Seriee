@@ -794,11 +794,9 @@ fun SerieeOverflowMenu(
                         // and actions as the list below; toggles act on
                         // the tile, navigation tiles carry a chevron,
                         // Backup & Restore / Migration span both columns.
-                        val onOff = { on: Boolean ->
-                            stringResource(
-                                if (on) R.string.automation_on else R.string.automation_off
-                            )
-                        }
+                        val onLabel = stringResource(R.string.automation_on)
+                        val offLabel = stringResource(R.string.automation_off)
+                        val onOff = { on: Boolean -> if (on) onLabel else offLabel }
                         if (showGroupGeneral) {
                             SectionLabel(stringResource(R.string.settings_group_general))
                             SettingsTileGrid(
@@ -2474,7 +2472,7 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                 value = extras.imageDim,
                 range = 0f..0.85f
             ) { v ->
-                vm.updateCustomExtras({ it.copy(imageDim = v) }, switchToCustom = false)
+                vm.updateCustomExtras(switchToCustom = false) { it.copy(imageDim = v) }
             }
             BackgroundSlider(
                 label = stringResource(
@@ -2484,7 +2482,7 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                 value = extras.imageBlur,
                 range = 0f..25f
             ) { v ->
-                vm.updateCustomExtras({ it.copy(imageBlur = v) }, switchToCustom = false)
+                vm.updateCustomExtras(switchToCustom = false) { it.copy(imageBlur = v) }
             }
             BackgroundSlider(
                 label = stringResource(
@@ -2495,10 +2493,9 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                 value = extras.surfaceOpacity,
                 range = 0.25f..1f
             ) { v ->
-                vm.updateCustomExtras(
-                    { it.copy(surfaceOpacity = v) },
-                    switchToCustom = false
-                )
+                vm.updateCustomExtras(switchToCustom = false) {
+                    it.copy(surfaceOpacity = v)
+                }
             }
             Text(
                 stringResource(R.string.studio_image_note),

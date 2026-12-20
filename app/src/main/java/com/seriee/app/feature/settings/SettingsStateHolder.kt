@@ -471,8 +471,8 @@ internal class SettingsStateHolder(
 
     /** Updates the fine-grained overrides (per-token colours, image tuning). */
     fun updateCustomExtras(
-        transform: (CustomThemeExtras) -> CustomThemeExtras,
-        switchToCustom: Boolean = true
+        switchToCustom: Boolean = true,
+        transform: (CustomThemeExtras) -> CustomThemeExtras
     ) {
         val next = transform(_customExtras.value)
         _customExtras.value = next
@@ -523,7 +523,7 @@ internal class SettingsStateHolder(
                 return@launch
             }
             val old = _customExtras.value.imagePath
-            updateCustomExtras({ it.copy(imagePath = saved, imageEnabled = true) }, switchToCustom = false)
+            updateCustomExtras(switchToCustom = false) { it.copy(imagePath = saved, imageEnabled = true) }
             if (old != null && old != saved) deleteBackdropFile(app, old)
         }
     }
@@ -534,7 +534,7 @@ internal class SettingsStateHolder(
         backgroundImportJob?.cancel()
         backgroundImportJob = null
         val old = _customExtras.value.imagePath
-        updateCustomExtras({ it.copy(imagePath = null, imageEnabled = false) }, switchToCustom = false)
+        updateCustomExtras(switchToCustom = false) { it.copy(imagePath = null, imageEnabled = false) }
         if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }
     }
 
