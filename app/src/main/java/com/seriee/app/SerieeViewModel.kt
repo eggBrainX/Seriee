@@ -215,11 +215,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     var pendingUpdateInstall by mutableStateOf<File?>(null)
         private set
     private var updateDownloadJob: Job? = null
+    private var updateDownloadGeneration = 0
 
     fun startUpdateDownload(context: Context) {
         val info = _updateInfo.value ?: return
         val url = info.apkUrl ?: return
+        if (!UpdateChecker.isTrustedUpdateUrl(url)) return
         if (updateDownload.running) return
+        updateDownloadJob?.cancel()
+        val generation = ++updateDownloadGeneration
         updateDownload = UpdateDownloadState(running = true)
         val appContext = context.applicationContext
         updateDownloadJob = viewModelScope.launch {
@@ -227,14 +231,21 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 url,
                 UpdateChecker.updateFileName(info.version)
             ) { done, total ->
-                updateDownload = updateDownload.copy(done = done, total = total)
+                if (updateDownloadGeneration == generation) {
+                    updateDownload = updateDownload.copy(done = done, total = total)
+                }
             }
+            // Cancel bumps the generation: a cancelled transfer's late
+            // completion must not overwrite the reset state or launch the
+            // installer.
+            if (updateDownloadGeneration != generation) return@launch
             updateDownload = updateDownload.copy(running = false, failed = file == null)
             if (file != null) pendingUpdateInstall = file
         }
     }
 
     fun cancelUpdateDownload() {
+        updateDownloadGeneration++
         updateDownloadJob?.cancel()
         updateDownloadJob = null
         updateDownload = UpdateDownloadState()

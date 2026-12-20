@@ -27,9 +27,15 @@ internal fun formatDownloadSize(bytes: Long): String =
 /** The server sent more than the size cap allows. */
 internal class DownloadTooLargeException : IOException("download exceeds the size cap")
 
+/** The server closed the stream before the declared length arrived. */
+internal class DownloadIncompleteException(done: Long, total: Long) :
+    IOException("incomplete download: got $done of $total bytes")
+
 /**
  * Copies [input] to [output], reporting progress and staying cancellable.
- * Throws [DownloadTooLargeException] once more than [maxBytes] arrived.
+ * Throws [DownloadTooLargeException] once more than [maxBytes] arrived, and
+ * [DownloadIncompleteException] when a known [total] was not fully received
+ * (a dropped connection must never be handed to the installer as an APK).
  */
 internal suspend fun copyWithProgress(
     input: InputStream,
@@ -38,6 +44,7 @@ internal suspend fun copyWithProgress(
     maxBytes: Long,
     onProgress: (done: Long, total: Long) -> Unit,
 ): Long {
+    if (total > maxBytes) throw DownloadTooLargeException()
     var done = 0L
     val buffer = ByteArray(64 * 1024)
     while (true) {
@@ -49,6 +56,7 @@ internal suspend fun copyWithProgress(
         output.write(buffer, 0, read)
         onProgress(done, total)
     }
+    if (total > 0 && done != total) throw DownloadIncompleteException(done, total)
     return done
 }
 
@@ -73,8 +81,12 @@ class UpdateDownloader(private val context: Context) {
         val dir = context.getExternalFilesDir(DIR) ?: return@withContext null
         dir.mkdirs()
         cleanOldDownloads(dir)
-        val part = File(dir, "$fileName.part")
         val target = File(dir, fileName)
+        // Unique temp name: a cancelled download may still be blocked in a
+        // read when the user retries, and its cleanup must not delete the
+        // fresh attempt's part file.
+        val part = runCatching { File.createTempFile("$fileName.", ".part", dir) }
+            .getOrNull() ?: return@withContext null
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {

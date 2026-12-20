@@ -1894,8 +1894,12 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     // The finished APK is handed to the system installer from the UI.
     LaunchedEffect(vm.pendingUpdateInstall) {
         val file = vm.pendingUpdateInstall ?: return@LaunchedEffect
-        UpdateDownloader(context.applicationContext).installIntent(file)?.let { install ->
-            runCatching { context.startActivity(install) }
+        val install = UpdateDownloader(context.applicationContext).installIntent(file)
+        val started = install != null && runCatching { context.startActivity(install) }.isSuccess
+        if (!started && info.pageUrl.isNotBlank()) {
+            // No installer could handle the APK: fall back to the release page
+            // instead of silently closing the dialog.
+            runCatching { uriHandler.openUri(info.pageUrl) }
         }
         vm.consumePendingUpdateInstall()
         vm.dismissUpdate()
@@ -1911,10 +1915,16 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                     .verticalScroll(rememberScrollState())
             ) {
                 if (download.running) {
-                    LinearProgressIndicator(
-                        progress = { downloadFraction(download.done, download.total) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (download.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { downloadFraction(download.done, download.total) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        // No Content-Length: show an indeterminate bar rather
+                        // than a permanently empty 0% one.
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(

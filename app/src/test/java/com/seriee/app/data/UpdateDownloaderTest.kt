@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 
 /** Internal update download: progress math and the bounded copy loop. */
 class UpdateDownloaderTest {
@@ -53,5 +55,49 @@ class UpdateDownloaderTest {
         } catch (_: DownloadTooLargeException) {
             // expected
         }
+    }
+
+    @Test
+    fun `copy fails when the body ends short of the declared length`() = runBlocking {
+        val out = ByteArrayOutputStream()
+        try {
+            copyWithProgress(
+                input = ByteArray(5).inputStream(),
+                output = out,
+                total = 10,
+                maxBytes = 1_000
+            ) { _, _ -> }
+            fail("expected IOException for a truncated download")
+        } catch (_: IOException) {
+            // expected: a truncated APK must not be reported as downloaded
+        }
+    }
+
+    @Test
+    fun `copy rejects an oversized declared length before reading`() = runBlocking {
+        var reads = 0
+        val input = object : InputStream() {
+            override fun read(): Int {
+                reads++
+                return -1
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                return -1
+            }
+        }
+        try {
+            copyWithProgress(
+                input = input,
+                output = ByteArrayOutputStream(),
+                total = 1_001,
+                maxBytes = 1_000
+            ) { _, _ -> }
+            fail("expected DownloadTooLargeException")
+        } catch (_: DownloadTooLargeException) {
+            // expected
+        }
+        assertEquals(0, reads)
     }
 }
