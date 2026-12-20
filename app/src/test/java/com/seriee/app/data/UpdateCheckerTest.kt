@@ -76,6 +76,13 @@ class UpdateCheckerTest {
         )
         assertFalse(UpdateChecker.isTrustedUpdateUrl("http://github.com/x.apk"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("https://github.com.evil.com/x.apk"))
+        // Userinfo must not ride along on an otherwise pinned host: the
+        // browser would show github.com but the URL still carries a foreign
+        // identity segment.
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("https://evil.example@github.com/x.apk"))
+        // Only the default HTTPS port is a GitHub endpoint.
+        assertTrue(UpdateChecker.isTrustedUpdateUrl("https://github.com:443/x.apk"))
+        assertFalse(UpdateChecker.isTrustedUpdateUrl("https://github.com:8443/x.apk"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("https://evilgithub.com/x.apk"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("intent://github.com/x#Intent;end"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl(""))

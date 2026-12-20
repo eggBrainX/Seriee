@@ -67,10 +67,17 @@ object UpdateChecker {
         "release-assets.githubusercontent.com",
     )
 
-    /** True only for HTTPS URLs on a pinned GitHub host. */
+    /**
+     * True only for HTTPS URLs on a pinned GitHub host, on the default HTTPS
+     * port (or no explicit port) and without userinfo. A URL like
+     * `https://name@github.com/...` still reaches github.com, but the foreign
+     * identity segment has no place in an update or release URL.
+     */
     internal fun isTrustedUpdateUrl(url: String): Boolean = runCatching {
         val parsed = java.net.URI(url.trim())
         parsed.scheme.equals("https", ignoreCase = true) &&
+            parsed.userInfo == null &&
+            (parsed.port == -1 || parsed.port == 443) &&
             parsed.host?.lowercase() in TRUSTED_UPDATE_HOSTS
     }.getOrDefault(false)
 

@@ -154,6 +154,8 @@ class UpdateDownloaderTest {
             resolveTrustedRedirect(asset, "/eggBrainX/Seriee/releases/download/next.apk")
         )
         assertNull(resolveTrustedRedirect(asset, "https://evil.example/x.apk"))
+        assertNull(resolveTrustedRedirect(asset, "https://evil.example@github.com/x.apk"))
+        assertNull(resolveTrustedRedirect(asset, "https://github.com:8443/x.apk"))
         assertNull(resolveTrustedRedirect(asset, "http://github.com/eggBrainX/Seriee/x.apk"))
         assertNull(resolveTrustedRedirect(asset, "intent://github.com/x#Intent;end"))
         assertNull(resolveTrustedRedirect(asset, null))

@@ -155,6 +155,7 @@ import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
 import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
+import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateDownloader
 import com.seriee.app.data.downloadFraction
 import com.seriee.app.data.formatDownloadSize
@@ -1896,9 +1897,10 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
         val file = vm.pendingUpdateInstall ?: return@LaunchedEffect
         val install = UpdateDownloader(context.applicationContext).installIntent(file)
         val started = install != null && runCatching { context.startActivity(install) }.isSuccess
-        if (!started && info.pageUrl.isNotBlank()) {
+        if (!started && UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
             // No installer could handle the APK: fall back to the release page
-            // instead of silently closing the dialog.
+            // instead of silently closing the dialog. Only a pinned GitHub URL
+            // may be opened as the fallback target.
             runCatching { uriHandler.openUri(info.pageUrl) }
         }
         vm.consumePendingUpdateInstall()
@@ -1957,7 +1959,9 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                 TextButton(onClick = {
                     if (info.apkUrl == null) {
                         // No APK asset: fall back to the release page.
-                        if (info.pageUrl.isNotBlank()) runCatching { uriHandler.openUri(info.pageUrl) }
+                        if (UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
+                            runCatching { uriHandler.openUri(info.pageUrl) }
+                        }
                         vm.dismissUpdate()
                     } else {
                         vm.startUpdateDownload(context)
