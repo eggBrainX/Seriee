@@ -16,6 +16,12 @@ dialog is generated from the `changelog_*` strings in
   classic list stays available as a Look & Feel option.
 - **Top bar**: the duplicate calendar icon was removed; the Calendar tab
   remains the way to the airing calendar.
+- **Custom background for every theme**: Look & Feel can pick a gallery
+  photo (photo picker, no broad permission) that sits crop-fitted behind
+  any theme, with blur, dim and card-opacity sliders and a reset to the
+  theme default. The image is copied downscaled into app-private storage;
+  full backups bundle that downscaled copy (never the original), so
+  backup size grows by at most that one screen-sized image.
 
 ## [0.8.3.1] — 2026-12-19
 

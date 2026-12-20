@@ -917,6 +917,17 @@ internal fun applyCustomExtras(base: SeriePalette, x: CustomThemeExtras): SerieP
             chip = p.text.copy(alpha = 0.08f).compositeOver(surface)
         )
     }
+    return applyBackdropExtras(p, x)
+}
+
+/**
+ * Layers the custom background photo treatment (translucent surfaces,
+ * readability scrim, re-judged text) on any theme's palette. The photo
+ * itself is painted from LocalThemeBackdrop; this only makes surfaces
+ * let it show through. Used for every style, not only Custom.
+ */
+internal fun applyBackdropExtras(base: SeriePalette, x: CustomThemeExtras): SeriePalette {
+    var p = base
     if (x.hasImage) {
         // Let the picture show through every card without touching the hues.
         // High contrast is the exception: its surfaces stay opaque so the
@@ -1092,7 +1103,15 @@ fun resolvePalette(
         AppThemeStyle.Metro -> if (dark) MetroDark else MetroLight
         AppThemeStyle.Cyber -> if (dark) CyberDark else CyberLight
     }
-    return if (reduceTransparency) resolved.opaque() else resolved
+    // Custom background photo applies to every theme (Egi, 2026-12-20):
+    // Custom already layered it in customPalette, other styles get the
+    // backdrop treatment here without their token overrides.
+    val withBackdrop = if (style == AppThemeStyle.Custom) {
+        resolved
+    } else {
+        applyBackdropExtras(resolved, custom.extras)
+    }
+    return if (reduceTransparency) withBackdrop.opaque() else withBackdrop
 }
 
 /** Preview palette for the theme picker swatches. */
@@ -1471,7 +1490,7 @@ fun SerieeTheme(
     // Reduce transparency hides the photo entirely: flattened surfaces over
     // a busy picture (worst at 0% dim) defeat the setting's purpose.
     val pendingBackdrop = remember(effectiveStyle, customExtras, reduceTransparency) {
-        if (!reduceTransparency && effectiveStyle == AppThemeStyle.Custom && customExtras.hasImage) {
+        if (!reduceTransparency && customExtras.hasImage) {
             ThemeBackdrop(
                 customExtras.imagePath.orEmpty(),
                 effectiveBackdropDim(customExtras.imageDim, customExtras.surfaceOpacity),

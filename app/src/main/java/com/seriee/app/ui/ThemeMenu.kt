@@ -122,6 +122,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1922,6 +1923,7 @@ private fun ThemePage(
             onCheckedChange = vm::setSettingsTilesEnabled,
             compact = true
         )
+        CustomBackgroundControls(vm)
         SwitchRow(
             title = stringResource(R.string.settings_data_saver),
             subtitle = if (vm.dataSaver &&
@@ -2402,6 +2404,160 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+/**
+ * Custom background photo for every theme (Egi, 2026-12-20): photo
+ * picker (no broad permission), crop-fit rendering behind the app,
+ * blur + dim + card-opacity sliders for readability, and reset back
+ * to the theme default. The image is copied downscaled into
+ * app-private storage; full backups bundle that downscaled copy.
+ */
+@Composable
+private fun CustomBackgroundControls(vm: SerieeViewModel) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val extras = vm.customExtras
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) vm.setCustomBackgroundImage(context, uri)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            stringResource(R.string.settings_custom_background),
+            fontSize = 13.sp,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
+            color = p.text
+        )
+        Text(
+            stringResource(R.string.settings_custom_background_desc),
+            fontSize = 10.sp,
+            color = p.muted,
+            lineHeight = 14.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackgroundActionChip(
+                label = stringResource(
+                    if (extras.imagePath == null) {
+                        R.string.studio_pick_image
+                    } else {
+                        R.string.studio_change_image
+                    }
+                )
+            ) {
+                picker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts
+                            .PickVisualMedia.ImageOnly
+                    )
+                )
+            }
+            if (extras.imagePath != null) {
+                BackgroundActionChip(
+                    label = stringResource(R.string.settings_custom_background_reset)
+                ) { vm.removeCustomBackgroundImage() }
+            }
+        }
+        if (extras.imagePath != null) {
+            BackgroundSlider(
+                label = stringResource(
+                    R.string.studio_image_dim, (extras.imageDim * 100).roundToInt()
+                ),
+                valueDescription = "${(extras.imageDim * 100).roundToInt()}%",
+                value = extras.imageDim,
+                range = 0f..0.85f
+            ) { v ->
+                vm.updateCustomExtras({ it.copy(imageDim = v) }, switchToCustom = false)
+            }
+            BackgroundSlider(
+                label = stringResource(
+                    R.string.studio_image_blur, extras.imageBlur.roundToInt()
+                ),
+                valueDescription = extras.imageBlur.roundToInt().toString(),
+                value = extras.imageBlur,
+                range = 0f..25f
+            ) { v ->
+                vm.updateCustomExtras({ it.copy(imageBlur = v) }, switchToCustom = false)
+            }
+            BackgroundSlider(
+                label = stringResource(
+                    R.string.studio_surface_opacity,
+                    (extras.surfaceOpacity * 100).roundToInt()
+                ),
+                valueDescription = "${(extras.surfaceOpacity * 100).roundToInt()}%",
+                value = extras.surfaceOpacity,
+                range = 0.25f..1f
+            ) { v ->
+                vm.updateCustomExtras(
+                    { it.copy(surfaceOpacity = v) },
+                    switchToCustom = false
+                )
+            }
+            Text(
+                stringResource(R.string.studio_image_note),
+                fontSize = 10.sp,
+                color = p.muted,
+                lineHeight = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackgroundActionChip(label: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 999.dp)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(p.chip)
+            .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text
+        )
+    }
+}
+
+@Composable
+private fun BackgroundSlider(
+    label: String,
+    valueDescription: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    val p = LocalPalette.current
+    Column {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = valueDescription
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = p.accent,
+                activeTrackColor = p.accent,
+                inactiveTrackColor = p.chip
+            )
+        )
     }
 }
 

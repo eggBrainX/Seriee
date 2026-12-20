@@ -47,6 +47,7 @@ internal val LOOK_AND_FEEL_SETTINGS: List<LookAndFeelSetting> = listOf(
     LookAndFeelSetting(R.string.settings_hide_status_bar, "status bar sembunyikan hide jam notifikasi"),
     LookAndFeelSetting(R.string.settings_hide_nav_bar, "navigation nav bar sembunyikan hide tombol"),
     LookAndFeelSetting(R.string.settings_keep_screen_on, "screen layar menyala on awake tidur sleep"),
+    LookAndFeelSetting(R.string.settings_custom_background, "background latar wallpaper foto photo gambar image galeri gallery blur dim opacity"),
     LookAndFeelSetting(R.string.settings_layout_tiles, "settings tile tiles kotak grid list daftar layout tampilan pengaturan windows phone"),
     LookAndFeelSetting(R.string.settings_fab_style, "fab add button tombol tambah plus kucing cat"),
 )

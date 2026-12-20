@@ -865,6 +865,9 @@
     <string name="settings_hide_tabs_scrolling_desc">Tab bar disembunyikan saat scroll dan muncul lagi setelah 2 detik</string>
     <string name="settings_layout_tiles">Tile pengaturan</string>
     <string name="settings_layout_tiles_desc">Tampilkan Pengaturan sebagai grid tile mengikuti tema, bukan daftar</string>
+    <string name="settings_custom_background">Latar kustom</string>
+    <string name="settings_custom_background_desc">Pakai fotomu sendiri di belakang semua tema, dengan blur dan lapisan agar teks tetap terbaca</string>
+    <string name="settings_custom_background_reset">Reset ke bawaan tema</string>
     <string name="tabs_shown">Tab ditampilkan</string>
     <string name="tabs_hidden">Tab disembunyikan saat scroll</string>
     <string name="settings_data_saver">Hemat data</string>
@@ -1795,5 +1798,5 @@
     <string name="changelog_95">Geser kembali untuk menutup sheet atau dialog tidak lagi crash</string>
     <string name="changelog_96">Chart Musiman: Musim Ini memuat seluruh lineup, judul dewasa dikecualikan dari Jelajahi, dan entri &quot;Part 2&quot; mengambil nomor musim dari nama musim eksplisit bila ada</string>
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
-    <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap</string>
+    <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap; foto latar kustom kini bekerja di belakang semua tema dengan slider blur, lapisan, dan opasitas kartu</string>
 </resources>

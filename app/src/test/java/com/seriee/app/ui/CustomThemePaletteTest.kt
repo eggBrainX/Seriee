@@ -176,6 +176,37 @@ class CustomThemePaletteTest {
     }
 
     @Test
+    fun `custom background photo applies to every theme style`() {
+        val image = java.io.File.createTempFile("seriee-bg", ".jpg")
+        image.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
+        try {
+            val extras = CustomThemeExtras(
+                imagePath = image.absolutePath,
+                imageEnabled = true,
+                imageDim = 0.4f,
+                surfaceOpacity = 0.5f
+            )
+            for (style in AppThemeStyle.entries) {
+                val p = resolvePalette(
+                    AppThemeMode.Dark, style,
+                    custom = CustomThemeColors(extras = extras)
+                )
+                assertTrue("$style should carry the backdrop", p.hasBackdropPhoto)
+                assertTrue("$style dim floor", p.backdropDim >= 0.4f)
+            }
+            // Reduce transparency still hides the photo everywhere.
+            val flat = resolvePalette(
+                AppThemeMode.Dark, AppThemeStyle.Metro,
+                custom = CustomThemeColors(extras = extras),
+                reduceTransparency = true
+            )
+            assertFalse(flat.hasBackdropPhoto)
+        } finally {
+            image.delete()
+        }
+    }
+
+    @Test
     fun `popup container is opaque for built-in glass and unchanged elsewhere`() {
         for (style in listOf(AppThemeStyle.Frost, AppThemeStyle.Liquid)) {
             val p = resolvePalette(AppThemeMode.Dark, style)

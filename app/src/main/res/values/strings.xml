@@ -875,6 +875,9 @@
     <string name="settings_hide_tabs_scrolling_desc">The tab bar hides while you scroll and returns after 2 seconds</string>
     <string name="settings_layout_tiles">Settings tiles</string>
     <string name="settings_layout_tiles_desc">Show Settings as a theme-shaped tile grid instead of a list</string>
+    <string name="settings_custom_background">Custom background</string>
+    <string name="settings_custom_background_desc">Use your own photo behind every theme, with blur and dim so text stays readable</string>
+    <string name="settings_custom_background_reset">Reset to theme default</string>
     <string name="tabs_shown">Tabs shown</string>
     <string name="tabs_hidden">Tabs hidden while scrolling</string>
     <string name="settings_data_saver">Data saver</string>
@@ -1813,5 +1816,5 @@
     <string name="changelog_95">Swiping back to dismiss a sheet or dialog no longer crashes</string>
     <string name="changelog_96">Seasonal Chart: This Season loads the full lineup, adult titles are excluded from Discover, and a split-cour &quot;Part 2&quot; takes its season number from an explicit season name when one is given</string>
     <string name="changelog_97">Polish: compact active-filter chips, a tighter Collections row, and a catch-up estimate on Progress that wraps instead of being cut off</string>
-    <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays</string>
+    <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders</string>
 </resources>

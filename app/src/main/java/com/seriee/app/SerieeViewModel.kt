@@ -1548,7 +1548,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun setCustomGradient(value: Boolean) = settings.setCustomGradient(value)
     fun setCustomGlass(value: Boolean) = settings.setCustomGlass(value)
     fun setCustomHighContrast(value: Boolean) = settings.setCustomHighContrast(value)
-    fun updateCustomExtras(transform: (CustomThemeExtras) -> CustomThemeExtras) = settings.updateCustomExtras(transform)
+    fun updateCustomExtras(
+        transform: (CustomThemeExtras) -> CustomThemeExtras,
+        switchToCustom: Boolean = true
+    ) = settings.updateCustomExtras(transform, switchToCustom)
     fun setCustomBackgroundImage(context: Context, uri: Uri) = settings.setCustomBackgroundImage(context, uri)
     fun removeCustomBackgroundImage() = settings.removeCustomBackgroundImage()
     fun resetCustomColorOverrides() = settings.resetCustomColorOverrides()
