@@ -1391,6 +1391,22 @@
     <string name="calendar_season_suffix">• Season %1$d</string>
     <string name="calendar_released">Released</string>
     <string name="calendar_airing">Airing</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_view_month">Month</string>
+    <string name="calendar_filter_all">All</string>
+    <string name="calendar_filter_premiere_finale">Premiere / finale</string>
+    <string name="calendar_next_up">NEXT UP</string>
+    <string name="calendar_countdown_days">in %1$dd %2$dh</string>
+    <string name="calendar_countdown_hours">in %1$dh %2$dm</string>
+    <string name="calendar_countdown_minutes">in %1$dm</string>
+    <string name="calendar_reminder_on">Reminder on</string>
+    <string name="calendar_reminder_off">Reminder off</string>
+    <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_catch_up">Catch up %1$d</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_month_day">%1$s • %2$d episode(s)</string>
+    <string name="calendar_month_empty">No episodes this day.</string>
     <string name="calendar_export_button">Export</string>
     <string name="calendar_export_title">Export airing calendar</string>
     <string name="calendar_export_desc">Save or share an .ics file with the next episode of each selected title, then import it into Google Calendar or another calendar app. Re-exporting later updates the same events instead of duplicating them.</string>
@@ -1816,5 +1832,5 @@
     <string name="changelog_95">Swiping back to dismiss a sheet or dialog no longer crashes</string>
     <string name="changelog_96">Seasonal Chart: This Season loads the full lineup, adult titles are excluded from Discover, and a split-cour &quot;Part 2&quot; takes its season number from an explicit season name when one is given</string>
     <string name="changelog_97">Polish: compact active-filter chips, a tighter Collections row, and a catch-up estimate on Progress that wraps instead of being cut off</string>
-    <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders</string>
+    <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders; the Calendar tab got a hero countdown, week strip, episode cards, Agenda/Month views and filters</string>
 </resources>

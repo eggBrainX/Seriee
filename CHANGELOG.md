@@ -22,6 +22,12 @@ dialog is generated from the `changelog_*` strings in
   theme default. The image is copied downscaled into app-private storage;
   full backups bundle that downscaled copy (never the original), so
   backup size grows by at most that one screen-sized image.
+- **Calendar redesign**: hero next-episode countdown, a week strip with
+  airing dots (tap jumps the agenda), episode cards with poster, time,
+  season, countdown, reminder bell, premiere/finale and catch-up marks,
+  an Agenda/Month toggle with a mini-poster month grid, and
+  All/Watching/Premiere-finale filters — in theme tile shapes over the
+  custom background.
 
 ## [0.8.3.1] — 2026-12-19
 
