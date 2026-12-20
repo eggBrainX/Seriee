@@ -54,6 +54,49 @@ object WatchHistoryRules {
     fun dedupe(events: List<WatchEvent>): List<WatchEvent> =
         events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
 
+    private fun normalizeTitle(title: String): String =
+        title.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /**
+     * Re-points history events whose [WatchEvent.itemId] no longer exists in
+     * [items] at the item that now carries the same snapshot title and type
+     * (the id is a random UUID, so deleting and re-adding a show orphans its
+     * old events: the timeline lost the poster and tap-to-open). Only a
+     * single unambiguous title match — current title or an alternate title,
+     * compared case- and whitespace-insensitively — is adopted; a deleted
+     * show or two same-named entries stay untouched. Duplicates exposed by
+     * the remap are collapsed with [dedupe].
+     */
+    fun reconcile(events: List<WatchEvent>, items: List<MediaItem>): List<WatchEvent> {
+        if (events.isEmpty() || items.isEmpty()) return events
+        val knownIds = items.mapTo(HashSet()) { it.id }
+        val byTitle = HashMap<Pair<String, MediaType>, MutableList<MediaItem>>()
+        for (item in items) {
+            val keys = buildSet {
+                add(normalizeTitle(item.title))
+                item.altTitles.forEach { add(normalizeTitle(it)) }
+            }
+            for (key in keys) {
+                if (key.isEmpty()) continue
+                byTitle.getOrPut(key to item.type) { mutableListOf() }.add(item)
+            }
+        }
+        var changed = false
+        val remapped = events.map { event ->
+            if (event.itemId in knownIds) return@map event
+            val matches = byTitle[normalizeTitle(event.title) to event.type]
+                ?.distinctBy { it.id }
+                .orEmpty()
+            if (matches.size == 1) {
+                changed = true
+                event.copy(itemId = matches.single().id)
+            } else {
+                event
+            }
+        }
+        return if (changed) dedupe(remapped) else events
+    }
+
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> =
         trimOutcome(events, now).events
 

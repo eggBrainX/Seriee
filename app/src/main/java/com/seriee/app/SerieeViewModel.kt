@@ -717,7 +717,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun applyRestoredLibrary(finalItems: List<MediaItem>, restoredHistory: List<WatchEvent>) {
         items = finalItems
-        history = restoredHistory
+        history = WatchHistoryRules.reconcile(restoredHistory, finalItems)
         // saveRestoredData replaced both stores, so adopt the versions it
         // bumped (#169): the in-memory snapshot is now the stored one.
         knownItemsVersion = repo.itemsVersion()
@@ -954,7 +954,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 val (storedHistory, historyVersion) = repo.loadHistoryWithVersion()
                 StorageSnapshot(
                     items = storedItems,
-                    history = storedHistory,
+                    history = WatchHistoryRules.reconcile(storedHistory, storedItems),
                     itemsVersion = itemsVersion,
                     historyVersion = historyVersion,
                     streakDays = repo.loadStreakDays(),
@@ -982,6 +982,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             scheduleStaleWatchingReminders()
         }
     }
+
+    private class LoadedData(
+        val items: List<MediaItem>,
+        val itemsVersion: Long,
+        val history: List<WatchEvent>,
+        val historyVersion: Long
+    )
 
     private class StorageSnapshot(
         val items: List<MediaItem>,
@@ -1036,17 +1043,29 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                repo.loadItemsWithVersion() to repo.loadHistoryWithVersion()
+                val (storedItems, itemsVersion) = repo.loadItemsWithVersion()
+                val (storedHistory, historyVersion) = repo.loadHistoryWithVersion()
+                // Re-point events whose item id vanished (delete + re-add
+                // gives the title a new UUID) at the current item and persist
+                // the repair atomically, so posters and tap-to-open work.
+                val reconciled = WatchHistoryRules.reconcile(storedHistory, storedItems)
+                val history = if (reconciled != storedHistory) {
+                    val (saved, savedVersion) = repo.updateHistory {
+                        WatchHistoryRules.reconcile(it, storedItems)
+                    }
+                    saved to savedVersion
+                } else {
+                    storedHistory to historyVersion
+                }
+                LoadedData(storedItems, itemsVersion, history.first, history.second)
             }
-            val (storedItems, itemsVersion) = loaded.first
-            val (storedHistory, historyVersion) = loaded.second
-            knownItemsVersion = itemsVersion
-            knownHistoryVersion = historyVersion
-            itemsState.value = storedItems
-            historyState.value = storedHistory
+            knownItemsVersion = loaded.itemsVersion
+            knownHistoryVersion = loaded.historyVersion
+            itemsState.value = loaded.items
+            historyState.value = loaded.history
             _libraryLoadIssue.value = repo.loadIssue()
             isLoaded = true
-            onDataLoaded(app, storedItems)
+            onDataLoaded(app, loaded.items)
         }
     }
 
