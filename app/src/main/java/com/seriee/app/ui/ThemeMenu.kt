@@ -53,6 +53,10 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Search
@@ -722,6 +726,333 @@ fun SerieeOverflowMenu(
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
+                    val onAppLockToggle: (Boolean) -> Unit = { enable ->
+                    val availability = AppLock.availability(context)
+                    when {
+                        enable && availability != AppLock.Availability.Available -> {
+                            Toast.makeText(
+                                context,
+                                if (availability == AppLock.Availability.TemporarilyUnavailable) {
+                                    R.string.app_lock_temporarily_unavailable
+                                } else if (AppLock.deviceCredentialAllowed) {
+                                    R.string.app_lock_unavailable
+                                } else {
+                                    R.string.app_lock_unavailable_biometric_only
+                                },
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+
+                        // #337: temporarily unavailable must not
+                        // fall into the unauthenticated disable
+                        // path; only permanently unavailable
+                        // (nothing enrolled) may disable without
+                        // auth, as the anti-lockout escape.
+                        !enable &&
+                            availability == AppLock.Availability.TemporarilyUnavailable -> {
+                            Toast.makeText(
+                                context,
+                                R.string.app_lock_temporarily_unavailable,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+
+                        !enable && availability == AppLock.Availability.Available -> {
+                            // Turning the lock off must be authorized by the same
+                            // KeyStore-backed authentication used to unlock the app.
+                            val activity = context.findActivity() as? FragmentActivity
+                            if (activity == null) {
+                                Toast.makeText(
+                                    context,
+                                    R.string.app_lock_verification_failed,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                AppLock.authenticate(
+                                    activity = activity,
+                                    title = context.getString(R.string.app_lock_disable_title),
+                                    subtitle = context.getString(R.string.app_lock_disable_subtitle),
+                                    negativeButtonText = context.getString(R.string.cancel),
+                                    onSuccess = { vm.setAppLockEnabled(false) },
+                                    onError = { message ->
+                                        if (message != null) {
+                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        else -> vm.setAppLockEnabled(enable)
+                    }
+                }
+                    if (vm.settingsTilesEnabled) {
+                        // Tile grid (Egi, 2026-12-20): Settings as
+                        // Windows-Phone-style tiles whose shape follows
+                        // the active theme. Same entries, search matches
+                        // and actions as the list below; toggles act on
+                        // the tile, navigation tiles carry a chevron,
+                        // Backup & Restore / Migration span both columns.
+                        val onOff = { on: Boolean ->
+                            stringResource(
+                                if (on) R.string.automation_on else R.string.automation_off
+                            )
+                        }
+                        if (showGroupGeneral) {
+                            SectionLabel(stringResource(R.string.settings_group_general))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (languageMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Translate,
+                                            stringResource(R.string.language),
+                                            stringResource(vm.language.labelRes)
+                                        ) { page = MenuPage.Language }
+                                    )
+                                    if (startTabMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Tab,
+                                            stringResource(R.string.start_tab_title),
+                                            stringResource(vm.startTab.labelRes)
+                                        ) { page = MenuPage.StartTab }
+                                    )
+                                    if (hapticsMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Vibration,
+                                            stringResource(R.string.settings_haptics),
+                                            onOff(vm.hapticsEnabled),
+                                            checked = vm.hapticsEnabled,
+                                            onToggle = vm::setHapticsEnabled
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        if (showGroupAppearance) {
+                            SectionLabel(stringResource(R.string.settings_group_appearance))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (posterLanguageMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Image,
+                                            stringResource(R.string.poster_language),
+                                            stringResource(vm.posterLanguage.labelRes)
+                                        ) { page = MenuPage.PosterLanguage }
+                                    )
+                                    if (countdownMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.HourglassTop,
+                                            stringResource(R.string.countdown_widget_title),
+                                            vm.items.firstOrNull {
+                                                it.id == vm.countdownWidgetItemId
+                                            }?.title ?: stringResource(
+                                                R.string.countdown_widget_automatic
+                                            )
+                                        ) { page = MenuPage.CountdownWidget }
+                                    )
+                                    lookAndFeelMatches.forEach { setting ->
+                                        add(
+                                            SettingsTileEntry(
+                                                Icons.Filled.Palette,
+                                                stringResource(setting.titleRes),
+                                                stringResource(R.string.theme)
+                                            ) {
+                                                onDismiss()
+                                                onOpenLookAndFeel()
+                                            }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        if (showGroupLibrary) {
+                            SectionLabel(stringResource(R.string.settings_group_library_tools))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (importMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.CloudDownload,
+                                            stringResource(R.string.import_collection)
+                                        ) { onDismiss(); onImport() }
+                                    )
+                                    if (folderScanMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.FolderOpen,
+                                            stringResource(R.string.folder_scan_title)
+                                        ) { onDismiss(); onFolderScan() }
+                                    )
+                                    if (healthMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.CheckCircle,
+                                            stringResource(R.string.health_title)
+                                        ) { onDismiss(); onLibraryHealth() }
+                                    )
+                                }
+                            )
+                        }
+                        if (showGroupSharing) {
+                            SectionLabel(stringResource(R.string.settings_group_sharing))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (watchTogetherMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Groups,
+                                            stringResource(R.string.watch_together_title)
+                                        ) { onDismiss(); onWatchTogether() }
+                                    )
+                                    if (sharedListMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.QrCode2,
+                                            stringResource(R.string.shared_list_title)
+                                        ) { onDismiss(); onSharedList() }
+                                    )
+                                }
+                            )
+                        }
+                        if (showGroupData) {
+                            SectionLabel(stringResource(R.string.settings_group_data_backup))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (backupMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Storage,
+                                            stringResource(R.string.backup_restore),
+                                            wide = true
+                                        ) { onDismiss(); onBackupRestore() }
+                                    )
+                                    if (migrationMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.QrCode2,
+                                            stringResource(R.string.migration_title),
+                                            wide = true
+                                        ) { onDismiss(); onQrMigration() }
+                                    )
+                                    if (apiKeysMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Key,
+                                            stringResource(R.string.api_keys)
+                                        ) { onDismiss(); onApiKeys() }
+                                    )
+                                    if (appLockMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Lock,
+                                            stringResource(R.string.app_lock_title),
+                                            onOff(vm.appLockEnabled),
+                                            checked = vm.appLockEnabled,
+                                            onToggle = onAppLockToggle
+                                        )
+                                    )
+                                }
+                            )
+                            if (appLockMatches && vm.appLockEnabled) {
+                                AppLockTimeoutRow(
+                                    selected = vm.appLockTimeout,
+                                    onSelect = vm::setAppLockTimeout
+                                )
+                            }
+                        }
+                        if (showGroupAutomation) {
+                            SectionLabel(stringResource(R.string.settings_group_automation))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (automationMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.AutoAwesome,
+                                            stringResource(R.string.automation_title),
+                                            onOff(vm.automationConfig.masterEnabled)
+                                        ) { onDismiss(); onAutomation() }
+                                    )
+                                    if (experimentalMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Science,
+                                            stringResource(R.string.experimental_features)
+                                        ) { page = MenuPage.Experiments }
+                                    )
+                                    if (staleReminderMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Notifications,
+                                            stringResource(R.string.settings_stale_reminder),
+                                            onOff(vm.staleWatchingReminderEnabled),
+                                            checked = vm.staleWatchingReminderEnabled,
+                                            onToggle = vm::setStaleWatchingReminderEnabled
+                                        )
+                                    )
+                                }
+                            )
+                            if (staleReminderMatches && vm.staleWatchingReminderEnabled) {
+                                StaleWatchingReminderDaysRow(
+                                    selected = vm.staleWatchingReminderDays,
+                                    onSelect = vm::setStaleWatchingReminderDays
+                                )
+                                if (!ReminderScheduler.notificationsEnabled(context)) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.settings_stale_reminder_notifications_off
+                                            ),
+                                            fontSize = 11.sp,
+                                            color = p.muted,
+                                            lineHeight = 15.sp
+                                        )
+                                        Text(
+                                            stringResource(R.string.open_notification_settings),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.accentForeground,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(role = Role.Button) {
+                                                    ReminderScheduler
+                                                        .openNotificationSettings(context)
+                                                }
+                                                .padding(vertical = 12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (showGroupAbout) {
+                            SectionLabel(stringResource(R.string.settings_group_about))
+                            SettingsTileGrid(
+                                buildList {
+                                    if (updatesMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.SystemUpdate,
+                                            stringResource(R.string.check_for_updates)
+                                        ) { onDismiss(); onCheckUpdates() }
+                                    )
+                                    if (changelogMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Campaign,
+                                            stringResource(R.string.changelog_title),
+                                            if (vm.changelogUnread) {
+                                                stringResource(R.string.new_badge)
+                                            } else {
+                                                null
+                                            }
+                                        ) { onDismiss(); onChangelog() }
+                                    )
+                                    if (reportBugMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.BugReport,
+                                            stringResource(R.string.report_bug)
+                                        ) { onDismiss(); AppLogger.shareBugReport(context) }
+                                    )
+                                    if (aboutMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.Info,
+                                            stringResource(R.string.about_title)
+                                        ) { onDismiss(); onAbout() }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    if (!vm.settingsTilesEnabled) {
                     if (showGroupGeneral) {
                         SectionLabel(stringResource(R.string.settings_group_general))
                         if (languageMatches) {
@@ -866,66 +1197,7 @@ fun SerieeOverflowMenu(
                                     else R.string.app_lock_desc_biometric_only
                                 ),
                                 checked = vm.appLockEnabled,
-                                onCheckedChange = { enable ->
-                                    val availability = AppLock.availability(context)
-                                    when {
-                                        enable && availability != AppLock.Availability.Available -> {
-                                            Toast.makeText(
-                                                context,
-                                                if (availability == AppLock.Availability.TemporarilyUnavailable) {
-                                                    R.string.app_lock_temporarily_unavailable
-                                                } else if (AppLock.deviceCredentialAllowed) {
-                                                    R.string.app_lock_unavailable
-                                                } else {
-                                                    R.string.app_lock_unavailable_biometric_only
-                                                },
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-
-                                        // #337: temporarily unavailable must not
-                                        // fall into the unauthenticated disable
-                                        // path; only permanently unavailable
-                                        // (nothing enrolled) may disable without
-                                        // auth, as the anti-lockout escape.
-                                        !enable &&
-                                            availability == AppLock.Availability.TemporarilyUnavailable -> {
-                                            Toast.makeText(
-                                                context,
-                                                R.string.app_lock_temporarily_unavailable,
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-
-                                        !enable && availability == AppLock.Availability.Available -> {
-                                            // Turning the lock off must be authorized by the same
-                                            // KeyStore-backed authentication used to unlock the app.
-                                            val activity = context.findActivity() as? FragmentActivity
-                                            if (activity == null) {
-                                                Toast.makeText(
-                                                    context,
-                                                    R.string.app_lock_verification_failed,
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            } else {
-                                                AppLock.authenticate(
-                                                    activity = activity,
-                                                    title = context.getString(R.string.app_lock_disable_title),
-                                                    subtitle = context.getString(R.string.app_lock_disable_subtitle),
-                                                    negativeButtonText = context.getString(R.string.cancel),
-                                                    onSuccess = { vm.setAppLockEnabled(false) },
-                                                    onError = { message ->
-                                                        if (message != null) {
-                                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        else -> vm.setAppLockEnabled(enable)
-                                    }
-                                },
+                                onCheckedChange = onAppLockToggle,
                                 // Only the row click invokes the callback: the Switch must not
                                 // fire it a second time and stack two verification prompts.
                                 switchHandlesClick = false
@@ -1084,6 +1356,7 @@ fun SerieeOverflowMenu(
                                 onAbout()
                             }
                         }
+                    }
                     }
                     if (!anySettingsVisible) {
                         Text(
@@ -1643,6 +1916,13 @@ private fun ThemePage(
             compact = true
         )
         SwitchRow(
+            title = stringResource(R.string.settings_layout_tiles),
+            subtitle = stringResource(R.string.settings_layout_tiles_desc),
+            checked = vm.settingsTilesEnabled,
+            onCheckedChange = vm::setSettingsTilesEnabled,
+            compact = true
+        )
+        SwitchRow(
             title = stringResource(R.string.settings_data_saver),
             subtitle = if (vm.dataSaver &&
                 vm.posterLanguage != PosterLanguage.Original
@@ -1958,6 +2238,169 @@ private fun UiSizeRow(
                     }
                 }
             }
+        }
+    }
+}
+
+/** One Settings tile: navigation (chevron) or toggle (switch on the tile). */
+private data class SettingsTileEntry(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val title: String,
+    val value: String? = null,
+    val wide: Boolean = false,
+    val checked: Boolean? = null,
+    val onClick: () -> Unit = {},
+    val onToggle: ((Boolean) -> Unit)? = null
+)
+
+/** Two-column Settings tile grid; wide tiles span both columns. */
+@Composable
+private fun SettingsTileGrid(entries: List<SettingsTileEntry>) {
+    if (entries.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("settings-tiles"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        settingsTileRows(entries.map { if (it.wide) 2 else 1 }).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                row.forEach { index ->
+                    SettingsTile(
+                        entry = entries[index],
+                        index = index,
+                        modifier = Modifier.weight(if (entries[index].wide) 2f else 1f)
+                    )
+                }
+                if (row.size == 1 && !entries[row[0]].wide) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A Settings tile whose shape follows the active theme: Metro gets sharp
+ * accent-filled Windows-Phone tiles, Cyber chamfered neon panels (via
+ * [liquidGlass]), Neo-Brutalism thick borders with hard shadows (also
+ * [liquidGlass]), Glass/Liquid/Frost rounded glass, and every other style
+ * a palette card. One merged TalkBack node per tile.
+ */
+@Composable
+private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val shape: Shape = when {
+        p.isMetro -> RoundedCornerShape(0.dp)
+        p.isCyber -> CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp)
+        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+        p.isGlass -> RoundedCornerShape(24.dp)
+        else -> RoundedCornerShape(18.dp)
+    }
+    // Metro tiles are solid accent/primary fills like Windows Phone; the
+    // foreground tokens keep text AA on either fill.
+    val metroFill = if (index % 2 == 0) p.accent else p.primary
+    val foreground = if (p.isMetro) {
+        if (index % 2 == 0) p.onAccent else p.onPrimary
+    } else {
+        p.text
+    }
+    val mutedForeground = if (p.isMetro) foreground.copy(alpha = 0.85f) else p.muted
+    val toggle = entry.onToggle
+    val interaction = if (toggle != null && entry.checked != null) {
+        Modifier
+            .semantics(mergeDescendants = true) {}
+            .toggleable(value = entry.checked, role = Role.Switch) { toggle(it) }
+    } else {
+        Modifier
+            .semantics(mergeDescendants = true) {}
+            .clickable(role = Role.Button, onClick = entry.onClick)
+    }
+    Column(
+        modifier = modifier
+            .height(if (entry.wide) 88.dp else 104.dp)
+            .focusRing(p.accentForeground, shape)
+            .then(
+                when {
+                    p.isMetro -> Modifier.clip(shape).background(metroFill)
+                    // liquidGlass renders the Cyber chamfer, the
+                    // Neo-Brutalist hard shadow and the glass sheen.
+                    p.isCyber || p.isNeoBrutalist || p.isGlass ->
+                        Modifier.liquidGlass(shape = shape)
+                    else -> Modifier
+                        .clip(shape)
+                        .background(p.card)
+                        .border(1.dp, p.border, shape)
+                }
+            )
+            .then(interaction)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                entry.icon,
+                contentDescription = null,
+                tint = if (p.isMetro || p.isNeoBrutalist) foreground else p.accentForeground,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.weight(1f))
+            if (toggle != null && entry.checked != null) {
+                Switch(
+                    checked = entry.checked,
+                    // Visual only: the tile owns the toggle.
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = if (p.isMetro) metroFill else p.onAccent,
+                        checkedTrackColor = if (p.isMetro) foreground else p.accent,
+                        uncheckedThumbColor = mutedForeground,
+                        uncheckedTrackColor = if (p.isMetro) {
+                            foreground.copy(alpha = 0.35f)
+                        } else {
+                            p.chip
+                        },
+                        uncheckedBorderColor = if (p.isMetro) foreground else p.border
+                    )
+                )
+            } else {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = mutedForeground,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            entry.title,
+            fontSize = 14.sp,
+            fontFamily = if (p.isCyber) FontFamily.Monospace else FontFamily.Default,
+            fontWeight = if (p.isNeoBrutalist) FontWeight.ExtraBold else FontWeight.Bold,
+            color = foreground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 17.sp
+        )
+        if (entry.value != null) {
+            Text(
+                entry.value,
+                fontSize = 11.sp,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) {
+                    FontFamily.Monospace
+                } else {
+                    FontFamily.Default
+                },
+                color = mutedForeground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

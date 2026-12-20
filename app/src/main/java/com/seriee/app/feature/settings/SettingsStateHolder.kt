@@ -169,6 +169,10 @@ internal class SettingsStateHolder(
     private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
     val animatedPoster: Boolean get() = _animatedPoster.value
 
+    private val _settingsTilesEnabled =
+        mutableStateOf(repo.loadSettingsTilesEnabled())
+    val settingsTilesEnabled: Boolean get() = _settingsTilesEnabled.value
+
     private val _hideTabsWhileScrolling =
         mutableStateOf(repo.loadHideTabsWhileScrolling())
     val hideTabsWhileScrolling: Boolean get() = _hideTabsWhileScrolling.value
@@ -247,6 +251,12 @@ internal class SettingsStateHolder(
         if (_animatedPoster.value == value) return
         _animatedPoster.value = value
         repo.saveAnimatedPoster(value)
+    }
+
+    fun setSettingsTilesEnabled(value: Boolean) {
+        if (_settingsTilesEnabled.value == value) return
+        _settingsTilesEnabled.value = value
+        repo.saveSettingsTilesEnabled(value)
     }
 
     fun setHideTabsWhileScrolling(value: Boolean) {

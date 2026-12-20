@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The in-app "What's New"
 dialog is generated from the `changelog_*` strings in
 `app/src/main/res/values/strings.xml`.
 
+## [Unreleased]
+
+### Changed
+
+- **Settings tiles**: Settings is now a two-column tile grid whose shape
+  follows the active theme — sharp accent-filled Metro tiles, chamfered
+  Cyber panels, rounded Glass/Liquid/Frost tiles, Neo-Brutalist hard
+  shadows — with the current value and toggles on the tile, wide
+  Backup & Restore / Migration tiles, and search filtering tiles. The
+  classic list stays available as a Look & Feel option.
+- **Top bar**: the duplicate calendar icon was removed; the Calendar tab
+  remains the way to the airing calendar.
+
 ## [0.8.3.1] — 2026-12-19
 
 ### Changed

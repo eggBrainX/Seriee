@@ -2193,6 +2193,14 @@ class SerieeRepository(context: Context) {
     }
 
     /** Hide the bottom tab bar while scrolling; it returns after 2s idle. */
+    /** Settings as a theme-shaped tile grid (default) or the classic list. */
+    fun loadSettingsTilesEnabled(): Boolean =
+        prefs.safeGetBoolean(KEY_SETTINGS_TILES, true)
+
+    fun saveSettingsTilesEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SETTINGS_TILES, value).apply()
+    }
+
     fun loadHideTabsWhileScrolling(): Boolean =
         prefs.safeGetBoolean(KEY_HIDE_TABS_WHILE_SCROLLING, true)
 
@@ -3326,6 +3334,7 @@ class SerieeRepository(context: Context) {
         const val KEY_POSTER_ACCENT_COLOR = "seriee_poster_accent_color"
         const val KEY_ANIMATED_POSTER = "seriee_animated_poster"
         const val KEY_HIDE_TABS_WHILE_SCROLLING = "seriee_hide_tabs_while_scrolling"
+        const val KEY_SETTINGS_TILES = "seriee_settings_tiles"
         const val KEY_DATA_SAVER = "seriee_data_saver"
         const val KEY_CHART_GRID_COLUMNS = "seriee_chart_grid_columns"
         const val KEY_TMDB = "tmdb_api_key"

@@ -1035,11 +1035,7 @@ fun SerieeApp(
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
                 onOpenAutomation = { shell.showAutomation = true },
-                onOpenFolderScan = { showFolderScan = true },
-                // Calendar icon + "Schedule" label: open the Calendar tab
-                // they promise, not the Progress Coming Soon filter
-                // (issue #348).
-                onSchedule = { goToTab(3) }
+                onOpenFolderScan = { showFolderScan = true }
             )
         }
 
@@ -2019,8 +2015,7 @@ private fun SerieeTopBar(
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     onOpenAutomation: () -> Unit,
-    onOpenFolderScan: () -> Unit,
-    onSchedule: () -> Unit
+    onOpenFolderScan: () -> Unit
 ) {
     val p = LocalPalette.current
     // Saveable (hunt5): plain remember closed Settings/Look & Feel on
@@ -2030,7 +2025,7 @@ private fun SerieeTopBar(
 
     // Narrow widths (#166, e.g. 125% display size on a 360dp phone =
     // ~288dp logical): tighten padding/gaps and let the wordmark
-    // ellipsize so the four action buttons never clip. Button hit
+    // ellipsize so the three action buttons never clip. Button hit
     // areas themselves are unchanged.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compact = maxWidth < 340.dp
@@ -2154,11 +2149,6 @@ private fun SerieeTopBar(
                 icon = Icons.Filled.Notifications,
                 contentDescription = stringResource(R.string.notification_centre_title),
                 onClick = onOpenNotifications
-            )
-            IconPillButton(
-                icon = Icons.Filled.CalendarMonth,
-                contentDescription = stringResource(R.string.schedule),
-                onClick = onSchedule
             )
             Box {
                 IconPillButton(

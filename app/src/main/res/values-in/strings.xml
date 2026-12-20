@@ -739,6 +739,7 @@
     <string-array name="changelog_current">
         <item>@string/changelog_96</item>
         <item>@string/changelog_97</item>
+        <item>@string/changelog_98</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -862,6 +863,8 @@
     <string name="settings_animated_poster_desc">Zoom dan geser perlahan pada poster di detail judul</string>
     <string name="settings_hide_tabs_scrolling">Sembunyikan tab saat scroll</string>
     <string name="settings_hide_tabs_scrolling_desc">Tab bar disembunyikan saat scroll dan muncul lagi setelah 2 detik</string>
+    <string name="settings_layout_tiles">Tile pengaturan</string>
+    <string name="settings_layout_tiles_desc">Tampilkan Pengaturan sebagai grid tile mengikuti tema, bukan daftar</string>
     <string name="tabs_shown">Tab ditampilkan</string>
     <string name="tabs_hidden">Tab disembunyikan saat scroll</string>
     <string name="settings_data_saver">Hemat data</string>
@@ -1792,4 +1795,5 @@
     <string name="changelog_95">Geser kembali untuk menutup sheet atau dialog tidak lagi crash</string>
     <string name="changelog_96">Chart Musiman: Musim Ini memuat seluruh lineup, judul dewasa dikecualikan dari Jelajahi, dan entri &quot;Part 2&quot; mengambil nomor musim dari nama musim eksplisit bila ada</string>
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
+    <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap</string>
 </resources>

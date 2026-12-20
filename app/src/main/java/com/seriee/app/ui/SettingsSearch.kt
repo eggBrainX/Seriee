@@ -47,5 +47,30 @@ internal val LOOK_AND_FEEL_SETTINGS: List<LookAndFeelSetting> = listOf(
     LookAndFeelSetting(R.string.settings_hide_status_bar, "status bar sembunyikan hide jam notifikasi"),
     LookAndFeelSetting(R.string.settings_hide_nav_bar, "navigation nav bar sembunyikan hide tombol"),
     LookAndFeelSetting(R.string.settings_keep_screen_on, "screen layar menyala on awake tidur sleep"),
+    LookAndFeelSetting(R.string.settings_layout_tiles, "settings tile tiles kotak grid list daftar layout tampilan pengaturan windows phone"),
     LookAndFeelSetting(R.string.settings_fab_style, "fab add button tombol tambah plus kucing cat"),
 )
+
+/**
+ * Packs Settings tiles into two-column rows. A span-2 (wide) tile always
+ * takes its own row; span-1 tiles pair up, and a lone span-1 tile before a
+ * wide tile stays alone so the wide tile is never squeezed. Returns rows
+ * of indices into [spans].
+ */
+internal fun settingsTileRows(spans: List<Int>): List<List<Int>> {
+    val rows = mutableListOf<List<Int>>()
+    var pending: Int? = null
+    spans.forEachIndexed { index, span ->
+        if (span >= 2) {
+            pending?.let { rows.add(listOf(it)); pending = null }
+            rows.add(listOf(index))
+        } else if (pending == null) {
+            pending = index
+        } else {
+            rows.add(listOf(pending!!, index))
+            pending = null
+        }
+    }
+    pending?.let { rows.add(listOf(it)) }
+    return rows
+}
