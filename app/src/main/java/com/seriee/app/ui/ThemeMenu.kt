@@ -2249,8 +2249,9 @@ private data class SettingsTileEntry(
     val value: String? = null,
     val wide: Boolean = false,
     val checked: Boolean? = null,
-    val onClick: () -> Unit = {},
-    val onToggle: ((Boolean) -> Unit)? = null
+    val onToggle: ((Boolean) -> Unit)? = null,
+    // Last so navigation entries can use a trailing lambda for the click.
+    val onClick: () -> Unit = {}
 )
 
 /** Two-column Settings tile grid; wide tiles span both columns. */
