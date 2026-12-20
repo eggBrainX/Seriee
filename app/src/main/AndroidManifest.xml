@@ -17,6 +17,15 @@
          (the system still asks the user to confirm). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Package visibility: resolve the system installer before launching it
+         (falls back to the release page when no installer is available). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
+
     <application
         android:name=".SerieeApplication"
         android:allowBackup="true"

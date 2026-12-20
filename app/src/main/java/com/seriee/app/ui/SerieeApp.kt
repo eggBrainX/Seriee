@@ -155,6 +155,7 @@ import com.seriee.app.data.QuarantineEntryState
 import com.seriee.app.data.QuarantineSlot
 import com.seriee.app.data.ShareQuickAdd
 import com.seriee.app.data.ShareQuickAddRequest
+import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateDownloader
 import com.seriee.app.data.downloadFraction
 import com.seriee.app.data.formatDownloadSize
@@ -1894,8 +1895,13 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
     // The finished APK is handed to the system installer from the UI.
     LaunchedEffect(vm.pendingUpdateInstall) {
         val file = vm.pendingUpdateInstall ?: return@LaunchedEffect
-        UpdateDownloader(context.applicationContext).installIntent(file)?.let { install ->
-            runCatching { context.startActivity(install) }
+        val install = UpdateDownloader(context.applicationContext).installIntent(file)
+        val started = install != null && runCatching { context.startActivity(install) }.isSuccess
+        if (!started && UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
+            // No installer could handle the APK: fall back to the release page
+            // instead of silently closing the dialog. Only a pinned GitHub URL
+            // may be opened as the fallback target.
+            runCatching { uriHandler.openUri(info.pageUrl) }
         }
         vm.consumePendingUpdateInstall()
         vm.dismissUpdate()
@@ -1911,10 +1917,16 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                     .verticalScroll(rememberScrollState())
             ) {
                 if (download.running) {
-                    LinearProgressIndicator(
-                        progress = { downloadFraction(download.done, download.total) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (download.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { downloadFraction(download.done, download.total) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        // No Content-Length: show an indeterminate bar rather
+                        // than a permanently empty 0% one.
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(
@@ -1947,7 +1959,9 @@ private fun UpdateAvailableDialog(vm: SerieeViewModel) {
                 TextButton(onClick = {
                     if (info.apkUrl == null) {
                         // No APK asset: fall back to the release page.
-                        if (info.pageUrl.isNotBlank()) runCatching { uriHandler.openUri(info.pageUrl) }
+                        if (UpdateChecker.isTrustedUpdateUrl(info.pageUrl)) {
+                            runCatching { uriHandler.openUri(info.pageUrl) }
+                        }
                         vm.dismissUpdate()
                     } else {
                         vm.startUpdateDownload(context)
