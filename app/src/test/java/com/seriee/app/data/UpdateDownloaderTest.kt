@@ -2,11 +2,16 @@ package com.seriee.app.data
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 
 /** Internal update download: progress math and the bounded copy loop. */
 class UpdateDownloaderTest {
@@ -99,5 +104,80 @@ class UpdateDownloaderTest {
             // expected
         }
         assertEquals(0, reads)
+    }
+
+    @Test
+    fun `unknown declared length does not count as truncated`() = runBlocking {
+        val source = ByteArray(1234) { 7 }
+        val out = ByteArrayOutputStream()
+        val copied = copyWithProgress(
+            input = source.inputStream(),
+            output = out,
+            total = -1,
+            maxBytes = 10_000
+        ) { _, _ -> }
+        assertEquals(1234L, copied)
+        assertEquals(source.toList(), out.toByteArray().toList())
+    }
+
+    @Test
+    fun `body longer than the declared total fails before writing or reporting it`() = runBlocking {
+        val out = ByteArrayOutputStream()
+        val updates = mutableListOf<Long>()
+        try {
+            copyWithProgress(
+                input = ByteArray(10).inputStream(),
+                output = out,
+                total = 5,
+                maxBytes = 100
+            ) { done, _ -> updates += done }
+            fail("expected IOException when the body overshoots Content-Length")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertTrue(updates.isEmpty())
+        assertEquals(0, out.size())
+    }
+
+    @Test
+    fun `redirect targets are resolved and pinned to trusted hosts`() {
+        val asset = "https://github.com/eggBrainX/Seriee/releases/download/v0.8.3.1/Seriee.apk"
+        assertEquals(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/x.apk",
+            resolveTrustedRedirect(
+                asset,
+                "https://release-assets.githubusercontent.com/github-production-release-asset/x.apk"
+            )
+        )
+        assertEquals(
+            "https://github.com/eggBrainX/Seriee/releases/download/next.apk",
+            resolveTrustedRedirect(asset, "/eggBrainX/Seriee/releases/download/next.apk")
+        )
+        assertNull(resolveTrustedRedirect(asset, "https://evil.example/x.apk"))
+        assertNull(resolveTrustedRedirect(asset, "http://github.com/eggBrainX/Seriee/x.apk"))
+        assertNull(resolveTrustedRedirect(asset, "intent://github.com/x#Intent;end"))
+        assertNull(resolveTrustedRedirect(asset, null))
+        assertNull(resolveTrustedRedirect(asset, "  "))
+    }
+
+    @Test
+    fun `stale cleanup removes old leftovers but keeps recent files`() {
+        val dir = Files.createTempDirectory("seriee-updates").toFile()
+        try {
+            val now = STALE_DOWNLOAD_AGE_MS * 2
+            val old = File(dir, "old.part").apply {
+                writeText("old")
+                setLastModified(now - STALE_DOWNLOAD_AGE_MS - 1)
+            }
+            val fresh = File(dir, "fresh.part").apply {
+                writeText("fresh")
+                setLastModified(now - 1_000)
+            }
+            cleanStaleDownloads(dir, now)
+            assertFalse(old.exists())
+            assertTrue(fresh.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

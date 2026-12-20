@@ -69,6 +69,11 @@ class UpdateCheckerTest {
                 "https://objects.githubusercontent.com/github-production-release-asset/x.apk"
             )
         )
+        assertTrue(
+            UpdateChecker.isTrustedUpdateUrl(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/x.apk"
+            )
+        )
         assertFalse(UpdateChecker.isTrustedUpdateUrl("http://github.com/x.apk"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("https://github.com.evil.com/x.apk"))
         assertFalse(UpdateChecker.isTrustedUpdateUrl("https://evilgithub.com/x.apk"))

@@ -54,8 +54,18 @@ object UpdateChecker {
     internal fun updateFileName(version: String): String =
         "seriee-" + version.replace(Regex("[^A-Za-z0-9._-]"), "-") + ".apk"
 
-    /** Hosts an update URL may point at (#338): GitHub pages + release asset CDN. */
-    private val TRUSTED_UPDATE_HOSTS = setOf("github.com", "objects.githubusercontent.com")
+    /**
+     * Hosts an update URL may point at (#338): GitHub pages + release asset
+     * CDNs. GitHub redirects asset downloads from github.com to
+     * release-assets.githubusercontent.com (and older assets came from
+     * objects.githubusercontent.com), so redirect targets must use the same
+     * pinned HTTPS hosts.
+     */
+    private val TRUSTED_UPDATE_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    )
 
     /** True only for HTTPS URLs on a pinned GitHub host. */
     internal fun isTrustedUpdateUrl(url: String): Boolean = runCatching {
