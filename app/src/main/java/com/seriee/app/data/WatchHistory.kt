@@ -57,6 +57,52 @@ object WatchHistoryRules {
     private fun normalizeTitle(title: String): String =
         title.trim().lowercase().replace(Regex("\\s+"), " ")
 
+    private data class EpisodeRange(val start: Long, val end: Long)
+
+    private data class GroupKey(val itemId: String, val type: MediaType, val season: Int)
+
+    /** Episodes an event covers: [episode]'s jump logged the contiguous range ending at it. */
+    private fun eventRange(event: WatchEvent): EpisodeRange {
+        val end = event.episode.coerceAtLeast(1).toLong()
+        val count = event.count.coerceAtLeast(1).toLong()
+        return EpisodeRange(start = (end - count + 1).coerceAtLeast(1), end = end)
+    }
+
+    private fun mergeRanges(ranges: List<EpisodeRange>): List<EpisodeRange> {
+        if (ranges.isEmpty()) return emptyList()
+        val sorted = ranges.sortedBy { it.start }
+        val merged = ArrayList<EpisodeRange>(sorted.size)
+        var current = sorted.first()
+        for (index in 1 until sorted.size) {
+            val next = sorted[index]
+            current = if (next.start <= current.end + 1) {
+                EpisodeRange(current.start, maxOf(current.end, next.end))
+            } else {
+                merged += current
+                next
+            }
+        }
+        merged += current
+        return merged
+    }
+
+    private fun subtractRanges(range: EpisodeRange, covered: List<EpisodeRange>): List<EpisodeRange> {
+        if (covered.isEmpty()) return listOf(range)
+        val parts = ArrayList<EpisodeRange>()
+        var cursor = range.start
+        for (done in covered) {
+            if (done.end < cursor) continue
+            if (done.start > range.end) break
+            if (done.start > cursor) {
+                parts += EpisodeRange(cursor, minOf(range.end, done.start - 1))
+            }
+            if (done.end >= cursor) cursor = done.end + 1
+            if (cursor > range.end) break
+        }
+        if (cursor <= range.end) parts += EpisodeRange(cursor, range.end)
+        return parts
+    }
+
     /**
      * Re-points history events whose [WatchEvent.itemId] no longer exists in
      * [items] at the item that now carries the same snapshot title and type
@@ -64,8 +110,13 @@ object WatchHistoryRules {
      * old events: the timeline lost the poster and tap-to-open). Only a
      * single unambiguous title match — current title or an alternate title,
      * compared case- and whitespace-insensitively — is adopted; a deleted
-     * show or two same-named entries stay untouched. Duplicates exposed by
-     * the remap are collapsed with [dedupe].
+     * show or two same-named entries stay untouched.
+     *
+     * Remapped orphan events are also reconciled against the episodes the
+     * current item's own events already cover (and against newer orphans),
+     * so the same watch does not count twice in Insights totals after a
+     * delete + re-add: fully covered events are dropped, partially covered
+     * ones keep only their uncovered episode ranges.
      */
     fun reconcile(events: List<WatchEvent>, items: List<MediaItem>): List<WatchEvent> {
         if (events.isEmpty() || items.isEmpty()) return events
@@ -82,19 +133,62 @@ object WatchHistoryRules {
             }
         }
         var changed = false
-        val remapped = events.map { event ->
-            if (event.itemId in knownIds) return@map event
+        val resolved = ArrayList<WatchEvent>(events.size)
+        val orphan = BooleanArray(events.size)
+        for ((index, event) in events.withIndex()) {
+            if (event.itemId in knownIds) {
+                resolved += event
+                continue
+            }
             val matches = byTitle[normalizeTitle(event.title) to event.type]
                 ?.distinctBy { it.id }
                 .orEmpty()
             if (matches.size == 1) {
+                resolved += event.copy(itemId = matches.single().id)
+                orphan[index] = true
                 changed = true
-                event.copy(itemId = matches.single().id)
             } else {
-                event
+                resolved += event
             }
         }
-        return if (changed) dedupe(remapped) else events
+        if (!changed) return events
+
+        val currentRanges = HashMap<GroupKey, MutableList<EpisodeRange>>()
+        val orphansByGroup = HashMap<GroupKey, MutableList<Int>>()
+        for (index in events.indices) {
+            val event = resolved[index]
+            val key = GroupKey(event.itemId, event.type, event.season)
+            if (orphan[index]) {
+                orphansByGroup.getOrPut(key) { mutableListOf() }.add(index)
+            } else {
+                currentRanges.getOrPut(key) { mutableListOf() }.add(eventRange(event))
+            }
+        }
+        val replacements = arrayOfNulls<List<WatchEvent>>(events.size)
+        for ((key, orphanIndices) in orphansByGroup) {
+            var covered = mergeRanges(currentRanges[key].orEmpty())
+            // Newest orphan first: if two stale ids logged the same episodes,
+            // the newer event keeps them and the older one is trimmed away.
+            val newestFirst = orphanIndices.sortedByDescending { resolved[it].watchedAt }
+            for (index in newestFirst) {
+                val event = resolved[index]
+                val range = eventRange(event)
+                val remaining = subtractRanges(range, covered)
+                covered = mergeRanges(covered + range)
+                replacements[index] = remaining.map { part ->
+                    event.copy(
+                        episode = part.end.toInt(),
+                        count = (part.end - part.start + 1).toInt()
+                    )
+                }
+            }
+        }
+        val result = ArrayList<WatchEvent>(events.size)
+        for (index in events.indices) {
+            val replacement = replacements[index]
+            if (replacement == null) result += resolved[index] else result += replacement
+        }
+        return dedupe(result)
     }
 
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> =

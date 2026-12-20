@@ -97,8 +97,8 @@ class WatchHistoryReconcileTest {
             )
         )
         val events = listOf(
-            event("old1", "the apothecary diaries season 3", watchedAt = 20L),
-            event("old2", "Kusuriya no Hitorigoto 3rd Season", watchedAt = 10L)
+            event("old1", "the apothecary diaries season 3", episode = 10, watchedAt = 20L),
+            event("old2", "Kusuriya no Hitorigoto 3rd Season", episode = 8, watchedAt = 10L)
         )
 
         val reconciled = WatchHistoryRules.reconcile(events, items)
@@ -107,21 +107,7 @@ class WatchHistoryReconcileTest {
     }
 
     @Test
-    fun duplicatesExposedByTheRemapCollapse() {
-        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
-        val events = listOf(
-            event("deleted", "The Apothecary Diaries Season 3", count = 10, watchedAt = 10L),
-            event("current", "The Apothecary Diaries Season 3", count = 10, watchedAt = 10L)
-        )
-
-        val reconciled = WatchHistoryRules.reconcile(events, items)
-
-        assertEquals(1, reconciled.size)
-        assertEquals("current", reconciled.single().itemId)
-    }
-
-    @Test
-    fun differentWatchTimesAreNotCollapsed() {
+    fun orphanCoveredByCurrentItemEventsIsDropped() {
         val items = listOf(item("current", "The Apothecary Diaries Season 3"))
         val events = listOf(
             event("deleted", "The Apothecary Diaries Season 3", count = 10, watchedAt = 20L),
@@ -130,8 +116,98 @@ class WatchHistoryReconcileTest {
 
         val reconciled = WatchHistoryRules.reconcile(events, items)
 
-        assertEquals(2, reconciled.size)
-        assertEquals(listOf("current", "current"), reconciled.map { it.itemId })
+        assertEquals(1, reconciled.size)
+        assertEquals("current", reconciled.single().itemId)
+        assertEquals(10L, reconciled.single().watchedAt)
+    }
+
+    @Test
+    fun reAddedShowCountsItsEpisodesOnce() {
+        // The screenshot case: yesterday's orphaned history (a 10-episode
+        // jump plus S3 E9) and today's 10-episode mark on the re-added title
+        // must total 10 episodes, not 21.
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 30L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 20L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 9, count = 1, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        assertEquals(1, reconciled.size)
+        assertEquals(10, reconciled.sumOf { it.count })
+        assertEquals("current", reconciled.single().itemId)
+    }
+
+    @Test
+    fun partiallyCoveredOrphanKeepsOnlyItsUncoveredEpisodes() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 5, count = 1, watchedAt = 20L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        val remaining = reconciled.filter { it.watchedAt == 10L }
+            .map { it.episode to it.count }
+            .toSet()
+        assertEquals(setOf(4 to 4, 10 to 5), remaining)
+        assertEquals(2, reconciled.count { it.watchedAt == 10L })
+        assertEquals(10, reconciled.sumOf { it.count })
+    }
+
+    @Test
+    fun middleCoverageSplitsOrphanAroundCoveredEpisodes() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 5, count = 1, watchedAt = 30L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        // Episode 5 stays on the current event; the orphan split into 1..4 and 6..10.
+        val remaining = reconciled.filter { it.watchedAt == 10L }
+            .map { it.episode to it.count }
+            .toSet()
+        assertEquals(setOf(4 to 4, 10 to 5), remaining)
+        assertEquals(10, reconciled.sumOf { it.count })
+    }
+
+    @Test
+    fun coverageSplitKeepsNonTouchingRangesSeparate() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 5, count = 3, watchedAt = 30L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 6, count = 6, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        // Covered 3..5; orphan 1..6 leaves 1..2 and 6.
+        val remaining = reconciled.filter { it.watchedAt == 10L }
+            .map { it.episode to it.count }
+            .toSet()
+        assertEquals(setOf(2 to 2, 6 to 1), remaining)
+        assertEquals(6, reconciled.sumOf { it.count })
+    }
+
+    @Test
+    fun duplicateOrphanIdsCollapseToNewestCoverage() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("oldA", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 20L),
+            event("oldB", "The Apothecary Diaries Season 3", episode = 10, count = 10, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        assertEquals(1, reconciled.size)
+        assertEquals("current", reconciled.single().itemId)
+        assertEquals(20L, reconciled.single().watchedAt)
+        assertEquals(10, reconciled.single().count)
     }
 
     @Test
