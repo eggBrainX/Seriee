@@ -57,5 +57,39 @@ class SerieeRepositoryHistoryRepairTest {
         assertEquals(listOf("current"), repair.history.map { it.itemId })
         assertEquals(listOf("current"), repo.loadHistory().map { it.itemId })
         assertTrue(repair.historyVersion > versionBefore)
+
+        // A second pass is a no-op: reconcile() returns the same list, so no
+        // write and no version bump happen.
+        val second = repo.repairHistory { history, items ->
+            WatchHistoryRules.reconcile(history, items).takeIf { it != history }
+        }
+        assertEquals(repair.historyVersion, second.historyVersion)
+        assertEquals(repair.history, second.history)
+    }
+
+    @Test
+    fun `repair sees a queued item snapshot`() {
+        val repo = SerieeRepository(context)
+        repo.saveItemsAsync(listOf(item("current", "The Apothecary Diaries Season 3")))
+        repo.saveHistory(
+            listOf(
+                WatchEvent(
+                    itemId = "deleted",
+                    title = "The Apothecary Diaries Season 3",
+                    type = MediaType.Series,
+                    season = 3,
+                    episode = 10,
+                    count = 10,
+                    watchedAt = 1_800_000_000_000L,
+                )
+            )
+        )
+
+        val repair = repo.repairHistory { history, items ->
+            WatchHistoryRules.reconcile(history, items).takeIf { it != history }
+        }
+
+        assertEquals(listOf("current"), repair.items.map { it.id })
+        assertEquals(listOf("current"), repair.history.map { it.itemId })
     }
 }

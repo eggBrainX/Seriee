@@ -53,7 +53,17 @@ object WatchHistoryRules {
      * point that does not pass through [trim] applies this instead.
      */
     fun dedupe(events: List<WatchEvent>): List<WatchEvent> =
-        events.distinctBy { it.itemId to (it.season to (it.episode to it.watchedAt)) }
+        events.distinctBy(::eventKey)
+
+    private data class EventKey(
+        val itemId: String,
+        val season: Int,
+        val episode: Int,
+        val watchedAt: Long
+    )
+
+    private fun eventKey(event: WatchEvent): EventKey =
+        EventKey(event.itemId, event.season, event.episode, event.watchedAt)
 
     private fun normalizeTitle(title: String): String =
         title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
@@ -118,8 +128,9 @@ object WatchHistoryRules {
      * so the same watch does not count twice in Insights totals after a
      * delete + re-add: fully covered events are dropped, partially covered
      * ones keep only their uncovered episode ranges. Coverage is episode
-     * state, not watch count: current-ID events — including genuine rewatches
-     * — are never modified or removed.
+     * state, not watch count: the current item owns those episodes regardless
+     * of which event is newer, and current-ID events — including genuine
+     * rewatches — are never modified or removed.
      */
     fun reconcile(events: List<WatchEvent>, items: List<MediaItem>): List<WatchEvent> {
         if (events.isEmpty() || items.isEmpty()) return events
@@ -190,11 +201,28 @@ object WatchHistoryRules {
             }
         }
         val result = ArrayList<WatchEvent>(events.size)
+        // Untouched events (current IDs, unmatched orphans) are preserved
+        // exactly: only the remapped/trimmed events are deduplicated, and a
+        // repaired event is dropped when an untouched event already owns its
+        // history key. Deduping the whole list would delete genuine
+        // current-ID rewatches that share a timestamp.
+        val untouchedKeys = HashSet<EventKey>()
         for (index in events.indices) {
-            val replacement = replacements[index]
-            if (replacement == null) result += resolved[index] else result += replacement
+            if (!orphan[index]) untouchedKeys += eventKey(resolved[index])
         }
-        return dedupe(result)
+        val repairedKeys = HashSet<EventKey>()
+        for (index in events.indices) {
+            if (!orphan[index]) {
+                result += resolved[index]
+                continue
+            }
+            for (event in replacements[index].orEmpty()) {
+                val key = eventKey(event)
+                if (key in untouchedKeys || !repairedKeys.add(key)) continue
+                result += event
+            }
+        }
+        return result
     }
 
     fun trim(events: List<WatchEvent>, now: Long = System.currentTimeMillis()): List<WatchEvent> =

@@ -1434,12 +1434,14 @@ class SerieeRepository(context: Context) {
     fun repairHistory(
         transform: (List<WatchEvent>, List<MediaItem>) -> List<WatchEvent>?,
     ): HistoryRepairSnapshot = synchronized(writeLock) {
-        val currentHistory = loadHistory()
-        val currentItems = loadItems()
-        val itemsVersion = ws.itemsVersion
+        // Both loads and both versions come from this one critical section:
+        // the outer lock is reentrant, so no repository writer can slip
+        // between the item/history reads and their version stamps.
+        val (currentItems, itemsVersion) = loadItemsWithVersion()
+        val (currentHistory, historyVersion) = loadHistoryWithVersion()
         val next = transform(currentHistory, currentItems)
         if (next == null) {
-            HistoryRepairSnapshot(currentItems, itemsVersion, currentHistory, ws.historyVersion)
+            HistoryRepairSnapshot(currentItems, itemsVersion, currentHistory, historyVersion)
         } else {
             HistoryRepairSnapshot(currentItems, itemsVersion, next, saveHistory(next))
         }

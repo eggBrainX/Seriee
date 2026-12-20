@@ -281,6 +281,50 @@ class WatchHistoryReconcileTest {
     }
 
     @Test
+    fun untouchedCurrentEventsAreNeverDedupedByRepair() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val events = listOf(
+            event("current", "The Apothecary Diaries Season 3", episode = 1, count = 1, watchedAt = 20L),
+            // Same key tuple but a different count: a genuine second watch,
+            // not an exact duplicate, and untouched by the repair.
+            event("current", "The Apothecary Diaries Season 3", episode = 1, count = 2, watchedAt = 20L),
+            event("deleted", "The Apothecary Diaries Season 3", episode = 5, count = 5, watchedAt = 10L)
+        )
+
+        val reconciled = WatchHistoryRules.reconcile(events, items)
+
+        val currentEvents = reconciled.filter { it.watchedAt == 20L }
+        assertEquals(listOf(1 to 1, 1 to 2), currentEvents.map { it.episode to it.count })
+        assertEquals("current", reconciled.single { it.watchedAt == 10L }.itemId)
+    }
+
+    @Test
+    fun currentCoverageWinsInBothTimestampDirections() {
+        val items = listOf(item("current", "The Apothecary Diaries Season 3"))
+        val olderOrphan = WatchHistoryRules.reconcile(
+            listOf(
+                event("deleted", "The Apothecary Diaries Season 3", episode = 5, count = 5, watchedAt = 10L),
+                event("current", "The Apothecary Diaries Season 3", episode = 5, count = 5, watchedAt = 20L)
+            ),
+            items
+        )
+        assertEquals(listOf("current"), olderOrphan.map { it.itemId })
+        assertEquals(20L, olderOrphan.single().watchedAt)
+
+        val newerOrphan = WatchHistoryRules.reconcile(
+            listOf(
+                event("deleted", "The Apothecary Diaries Season 3", episode = 5, count = 5, watchedAt = 30L),
+                event("current", "The Apothecary Diaries Season 3", episode = 5, count = 5, watchedAt = 20L)
+            ),
+            items
+        )
+        // Current item owns its episode state; a covered orphan is dropped
+        // whichever side of the current event's timestamp it sits on.
+        assertEquals(listOf("current"), newerOrphan.map { it.itemId })
+        assertEquals(20L, newerOrphan.single().watchedAt)
+    }
+
+    @Test
     fun emptyInputsAreSafe() {
         val items = listOf(item("current", "Show"))
         val events = listOf(event("deleted", "Show", watchedAt = 10L))
