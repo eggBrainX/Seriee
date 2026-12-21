@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
 /**
@@ -92,6 +93,25 @@ class LoadingPackageFTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `loading shape follows the active theme`() {
+        fun shape(style: AppThemeStyle) =
+            themedLoadingShape(resolvePalette(AppThemeMode.Dark, style))
+        // Metro square accent tile, Cyber chamfer, Neo small radius,
+        // Glass/Liquid/Frost rounded glass.
+        assertEquals(RoundedCornerShape(0.dp), shape(AppThemeStyle.Metro))
+        assertTrue(shape(AppThemeStyle.Cyber) is androidx.compose.foundation.shape.CutCornerShape)
+        assertEquals(RoundedCornerShape(8.dp), shape(AppThemeStyle.NeoBrutalism))
+        assertEquals(RoundedCornerShape(24.dp), shape(AppThemeStyle.Frost))
+        assertEquals(RoundedCornerShape(24.dp), shape(AppThemeStyle.Liquid))
+        // Metro loading text rides the accent fill; others use palette text.
+        val metro = resolvePalette(AppThemeMode.Dark, AppThemeStyle.Metro)
+        assertEquals(metro.onAccent, themedLoadingForeground(metro))
+        assertTrue(
+            contrastRatio(themedLoadingForeground(metro), metro.accent) >= 4.5f
+        )
     }
 
     @Test

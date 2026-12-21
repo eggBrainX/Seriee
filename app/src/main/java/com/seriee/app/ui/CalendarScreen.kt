@@ -311,25 +311,10 @@ fun CalendarScreen(
         }
         if (calendarPending) {
             item(key = "calendar-loading") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .semantics { contentDescription = calendarLoadingText }
-                ) {
-                    SerieeCircularProgress(
-                        modifier = Modifier.size(20.dp),
-                        color = p.accentForeground,
-                        strokeWidth = 2.5.dp
-                    )
-                    Text(
-                        calendarLoadingText,
-                        color = p.muted,
-                        fontSize = 13.sp
-                    )
-                }
+                SerieeLoadingRow(
+                    text = calendarLoadingText,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
         if (nextEntry != null) {

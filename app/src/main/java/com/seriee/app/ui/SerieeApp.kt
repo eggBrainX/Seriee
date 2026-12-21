@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.ButtonDefaults
@@ -1344,7 +1345,21 @@ fun SerieeApp(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = navBarBottom + 96.dp)
-        )
+        ) { data ->
+            // Undo snackbar follows the theme like the loading rows:
+            // Metro square accent, Cyber chamfer, glass rounded,
+            // Neo thick border (via the themed surface behind it).
+            Box(Modifier.themedLoadingSurface(p)) {
+                Snackbar(
+                    snackbarData = data,
+                    shape = themedLoadingShape(p),
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    contentColor = themedLoadingForeground(p),
+                    actionColor = themedLoadingAccent(p),
+                    actionContentColor = themedLoadingAccent(p)
+                )
+            }
+        }
         // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
@@ -1635,20 +1650,14 @@ private fun WriteFailureBanner(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
-            .background(p.card)
-            .then(
-                if (p.isNeoBrutalist) {
-                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
-                } else Modifier
-            )
+            .themedLoadingSurface(p)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Icon(
             Icons.Filled.WarningAmber,
             contentDescription = null,
-            tint = p.dangerForeground,
+            tint = if (p.isMetro) p.onAccent else p.dangerForeground,
             modifier = Modifier.size(20.dp)
         )
         Column(Modifier.weight(1f)) {
@@ -1656,23 +1665,23 @@ private fun WriteFailureBanner(
                 stringResource(R.string.write_save_failed_title),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = p.text
+                color = themedLoadingForeground(p)
             )
             Text(
                 stringResource(R.string.write_save_failed_desc),
                 fontSize = 11.sp,
-                color = p.muted,
+                color = themedLoadingMuted(p),
                 lineHeight = 14.sp
             )
         }
         Button(
             onClick = onRetry,
             modifier = Modifier.heightIn(min = 48.dp),
-            shape = RoundedCornerShape(8.dp),
+            shape = themedLoadingShape(p),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = p.accent,
-                contentColor = p.onAccent
+                containerColor = if (p.isMetro) p.bg else p.accent,
+                contentColor = if (p.isMetro) p.text else p.onAccent
             )
         ) {
             Text(

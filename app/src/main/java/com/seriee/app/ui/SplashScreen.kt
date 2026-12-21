@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -120,10 +121,14 @@ fun SerieeSplash(
         if (composition != null && (lottieState.isAtEnd || reduceMotion) && minTimeElapsed) onFinished()
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
+        // Same themed backdrop as the app shell (gradient, Cyber,
+        // custom background photo) so startup does not flash a
+        // different surface before the first tab.
+        SerieeBackground(p)
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .background(p.bg)
             .pointerInput(Unit) { detectTapGestures { } }
             .clearAndSetSemantics { contentDescription = if (showLoading) "Seriee. $loadingText" else "Seriee" },
         verticalArrangement = Arrangement.Center,
@@ -156,17 +161,12 @@ fun SerieeSplash(
         }
         if (showLoading) {
             Spacer(Modifier.height(28.dp))
-            SerieeCircularProgress(
-                modifier = Modifier.size(28.dp),
-                color = p.accentForeground,
-                strokeWidth = 3.dp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                loadingText,
-                style = TextStyle(color = p.muted, fontSize = 14.sp)
+            SerieeLoadingRow(
+                text = loadingText,
+                modifier = Modifier.padding(horizontal = 32.dp)
             )
         }
+    }
     }
 }
 
@@ -178,37 +178,47 @@ fun SerieeSplash(
 @Composable
 fun StartupLoadError(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(p.bg)
-            .padding(horizontal = 32.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            stringResource(R.string.startup_load_failed_title),
-            style = TextStyle(
-                color = p.text,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            stringResource(R.string.startup_load_failed_desc),
-            style = TextStyle(color = p.muted, fontSize = 14.sp)
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = p.accent,
-                contentColor = p.onAccent
-            )
+    Box(modifier = modifier.fillMaxSize()) {
+        SerieeBackground(p)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(stringResource(R.string.retry))
+            Column(
+                modifier = Modifier
+                    .themedLoadingSurface(p)
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    stringResource(R.string.startup_load_failed_title),
+                    style = TextStyle(
+                        color = themedLoadingForeground(p),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.startup_load_failed_desc),
+                    style = TextStyle(color = themedLoadingMuted(p), fontSize = 14.sp)
+                )
+                Spacer(Modifier.height(24.dp))
+                Button(
+                    onClick = onRetry,
+                    shape = themedLoadingShape(p),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (p.isMetro) p.bg else p.accent,
+                        contentColor = if (p.isMetro) p.text else p.onAccent
+                    )
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
+            }
         }
     }
 }

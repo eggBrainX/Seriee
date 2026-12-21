@@ -979,21 +979,10 @@ fun LibraryScreen(
         val reduceMotion = LocalReduceMotion.current
         val collectionsLoadingText = stringResource(R.string.collections_loading)
         if (collectionsPending && filtered.isNotEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .semantics { contentDescription = collectionsLoadingText }
-            ) {
-                SerieeCircularProgress(
-                    modifier = Modifier.size(16.dp),
-                    color = p.accentForeground,
-                    strokeWidth = 2.dp
-                )
-                Text(collectionsLoadingText, color = p.muted, fontSize = 12.sp)
-            }
+            SerieeLoadingRow(
+                text = collectionsLoadingText,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
         AnimatedContent(
             targetState = animatedViewMode,

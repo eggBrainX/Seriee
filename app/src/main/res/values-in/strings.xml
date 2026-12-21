@@ -1907,5 +1907,5 @@
     <string name="write_save_failed_desc">Perubahan terakhirmu tersimpan di aplikasi tetapi belum bisa ditulis ke penyimpanan.</string>
     <string name="title_deleted">\"%1$s\" dihapus</string>
     <string name="poster_deferred_data_saver">Hemat data</string>
-    <string name="changelog_105">Poles loading dan keamanan: startup lambat kini menampilkan progres setelah splash dan menawarkan Coba lagi bila pustaka tidak bisa dibaca, Kalender, Insights, dan Koleksi dihitung di latar dengan status memuat, penyimpanan yang tidak sampai ke storage menampilkan banner coba lagi alih-alih gagal diam-diam, penghapusan judul bisa diurungkan, dan poster yang ditunda Hemat Data diberi label alih-alih terlihat kosong</string>
+    <string name="changelog_105">Poles loading dan keamanan: startup lambat kini menampilkan progres setelah splash dan menawarkan Coba lagi bila pustaka tidak bisa dibaca, Kalender, Insights, dan Koleksi dihitung di latar dengan status memuat, penyimpanan yang tidak sampai ke storage menampilkan banner coba lagi alih-alih gagal diam-diam, penghapusan judul bisa diurungkan, dan poster yang ditunda Hemat Data diberi label alih-alih terlihat kosong, dan setiap permukaan loading mengikuti bentuk dan warna temamu</string>
 </resources>

@@ -141,19 +141,11 @@ fun InsightsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .semantics {
-                    contentDescription = insightsLoadingText
-                },
+                .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            SerieeCircularProgress(
-                modifier = Modifier.size(32.dp),
-                color = p.accentForeground,
-                strokeWidth = 3.dp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(insightsLoadingText, color = p.muted, fontSize = 13.sp)
+            SerieeLoadingRow(text = insightsLoadingText)
         }
     } else {
     val insights = computedInsights
@@ -170,20 +162,7 @@ fun InsightsScreen(
     ) {
         if (insightsPending) {
             item(key = "insights-pending", contentType = "insights-pending") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.semantics {
-                        contentDescription = insightsLoadingText
-                    }
-                ) {
-                    SerieeCircularProgress(
-                        modifier = Modifier.size(18.dp),
-                        color = p.accentForeground,
-                        strokeWidth = 2.5.dp
-                    )
-                    Text(insightsLoadingText, color = p.muted, fontSize = 12.sp)
-                }
+                SerieeLoadingRow(text = insightsLoadingText)
             }
         }
         item(key = "insights-header", contentType = "insights-header") {

@@ -29,7 +29,11 @@ dialog is generated from the `changelog_*` strings in
   "Couldn't save changes" banner with a manual Retry instead of
   failing silently. Deleting a title (from Detail or Discover) can be
   undone from a snackbar. Posters deferred by Data Saver show a
-  cloud-off glyph and label, distinct from a missing poster.
+  cloud-off glyph and label, distinct from a missing poster. All of
+  these loading surfaces follow the active theme (Metro square
+  accent, Cyber chamfer, Glass/Liquid/Frost glass, Neo-Brutalist
+  thick border) over the custom background, with static indicators
+  under Reduce Motion.
 
 ### Changed
 
