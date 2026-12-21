@@ -76,6 +76,9 @@ internal fun settingsTileRows(spans: List<Int>): List<List<Int>> {
     }
     pending?.let { rows.add(listOf(it)) }
     return rows
+}
+
+/**
  * Library tools that moved from Settings to the Library toolbar
  * (#532): Countdown widget, Import collection, Scan episode folder
  * and Watch together. They no longer appear as Settings rows, but

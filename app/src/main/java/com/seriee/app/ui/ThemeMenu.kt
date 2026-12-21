@@ -861,13 +861,6 @@ fun SerieeOverflowMenu(
                             SectionLabel(stringResource(R.string.settings_group_appearance))
                             SettingsTileGrid(
                                 buildList {
-                                    if (posterLanguageMatches) add(
-                                        SettingsTileEntry(
-                                            Icons.Filled.Image,
-                                            stringResource(R.string.poster_language),
-                                            stringResource(vm.posterLanguage.labelRes)
-                                        ) { page = MenuPage.PosterLanguage }
-                                    )
                                     if (countdownMatches) add(
                                         SettingsTileEntry(
                                             Icons.Filled.HourglassTop,
@@ -877,7 +870,7 @@ fun SerieeOverflowMenu(
                                             }?.title ?: stringResource(
                                                 R.string.countdown_widget_automatic
                                             )
-                                        ) { page = MenuPage.CountdownWidget }
+                                        ) { onDismiss(); onCountdownWidget() }
                                     )
                                     lookAndFeelMatches.forEach { setting ->
                                         add(
@@ -915,6 +908,13 @@ fun SerieeOverflowMenu(
                                             Icons.Filled.CheckCircle,
                                             stringResource(R.string.health_title)
                                         ) { onDismiss(); onLibraryHealth() }
+                                    )
+                                    if (continueReminderMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.NotificationsActive,
+                                            stringResource(R.string.settings_stale_reminder),
+                                            stringResource(R.string.library_tool_in_library)
+                                        ) { onDismiss(); onContinueReminder() }
                                     )
                                 }
                             )
@@ -997,52 +997,8 @@ fun SerieeOverflowMenu(
                                             stringResource(R.string.experimental_features)
                                         ) { page = MenuPage.Experiments }
                                     )
-                                    if (staleReminderMatches) add(
-                                        SettingsTileEntry(
-                                            Icons.Filled.Notifications,
-                                            stringResource(R.string.settings_stale_reminder),
-                                            onOff(vm.staleWatchingReminderEnabled),
-                                            checked = vm.staleWatchingReminderEnabled,
-                                            onToggle = vm::setStaleWatchingReminderEnabled
-                                        )
-                                    )
                                 }
                             )
-                            if (staleReminderMatches && vm.staleWatchingReminderEnabled) {
-                                StaleWatchingReminderDaysRow(
-                                    selected = vm.staleWatchingReminderDays,
-                                    onSelect = vm::setStaleWatchingReminderDays
-                                )
-                                if (!ReminderScheduler.notificationsEnabled(context)) {
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.settings_stale_reminder_notifications_off
-                                            ),
-                                            fontSize = 11.sp,
-                                            color = p.muted,
-                                            lineHeight = 15.sp
-                                        )
-                                        Text(
-                                            stringResource(R.string.open_notification_settings),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.accentForeground,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .clickable(role = Role.Button) {
-                                                    ReminderScheduler
-                                                        .openNotificationSettings(context)
-                                                }
-                                                .padding(vertical = 12.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                         if (showGroupAbout) {
                             SectionLabel(stringResource(R.string.settings_group_about))
