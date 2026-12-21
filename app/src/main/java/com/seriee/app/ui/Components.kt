@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.DropdownMenu
@@ -176,23 +177,69 @@ fun Poster(
         }
         // Hunt4 H: a 404 / decode failure shows the same placeholder
         // icon as a missing poster instead of an empty box.
-        var loadFailed by remember(url) { mutableStateOf(false) }
-        Box(
+        var loadFailed by remember(url, deferred) { mutableStateOf(false) }
+        var loadSucceeded by remember(url, deferred) { mutableStateOf(false) }
+        // Data-saver deferral (cache miss on a metered network) is its
+        // own state, distinct from "no poster" and from a load error:
+        // a cloud-off glyph plus, where the poster is wide enough, a
+        // short label — never the plain empty box.
+        val posterDeferred = deferred && loadFailed && !loadSucceeded
+        val deferredText = stringResource(R.string.poster_deferred_data_saver)
+        BoxWithConstraints(
             modifier = modifier
-                .clip(effectiveShape)
-                .background(p.chip)
-                .then(borderMod),
+                .clip(
+                    // Deferred label follows the theme shape too:
+                    // Metro square, Cyber chamfer; other themes keep
+                    // the poster's own shape.
+                    if (posterDeferred && (p.isMetro || p.isCyber)) {
+                        themedLoadingShape(p)
+                    } else effectiveShape
+                )
+                .background(if (posterDeferred && p.isMetro) p.accent else p.chip)
+                .then(borderMod)
+                .semantics {
+                    if (posterDeferred) stateDescription = deferredText
+                },
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onSuccess = { loadFailed = false },
+                onSuccess = { loadFailed = false; loadSucceeded = true },
                 onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize()
             )
-            if (loadFailed) {
+            if (posterDeferred) {
+                val posterWidth = maxWidth
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CloudOff,
+                        contentDescription = deferredText,
+                        tint = when {
+                            p.isMetro -> p.onAccent
+                            p.isNeoBrutalist -> p.text
+                            else -> p.muted
+                        },
+                        modifier = Modifier.size(24.dp)
+                    )
+                    if (posterWidth >= 72.dp) {
+                        Text(
+                            deferredText,
+                            color = if (p.isMetro) p.onAccent else p.muted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else if (loadFailed) {
                 Icon(
                     imageVector = Icons.Filled.Movie,
                     contentDescription = null,

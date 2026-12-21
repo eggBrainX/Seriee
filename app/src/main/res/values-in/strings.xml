@@ -1896,4 +1896,16 @@
     <string name="changelog_103">Loading yang bisa dipercaya di Tools Library: pindai folder episode menampilkan progres pencocokan (file selesai / total) dengan tombol Pasang terkunci dan hasil lama dibersihkan selama berjalan, impor screenshot menampilkan progres penyiapan dan pencocokan dengan tombol Berhenti yang mempertahankan judul yang sudah ditambahkan, dan Kesehatan library menampilkan saat memeriksa ulang dan hanya mengonfirmasi perbaikan setelah benar-benar diterapkan; panel, bar, dan spinner loading mengikuti bentuk dan warna tema aktif (Metro kotak aksen, Cyber chamfer neon, kaca Liquid/Frost, border tebal Neo-Brutalist), tetap terbaca di atas latar kustom, dan berhenti bergerak saat Reduce Motion</string>
     <string name="changelog_101">Progres migrasi, impor, dan PDF: mengirim migrasi antar ponsel kini menyebut tiap fase (menyiapkan, mengenkripsi, menghubungkan, mengirim) dengan megabyte terkirim, kecepatan, dan sisa waktu, bukan diam di 0%; menerapkan impor eksternal berjalan di luar main thread dengan persen entri dan batal yang aman sebelum commit; katalog PDF menampilkan persen halaman dan judul dengan tombol batal</string>
     <string name="changelog_104">Status loading untuk aksi latar: otomasi berjalan di luar thread utama dengan kontrol terkunci, pemeriksaan pembaruan menampilkan progres di Pengaturan, impor latar dan poster menampilkan status sibuk yang melindungi Simpan, kartu bagikan menampilkan pratinjau skeleton saat dirender, pemindai QR menampilkan status menyiapkan kamera, impor gambar QR menunjukkan sedang membaca, dan kode QR Nonton Bareng / Daftar Bersama muncul di balik placeholder alih-alih membeku atau melompat; bentuk dan warna loading mengikuti tema aktif (Metro, Cyber, Glass/Liquid/Frost, Neo-Brutalism) dan menghormati Kurangi Gerakan</string>
+    <string name="retry">Coba lagi</string>
+    <string name="startup_loading_library">Memuat pustakamu…</string>
+    <string name="startup_load_failed_title">Tidak bisa memuat pustakamu</string>
+    <string name="startup_load_failed_desc">Seriee tidak bisa membaca pustaka tersimpanmu. Datamu tidak diubah — coba lagi.</string>
+    <string name="calendar_loading">Memuat kalender…</string>
+    <string name="insights_loading">Memuat insights…</string>
+    <string name="collections_loading">Mengelompokkan koleksi…</string>
+    <string name="write_save_failed_title">Tidak bisa menyimpan perubahan</string>
+    <string name="write_save_failed_desc">Perubahan terakhirmu tersimpan di aplikasi tetapi belum bisa ditulis ke penyimpanan.</string>
+    <string name="title_deleted">\"%1$s\" dihapus</string>
+    <string name="poster_deferred_data_saver">Hemat data</string>
+    <string name="changelog_105">Poles loading dan keamanan: startup lambat kini menampilkan progres setelah splash dan menawarkan Coba lagi bila pustaka tidak bisa dibaca, Kalender, Insights, dan Koleksi dihitung di latar dengan status memuat, penyimpanan yang tidak sampai ke storage menampilkan banner coba lagi alih-alih gagal diam-diam, penghapusan judul bisa diurungkan, dan poster yang ditunda Hemat Data diberi label alih-alih terlihat kosong, dan setiap permukaan loading mengikuti bentuk dan warna temamu</string>
 </resources>

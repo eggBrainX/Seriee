@@ -188,4 +188,39 @@ class SerieeRepositoryWriteBehindTest {
         repo.flushPendingWrites()
         assertEquals(events, SerieeRepository(context).loadHistory())
     }
+
+    @Test
+    fun `exhausted write retries surface failure and manual retry recovers`() {
+        val repo = SerieeRepository(context)
+        repo.saveItems(listOf(item("1", 1)))
+        SerieeRepository.writeRetryBaseDelayMsForTest = 1L
+        SerieeRepository.storageFailureInjectorForTest = { op ->
+            if (op == "writeItems") throw IllegalStateException("disk full")
+        }
+        try {
+            repo.saveItemsAsync(listOf(item("1", 2)))
+            // Automatic retries (1+2+4+8+16 ms at the test base) exhaust
+            // and the failure becomes observable instead of silent.
+            val deadline = System.currentTimeMillis() + 10_000
+            while (!repo.writeFailure.value && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue("write failure must surface", repo.writeFailure.value)
+            // The snapshot is still retained for read-your-writes.
+            assertEquals(2, repo.loadItems().single().currentEp)
+        } finally {
+            SerieeRepository.storageFailureInjectorForTest = null
+            SerieeRepository.writeRetryBaseDelayMsForTest = null
+        }
+        // Manual retry (the banner action) lands the retained snapshot
+        // and clears the failure.
+        repo.retryPendingWrites()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (repo.writeFailure.value && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertFalse(repo.writeFailure.value)
+        assertTrue(repo.flushPendingWrites())
+        assertEquals(2, SerieeRepository(context).loadItems().single().currentEp)
+    }
 }

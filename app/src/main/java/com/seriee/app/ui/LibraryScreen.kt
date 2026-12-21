@@ -130,6 +130,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -501,10 +502,27 @@ fun LibraryScreen(
     // It must run over [displayed], not [filtered] (#462): during a
     // manual drag the live order is what renders, otherwise the dragged
     // card floats over static neighbours and jumps on drop.
-    val entries = remember(displayed, collectionView) {
+    // Grouping is a regex pass over every displayed title, so it runs
+    // on a background dispatcher, cached per displayed snapshot; the
+    // previous entries (or plain singles on the first pass) stay
+    // visible, dimmed, while it runs. A manual drag is the exception:
+    // the live order must group synchronously or the dragged card
+    // floats over static neighbours and jumps on drop (#462).
+    val (groupedEntries, groupingPending) = rememberBackgroundComputed(
+        slot = "collections",
+        keyParts = listOf(displayed, collectionView)
+    ) {
         if (collectionView) groupIntoCollections(displayed)
         else displayed.map { LibraryEntry.Single(it) }
     }
+    val dragEntries = remember(displayed, collectionView, dragState.order) {
+        if (dragState.order == null) null
+        else if (collectionView) groupIntoCollections(displayed)
+        else displayed.map { LibraryEntry.Single(it) }
+    }
+    val singleEntries = remember(displayed) { displayed.map { LibraryEntry.Single(it) } }
+    val entries = dragEntries ?: groupedEntries ?: singleEntries
+    val collectionsPending = groupingPending && dragState.order == null
     // Saveable so rotation / pager disposal does not collapse every
     // collection the user opened (#462).
     var expandedCollectionKeys by rememberSaveable {
@@ -959,6 +977,13 @@ fun LibraryScreen(
             else -> 10 + viewMode.ordinal
         }
         val reduceMotion = LocalReduceMotion.current
+        val collectionsLoadingText = stringResource(R.string.collections_loading)
+        if (collectionsPending && filtered.isNotEmpty()) {
+            SerieeLoadingRow(
+                text = collectionsLoadingText,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
         AnimatedContent(
             targetState = animatedViewMode,
             // A non-empty placeholder stays on screen while the new
@@ -966,8 +991,11 @@ fun LibraryScreen(
             // current filter's result.
             modifier = Modifier
                 .weight(1f)
+                .semantics {
+                    if (collectionsPending) stateDescription = collectionsLoadingText
+                }
                 .graphicsLayer {
-                    alpha = if (filterPending && filtered.isNotEmpty()) 0.55f else 1f
+                    alpha = if ((filterPending || collectionsPending) && filtered.isNotEmpty()) 0.55f else 1f
                 },
             label = "libraryViewMode",
             transitionSpec = {

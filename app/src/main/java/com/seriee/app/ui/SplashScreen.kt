@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import com.seriee.app.R
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
@@ -45,7 +54,15 @@ import kotlinx.coroutines.launch
  * minimum (#345); the whole lockup is one "Seriee" semantics node.
  */
 @Composable
-fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
+fun SerieeSplash(
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    // False while the library is still being read. The deliberate
+    // 1.8 s minimum is untouched; only a load that outlasts the
+    // safety threshold earns a visible indicator, so a slow storage
+    // read never looks like a frozen splash.
+    dataLoaded: Boolean = true
+) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
 
@@ -65,6 +82,16 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     // install the library load finishes in a few ms — without both guards
     // the splash handed over instantly and the logo flashed past unseen.
     var minTimeElapsed by remember { mutableStateOf(false) }
+    var showLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(dataLoaded) {
+        if (dataLoaded) {
+            showLoading = false
+        } else {
+            delay(2800)
+            if (!dataLoaded) showLoading = true
+        }
+    }
+    val loadingText = stringResource(R.string.startup_loading_library)
     LaunchedEffect(Unit) {
         launch {
             delay(500)
@@ -94,12 +121,16 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
         if (composition != null && (lottieState.isAtEnd || reduceMotion) && minTimeElapsed) onFinished()
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
+        // Same themed backdrop as the app shell (gradient, Cyber,
+        // custom background photo) so startup does not flash a
+        // different surface before the first tab.
+        SerieeBackground(p)
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .background(p.bg)
             .pointerInput(Unit) { detectTapGestures { } }
-            .clearAndSetSemantics { contentDescription = "Seriee" },
+            .clearAndSetSemantics { contentDescription = if (showLoading) "Seriee. $loadingText" else "Seriee" },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -126,6 +157,67 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
                         translationY = (1f - a) * 26f
                     }
                 )
+            }
+        }
+        if (showLoading) {
+            Spacer(Modifier.height(28.dp))
+            SerieeLoadingRow(
+                text = loadingText,
+                modifier = Modifier.padding(horizontal = 32.dp)
+            )
+        }
+    }
+    }
+}
+
+/**
+ * Startup load failure: shown instead of an endless splash when the
+ * initial library read throws. Retry re-runs the same load; the
+ * stored data is untouched either way.
+ */
+@Composable
+fun StartupLoadError(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(modifier = modifier.fillMaxSize()) {
+        SerieeBackground(p)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .themedLoadingSurface(p)
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    stringResource(R.string.startup_load_failed_title),
+                    style = TextStyle(
+                        color = themedLoadingForeground(p),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.startup_load_failed_desc),
+                    style = TextStyle(color = themedLoadingMuted(p), fontSize = 14.sp)
+                )
+                Spacer(Modifier.height(24.dp))
+                Button(
+                    onClick = onRetry,
+                    shape = themedLoadingShape(p),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (p.isMetro) p.bg else p.accent,
+                        contentColor = if (p.isMetro) p.text else p.onAccent
+                    )
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
             }
         }
     }
