@@ -44,7 +44,11 @@ dialog is generated from the `changelog_*` strings in
   slowest one. Cold-start Discover shows a theme-palette skeleton with
   stage text ("Loading from AniList…", then a slow-connection note),
   and a Data Saver hold with no cache now explains itself with a
-  Load now action instead of looking like an empty feed. Data Saver,
+  Load now action instead of looking like an empty feed. All loading
+  surfaces follow the active theme's form and palette — Metro accent
+  squares, Cyber chamfered neon, Glass/Liquid/Frost glass over the
+  custom background, Neo-Brutalist thick borders — and freeze under
+  Reduce Motion. Data Saver,
   the adult-title filter, and cache TTL/backoff rules are unchanged.
 
 ### Changed

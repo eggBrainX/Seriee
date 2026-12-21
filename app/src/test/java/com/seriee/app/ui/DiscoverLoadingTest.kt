@@ -2,6 +2,7 @@ package com.seriee.app.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.assertHasClickAction
@@ -72,6 +73,64 @@ class DiscoverLoadingTest {
             }
         }
         composeRule.onNodeWithContentDescription("Loading from AniList…").assertExists()
+    }
+
+    @Test
+    fun loadingPlaceholderStyle_followsActiveTheme() {
+        // Egi's rule: loading takes the active theme's form — Metro
+        // accent squares, Cyber chamfer neon, Neo thick border,
+        // Glass/Liquid/Frost glass, matte otherwise.
+        assertEquals(
+            LoadingPlaceholderStyle.MetroAccent,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Metro))
+        )
+        assertEquals(
+            LoadingPlaceholderStyle.CyberPanel,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Cyber))
+        )
+        assertEquals(
+            LoadingPlaceholderStyle.NeoBorder,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Light, AppThemeStyle.NeoBrutalism))
+        )
+        assertEquals(
+            LoadingPlaceholderStyle.Glass,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Liquid))
+        )
+        assertEquals(
+            LoadingPlaceholderStyle.Glass,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Light, AppThemeStyle.Frost))
+        )
+        assertEquals(
+            LoadingPlaceholderStyle.Matte,
+            loadingPlaceholderStyle(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Classic))
+        )
+    }
+
+    @Test
+    fun skeletonBannerAndBar_renderUnderEveryThemeAndReduceMotion() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalReduceMotion provides true) {
+                Column {
+                    for (style in AppThemeStyle.entries) {
+                        CompositionLocalProvider(
+                            LocalPalette provides resolvePalette(AppThemeMode.Dark, style)
+                        ) {
+                            DiscoverLoadingSkeleton(
+                                stageText = "Loading $style",
+                                grid = style == AppThemeStyle.Metro
+                            )
+                            LoadingMoreBanner(
+                                SeasonalChartProgress(50, 187, 1, true)
+                            )
+                            SerieeThemedLinearProgress()
+                        }
+                    }
+                }
+            }
+        }
+        for (style in AppThemeStyle.entries) {
+            composeRule.onNodeWithContentDescription("Loading $style").assertExists()
+        }
     }
 
     @Test

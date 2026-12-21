@@ -1,7 +1,6 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -69,12 +69,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1094,6 +1096,69 @@ private fun SeasonalChartSection(
     }
 }
 
+/** How a loading placeholder takes the active theme's form. */
+internal enum class LoadingPlaceholderStyle {
+    /** Metro: flat accent-filled squares. */
+    MetroAccent,
+    /** Cyber: chamfered neon panel. */
+    CyberPanel,
+    /** Neo-Brutalism: thick border + hard offset shadow. */
+    NeoBorder,
+    /** Glass/Liquid/Frost: translucent glass (Frost matte, Liquid sheen). */
+    Glass,
+    /** Classic/Custom/Amoled/Material You: matte palette chip + border. */
+    Matte,
+}
+
+internal fun loadingPlaceholderStyle(p: SeriePalette): LoadingPlaceholderStyle = when {
+    p.isMetro -> LoadingPlaceholderStyle.MetroAccent
+    p.isCyber -> LoadingPlaceholderStyle.CyberPanel
+    p.isNeoBrutalist -> LoadingPlaceholderStyle.NeoBorder
+    p.isGlass -> LoadingPlaceholderStyle.Glass
+    else -> LoadingPlaceholderStyle.Matte
+}
+
+/**
+ * One skeleton placeholder in the active theme's shape and surface.
+ * Shapes go through the package [RoundedCornerShape], so Metro renders
+ * squares and Cyber chamfers without call-site branching; surfaces route
+ * through [liquidGlass], which itself dispatches to the Cyber neon
+ * panel and the Neo-Brutalist thick-border shadow. Glass placeholders
+ * are translucent palette chips, so a custom background photo shows
+ * through exactly like the real cards; Metro poster placeholders are
+ * accent squares like Metro tiles. No opaque container is painted
+ * behind the skeleton, keeping the backdrop consistent.
+ */
+@Composable
+private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compose.ui.unit.Dp, accent: Boolean = false): Modifier {
+    val shape: Shape = when {
+        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+        p.isGlass -> RoundedCornerShape(corner + 4.dp)
+        else -> RoundedCornerShape(corner)
+    }
+    return this.then(
+        when (loadingPlaceholderStyle(p)) {
+            LoadingPlaceholderStyle.MetroAccent -> Modifier
+                .clip(shape)
+                .background(if (accent) p.primary else p.chip)
+            LoadingPlaceholderStyle.CyberPanel,
+            LoadingPlaceholderStyle.NeoBorder,
+            LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
+                shape = shape,
+                tint = p.chip,
+                blurRadius = 12.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 12.dp,
+                chromaticAberration = false
+            )
+            LoadingPlaceholderStyle.Matte -> Modifier
+                .clip(shape)
+                .background(p.chip)
+                .border(1.dp, p.border, shape)
+        }
+    )
+}
+
 /**
  * Cold-start skeleton for Discover: static palette-token placeholders
  * (poster 2:3 + text bars for rows, poster cards for the chart grid)
@@ -1124,13 +1189,24 @@ internal fun DiscoverLoadingSkeleton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            SerieeCircularProgress(modifier = Modifier.size(18.dp))
+            SerieeCircularProgress(
+                modifier = Modifier.size(18.dp),
+                color = p.primaryForeground,
+                strokeWidth = if (p.isNeoBrutalist || p.isCyber) 3.dp else 2.5.dp
+            )
             Text(
                 stageText,
                 style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = when {
+                    p.isNeoBrutalist -> FontWeight.Bold
+                    p.isMetro -> FontWeight.Light
+                    else -> FontWeight.Normal
+                },
                 color = p.muted
             )
         }
+        SerieeThemedLinearProgress(modifier = Modifier.fillMaxWidth())
         if (grid) {
             repeat(2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1143,22 +1219,19 @@ internal fun DiscoverLoadingSkeleton(
                                 Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(2f / 3f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.chip)
+                                    .loadingPlaceholder(p, 10.dp, accent = true)
                             )
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.85f)
                                     .height(12.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(p.chip)
+                                    .loadingPlaceholder(p, 6.dp)
                             )
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.55f)
                                     .height(10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(p.chip)
+                                    .loadingPlaceholder(p, 5.dp)
                             )
                         }
                     }
@@ -1173,8 +1246,7 @@ internal fun DiscoverLoadingSkeleton(
                     Box(
                         Modifier
                             .size(width = 42.dp, height = 62.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(p.chip)
+                            .loadingPlaceholder(p, 8.dp, accent = true)
                     )
                     Column(
                         Modifier.weight(1f),
@@ -1184,15 +1256,13 @@ internal fun DiscoverLoadingSkeleton(
                             Modifier
                                 .fillMaxWidth(0.8f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(p.chip)
+                                .loadingPlaceholder(p, 7.dp)
                         )
                         Box(
                             Modifier
                                 .fillMaxWidth(0.5f)
                                 .height(11.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(p.chip)
+                                .loadingPlaceholder(p, 6.dp)
                         )
                     }
                 }
@@ -1219,19 +1289,70 @@ internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
     } else {
         stringResource(R.string.discover_loading_more, progress.loadedCount)
     }
-    Row(
+    // The banner surface follows the theme like the skeleton: Metro
+    // accent square, Cyber chamfered neon panel, Neo thick border,
+    // Glass/Liquid/Frost translucent glass over the backdrop, matte
+    // card otherwise.
+    val bannerShape: Shape = when {
+        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+        p.isGlass -> RoundedCornerShape(18.dp)
+        else -> RoundedCornerShape(14.dp)
+    }
+    val bannerSurface = when (loadingPlaceholderStyle(p)) {
+        LoadingPlaceholderStyle.MetroAccent -> Modifier
+            .clip(bannerShape)
+            .background(p.primary)
+        LoadingPlaceholderStyle.CyberPanel,
+        LoadingPlaceholderStyle.NeoBorder,
+        LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
+            shape = bannerShape,
+            tint = p.card,
+            blurRadius = 12.dp,
+            refractionHeight = 8.dp,
+            refractionAmount = 12.dp,
+            chromaticAberration = false
+        )
+        LoadingPlaceholderStyle.Matte -> Modifier
+            .clip(bannerShape)
+            .background(p.card)
+            .border(1.dp, p.border, bannerShape)
+    }
+    val onBanner = if (p.isMetro) p.onPrimary else p.muted
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(bannerSurface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SerieeCircularProgress(modifier = Modifier.size(16.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = p.muted
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(16.dp),
+                color = if (p.isMetro) p.onPrimary else p.primaryForeground,
+                strokeWidth = if (p.isNeoBrutalist || p.isCyber) 3.dp else 2.5.dp
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = when {
+                    p.isNeoBrutalist -> FontWeight.Bold
+                    p.isMetro -> FontWeight.Light
+                    else -> FontWeight.Normal
+                },
+                color = onBanner
+            )
+        }
+        SerieeThemedLinearProgress(
+            modifier = Modifier.fillMaxWidth(),
+            // On the Metro accent banner the accent fill would vanish.
+            fillColor = if (p.isMetro) p.onPrimary else null,
+            trackColor = if (p.isMetro) p.primary.copy(alpha = 0.45f) else null
         )
     }
 }

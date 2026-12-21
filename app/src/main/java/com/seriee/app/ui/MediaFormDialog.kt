@@ -1930,6 +1930,10 @@ private fun MediaFormFetchSection(
                     liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
                 }
             )
+            // Theme-form loading bar (Neo thick border, Cyber neon
+            // cells, Metro accent square, Glass rounded) — frozen
+            // under Reduce Motion like every variant it dispatches to.
+            SerieeThemedLinearProgress(modifier = Modifier.fillMaxWidth())
         }
         fetchError?.let {
             Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)
