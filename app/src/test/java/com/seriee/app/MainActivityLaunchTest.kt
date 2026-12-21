@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -140,8 +141,11 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithTag("nav_tab_library").performClick()
         composeRule.waitForIdle()
 
-        // Toggle Library list view
-        composeRule.onNodeWithContentDescription(context.getString(R.string.list)).performClick()
+        // The old Grid/List quick buttons are gone; the single cycling
+        // view button covers every mode (tap cycles, long-press picks).
+        composeRule.onAllNodesWithTag("library-view-grid").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("library-view-list").assertCountEquals(0)
+        composeRule.onNodeWithTag("library-view-cycle").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_tab_insights").performClick()

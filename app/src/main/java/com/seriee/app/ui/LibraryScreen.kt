@@ -1462,10 +1462,10 @@ private fun LibraryFilterDropdownsRow(
  * The whole row scrolls horizontally so narrow widths and large
  * display sizes never squeeze the 48dp touch targets.
  *
- * The view button shows the current mode: tap cycles
+ * The single view button shows the current mode: tap cycles
  * Grid 3 -> Grid 2 -> List -> Compact -> Banner -> Shelf, long-press
- * opens a picker. The Grid/List buttons beside it jump straight to
- * Grid 3 / List (the pre-#532 controls, kept on the left).
+ * opens a picker. It replaces the old Grid/List quick buttons, which
+ * Egi removed after device testing — the cycle/picker covers them.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1556,22 +1556,6 @@ private fun LibraryToolbarRow(
                 }
             }
         }
-        LibraryToolbarButton(
-            icon = Icons.Filled.GridView,
-            contentDescription = stringResource(R.string.grid),
-            selected = viewMode.isGrid,
-            onClick = { onSetViewMode(LibraryViewMode.Grid3) },
-            onLongClick = { pickerOpen = true },
-            testTag = "library-view-grid"
-        )
-        LibraryToolbarButton(
-            icon = Icons.AutoMirrored.Filled.ViewList,
-            contentDescription = stringResource(R.string.list),
-            selected = !viewMode.isGrid,
-            onClick = { onSetViewMode(LibraryViewMode.List) },
-            onLongClick = { pickerOpen = true },
-            testTag = "library-view-list"
-        )
         Spacer(Modifier.width(8.dp))
         // Right: Spin, Share and the moved Settings tools.
         LibraryToolbarButton(
