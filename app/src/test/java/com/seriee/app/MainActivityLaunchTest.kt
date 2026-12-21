@@ -13,11 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
-import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModelProvider
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
@@ -161,8 +156,10 @@ class MainActivityLaunchTest {
         )) {
             composeRule.onAllNodesWithTag(tag).assertCountEquals(1)
         }
-        // Tap outside to dismiss the dropdown.
-        composeRule.onRoot().performTouchInput { click(Offset(20f, 800f)) }
+        // Opening a tool closes the dropdown and shows its dialog.
+        composeRule.onNodeWithTag("library-countdown-widget").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_tab_insights").performClick()
@@ -225,7 +222,7 @@ class MainActivityLaunchTest {
         // routing to it is covered by SettingsSearchTest.
         composeRule.onNodeWithTag("nav_tab_library").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("library-import-collection").performScrollTo()
+        composeRule.onNodeWithTag("library-tools").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library-import-collection").performClick()
         composeRule.waitForIdle()
