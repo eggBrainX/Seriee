@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
@@ -199,8 +200,12 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
         composeRule.waitForIdle()
 
-        // Open overflow menu -> Import
+        // Import moved to the Library toolbar (#532): Settings search
+        // still finds it and routes to Library with the flow open.
         composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings-search")
+            .performTextInput(context.getString(R.string.import_collection))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings-list")
             .performScrollToNode(hasText(context.getString(R.string.import_collection)))
