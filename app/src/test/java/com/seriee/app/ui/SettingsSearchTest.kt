@@ -48,6 +48,9 @@ class SettingsSearchTest {
         assertTrue(finds("display size"))
         assertTrue(finds("reduce motion"))
         assertTrue(finds("amoled"))
+        // Poster language moved into Look & Feel (#532).
+        assertTrue(finds("poster language"))
+        assertTrue(finds("bahasa poster"))
         assertFalse(finds("backup"))
     }
 
@@ -125,12 +128,33 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun settingsSearchRoutesToShareListAndLibraryHealth() {
+        assertEquals(
+            listOf(LibraryToolAction.ShareList),
+            matchingLibraryTools("share a list", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ShareList),
+            matchingLibraryTools("bagikan daftar", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.LibraryHealth),
+            matchingLibraryTools("library health", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.LibraryHealth),
+            matchingLibraryTools("kesehatan library", toolTitles)
+        )
+    }
+
+    @Test
     fun libraryToolsGroupSearchFindsImportAndScan() {
         // The old "Library Tools" group header still finds its tools.
         assertEquals(
             listOf(
                 LibraryToolAction.ImportCollection,
-                LibraryToolAction.ScanEpisodeFolder
+                LibraryToolAction.ScanEpisodeFolder,
+                LibraryToolAction.LibraryHealth
             ),
             matchingLibraryTools("library tools", toolTitles)
         )
@@ -144,6 +168,8 @@ class SettingsSearchTest {
         LibraryToolAction.CountdownWidget to "Countdown widget",
         LibraryToolAction.ImportCollection to "Import collection",
         LibraryToolAction.ScanEpisodeFolder to "Scan episode folder",
-        LibraryToolAction.WatchTogether to "Watch together"
+        LibraryToolAction.WatchTogether to "Watch together",
+        LibraryToolAction.ShareList to "Share a list",
+        LibraryToolAction.LibraryHealth to "Library health"
     )
 }

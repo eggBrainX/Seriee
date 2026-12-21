@@ -39,11 +39,14 @@ dialog is generated from the `changelog_*` strings in
 ### Changed
 
 - **Library toolbar**: Countdown widget, Import collection, Scan
-  episode folder and Watch together moved from Settings into the
-  Library toolbar next to Spin and Share, in a horizontally scrolling
-  row of theme-shaped buttons. The duplicate Settings rows are gone;
-  Settings search still finds all four and opens the Library tab with
-  the target flow.
+  episode folder, Watch together and Library health moved from
+  Settings into the Library toolbar next to Spin and Share, in a
+  horizontally scrolling row of theme-shaped buttons. Share a list
+  merged into the Share button (Export list / Share a list menu),
+  and Poster language moved into the Look & Feel palette panel. The
+  duplicate Settings rows are gone; Settings search still finds
+  them all and routes to the Library tab (or Look & Feel for Poster
+  language) with the target flow open.
 
 ## [0.8.3.1] — 2026-12-19
 

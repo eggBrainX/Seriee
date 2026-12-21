@@ -925,7 +925,9 @@ fun SerieeApp(
                                     shell.showImport = true
                                 },
                                 onScanEpisodeFolder = { showFolderScan = true },
-                                onWatchTogether = { shell.showWatchTogether = true }
+                                onWatchTogether = { shell.showWatchTogether = true },
+                                onShareList = { shell.showSharedList = true },
+                                onLibraryHealth = { shell.showLibraryHealth = true }
                             )
                             2 -> InsightsScreen(
                                 list = vm.items,
@@ -1033,7 +1035,10 @@ fun SerieeApp(
                 onOpenNotifications = { shell.showNotifications = true },
                 onOpenBackupRestore = { vm.resetRestoreMode(); shell.showBackupRestore = true },
                 onOpenQrMigration = { shell.showQrMigration = true },
-                onOpenLibraryHealth = { shell.showLibraryHealth = true },
+                onOpenLibraryHealth = {
+                    goToTab(1)
+                    shell.showLibraryHealth = true
+                },
                 onOpenApiKeys = { shell.showApiKeys = true },
                 // Moved Library tools (#532): Settings search routes
                 // here, so land on the Library tab and open the flow.
@@ -1050,7 +1055,10 @@ fun SerieeApp(
                     goToTab(1)
                     shell.showWatchTogether = true
                 },
-                onOpenSharedList = { shell.showSharedList = true },
+                onOpenSharedList = {
+                    goToTab(1)
+                    shell.showSharedList = true
+                },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },

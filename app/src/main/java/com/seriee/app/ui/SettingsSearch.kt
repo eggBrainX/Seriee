@@ -50,6 +50,8 @@ internal val LOOK_AND_FEEL_SETTINGS: List<LookAndFeelSetting> = listOf(
     LookAndFeelSetting(R.string.settings_custom_background, "background latar wallpaper foto photo gambar image galeri gallery blur dim opacity"),
     LookAndFeelSetting(R.string.settings_layout_tiles, "settings tile tiles kotak grid list daftar layout tampilan pengaturan windows phone"),
     LookAndFeelSetting(R.string.settings_fab_style, "fab add button tombol tambah plus kucing cat"),
+    // Poster language moved from Settings into Look & Feel (#532).
+    LookAndFeelSetting(R.string.poster_language, "poster language bahasa cover artwork look feel palette palet"),
 )
 
 /**
@@ -84,7 +86,9 @@ internal enum class LibraryToolAction {
     CountdownWidget,
     ImportCollection,
     ScanEpisodeFolder,
-    WatchTogether
+    WatchTogether,
+    ShareList,
+    LibraryHealth
 }
 
 internal data class LibraryToolSetting(
@@ -113,6 +117,18 @@ internal val LIBRARY_TOOL_SETTINGS: List<LibraryToolSetting> = listOf(
         LibraryToolAction.WatchTogether,
         R.string.watch_together_title,
         "watch together nonton bareng sync sinkron sharing berbagi library toolbar"
+    ),
+    // Share a list merged into the Library Share button (#532).
+    LibraryToolSetting(
+        LibraryToolAction.ShareList,
+        R.string.shared_list_title,
+        "share list daftar qr file sharing berbagi library toolbar bagikan"
+    ),
+    // Library health moved to the Library toolbar (#532).
+    LibraryToolSetting(
+        LibraryToolAction.LibraryHealth,
+        R.string.health_title,
+        "library health kesehatan duplicate duplikat repair perbaiki library tools alat perpustakaan toolbar"
     ),
 )
 

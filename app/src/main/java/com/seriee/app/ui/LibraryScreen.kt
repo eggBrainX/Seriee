@@ -64,6 +64,8 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ExpandLess
@@ -292,7 +294,11 @@ fun LibraryScreen(
     onCountdownWidget: () -> Unit = {},
     onImportCollection: () -> Unit = {},
     onScanEpisodeFolder: () -> Unit = {},
-    onWatchTogether: () -> Unit = {}
+    onWatchTogether: () -> Unit = {},
+    // Share a list merged into the Share button; Library health
+    // moved to the toolbar (#532).
+    onShareList: () -> Unit = {},
+    onLibraryHealth: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -764,6 +770,8 @@ fun LibraryScreen(
                 onImportCollection = onImportCollection,
                 onScanEpisodeFolder = onScanEpisodeFolder,
                 onWatchTogether = onWatchTogether,
+                onShareList = onShareList,
+                onLibraryHealth = onLibraryHealth,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1470,10 +1478,13 @@ private fun LibraryToolbarRow(
     onImportCollection: () -> Unit,
     onScanEpisodeFolder: () -> Unit,
     onWatchTogether: () -> Unit,
+    onShareList: () -> Unit,
+    onLibraryHealth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
     var pickerOpen by remember { mutableStateOf(false) }
+    var shareMenuOpen by remember { mutableStateOf(false) }
     // Captured outside the popup: popup content renders at window
     // density, so the picker re-provides this scaled density.
     val scaledDensity = LocalDensity.current
@@ -1570,13 +1581,52 @@ private fun LibraryToolbarRow(
             onClick = onSpinWheel,
             testTag = "library-spin"
         )
-        LibraryToolbarButton(
-            icon = Icons.Filled.Share,
-            contentDescription = stringResource(R.string.list_export_button),
-            selected = false,
-            onClick = onShare,
-            testTag = "library-list-export"
-        )
+        Box {
+            LibraryToolbarButton(
+                icon = Icons.Filled.Share,
+                contentDescription = stringResource(R.string.library_share),
+                selected = false,
+                onClick = { shareMenuOpen = true },
+                testTag = "library-share"
+            )
+            DropdownMenu(
+                expanded = shareMenuOpen,
+                onDismissRequest = { shareMenuOpen = false }
+            ) {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("library-list-export"),
+                        text = { Text(stringResource(R.string.list_export_button)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            shareMenuOpen = false
+                            onShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("library-share-list"),
+                        text = { Text(stringResource(R.string.shared_list_title)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.QrCode2,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            shareMenuOpen = false
+                            onShareList()
+                        }
+                    )
+                }
+            }
+        }
         LibraryToolbarButton(
             icon = Icons.Filled.HourglassTop,
             contentDescription = stringResource(R.string.countdown_widget_title),
@@ -1604,6 +1654,13 @@ private fun LibraryToolbarRow(
             selected = false,
             onClick = onWatchTogether,
             testTag = "library-watch-together"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.CheckCircle,
+            contentDescription = stringResource(R.string.health_title),
+            selected = false,
+            onClick = onLibraryHealth,
+            testTag = "library-health"
         )
     }
 }

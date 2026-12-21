@@ -152,7 +152,7 @@ import com.seriee.app.reminder.ReminderScheduler
 import com.seriee.app.widget.WidgetData
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab }
+private enum class MenuPage { Root, Language, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -269,8 +269,17 @@ fun SerieeThemeMenu(
     // once, when the thumb is released. Reset on every open, so an
     // interrupted drag never leaves a stale preview behind.
     var previewPercent by remember { mutableStateOf(vm.uiScalePercent) }
+    // Poster language lives in Look & Feel now (#532): a sub-page of
+    // the palette panel instead of a Settings row.
+    var showPosterLanguage by remember { mutableStateOf(false) }
     LaunchedEffect(expanded) {
-        if (expanded) previewPercent = vm.uiScalePercent
+        if (expanded) {
+            previewPercent = vm.uiScalePercent
+            showPosterLanguage = false
+        }
+    }
+    BackHandler(enabled = expanded && showPosterLanguage) {
+        showPosterLanguage = false
     }
 
     DropdownMenu(
@@ -304,19 +313,29 @@ fun SerieeThemeMenu(
         )
     ) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        ThemePage(
-            vm = vm,
-            systemDark = systemDark,
-            maxHeight = maxHeight,
-            onBack = onDismiss,
-            onCustomize = {
-                onDismiss()
-                onOpenStudio()
-            },
-            previewPercent = previewPercent,
-            onPreviewChange = { previewPercent = it },
-            onPreviewFinished = { vm.setUiScalePercent(previewPercent) }
-        )
+        if (showPosterLanguage) {
+            PosterLanguagePage(
+                maxHeight = maxHeight,
+                selected = vm.posterLanguage,
+                onBack = { showPosterLanguage = false },
+                onSelect = vm::setPosterLanguage
+            )
+        } else {
+            ThemePage(
+                vm = vm,
+                systemDark = systemDark,
+                maxHeight = maxHeight,
+                onBack = onDismiss,
+                onCustomize = {
+                    onDismiss()
+                    onOpenStudio()
+                },
+                previewPercent = previewPercent,
+                onPreviewChange = { previewPercent = it },
+                onPreviewFinished = { vm.setUiScalePercent(previewPercent) },
+                onPosterLanguage = { showPosterLanguage = true }
+            )
+        }
         }
     }
 }
@@ -624,10 +643,6 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.settings_haptics),
                         stringResource(R.string.settings_group_general), "haptics getaran vibration"
                     )
-                    val posterLanguageMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.poster_language),
-                        stringResource(R.string.settings_group_appearance), "poster cover artwork"
-                    )
                     // Countdown / Import / Scan / Watch together moved
                     // to the Library toolbar (#532): no Settings rows
                     // at the root, but search still finds them and
@@ -643,7 +658,11 @@ fun SerieeOverflowMenu(
                             LibraryToolAction.ScanEpisodeFolder to
                                 stringResource(R.string.folder_scan_title),
                             LibraryToolAction.WatchTogether to
-                                stringResource(R.string.watch_together_title)
+                                stringResource(R.string.watch_together_title),
+                            LibraryToolAction.ShareList to
+                                stringResource(R.string.shared_list_title),
+                            LibraryToolAction.LibraryHealth to
+                                stringResource(R.string.health_title)
                         )
                     )
                     val countdownMatches =
@@ -652,16 +671,12 @@ fun SerieeOverflowMenu(
                         LibraryToolAction.ImportCollection in libraryToolMatches
                     val folderScanMatches =
                         LibraryToolAction.ScanEpisodeFolder in libraryToolMatches
-                    val healthMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.health_title),
-                        stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair"
-                    )
+                    val healthMatches =
+                        LibraryToolAction.LibraryHealth in libraryToolMatches
                     val watchTogetherMatches =
                         LibraryToolAction.WatchTogether in libraryToolMatches
-                    val sharedListMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.shared_list_title),
-                        stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor"
-                    )
+                    val sharedListMatches =
+                        LibraryToolAction.ShareList in libraryToolMatches
                     val backupMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.backup_restore),
                         stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import"
@@ -729,7 +744,7 @@ fun SerieeOverflowMenu(
                         }
                     }
                     val showGroupGeneral = languageMatches || startTabMatches || hapticsMatches
-                    val showGroupAppearance = posterLanguageMatches || countdownMatches ||
+                    val showGroupAppearance = countdownMatches ||
                         lookAndFeelMatches.isNotEmpty()
                     val showGroupLibrary = importMatches || folderScanMatches || healthMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
@@ -1090,13 +1105,6 @@ fun SerieeOverflowMenu(
                     }
                     if (showGroupAppearance) {
                         SectionLabel(stringResource(R.string.settings_group_appearance))
-                        if (posterLanguageMatches) {
-                            SettingRow(
-                                icon = Icons.Filled.Image,
-                                title = stringResource(R.string.poster_language),
-                                value = stringResource(vm.posterLanguage.labelRes)
-                            ) { page = MenuPage.PosterLanguage }
-                        }
                         if (countdownMatches) {
                             SettingRow(
                                 icon = Icons.Filled.HourglassTop,
@@ -1143,7 +1151,8 @@ fun SerieeOverflowMenu(
                         if (healthMatches) {
                             SettingRow(
                                 icon = Icons.Filled.CheckCircle,
-                                title = stringResource(R.string.health_title)
+                                title = stringResource(R.string.health_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onLibraryHealth()
@@ -1165,7 +1174,8 @@ fun SerieeOverflowMenu(
                         if (sharedListMatches) {
                             SettingRow(
                                 icon = Icons.Filled.QrCode2,
-                                title = stringResource(R.string.shared_list_title)
+                                title = stringResource(R.string.shared_list_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onSharedList()
@@ -1389,12 +1399,6 @@ fun SerieeOverflowMenu(
                     onBack = { page = MenuPage.Root },
                     onSelect = vm::setStartTab
                 )
-                MenuPage.PosterLanguage -> PosterLanguagePage(
-                    maxHeight = maxHeight,
-                    selected = vm.posterLanguage,
-                    onBack = { page = MenuPage.Root },
-                    onSelect = vm::setPosterLanguage
-                )
                 MenuPage.Language -> LanguagePage(
                     maxHeight = maxHeight,
                     selected = vm.language,
@@ -1497,7 +1501,8 @@ private fun ThemePage(
     onCustomize: () -> Unit,
     previewPercent: Int,
     onPreviewChange: (Int) -> Unit,
-    onPreviewFinished: () -> Unit
+    onPreviewFinished: () -> Unit,
+    onPosterLanguage: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val custom = CustomThemeColors(
@@ -1917,6 +1922,12 @@ private fun ThemePage(
             onCheckedChange = vm::setAnimatedPoster,
             compact = true
         )
+        // Poster language moved here from Settings (#532).
+        SettingRow(
+            icon = Icons.Filled.Image,
+            title = stringResource(R.string.poster_language),
+            value = stringResource(vm.posterLanguage.labelRes)
+        ) { onPosterLanguage() }
         SwitchRow(
             title = stringResource(R.string.settings_hide_tabs_scrolling),
             subtitle = stringResource(R.string.settings_hide_tabs_scrolling_desc),

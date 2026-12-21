@@ -128,6 +128,7 @@
     <string name="library_view_button_desc">Tampilan: %1$s. Ketuk untuk mengganti tampilan, tekan lama untuk memilih tampilan.</string>
     <string name="library_view_picker_title">Tampilan Library</string>
     <string name="library_tool_in_library">Toolbar Library</string>
+    <string name="library_share">Bagikan</string>
     <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">Semua Tipe</string>
     <string name="no_library_results">Tidak ada hasil untuk "%1$s"</string>
@@ -1826,4 +1827,5 @@
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
     <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap; foto latar kustom kini bekerja di belakang semua tema dengan slider blur, lapisan, dan opasitas kartu; tab Kalender mendapat hero countdown, week strip, kartu episode, tampilan Agenda/Bulan, dan filter</string>
     <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, dan Nonton bareng pindah dari Pengaturan ke toolbar Library di samping Spin dan Bagikan (pencarian Pengaturan tetap menemukannya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
+    <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, Nonton bareng, dan Kesehatan library pindah dari Pengaturan ke toolbar Library di samping Spin dan Bagikan, Bagikan daftar digabung ke tombol Bagikan, dan Bahasa poster pindah ke Tampilan &amp; Nuansa (pencarian Pengaturan tetap menemukan semuanya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
 </resources>
