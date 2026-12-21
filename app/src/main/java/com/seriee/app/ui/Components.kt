@@ -204,6 +204,7 @@ fun Poster(
                 modifier = Modifier.fillMaxSize()
             )
             if (posterDeferred) {
+                val posterWidth = maxWidth
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -215,7 +216,7 @@ fun Poster(
                         tint = if (p.isNeoBrutalist) p.text else p.muted,
                         modifier = Modifier.size(24.dp)
                     )
-                    if (maxWidth >= 72.dp) {
+                    if (posterWidth >= 72.dp) {
                         Text(
                             deferredText,
                             color = p.muted,
