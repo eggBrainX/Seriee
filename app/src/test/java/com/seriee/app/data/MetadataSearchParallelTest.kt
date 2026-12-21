@@ -86,6 +86,30 @@ class MetadataSearchParallelTest {
     }
 
     @Test
+    fun `streaming search publishes fast sources first and names pending ones`() = runBlocking {
+        val snapshots = mutableListOf<Pair<List<String>, List<String>>>()
+        val results = runSearchSourcesStreaming(
+            listOf(
+                "AniList" to { delay(60); listOf(result("AniList", "1")) },
+                "TVMaze" to { listOf(result("TVMaze", "2")) },
+                "OMDb" to { throw IllegalStateException("down") },
+            )
+        ) { partial, pending ->
+            synchronized(snapshots) { snapshots += partial.map { it.source } to pending }
+        }
+        // Final order is still source-priority order.
+        assertEquals(listOf("AniList", "TVMaze"), results.map { it.source })
+        // A fast source was published before the slow one finished, with
+        // the slow source named as pending; the failing source left the
+        // pending list without contributing results.
+        assertTrue(
+            "no early snapshot with AniList pending: $snapshots",
+            snapshots.any { (sources, pending) -> sources == listOf("TVMaze") && "AniList" in pending }
+        )
+        assertEquals(listOf("AniList", "TVMaze") to emptyList<String>(), snapshots.last())
+    }
+
+    @Test
     fun `tvmaze poster prefers medium and falls back to original`() {
         assertEquals(
             "https://img/medium.jpg",

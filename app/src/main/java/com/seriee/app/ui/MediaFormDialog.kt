@@ -79,6 +79,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -420,6 +421,13 @@ fun MediaFormDialog(
     var fetchQuery by rememberSaveable { mutableStateOf(initial?.title ?: prefill?.titleHint ?: "") }
     var fetchResults by remember { mutableStateOf<List<MetadataResult>>(emptyList()) }
     var fetchLoading by remember { mutableStateOf(false) }
+    // Sources still answering during a streaming search; named in the
+    // loading line so a slow source is visible instead of a bare spinner.
+    var fetchPendingSources by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Bumped when the query changes, a result is applied, or a new
+    // search starts: partial callbacks from a superseded search must
+    // never repopulate results the user has moved on from.
+    var fetchGeneration by remember { mutableStateOf(0) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var hasSearched by remember { mutableStateOf(false) }
     val metadataRepo = remember { MetadataRepository() }
@@ -619,15 +627,39 @@ fun MediaFormDialog(
         fetchLoading = true
         fetchError = null
         hasSearched = true
+        // Streaming search replaces the old list as sources land; the
+        // previous query's rows must not stay tappable underneath.
+        fetchResults = emptyList()
+        fetchPendingSources = buildList {
+            add("AniList")
+            add("TVMaze")
+            if (!tmdbKey.isNullOrBlank()) add("TMDB")
+            if (!omdbKey.isNullOrBlank()) add("OMDb")
+        }
+        val generation = ++fetchGeneration
         scope.launch {
-            val res = metadataRepo.search(q, tmdbKey, omdbKey, posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage())
+            val res = metadataRepo.search(
+                q, tmdbKey, omdbKey,
+                posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage(),
+            ) { partial, pending ->
+                // Fast sources show immediately; the pending names say
+                // who is still being waited on. Snapshot state is safe
+                // to publish from the completing source's dispatcher.
+                if (generation == fetchGeneration) {
+                    fetchResults = partial
+                    fetchPendingSources = pending
+                }
+            }
             withContext(Dispatchers.Main) {
-                fetchLoading = false
-                res.onSuccess { fetchResults = it }
-                    .onFailure {
-                        fetchResults = emptyList()
-                        fetchError = fetchFailedMsg
-                    }
+                if (generation == fetchGeneration) {
+                    fetchLoading = false
+                    fetchPendingSources = emptyList()
+                    res.onSuccess { fetchResults = it }
+                        .onFailure {
+                            fetchResults = emptyList()
+                            fetchError = fetchFailedMsg
+                        }
+                }
             }
         }
     }
@@ -649,6 +681,11 @@ fun MediaFormDialog(
             })
 
     fun applyFetch(r: MetadataResult) {
+        // A result can be applied while slower sources are still
+        // pending; their late partials must not reopen the list.
+        fetchGeneration++
+        fetchLoading = false
+        fetchPendingSources = emptyList()
         title = r.title
         type = r.type
         if (r.posterUrl.isNotBlank()) {
@@ -1124,11 +1161,16 @@ fun MediaFormDialog(
                     onFetchQueryChange = {
                         fetchQuery = it
                         // Results belong to the previous query; editing it
-                        // must not leave stale rows applyable (issue #285).
+                        // must not leave stale rows applyable (issue #285),
+                        // and an in-flight search for it is superseded.
+                        fetchGeneration++
+                        fetchLoading = false
+                        fetchPendingSources = emptyList()
                         if (fetchResults.isNotEmpty()) fetchResults = emptyList()
                         hasSearched = false
                     },
                     fetchLoading = fetchLoading,
+                    fetchPendingSources = fetchPendingSources,
                     fetchError = fetchError,
                     hasSearched = hasSearched,
                     fetchResults = fetchResults,
@@ -1793,6 +1835,7 @@ private fun MediaFormFetchSection(
     fetchQuery: String,
     onFetchQueryChange: (String) -> Unit,
     fetchLoading: Boolean,
+    fetchPendingSources: List<String> = emptyList(),
     fetchError: String?,
     hasSearched: Boolean,
     fetchResults: List<MetadataResult>,
@@ -1870,11 +1913,27 @@ private fun MediaFormFetchSection(
         }
         if (fetchLoading) {
             Text(
-                stringResource(R.string.fetch_loading),
+                if (fetchPendingSources.isNotEmpty()) {
+                    stringResource(
+                        R.string.fetch_searching_sources,
+                        fetchPendingSources.joinToString(", ")
+                    )
+                } else {
+                    stringResource(R.string.fetch_loading)
+                },
                 fontSize = 11.sp,
                 fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
-                color = p.muted
+                color = p.muted,
+                // Announce pending-source changes to TalkBack without
+                // moving focus away from results already on screen.
+                modifier = Modifier.semantics {
+                    liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                }
             )
+            // Theme-form loading bar (Neo thick border, Cyber neon
+            // cells, Metro accent square, Glass rounded) — frozen
+            // under Reduce Motion like every variant it dispatches to.
+            SerieeThemedLinearProgress(modifier = Modifier.fillMaxWidth())
         }
         fetchError?.let {
             Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal)

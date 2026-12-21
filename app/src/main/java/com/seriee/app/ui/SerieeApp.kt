@@ -1010,6 +1010,10 @@ fun SerieeApp(
                                 onChartTagFilter = vm::selectChartTagFilter,
                                 chartTagOptions = vm.chartTagOptions(),
                                 chartTotalCount = vm.chartTotalCount,
+                                discoverDeferred = vm.discoverDeferred,
+                                discoverProgress = vm.discoverProgress,
+                                chartDeferred = vm.chartDeferred,
+                                chartProgress = vm.chartProgress,
                                 chartGridColumns = vm.chartGridColumns,
                                 onToggleChartGridColumns = vm::toggleChartGridColumns
                             )

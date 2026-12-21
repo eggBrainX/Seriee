@@ -400,6 +400,42 @@ class SeasonalChartTest {
     }
 
     @Test
+    fun `chart pages publish progressively with honest counts`() {
+        val pages = mapOf(
+            1 to Triple(listOf(result("a"), result("b")), true, 5),
+            2 to Triple(listOf(result("b"), result("c")), true, 5),
+            3 to Triple(listOf(result("d"), result("e")), false, 5),
+        )
+        val seen = mutableListOf<Pair<List<String>, SeasonalChartProgress>>()
+        val all = collectSeasonalChartPages(maxPages = 6, perPage = 2, fetchPage = { pages.getValue(it) }) { partial, progress ->
+            seen += partial.map { it.sourceId } to progress
+        }
+        assertEquals(listOf("a", "b", "c", "d", "e"), all.map { it.sourceId })
+        // Page 1 is publishable immediately; counts are the deduped
+        // partial size against AniList's total, hasMore until the end.
+        assertEquals(listOf("a", "b"), seen[0].first)
+        assertEquals(SeasonalChartProgress(loadedCount = 2, totalCount = 5, page = 1, hasMore = true), seen[0].second)
+        assertEquals(SeasonalChartProgress(loadedCount = 3, totalCount = 5, page = 2, hasMore = true), seen[1].second)
+        assertEquals(SeasonalChartProgress(loadedCount = 5, totalCount = 5, page = 3, hasMore = false), seen[2].second)
+    }
+
+    @Test
+    fun `chart progress total is capped at the paging limit and later page failure keeps partial`() {
+        val seen = mutableListOf<SeasonalChartProgress>()
+        val all = collectSeasonalChartPages(
+            maxPages = 2,
+            perPage = 2,
+            fetchPage = { page ->
+                if (page == 1) Triple(listOf(result("a"), result("b")), true, 999)
+                else throw IllegalStateException("timeout")
+            },
+        ) { _, progress -> seen += progress }
+        assertEquals(listOf("a", "b"), all.map { it.sourceId })
+        // Never promise more than the 2x2 cap can deliver.
+        assertEquals(4, seen.single().totalCount)
+    }
+
+    @Test
     fun `cache key distinguishes season and year`() {
         assertEquals("WINTER-2027", SeasonalSelection(AnimeSeason.WINTER, 2027).cacheKey)
         assertEquals("FALL-2015", SeasonalSelection(AnimeSeason.FALL, 2015).cacheKey)

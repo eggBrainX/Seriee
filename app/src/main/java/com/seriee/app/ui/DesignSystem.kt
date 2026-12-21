@@ -269,6 +269,49 @@ internal fun SerieeLinearProgress(
 }
 
 /**
+ * Indeterminate loading bar in the active theme's own form: Neo-Brutalist
+ * thick-bordered sliding block, Cyber neon cells, Metro flat accent square
+ * bar, Glass/Liquid/Frost and Classic rounded bar in palette tokens.
+ * Every variant stops moving under Reduce Motion (the Neo/Cyber bars and
+ * [SerieeLinearProgress] each freeze their own animation), and colours come
+ * from the palette so a custom background photo stays consistent — glass
+ * tracks are translucent palette chips, the rest are the same opaque
+ * surfaces the theme uses everywhere else.
+ */
+@Composable
+internal fun SerieeThemedLinearProgress(
+    modifier: Modifier = Modifier,
+    fillColor: Color? = null,
+    trackColor: Color? = null,
+) {
+    val p = LocalPalette.current
+    when {
+        p.isNeoBrutalist -> NeoBrutalistIndeterminateProgressBar(
+            modifier = modifier,
+            fillColor = fillColor ?: p.primary,
+            trackColor = trackColor ?: p.chip
+        )
+        p.isCyber -> CyberIndeterminateProgressBar(
+            modifier = modifier,
+            fillColor = fillColor ?: p.primary,
+            trackColor = trackColor ?: p.chip
+        )
+        p.isMetro -> SerieeLinearProgress(
+            modifier = modifier.height(4.dp),
+            color = fillColor ?: p.primary,
+            trackColor = trackColor ?: p.chip
+        )
+        else -> SerieeLinearProgress(
+            modifier = modifier
+                .height(3.dp)
+                .clip(RoundedCornerShape(50)),
+            color = fillColor ?: p.primaryForeground,
+            trackColor = trackColor ?: p.chip
+        )
+    }
+}
+
+/**
  * Uniform tactile press feedback: a slight scale-down while pressed, released
  * with the shared press spring. Draw-phase only (graphicsLayer), so it never
  * costs a re-layout.

@@ -83,6 +83,63 @@ fun parseSeasonNumberFromText(text: String?): Int? {
 /** Runaway guard for chart paging: 6 pages x 50 = up to 300 titles. */
 internal const val CHART_MAX_PAGES = 6
 
+/**
+ * Progressive Seasonal Chart / This Season load state, published after
+ * each AniList page so the grid can show page 1 while later pages are
+ * still in flight instead of a bare spinner for the whole lineup.
+ * [totalCount] is AniList's `pageInfo.total` for the (adult-filtered)
+ * season, capped at what paging can actually deliver
+ * ([CHART_MAX_PAGES] x perPage); null when AniList did not report one.
+ * [hasMore] is false on the final page.
+ */
+data class SeasonalChartProgress(
+    val loadedCount: Int,
+    val totalCount: Int?,
+    val page: Int,
+    val hasMore: Boolean,
+)
+
+/**
+ * Pages a seasonal lineup, publishing the deduped partial lineup after
+ * every page via [onProgress]. A later page failing keeps the pages
+ * already fetched (most of the season beats an error grid); page 1
+ * failing still throws. [fetchPage] returns (results, hasNextPage,
+ * total). Pure apart from [fetchPage], so paging/progress rules are
+ * unit-testable without the network.
+ */
+internal fun collectSeasonalChartPages(
+    maxPages: Int,
+    perPage: Int,
+    fetchPage: (Int) -> Triple<List<MetadataResult>, Boolean, Int?>,
+    onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
+): List<MetadataResult> {
+    val pages = mutableListOf<List<MetadataResult>>()
+    val cap = maxPages.coerceAtLeast(1) * perPage.coerceAtLeast(1)
+    var page = 1
+    while (page <= maxPages.coerceAtLeast(1)) {
+        val fetched = runCatching { fetchPage(page) }.getOrElse { error ->
+            if (page == 1) throw error
+            break
+        }
+        val (results, hasNext, total) = fetched
+        pages += results
+        val partial = mergeChartPages(pages)
+        val hasMore = hasNext && results.isNotEmpty() && page < maxPages.coerceAtLeast(1)
+        onProgress(
+            partial,
+            SeasonalChartProgress(
+                loadedCount = partial.size,
+                totalCount = total?.takeIf { it > 0 }?.coerceAtMost(cap),
+                page = page,
+                hasMore = hasMore,
+            ),
+        )
+        if (!hasMore) break
+        page++
+    }
+    return mergeChartPages(pages)
+}
+
 data class MetadataResult(
     val source: String,
     val sourceId: String,
@@ -241,10 +298,22 @@ internal fun parseAniListPageWithInfo(
     json: String,
     query: String,
 ): Pair<List<MetadataResult>, Boolean> {
+    val (results, hasNext, _) = parseAniListPageWithTotal(json, query)
+    return results to hasNext
+}
+
+/** Page results, hasNextPage, and AniList's total for the query (null when absent). */
+internal fun parseAniListPageWithTotal(
+    json: String,
+    query: String,
+): Triple<List<MetadataResult>, Boolean, Int?> {
     val page = decodeNetworkJson<AniListPageResponseDto>(json).data?.Page
     val media = page?.media.orEmpty()
-    return media.mapNotNull { mapAniListMedia(it, query) } to
-        (page?.pageInfo?.hasNextPage == true)
+    return Triple(
+        media.mapNotNull { mapAniListMedia(it, query) },
+        page?.pageInfo?.hasNextPage == true,
+        page?.pageInfo?.total?.takeIf { it > 0 },
+    )
 }
 
 internal fun mapAniListMedia(media: AniListMediaDto, query: String): MetadataResult? {
@@ -696,6 +765,47 @@ internal suspend fun runSearchSources(
 }
 
 /**
+ * Streaming variant of [runSearchSources]: [onPartial] fires as each
+ * named source settles (success or failure) with the results so far —
+ * always concatenated in source-priority order, so a fast low-priority
+ * source is shown immediately and a slower high-priority source is
+ * inserted ahead of it when it lands — plus the names still pending.
+ * The first result no longer waits for the slowest source. A failing
+ * source contributes nothing and leaves the pending list; cancellation
+ * still propagates. [onPartial] runs on the completing source's
+ * dispatcher, so callers publishing UI state must tolerate that
+ * (Compose snapshot state does).
+ */
+internal suspend fun runSearchSourcesStreaming(
+    sources: List<Pair<String, suspend () -> List<MetadataResult>>>,
+    onPartial: (results: List<MetadataResult>, pendingSources: List<String>) -> Unit,
+): List<MetadataResult> = coroutineScope {
+    val slots = arrayOfNulls<List<MetadataResult>>(sources.size)
+    val lock = Any()
+    sources.mapIndexed { index, (_, source) ->
+        async {
+            val outcome = try {
+                source()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val snapshot = synchronized(lock) {
+                slots[index] = outcome
+                val merged = slots.filterNotNull().flatten()
+                val pending = sources.indices
+                    .filter { slots[it] == null }
+                    .map { sources[it].first }
+                merged to pending
+            }
+            onPartial(snapshot.first, snapshot.second)
+            outcome
+        }
+    }.awaitAll().flatten()
+}
+
+/**
  * Order-preserving parallel map with at most [limit] blocks in flight, so
  * per-hit detail fetches overlap without bursting a source's rate limit.
  */
@@ -793,7 +903,8 @@ class MetadataRepository {
         tmdbKey: String? = null,
         omdbKey: String? = null,
         region: String = systemRegion(),
-        posterLanguage: PosterLanguage = PosterLanguage.Original
+        posterLanguage: PosterLanguage = PosterLanguage.Original,
+        onPartial: ((results: List<MetadataResult>, pendingSources: List<String>) -> Unit)? = null
     ): Result<List<MetadataResult>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
@@ -803,19 +914,26 @@ class MetadataRepository {
             // network); results keep source-priority order: AniList, then
             // TVMaze (free, no key, precise next-episode airtimes), then
             // TMDB, then OMDb last so the others win ties.
-            val sources = mutableListOf<suspend () -> List<MetadataResult>>(
-                { searchAniList(trimmed) },
-                { searchTVMaze(trimmed) },
+            val sources = mutableListOf<Pair<String, suspend () -> List<MetadataResult>>>(
+                "AniList" to { searchAniList(trimmed) },
+                "TVMaze" to { searchTVMaze(trimmed) },
             )
             if (!tmdbKey.isNullOrBlank()) {
                 val key = tmdbKey.trim()
-                sources += { searchTmdb(trimmed, key, region, posterLanguage) }
+                sources += "TMDB" to { searchTmdb(trimmed, key, region, posterLanguage) }
             }
             if (!omdbKey.isNullOrBlank()) {
                 val key = omdbKey.trim()
-                sources += { searchOmdb(trimmed, key) }
+                sources += "OMDb" to { searchOmdb(trimmed, key) }
             }
-            val results = runSearchSources(sources)
+            // With a partial callback the UI shows each source as it
+            // lands (and names the ones still pending); without one the
+            // behaviour is the original wait-for-all search.
+            val results = if (onPartial != null) {
+                runSearchSourcesStreaming(sources, onPartial)
+            } else {
+                runSearchSources(sources.map { it.second })
+            }
             if (results.isEmpty()) {
                 Result.failure(IllegalStateException("No results"))
             } else Result.success(results)
@@ -833,8 +951,10 @@ class MetadataRepository {
      * The full lineup (up to [CHART_MAX_PAGES] pages), not just the top 20,
      * so This Season covers everything the chart does.
      */
-    suspend fun discoverSeasonal(): Result<List<MetadataResult>> =
-        seasonalChart(SeasonalSelection.current())
+    suspend fun discoverSeasonal(
+        onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
+    ): Result<List<MetadataResult>> =
+        seasonalChart(SeasonalSelection.current(), onProgress = onProgress)
 
     /**
      * Seasonal chart (issue #425): one AniList season by popularity.
@@ -849,31 +969,22 @@ class MetadataRepository {
         selection: SeasonalSelection,
         perPage: Int = 50,
         maxPages: Int = CHART_MAX_PAGES,
+        onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
     ): Result<List<MetadataResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val pages = mutableListOf<List<MetadataResult>>()
-                var page = 1
-                while (page <= maxPages.coerceAtLeast(1)) {
-                    // A later page failing keeps the pages already fetched:
-                    // most of the season is far more useful than an error
-                    // grid. Page 1 failing still fails the whole load.
-                    val fetched = runCatching {
-                        anilistPageResult(
+                collectSeasonalChartPages(
+                    maxPages = maxPages,
+                    perPage = perPage,
+                    fetchPage = { page ->
+                        anilistPageWithTotal(
                             """season: ${selection.season.name}, seasonYear: ${selection.year}, sort: POPULARITY_DESC, isAdult: false""",
                             perPage = perPage,
                             page = page,
                         )
-                    }.getOrElse { error ->
-                        if (page == 1) throw error
-                        break
-                    }
-                    val (results, hasNext) = fetched
-                    pages += results
-                    if (!hasNext || results.isEmpty()) break
-                    page++
-                }
-                mergeChartPages(pages)
+                    },
+                    onProgress = onProgress,
+                )
             }
         }
 
@@ -885,6 +996,15 @@ class MetadataRepository {
         perPage: Int = 20,
         page: Int = 1,
     ): Pair<List<MetadataResult>, Boolean> {
+        val (results, hasNext, _) = anilistPageWithTotal(args, perPage, page)
+        return results to hasNext
+    }
+
+    private fun anilistPageWithTotal(
+        args: String,
+        perPage: Int = 20,
+        page: Int = 1,
+    ): Triple<List<MetadataResult>, Boolean, Int?> {
         val body = NetworkJson.instance.encodeToString(
             AniListQueryOnlyDto.serializer(),
             AniListQueryOnlyDto("""
@@ -903,7 +1023,7 @@ class MetadataRepository {
                 }
             """.trimIndent()),
         )
-        return parseAniListPageWithInfo(postJsonText("https://graphql.anilist.co", body), "")
+        return parseAniListPageWithTotal(postJsonText("https://graphql.anilist.co", body), "")
     }
 
     private fun searchAniList(query: String): List<MetadataResult> {

@@ -1,7 +1,6 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -43,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,12 +69,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,9 +91,11 @@ import com.seriee.app.data.chartScoreLabel
 import com.seriee.app.data.LibraryMatchIndex
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MetadataResult
+import com.seriee.app.data.SeasonalChartProgress
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
 import com.seriee.app.data.chartYears
+import kotlinx.coroutines.delay
 
 /**
  * F5: Discover new anime from AniList — Trending now or this season's
@@ -128,6 +136,10 @@ fun DiscoverScreen(
     onChartTagFilter: (String?) -> Unit = {},
     chartTagOptions: List<String> = emptyList(),
     chartTotalCount: Int = 0,
+    discoverDeferred: Boolean = false,
+    discoverProgress: SeasonalChartProgress? = null,
+    chartDeferred: Boolean = false,
+    chartProgress: SeasonalChartProgress? = null,
     chartGridColumns: Int = 3,
     onToggleChartGridColumns: () -> Unit = {}
 ) {
@@ -143,6 +155,23 @@ fun DiscoverScreen(
 
     // No-op once the current mode is cached (ViewModel decides).
     LaunchedEffect(Unit) { onLoad() }
+
+    // Cold-start stage text: a bare spinner for up to ~15-30s on a bad
+    // network reads as a hang, so the skeleton names what is loading
+    // and, after a few seconds, admits the connection is slow.
+    val anyLoading = if (mode == 2) chartLoading else loading
+    var slowStage by remember { mutableStateOf(false) }
+    LaunchedEffect(anyLoading) {
+        slowStage = false
+        if (anyLoading) {
+            delay(4_000)
+            slowStage = true
+        }
+    }
+    val stageText = stringResource(
+        if (slowStage) R.string.discover_loading_stage_slow
+        else R.string.discover_loading_stage
+    )
 
     // A title already in the library is removed only after this confirm:
     // tapping it in Discover must never delete by accident.
@@ -280,6 +309,9 @@ fun DiscoverScreen(
                 failed = chartFailed,
                 matchIndex = matchIndex,
                 totalCount = chartTotalCount,
+                deferred = chartDeferred,
+                progress = chartProgress,
+                stageText = stageText,
                 onSeasonShift = onChartSeasonShift,
                 onYear = onChartYear,
                 onSort = onChartSort,
@@ -301,10 +333,21 @@ fun DiscoverScreen(
         ) {
             if (loading && results.isEmpty()) {
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        horizontalArrangement = Arrangement.Center
-                    ) { SerieeCircularProgress() }
+                    DiscoverLoadingSkeleton(stageText = stageText, grid = false)
+                }
+            } else if (discoverDeferred && results.isEmpty()) {
+                // Data Saver held the load and nothing is cached: say
+                // so, with a Load-now action, instead of the empty
+                // feed state for a load that never ran.
+                item {
+                    EmptyState(
+                        icon = Icons.Filled.CloudOff,
+                        title = stringResource(R.string.discover_data_saver_title),
+                        hint = stringResource(R.string.discover_data_saver_hint),
+                        ctaLabel = stringResource(R.string.discover_load_now),
+                        onCta = onRefresh,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
                 }
             } else if (failed && results.isEmpty()) {
                 item {
@@ -338,6 +381,13 @@ fun DiscoverScreen(
                         onCta = onRefresh,
                         modifier = Modifier.padding(top = 24.dp)
                     )
+                }
+            }
+            if (loading && results.isNotEmpty() && discoverProgress != null) {
+                // Partial This Season lineup on screen, more pages in
+                // flight: honest count instead of implying completeness.
+                item(key = "disc-loading-more", contentType = "loading-more") {
+                    LoadingMoreBanner(discoverProgress)
                 }
             }
             if (failed && results.isNotEmpty()) {
@@ -494,6 +544,9 @@ private fun SeasonalChartSection(
     failed: Boolean,
     matchIndex: LibraryMatchIndex,
     totalCount: Int = 0,
+    deferred: Boolean = false,
+    progress: SeasonalChartProgress? = null,
+    stageText: String = "",
     onSeasonShift: (Int) -> Unit,
     onYear: (Int) -> Unit,
     onSort: (SeasonalSort) -> Unit,
@@ -841,6 +894,9 @@ private fun SeasonalChartSection(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }
+        if (loading && progress != null && totalCount > 0) {
+            LoadingMoreBanner(progress)
+        }
         if (failed && results.isNotEmpty() && !staleWhileLoading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -859,10 +915,19 @@ private fun SeasonalChartSection(
             }
         }
         when {
-            loading && (results.isEmpty() || staleWhileLoading) -> Row(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-                horizontalArrangement = Arrangement.Center
-            ) { SerieeCircularProgress() }
+            // Skeleton only for a truly empty lineup (totalCount 0):
+            // a filter matching nothing in a partial lineup must keep
+            // its filter empty state, not revert to a skeleton.
+            loading && totalCount == 0 && (results.isEmpty() || staleWhileLoading) ->
+                DiscoverLoadingSkeleton(stageText = stageText, grid = true, columns = columns)
+            deferred && totalCount == 0 && results.isEmpty() -> EmptyState(
+                icon = Icons.Filled.CloudOff,
+                title = stringResource(R.string.discover_data_saver_title),
+                hint = stringResource(R.string.discover_data_saver_hint),
+                ctaLabel = stringResource(R.string.discover_load_now),
+                onCta = onRefresh,
+                modifier = Modifier.padding(top = 24.dp)
+            )
             failed && results.isEmpty() -> Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -1028,6 +1093,267 @@ private fun SeasonalChartSection(
                 }
             }
         }
+    }
+}
+
+/** How a loading placeholder takes the active theme's form. */
+internal enum class LoadingPlaceholderStyle {
+    /** Metro: flat accent-filled squares. */
+    MetroAccent,
+    /** Cyber: chamfered neon panel. */
+    CyberPanel,
+    /** Neo-Brutalism: thick border + hard offset shadow. */
+    NeoBorder,
+    /** Glass/Liquid/Frost: translucent glass (Frost matte, Liquid sheen). */
+    Glass,
+    /** Classic/Custom/Amoled/Material You: matte palette chip + border. */
+    Matte,
+}
+
+internal fun loadingPlaceholderStyle(p: SeriePalette): LoadingPlaceholderStyle = when {
+    p.isMetro -> LoadingPlaceholderStyle.MetroAccent
+    p.isCyber -> LoadingPlaceholderStyle.CyberPanel
+    p.isNeoBrutalist -> LoadingPlaceholderStyle.NeoBorder
+    p.isGlass -> LoadingPlaceholderStyle.Glass
+    else -> LoadingPlaceholderStyle.Matte
+}
+
+/**
+ * One skeleton placeholder in the active theme's shape and surface.
+ * Shapes go through the package [RoundedCornerShape], so Metro renders
+ * squares and Cyber chamfers without call-site branching; surfaces route
+ * through [liquidGlass], which itself dispatches to the Cyber neon
+ * panel and the Neo-Brutalist thick-border shadow. Glass placeholders
+ * are translucent palette chips, so a custom background photo shows
+ * through exactly like the real cards; Metro poster placeholders are
+ * accent squares like Metro tiles. No opaque container is painted
+ * behind the skeleton, keeping the backdrop consistent.
+ */
+@Composable
+private fun Modifier.loadingPlaceholder(p: SeriePalette, corner: androidx.compose.ui.unit.Dp, accent: Boolean = false): Modifier {
+    val shape: Shape = when {
+        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+        p.isGlass -> RoundedCornerShape(corner + 4.dp)
+        else -> RoundedCornerShape(corner)
+    }
+    return this.then(
+        when (loadingPlaceholderStyle(p)) {
+            LoadingPlaceholderStyle.MetroAccent -> Modifier
+                .clip(shape)
+                .background(if (accent) p.primary else p.chip)
+            LoadingPlaceholderStyle.CyberPanel,
+            LoadingPlaceholderStyle.NeoBorder,
+            LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
+                shape = shape,
+                tint = p.chip,
+                blurRadius = 12.dp,
+                refractionHeight = 8.dp,
+                refractionAmount = 12.dp,
+                chromaticAberration = false
+            )
+            LoadingPlaceholderStyle.Matte -> Modifier
+                .clip(shape)
+                .background(p.chip)
+                .border(1.dp, p.border, shape)
+        }
+    )
+}
+
+/**
+ * Cold-start skeleton for Discover: static palette-token placeholders
+ * (poster 2:3 + text bars for rows, poster cards for the chart grid)
+ * under a stage line, so the first load shows the shape of what is
+ * coming instead of a bare spinner. Static on purpose — no shimmer
+ * animation to fight Reduce Motion or fling. TalkBack gets the stage
+ * text as one polite live-region description; the placeholder boxes
+ * themselves are cleared from semantics.
+ */
+@Composable
+internal fun DiscoverLoadingSkeleton(
+    stageText: String,
+    grid: Boolean,
+    columns: Int = 3,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .clearAndSetSemantics {
+                contentDescription = stageText
+                liveRegion = LiveRegionMode.Polite
+            },
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(18.dp),
+                color = p.primaryForeground,
+                strokeWidth = if (p.isNeoBrutalist || p.isCyber) 3.dp else 2.5.dp
+            )
+            Text(
+                stageText,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = when {
+                    p.isNeoBrutalist -> FontWeight.Bold
+                    p.isMetro -> FontWeight.Light
+                    else -> FontWeight.Normal
+                },
+                color = p.muted
+            )
+        }
+        SerieeThemedLinearProgress(modifier = Modifier.fillMaxWidth())
+        if (grid) {
+            repeat(2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(columns.coerceIn(2, 3)) {
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(2f / 3f)
+                                    .loadingPlaceholder(p, 10.dp, accent = true)
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.85f)
+                                    .height(12.dp)
+                                    .loadingPlaceholder(p, 6.dp)
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.55f)
+                                    .height(10.dp)
+                                    .loadingPlaceholder(p, 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            repeat(6) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 42.dp, height = 62.dp)
+                            .loadingPlaceholder(p, 8.dp, accent = true)
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.8f)
+                                .height(14.dp)
+                                .loadingPlaceholder(p, 7.dp)
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.5f)
+                                .height(11.dp)
+                                .loadingPlaceholder(p, 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Honest partial-load banner: how many titles are on screen, of how
+ * many the season has (when AniList reported a total), while later
+ * pages are still arriving. Polite live region so TalkBack announces
+ * the count without stealing focus from the grid.
+ */
+@Composable
+internal fun LoadingMoreBanner(progress: SeasonalChartProgress) {
+    val p = LocalPalette.current
+    val text = if (progress.totalCount != null) {
+        stringResource(
+            R.string.discover_loading_more_count,
+            progress.loadedCount,
+            progress.totalCount
+        )
+    } else {
+        stringResource(R.string.discover_loading_more, progress.loadedCount)
+    }
+    // The banner surface follows the theme like the skeleton: Metro
+    // accent square, Cyber chamfered neon panel, Neo thick border,
+    // Glass/Liquid/Frost translucent glass over the backdrop, matte
+    // card otherwise.
+    val bannerShape: Shape = when {
+        p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+        p.isGlass -> RoundedCornerShape(18.dp)
+        else -> RoundedCornerShape(14.dp)
+    }
+    val bannerSurface = when (loadingPlaceholderStyle(p)) {
+        LoadingPlaceholderStyle.MetroAccent -> Modifier
+            .clip(bannerShape)
+            .background(p.primary)
+        LoadingPlaceholderStyle.CyberPanel,
+        LoadingPlaceholderStyle.NeoBorder,
+        LoadingPlaceholderStyle.Glass -> Modifier.liquidGlass(
+            shape = bannerShape,
+            tint = p.card,
+            blurRadius = 12.dp,
+            refractionHeight = 8.dp,
+            refractionAmount = 12.dp,
+            chromaticAberration = false
+        )
+        LoadingPlaceholderStyle.Matte -> Modifier
+            .clip(bannerShape)
+            .background(p.card)
+            .border(1.dp, p.border, bannerShape)
+    }
+    val onBanner = if (p.isMetro) p.onPrimary else p.muted
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(bannerSurface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(16.dp),
+                color = if (p.isMetro) p.onPrimary else p.primaryForeground,
+                strokeWidth = if (p.isNeoBrutalist || p.isCyber) 3.dp else 2.5.dp
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = if (p.isNeoBrutalist || p.isCyber) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = when {
+                    p.isNeoBrutalist -> FontWeight.Bold
+                    p.isMetro -> FontWeight.Light
+                    else -> FontWeight.Normal
+                },
+                color = onBanner
+            )
+        }
+        SerieeThemedLinearProgress(
+            modifier = Modifier.fillMaxWidth(),
+            // On the Metro accent banner the accent fill would vanish.
+            fillColor = if (p.isMetro) p.onPrimary else null,
+            trackColor = if (p.isMetro) p.primary.copy(alpha = 0.45f) else null
+        )
     }
 }
 
