@@ -1121,8 +1121,7 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         password: CharArray? = null,
-        reportProcess: Boolean = false,
-        onPhase: ((MigrationSendPhase) -> Unit)? = null
+        reportProcess: Boolean = false
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
@@ -1194,6 +1193,7 @@ internal class BackupImportHolder(
         uri: Uri,
         password: CharArray? = null,
         reportProcess: Boolean = false,
+        onPhase: ((MigrationSendPhase) -> Unit)? = null
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
