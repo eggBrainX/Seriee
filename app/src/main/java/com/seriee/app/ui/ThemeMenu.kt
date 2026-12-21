@@ -152,7 +152,7 @@ import com.seriee.app.reminder.ReminderScheduler
 import com.seriee.app.widget.WidgetData
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab, CountdownWidget }
+private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -441,6 +441,7 @@ fun SerieeOverflowMenu(
     onQrMigration: () -> Unit,
     onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
+    onCountdownWidget: () -> Unit,
     onImport: () -> Unit,
     onWatchTogether: () -> Unit,
     onSharedList: () -> Unit,
@@ -627,26 +628,36 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.poster_language),
                         stringResource(R.string.settings_group_appearance), "poster cover artwork"
                     )
-                    val countdownMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.countdown_widget_title),
-                        stringResource(R.string.settings_group_appearance), "widget countdown rilis release"
+                    // Countdown / Import / Scan / Watch together moved
+                    // to the Library toolbar (#532): no Settings rows
+                    // at the root, but search still finds them and
+                    // routes to Library (matchingLibraryTools returns
+                    // nothing for a blank query).
+                    val libraryToolMatches = matchingLibraryTools(
+                        settingsQuery,
+                        mapOf(
+                            LibraryToolAction.CountdownWidget to
+                                stringResource(R.string.countdown_widget_title),
+                            LibraryToolAction.ImportCollection to
+                                stringResource(R.string.import_collection),
+                            LibraryToolAction.ScanEpisodeFolder to
+                                stringResource(R.string.folder_scan_title),
+                            LibraryToolAction.WatchTogether to
+                                stringResource(R.string.watch_together_title)
+                        )
                     )
-                    val importMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.import_collection),
-                        stringResource(R.string.settings_group_library_tools), "import impor collection koleksi csv anilist trakt"
-                    )
-                    val folderScanMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.folder_scan_title),
-                        stringResource(R.string.settings_group_library_tools), "folder scan episode file saf"
-                    )
+                    val countdownMatches =
+                        LibraryToolAction.CountdownWidget in libraryToolMatches
+                    val importMatches =
+                        LibraryToolAction.ImportCollection in libraryToolMatches
+                    val folderScanMatches =
+                        LibraryToolAction.ScanEpisodeFolder in libraryToolMatches
                     val healthMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.health_title),
                         stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair"
                     )
-                    val watchTogetherMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.watch_together_title),
-                        stringResource(R.string.settings_group_sharing), "watch together nonton bareng sync sinkron"
-                    )
+                    val watchTogetherMatches =
+                        LibraryToolAction.WatchTogether in libraryToolMatches
                     val sharedListMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.shared_list_title),
                         stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor"
@@ -1090,9 +1101,11 @@ fun SerieeOverflowMenu(
                             SettingRow(
                                 icon = Icons.Filled.HourglassTop,
                                 title = stringResource(R.string.countdown_widget_title),
-                                value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
-                                    ?: stringResource(R.string.countdown_widget_automatic)
-                            ) { page = MenuPage.CountdownWidget }
+                                value = stringResource(R.string.library_tool_in_library)
+                            ) {
+                                onDismiss()
+                                onCountdownWidget()
+                            }
                         }
                         lookAndFeelMatches.forEach { setting ->
                             SettingRow(
@@ -1110,7 +1123,8 @@ fun SerieeOverflowMenu(
                         if (importMatches) {
                             SettingRow(
                                 icon = Icons.Filled.CloudDownload,
-                                title = stringResource(R.string.import_collection)
+                                title = stringResource(R.string.import_collection),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onImport()
@@ -1119,7 +1133,8 @@ fun SerieeOverflowMenu(
                         if (folderScanMatches) {
                             SettingRow(
                                 icon = Icons.Filled.FolderOpen,
-                                title = stringResource(R.string.folder_scan_title)
+                                title = stringResource(R.string.folder_scan_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onFolderScan()
@@ -1140,7 +1155,8 @@ fun SerieeOverflowMenu(
                         if (watchTogetherMatches) {
                             SettingRow(
                                 icon = Icons.Filled.Groups,
-                                title = stringResource(R.string.watch_together_title)
+                                title = stringResource(R.string.watch_together_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onWatchTogether()
@@ -1384,12 +1400,6 @@ fun SerieeOverflowMenu(
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
-                )
-
-                MenuPage.CountdownWidget -> CountdownWidgetPage(
-                    maxHeight = maxHeight,
-                    vm = vm,
-                    onBack = { page = MenuPage.Root }
                 )
 
                 MenuPage.Experiments -> ExperimentsPage(
@@ -3481,6 +3491,52 @@ private fun ExperimentsPage(
             checked = vm.experimental120Hz,
             onCheckedChange = vm::setExperimental120Hz
         )
+    }
+}
+
+/**
+ * Countdown widget picker as a dialog, opened from the Library
+ * toolbar (and from Settings search, which routes to Library)
+ * since #532 moved it out of Settings.
+ */
+@Composable
+internal fun CountdownWidgetDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    val maxHeight = minOf(
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
+    ).coerceAtLeast(120.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = when {
+                p.isMetro -> androidx.compose.ui.graphics.RectangleShape
+                p.isCyber -> CutCornerShape(12.dp)
+                p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+                else -> RoundedCornerShape(24.dp)
+            },
+            color = p.surface,
+            border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+            shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+        ) {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                CountdownWidgetPage(
+                    maxHeight = maxHeight,
+                    vm = vm,
+                    onBack = onDismiss
+                )
+            }
+        }
     }
 }
 

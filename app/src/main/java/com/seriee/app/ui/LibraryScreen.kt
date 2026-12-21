@@ -18,6 +18,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +60,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
@@ -104,6 +109,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -128,6 +136,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.data.LibraryEntry
+import com.seriee.app.data.LibraryViewMode
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.TitleCollection
 import com.seriee.app.data.groupIntoCollections
@@ -172,6 +181,21 @@ internal fun clampedYearRange(
  */
 internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
     selected?.takeIf { sel -> available.any { it.equals(sel, ignoreCase = true) } }
+
+/**
+ * Shelf view sections (#532): titles grouped by watch status in
+ * [WatchStatus] declaration order, empty statuses omitted, the
+ * incoming (filtered/sorted) order preserved inside each section.
+ */
+internal fun <T> shelfGroups(
+    items: List<T>,
+    statusOf: (T) -> WatchStatus
+): List<Pair<WatchStatus, List<T>>> =
+    WatchStatus.entries.mapNotNull { status ->
+        items.filter { statusOf(it) == status }
+            .takeIf { it.isNotEmpty() }
+            ?.let { status to it }
+    }
 
 /**
  * Display label for a stored year filter, or null when no year filter is
@@ -241,9 +265,9 @@ private data class LibraryCountsInputs(
 @Composable
 fun LibraryScreen(
     list: List<MediaItem>,
-    gridView: Boolean,
+    viewMode: LibraryViewMode,
     padding: PaddingValues,
-    onSetGrid: (Boolean) -> Unit,
+    onSetViewMode: (LibraryViewMode) -> Unit,
     onOpen: (MediaItem) -> Unit,
     onPin: (String) -> Unit,
     onUpdateRating: (MediaItem, Int) -> Unit,
@@ -263,7 +287,12 @@ fun LibraryScreen(
     onSetCollectionView: (Boolean) -> Unit = {},
     // Spin to watch dice button next to Share (relocated from the
     // gear menu, Egi 2026-12-14).
-    onSpinWheel: () -> Unit = {}
+    onSpinWheel: () -> Unit = {},
+    // Library tools moved from Settings into the toolbar (#532).
+    onCountdownWidget: () -> Unit = {},
+    onImportCollection: () -> Unit = {},
+    onScanEpisodeFolder: () -> Unit = {},
+    onWatchTogether: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -581,7 +610,7 @@ fun LibraryScreen(
         (if (ratingMin > 0f || ratingMax < 5f) 1 else 0) +
         (if (yearMin != 0f || yearMax != 0f) 1 else 0)
     val density = LocalDensity.current
-    val currentGridView by rememberUpdatedState(gridView)
+    val currentGridView by rememberUpdatedState(viewMode.isGrid)
     val filterScrollState = rememberScrollState()
     val filterScrollConnection = remember(density) {
         object : NestedScrollConnection {
@@ -726,11 +755,15 @@ fun LibraryScreen(
                 showTagFilter = availableTags.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             )
-            LibraryViewActionsRow(
-                gridView = gridView,
-                onSetGrid = onSetGrid,
+            LibraryToolbarRow(
+                viewMode = viewMode,
+                onSetViewMode = onSetViewMode,
                 onSpinWheel = onSpinWheel,
                 onShare = { showListExport = true },
+                onCountdownWidget = onCountdownWidget,
+                onImportCollection = onImportCollection,
+                onScanEpisodeFolder = onScanEpisodeFolder,
+                onWatchTogether = onWatchTogether,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -901,18 +934,17 @@ fun LibraryScreen(
             }
         }
 
-        val viewMode = when {
+        val animatedViewMode = when {
             // An empty placeholder is not a result: while the pass for
             // the on-screen filter runs, show loading instead of
             // claiming nothing matches.
             filtered.isEmpty() && filterPending -> 3
             filtered.isEmpty() -> 0
-            gridView -> 1
-            else -> 2
+            else -> 10 + viewMode.ordinal
         }
         val reduceMotion = LocalReduceMotion.current
         AnimatedContent(
-            targetState = viewMode,
+            targetState = animatedViewMode,
             // A non-empty placeholder stays on screen while the new
             // filter computes, dimmed so it does not read as the
             // current filter's result.
@@ -979,9 +1011,11 @@ fun LibraryScreen(
                 3 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     SerieeCircularProgress()
                 }
-                1 -> LazyVerticalGrid(
+                10, 11 -> LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = 120.dp),
+                    // Grid 3 / Grid 2 are literal column counts (#532);
+                    // the old adaptive grid mapped to Grid 3.
+                    columns = GridCells.Fixed(if (mode == 10) 3 else 2),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1057,11 +1091,77 @@ fun LibraryScreen(
                         }
                     }
                 }
+                15 -> LazyColumn(
+                    // Shelf (#532): one horizontal poster shelf per
+                    // watch status. Collection grouping is ignored
+                    // here — a collection spans statuses, so Shelf
+                    // groups the plain filtered titles instead.
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    items(
+                        shelfGroups(displayed) { it.status },
+                        key = { (status, _) -> "shelf-${status.name}" },
+                        contentType = { "shelf" }
+                    ) { (status, sectionItems) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(
+                                    R.string.library_shelf_section,
+                                    stringResource(status.labelRes),
+                                    sectionItems.size
+                                ),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(
+                                    sectionItems,
+                                    key = { item -> "shelf-item-${item.id}" },
+                                    contentType = { "grid" }
+                                ) { item ->
+                                    GridItem(
+                                        item = item,
+                                        now = now,
+                                        onClick = { onOpen(item) },
+                                        onPin = { onPin(item.id) },
+                                        onRate = { ratingEditId = item.id },
+                                        onQuickStatus = if (manualSort) null else onQuickStatus,
+                                        modifier = Modifier
+                                            .width(112.dp)
+                                            .dragReorderItem(
+                                                state = dragState,
+                                                id = item.id,
+                                                // Shelves are horizontal:
+                                                // move actions only.
+                                                dragEnabled = false,
+                                                actionsEnabled = manualSort,
+                                                listState = listState,
+                                                spacingPx = reorderSpacingPx,
+                                                moveUpLabel = moveUpLabel,
+                                                moveDownLabel = moveDownLabel,
+                                                currentOrder = { displayed.map { it.id } },
+                                                onCommit = onReorder,
+                                                moveOrder = { visibleRowOrder }
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    // Compact packs rows tighter than List/Banner.
+                    verticalArrangement = Arrangement.spacedBy(if (mode == 13) 6.dp else 12.dp)
                 ) {
                     items(
                         rows,
@@ -1072,7 +1172,7 @@ fun LibraryScreen(
                             }
                         },
                         contentType = { row ->
-                            if (row is LibraryEntry.Group) "collection" else "list"
+                            if (row is LibraryEntry.Group) "collection" else "list-$mode"
                         }
                     ) { row ->
                         if (row is LibraryEntry.Group) {
@@ -1096,16 +1196,7 @@ fun LibraryScreen(
                             )
                         } else {
                         val item = (row as LibraryEntry.Single).item
-                        ListItem(
-                            item = item,
-                            now = now,
-                            onClick = { onOpen(item) },
-                            onPin = { onPin(item.id) },
-                            onRate = { ratingEditId = item.id },
-                            // Manual mode: long-press drag wins over the
-                            // quick-status menu.
-                            onQuickStatus = if (manualSort) null else onQuickStatus,
-                            modifier = Modifier.animateItem(
+                        val itemModifier = Modifier.animateItem(
                                 fadeInSpec = null,
                                 placementSpec = motionSpec(SerieeMotion.PlacementSpring),
                                 fadeOutSpec = null
@@ -1122,7 +1213,36 @@ fun LibraryScreen(
                                 onCommit = onReorder,
                                 moveOrder = { visibleRowOrder }
                             )
-                        )
+                        when (mode) {
+                            // Compact: dense single-line rows.
+                            13 -> CompactItem(
+                                item = item,
+                                onClick = { onOpen(item) },
+                                onQuickStatus = if (manualSort) null else onQuickStatus,
+                                modifier = itemModifier
+                            )
+                            // Banner: wide cards.
+                            14 -> BannerItem(
+                                item = item,
+                                now = now,
+                                onClick = { onOpen(item) },
+                                onPin = { onPin(item.id) },
+                                onRate = { ratingEditId = item.id },
+                                onQuickStatus = if (manualSort) null else onQuickStatus,
+                                modifier = itemModifier
+                            )
+                            else -> ListItem(
+                                item = item,
+                                now = now,
+                                onClick = { onOpen(item) },
+                                onPin = { onPin(item.id) },
+                                onRate = { ratingEditId = item.id },
+                                // Manual mode: long-press drag wins
+                                // over the quick-status menu.
+                                onQuickStatus = if (manualSort) null else onQuickStatus,
+                                modifier = itemModifier
+                            )
+                        }
                         }
                     }
                 }
@@ -1328,159 +1448,497 @@ private fun LibraryFilterDropdownsRow(
 }
 
 @Composable
-private fun LibraryViewActionsRow(
-    gridView: Boolean,
-    onSetGrid: (Boolean) -> Unit,
+/**
+ * Library toolbar (#532): view controls on the left, Spin / Share and
+ * the four tools moved out of Settings (Countdown widget, Import
+ * collection, Scan episode folder, Watch together) on the right.
+ * The whole row scrolls horizontally so narrow widths and large
+ * display sizes never squeeze the 48dp touch targets.
+ *
+ * The view button shows the current mode: tap cycles
+ * Grid 3 -> Grid 2 -> List -> Compact -> Banner -> Shelf, long-press
+ * opens a picker. The Grid/List buttons beside it jump straight to
+ * Grid 3 / List (the pre-#532 controls, kept on the left).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryToolbarRow(
+    viewMode: LibraryViewMode,
+    onSetViewMode: (LibraryViewMode) -> Unit,
     onSpinWheel: () -> Unit,
     onShare: () -> Unit,
+    onCountdownWidget: () -> Unit,
+    onImportCollection: () -> Unit,
+    onScanEpisodeFolder: () -> Unit,
+    onWatchTogether: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
+    var pickerOpen by remember { mutableStateOf(false) }
+    // Captured outside the popup: popup content renders at window
+    // density, so the picker re-provides this scaled density.
+    val scaledDensity = LocalDensity.current
+    val viewLabel = stringResource(viewMode.labelRes)
     Row(
-        modifier,
-        horizontalArrangement = Arrangement.End,
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = if (p.isNeoBrutalist) {
-                Modifier
-                    .neoBrutalist(
-                        backgroundColor = p.surface,
-                        borderColor = p.border,
-                        shadowColor = p.border,
-                        borderWidth = 2.5.dp,
-                        shadowOffset = 4.dp,
-                        cornerRadius = 8.dp
-                    )
-                    .padding(4.dp)
-            } else {
-                Modifier
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tint = p.card,
-                        blurRadius = 12.dp,
-                        refractionHeight = 8.dp,
-                        refractionAmount = 12.dp,
-                        chromaticAberration = false
-                    )
-                    .padding(4.dp)
-            },
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ViewToggle(
-                label = stringResource(R.string.grid),
-                selected = gridView,
-                onClick = { onSetGrid(true) }
-            ) {
-                Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
-            }
-            ViewToggle(
-                label = stringResource(R.string.list),
-                selected = !gridView,
-                onClick = { onSetGrid(false) }
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(18.dp), tint = it)
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(p.card)
-                .clickable(role = Role.Button) { onSpinWheel() }
-                .testTag("library-spin"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Casino,
-                contentDescription = stringResource(R.string.spin_title),
-                modifier = Modifier.size(20.dp),
-                tint = p.text
+        // Left: view controls.
+        Box {
+            LibraryToolbarButton(
+                icon = libraryViewModeIcon(viewMode),
+                label = viewLabel,
+                contentDescription = stringResource(
+                    R.string.library_view_button_desc, viewLabel
+                ),
+                selected = true,
+                onClick = { onSetViewMode(viewMode.next()) },
+                onLongClick = { pickerOpen = true },
+                testTag = "library-view-cycle"
             )
+            DropdownMenu(
+                expanded = pickerOpen,
+                onDismissRequest = { pickerOpen = false }
+            ) {
+                // Popup windows render at window density; re-provide
+                // the activity's scaled density (display size).
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    Text(
+                        stringResource(R.string.library_view_picker_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    LibraryViewMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) {
+                                    selected = mode == viewMode
+                                }
+                                .testTag("library-view-${mode.name}"),
+                            text = { Text(stringResource(mode.labelRes)) },
+                            leadingIcon = {
+                                Icon(
+                                    libraryViewModeIcon(mode),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = if (mode == viewMode) {
+                                {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                onSetViewMode(mode)
+                                pickerOpen = false
+                            }
+                        )
+                    }
+                }
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(p.card)
-                .clickable { onShare() }
-                .testTag("library-list-export"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.Share,
-                contentDescription = stringResource(R.string.list_export_button),
-                modifier = Modifier.size(20.dp),
-                tint = p.text
+        LibraryToolbarButton(
+            icon = Icons.Filled.GridView,
+            contentDescription = stringResource(R.string.grid),
+            selected = viewMode.isGrid,
+            onClick = { onSetViewMode(LibraryViewMode.Grid3) },
+            onLongClick = { pickerOpen = true },
+            testTag = "library-view-grid"
+        )
+        LibraryToolbarButton(
+            icon = Icons.AutoMirrored.Filled.ViewList,
+            contentDescription = stringResource(R.string.list),
+            selected = !viewMode.isGrid,
+            onClick = { onSetViewMode(LibraryViewMode.List) },
+            onLongClick = { pickerOpen = true },
+            testTag = "library-view-list"
+        )
+        Spacer(Modifier.width(8.dp))
+        // Right: Spin, Share and the moved Settings tools.
+        LibraryToolbarButton(
+            icon = Icons.Filled.Casino,
+            contentDescription = stringResource(R.string.spin_title),
+            selected = false,
+            onClick = onSpinWheel,
+            testTag = "library-spin"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.Share,
+            contentDescription = stringResource(R.string.list_export_button),
+            selected = false,
+            onClick = onShare,
+            testTag = "library-list-export"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.HourglassTop,
+            contentDescription = stringResource(R.string.countdown_widget_title),
+            selected = false,
+            onClick = onCountdownWidget,
+            testTag = "library-countdown-widget"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.CloudDownload,
+            contentDescription = stringResource(R.string.import_collection),
+            selected = false,
+            onClick = onImportCollection,
+            testTag = "library-import-collection"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.FolderOpen,
+            contentDescription = stringResource(R.string.folder_scan_title),
+            selected = false,
+            onClick = onScanEpisodeFolder,
+            testTag = "library-scan-folder"
+        )
+        LibraryToolbarButton(
+            icon = Icons.Filled.Groups,
+            contentDescription = stringResource(R.string.watch_together_title),
+            selected = false,
+            onClick = onWatchTogether,
+            testTag = "library-watch-together"
+        )
+    }
+}
+
+private fun libraryViewModeIcon(mode: LibraryViewMode): ImageVector = when (mode) {
+    LibraryViewMode.Grid3, LibraryViewMode.Grid2 -> Icons.Filled.GridView
+    LibraryViewMode.List, LibraryViewMode.Compact -> Icons.AutoMirrored.Filled.ViewList
+    LibraryViewMode.Banner -> Icons.Filled.VideoLibrary
+    LibraryViewMode.Shelf -> Icons.Filled.Collections
+}
+
+/** Toolbar button shape per theme: Metro sharp, Cyber chamfer, Neo
+ *  small radius + thick border, Glass/Classic rounded. */
+@Composable
+private fun libraryToolbarShape(): Shape {
+    val p = LocalPalette.current
+    return when {
+        p.isMetro -> RectangleShape
+        p.isCyber -> CutCornerShape(8.dp)
+        p.isNeoBrutalist -> RoundedCornerShape(6.dp)
+        else -> RoundedCornerShape(16.dp)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryToolbarButton(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    testTag: String? = null
+) {
+    val p = LocalPalette.current
+    val shape = libraryToolbarShape()
+    val background = when {
+        selected && p.isNeoBrutalist -> NeoBrutalistColors.Yellow
+        selected -> p.primary
+        else -> p.card
+    }
+    val foreground = when {
+        selected && p.isNeoBrutalist -> NeoBrutalistColors.Black
+        selected -> p.onPrimary
+        else -> p.text
+    }
+    val surfaceModifier = when {
+        p.isNeoBrutalist -> Modifier.neoBrutalist(
+            backgroundColor = background,
+            borderColor = p.border,
+            shadowColor = p.border,
+            borderWidth = 2.5.dp,
+            shadowOffset = 3.dp,
+            cornerRadius = 6.dp
+        )
+        p.isGlass && !selected -> Modifier.liquidGlass(
+            shape = shape,
+            tint = p.card,
+            blurRadius = 12.dp,
+            refractionHeight = 8.dp,
+            refractionAmount = 12.dp,
+            chromaticAberration = false
+        )
+        else -> Modifier
+            .clip(shape)
+            .background(background)
+            .then(
+                when {
+                    p.isCyber -> Modifier.border(1.5.dp, p.accentForeground, shape)
+                    p.isGlass -> Modifier.border(
+                        0.75.dp, Color.White.copy(alpha = 0.5f), shape
+                    )
+                    else -> Modifier
+                }
+            )
+    }
+    Row(
+        modifier = modifier
+            .then(surfaceModifier)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                this.selected = selected
+            }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) {
+                    stringResource(R.string.library_view_picker_title)
+                } else {
+                    null
+                }
+            )
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(horizontal = if (label != null) 12.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = foreground
+        )
+        if (label != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = foreground,
+                maxLines = 1
             )
         }
     }
 }
 
+/** Compact view (#532): dense single-line rows, small poster. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ViewToggle(
-    label: String,
-    selected: Boolean,
+private fun CompactItem(
+    item: MediaItem,
     onClick: () -> Unit,
-    icon: @Composable (Color) -> Unit
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
-    if (p.isNeoBrutalist) {
-        val toggleShape = RoundedCornerShape(6.dp)
-        val neoBg by animateColorAsState(
-            targetValue = if (selected) NeoBrutalistColors.Yellow else Color.Transparent,
-            animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
-            label = "neoToggleBg"
-        )
-        Box(
-            modifier = Modifier
-                .clip(toggleShape)
-                .background(neoBg)
-                .then(
-                    if (selected) Modifier.border(2.dp, NeoBrutalistColors.Black, toggleShape)
-                    else Modifier
-                )
-                .semantics(mergeDescendants = true) { contentDescription = label }
-                .selectable(
-                    selected = selected,
-                    role = Role.RadioButton,
-                    onClick = onClick
-                )
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .padding(8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            icon(if (selected) NeoBrutalistColors.Black else p.text)
-        }
-        return
+    val shape = libraryToolbarShape()
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    val statusLongClick: (() -> Unit)? =
+        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
+    val progressLabel = if (item.type == MediaType.Movie) {
+        stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
+    } else {
+        stringResource(R.string.episode_progress, item.watchedEpisodes, item.totalEpisodes)
     }
-    val toggleBg by animateColorAsState(
-        targetValue = if (selected) p.primary else Color.Transparent,
-        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
-        label = "toggleBg"
-    )
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) p.onPrimary else p.muted,
-        animationSpec = motionSpec(tween(SerieeMotion.quick, easing = SerieeMotion.StandardEasing)),
-        label = "toggleTint"
-    )
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(toggleBg)
-            .semantics(mergeDescendants = true) { contentDescription = label }
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = onClick
-            )
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .padding(8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        icon(iconColor)
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .then(
+                    if (p.isNeoBrutalist) {
+                        Modifier.neoBrutalist(
+                            backgroundColor = p.card,
+                            borderColor = p.border,
+                            shadowColor = p.border,
+                            borderWidth = 2.dp,
+                            shadowOffset = 3.dp,
+                            cornerRadius = 6.dp
+                        )
+                    } else {
+                        Modifier.clip(shape).background(p.card)
+                    }
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Poster(item.poster, Modifier.size(width = 28.dp, height = 42.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${stringResource(item.status.labelRes)} · $progressLabel",
+                    fontSize = 11.sp,
+                    color = p.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.rating > 0) {
+                Spacer(Modifier.width(8.dp))
+                StarRatingBadge(rating = item.rating)
+            }
+            if (item.pinned) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Filled.PushPin,
+                    contentDescription = stringResource(R.string.pin),
+                    tint = if (p.isNeoBrutalist) p.text else p.starForeground,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
+    }
+}
+
+/** Banner view (#532): wide cards with a large poster. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BannerItem(
+    item: MediaItem,
+    now: Long,
+    onClick: () -> Unit,
+    onPin: () -> Unit,
+    onRate: () -> Unit,
+    onQuickStatus: ((MediaItem, WatchStatus) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val shape = if (p.isMetro) RectangleShape
+    else if (p.isCyber) CutCornerShape(12.dp)
+    else RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 22.dp)
+    val airLabel = remember(item, now) { libraryBadgeLabel(context, item, now) }
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    val statusLongClick: (() -> Unit)? =
+        if (onQuickStatus != null) ({ statusMenuOpen = true }) else null
+    val changeStatusLabel = stringResource(R.string.change_status)
+    val progressLabel = if (item.type == MediaType.Movie) {
+        stringResource(if (item.watchedEpisodes > 0) R.string.movie_watched else R.string.movie_not_watched)
+    } else {
+        stringResource(R.string.episode_progress, item.watchedEpisodes, item.totalEpisodes)
+    }
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 132.dp)
+                .then(
+                    if (p.isNeoBrutalist) {
+                        Modifier.neoBrutalist(
+                            backgroundColor = p.card,
+                            borderColor = p.border,
+                            shadowColor = p.border,
+                            borderWidth = 2.5.dp,
+                            shadowOffset = 4.dp,
+                            cornerRadius = 8.dp
+                        )
+                    } else if (p.isGlass) {
+                        Modifier.liquidGlass(
+                            shape = shape,
+                            tint = p.card,
+                            blurRadius = 12.dp,
+                            refractionHeight = 10.dp,
+                            refractionAmount = 16.dp,
+                            chromaticAberration = false
+                        )
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(p.card)
+                            .then(
+                                if (p.isCyber) {
+                                    Modifier.border(1.5.dp, p.accentForeground, shape)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    }
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = statusLongClick,
+                    onLongClickLabel = if (statusLongClick != null) changeStatusLabel else null,
+                    role = Role.Button
+                )
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Poster(item.poster, Modifier.size(width = 76.dp, height = 114.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = p.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${stringResource(item.type.labelRes)} · " +
+                        "${stringResource(item.status.labelRes)} · $progressLabel" +
+                        (airLabel?.let { " · $it" } ?: ""),
+                    fontSize = 12.sp,
+                    color = p.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item.tags.take(3).forEach { tag ->
+                            GenreTagBadge(tag, modifier = Modifier.weight(1f, fill = false))
+                        }
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (item.rating > 0) {
+                    StarRatingBadge(
+                        rating = item.rating,
+                        modifier = Modifier.clickable { onRate() }
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onPin),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.PushPin,
+                        contentDescription = stringResource(
+                            if (item.pinned) R.string.unpin else R.string.pin
+                        ),
+                        tint = if (item.pinned) p.starForeground else p.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        QuickStatusMenu(item, statusMenuOpen, onQuickStatus) { statusMenuOpen = false }
     }
 }
 

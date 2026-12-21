@@ -28,6 +28,22 @@ dialog is generated from the `changelog_*` strings in
   an Agenda/Month toggle with a mini-poster month grid, and
   All/Watching/Premiere-finale filters — in theme tile shapes over the
   custom background.
+### Added
+
+- **Library view modes**: the Library view button now cycles Grid 3,
+  Grid 2, List, Compact (dense rows), Banner (wide cards) and Shelf
+  (grouped by watch status); long-press opens a picker and the choice
+  is remembered. An existing grid/list preference maps to Grid 3 /
+  List.
+
+### Changed
+
+- **Library toolbar**: Countdown widget, Import collection, Scan
+  episode folder and Watch together moved from Settings into the
+  Library toolbar next to Spin and Share, in a horizontally scrolling
+  row of theme-shaped buttons. The duplicate Settings rows are gone;
+  Settings search still finds all four and opens the Library tab with
+  the target flow.
 
 ## [0.8.3.1] — 2026-12-19
 

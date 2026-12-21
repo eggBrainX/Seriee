@@ -78,4 +78,72 @@ class SettingsSearchTest {
         assertTrue(settingsRowMatches("qr", "Share a list", "Sharing", "qr code export"))
         assertFalse(settingsRowMatches("csv", "Share a list", "Sharing", "qr code export"))
     }
+
+    @Test
+    fun movedLibraryToolsAreHiddenAtSettingsRoot() {
+        // #532: Countdown / Import / Scan / Watch together live in the
+        // Library toolbar now, so a blank query (the Settings root)
+        // must not duplicate them as rows.
+        assertEquals(emptyList<LibraryToolAction>(), matchingLibraryTools("", toolTitles))
+        assertEquals(emptyList<LibraryToolAction>(), matchingLibraryTools("   ", toolTitles))
+    }
+
+    @Test
+    fun settingsSearchRoutesToMovedLibraryTools() {
+        assertEquals(
+            listOf(LibraryToolAction.CountdownWidget),
+            matchingLibraryTools("countdown", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.CountdownWidget),
+            matchingLibraryTools("hitung mundur", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ImportCollection),
+            matchingLibraryTools("import collection", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ImportCollection),
+            matchingLibraryTools("impor koleksi", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ScanEpisodeFolder),
+            matchingLibraryTools("scan episode folder", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ScanEpisodeFolder),
+            matchingLibraryTools("pindai folder", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.WatchTogether),
+            matchingLibraryTools("watch together", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.WatchTogether),
+            matchingLibraryTools("nonton bareng", toolTitles)
+        )
+    }
+
+    @Test
+    fun libraryToolsGroupSearchFindsImportAndScan() {
+        // The old "Library Tools" group header still finds its tools.
+        assertEquals(
+            listOf(
+                LibraryToolAction.ImportCollection,
+                LibraryToolAction.ScanEpisodeFolder
+            ),
+            matchingLibraryTools("library tools", toolTitles)
+        )
+        assertEquals(
+            emptyList<LibraryToolAction>(),
+            matchingLibraryTools("backup", toolTitles)
+        )
+    }
+
+    private val toolTitles = mapOf(
+        LibraryToolAction.CountdownWidget to "Countdown widget",
+        LibraryToolAction.ImportCollection to "Import collection",
+        LibraryToolAction.ScanEpisodeFolder to "Scan episode folder",
+        LibraryToolAction.WatchTogether to "Watch together"
+    )
 }

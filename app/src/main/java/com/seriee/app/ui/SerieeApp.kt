@@ -326,6 +326,7 @@ fun SerieeApp(
 
     val context = LocalContext.current
     var showFolderScan by rememberSaveable { mutableStateOf(false) }
+    var showCountdownWidget by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
@@ -378,6 +379,7 @@ fun SerieeApp(
             shell.showSharedList = false
             shell.showDebugOverlay = false
             showFolderScan = false
+            showCountdownWidget = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -778,7 +780,7 @@ fun SerieeApp(
         shell.showThemeStudio || shell.showImport || shell.showWatchTogether ||
         shell.showNotifications ||
         shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth ||
-        shell.showAutomation || shell.showSharedList || showFolderScan ||
+        shell.showAutomation || shell.showSharedList || showFolderScan || showCountdownWidget ||
         vm.showChangelog || vm.updateInfo != null || shell.showDebugOverlay ||
         pendingCrash != null
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
@@ -894,9 +896,9 @@ fun SerieeApp(
                             )
                             1 -> LibraryScreen(
                                 list = vm.items,
-                                gridView = vm.gridView,
+                                viewMode = vm.libraryViewMode,
                                 padding = contentInsets,
-                                onSetGrid = vm::setGridView,
+                                onSetViewMode = vm::setLibraryViewMode,
                                 onOpen = { shell.detailId = it.id },
                                 onPin = vm::togglePin,
                                 onUpdateRating = { item, rating ->
@@ -915,7 +917,15 @@ fun SerieeApp(
                                     shell.editingId = null
                                     shell.showForm = true
                                 },
-                                onSpinWheel = { shell.showSpinWheel = true }
+                                onSpinWheel = { shell.showSpinWheel = true },
+                                // Tools moved from Settings (#532).
+                                onCountdownWidget = { showCountdownWidget = true },
+                                onImportCollection = {
+                                    vm.beginImport()
+                                    shell.showImport = true
+                                },
+                                onScanEpisodeFolder = { showFolderScan = true },
+                                onWatchTogether = { shell.showWatchTogether = true }
                             )
                             2 -> InsightsScreen(
                                 list = vm.items,
@@ -1025,11 +1035,21 @@ fun SerieeApp(
                 onOpenQrMigration = { shell.showQrMigration = true },
                 onOpenLibraryHealth = { shell.showLibraryHealth = true },
                 onOpenApiKeys = { shell.showApiKeys = true },
+                // Moved Library tools (#532): Settings search routes
+                // here, so land on the Library tab and open the flow.
+                onOpenCountdownWidget = {
+                    goToTab(1)
+                    showCountdownWidget = true
+                },
                 onOpenImport = {
+                    goToTab(1)
                     vm.beginImport()
                     shell.showImport = true
                 },
-                onOpenWatchTogether = { shell.showWatchTogether = true },
+                onOpenWatchTogether = {
+                    goToTab(1)
+                    shell.showWatchTogether = true
+                },
                 onOpenSharedList = { shell.showSharedList = true },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
@@ -1417,6 +1437,13 @@ fun SerieeApp(
         SharedListDialog(
             vm = vm,
             onDismiss = { shell.showSharedList = false }
+        )
+    }
+
+    if (showCountdownWidget && !appLocked) {
+        CountdownWidgetDialog(
+            vm = vm,
+            onDismiss = { showCountdownWidget = false }
         )
     }
 
@@ -2021,6 +2048,7 @@ private fun SerieeTopBar(
     onOpenQrMigration: () -> Unit,
     onOpenLibraryHealth: () -> Unit,
     onOpenApiKeys: () -> Unit,
+    onOpenCountdownWidget: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenWatchTogether: () -> Unit,
     onOpenSharedList: () -> Unit,
@@ -2191,6 +2219,7 @@ private fun SerieeTopBar(
                     onQrMigration = onOpenQrMigration,
                     onLibraryHealth = onOpenLibraryHealth,
                     onApiKeys = onOpenApiKeys,
+                    onCountdownWidget = onOpenCountdownWidget,
                     onImport = onOpenImport,
                     onWatchTogether = onOpenWatchTogether,
                     onSharedList = onOpenSharedList,

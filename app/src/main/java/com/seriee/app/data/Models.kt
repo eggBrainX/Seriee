@@ -19,6 +19,38 @@ enum class WatchStatus(@StringRes val labelRes: Int) {
 }
 
 /**
+ * Library presentation modes (#532). Declaration order is the cycle
+ * order of the Library toolbar view button: tapping it advances to
+ * [next], long-press opens a picker with all six.
+ */
+enum class LibraryViewMode(@StringRes val labelRes: Int) {
+    Grid3(R.string.library_view_grid3),
+    Grid2(R.string.library_view_grid2),
+    List(R.string.list),
+    Compact(R.string.library_view_compact),
+    Banner(R.string.library_view_banner),
+    Shelf(R.string.library_view_shelf);
+
+    /** Poster-grid modes (the rest render as a single column). */
+    val isGrid: Boolean get() = this == Grid3 || this == Grid2
+
+    fun next(): LibraryViewMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        /**
+         * Resolve the persisted mode. A stored name wins; an absent or
+         * unknown name (first run after upgrading, or a downgrade that
+         * wrote only the legacy boolean) falls back to the old grid/list
+         * preference: grid -> [Grid3] (the old adaptive grid showed
+         * about three columns on phones), list -> [List].
+         */
+        fun resolve(storedName: String?, legacyGridView: Boolean): LibraryViewMode =
+            entries.firstOrNull { it.name == storedName }
+                ?: if (legacyGridView) Grid3 else List
+    }
+}
+
+/**
  * How the app picks light or dark surfaces.
  *
  * Appearance and [AppThemeStyle] are independent axes: every style ships both

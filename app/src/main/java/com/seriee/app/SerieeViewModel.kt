@@ -35,6 +35,7 @@ import com.seriee.app.data.AutomationRules
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
+import com.seriee.app.data.LibraryViewMode
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.EpisodeDecrement
 import com.seriee.app.data.EpisodeIncrement
@@ -369,6 +370,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     val appUnlocked: Boolean get() = settings.appUnlocked
     val gridView: Boolean get() = settings.gridView
+    val libraryViewMode get() = settings.libraryViewMode
     val collectionView: Boolean get() = settings.collectionView
     val startTab: StartTab get() = settings.startTab
 
@@ -1591,6 +1593,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun themeCode(): String = settings.themeCode()
     fun applyThemeCode(raw: String?): Boolean = settings.applyThemeCode(raw)
     fun setGridView(value: Boolean) = settings.setGridView(value)
+    fun setLibraryViewMode(mode: LibraryViewMode) =
+        settings.setLibraryViewMode(mode)
     fun setCollectionView(value: Boolean) = settings.setCollectionView(value)
     fun setCollection(id: String, name: String) = detailHolder.setCollection(id, name)
     fun collectionNames(): List<String> = detailHolder.collectionNames()

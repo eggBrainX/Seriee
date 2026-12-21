@@ -120,6 +120,15 @@
     <string name="clear">Hapus</string>
     <string name="grid">Grid</string>
     <string name="list">Daftar</string>
+    <string name="library_view_grid3">Grid 3</string>
+    <string name="library_view_grid2">Grid 2</string>
+    <string name="library_view_compact">Ringkas</string>
+    <string name="library_view_banner">Banner</string>
+    <string name="library_view_shelf">Rak</string>
+    <string name="library_view_button_desc">Tampilan: %1$s. Ketuk untuk mengganti tampilan, tekan lama untuk memilih tampilan.</string>
+    <string name="library_view_picker_title">Tampilan Library</string>
+    <string name="library_tool_in_library">Toolbar Library</string>
+    <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">Semua Tipe</string>
     <string name="no_library_results">Tidak ada hasil untuk "%1$s"</string>
     <string name="no_library_items">Tidak ada koleksi media.</string>
@@ -740,6 +749,7 @@
         <item>@string/changelog_96</item>
         <item>@string/changelog_97</item>
         <item>@string/changelog_98</item>
+        <item>@string/changelog_99</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1815,4 +1825,5 @@
     <string name="changelog_96">Chart Musiman: Musim Ini memuat seluruh lineup, judul dewasa dikecualikan dari Jelajahi, dan entri &quot;Part 2&quot; mengambil nomor musim dari nama musim eksplisit bila ada</string>
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
     <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap; foto latar kustom kini bekerja di belakang semua tema dengan slider blur, lapisan, dan opasitas kartu; tab Kalender mendapat hero countdown, week strip, kartu episode, tampilan Agenda/Bulan, dan filter</string>
+    <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, dan Nonton bareng pindah dari Pengaturan ke toolbar Library di samping Spin dan Bagikan (pencarian Pengaturan tetap menemukannya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
 </resources>

@@ -74,4 +74,63 @@ internal fun settingsTileRows(spans: List<Int>): List<List<Int>> {
     }
     pending?.let { rows.add(listOf(it)) }
     return rows
+ * Library tools that moved from Settings to the Library toolbar
+ * (#532): Countdown widget, Import collection, Scan episode folder
+ * and Watch together. They no longer appear as Settings rows, but
+ * Settings search still indexes them; a match shows a shortcut row
+ * that opens the Library tab and triggers the tool there.
+ */
+internal enum class LibraryToolAction {
+    CountdownWidget,
+    ImportCollection,
+    ScanEpisodeFolder,
+    WatchTogether
+}
+
+internal data class LibraryToolSetting(
+    val action: LibraryToolAction,
+    @StringRes val titleRes: Int,
+    val keywords: String,
+)
+
+internal val LIBRARY_TOOL_SETTINGS: List<LibraryToolSetting> = listOf(
+    LibraryToolSetting(
+        LibraryToolAction.CountdownWidget,
+        R.string.countdown_widget_title,
+        "widget countdown hitung mundur rilis release appearance tampilan library toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.ImportCollection,
+        R.string.import_collection,
+        "import impor collection koleksi csv anilist trakt library tools alat perpustakaan toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.ScanEpisodeFolder,
+        R.string.folder_scan_title,
+        "folder scan pindai episode file saf library tools alat perpustakaan toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.WatchTogether,
+        R.string.watch_together_title,
+        "watch together nonton bareng sync sinkron sharing berbagi library toolbar"
+    ),
+)
+
+/**
+ * Which moved Library tools Settings search should show for [query],
+ * given their already-resolved [titles]. A blank query returns none:
+ * the tools live in the Library toolbar now, so the Settings root
+ * must not duplicate them — only an actual search surfaces the
+ * shortcut rows that route back to Library.
+ */
+internal fun matchingLibraryTools(
+    query: String,
+    titles: Map<LibraryToolAction, String>,
+): List<LibraryToolAction> {
+    if (query.isBlank()) return emptyList()
+    return LIBRARY_TOOL_SETTINGS
+        .filter { setting ->
+            settingsRowMatches(query, titles[setting.action].orEmpty(), setting.keywords)
+        }
+        .map { it.action }
 }
