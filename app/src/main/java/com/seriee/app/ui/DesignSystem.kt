@@ -74,7 +74,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1091,6 +1093,10 @@ fun SettingRow(
     showChevron: Boolean = true,
     tint: Color? = null,
     enabled: Boolean = true,
+    // Background action in flight (issue #536): spinner replaces the
+    // icon, the row locks, and TalkBack announces title + status as one
+    // polite live region instead of meeting a silent disabled row.
+    loading: Boolean = false,
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
@@ -1099,11 +1105,28 @@ fun SettingRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .focusRing(p.accentForeground, RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .then(
+                if (loading) {
+                    Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.Button, enabled = enabled && !loading, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = tint ?: p.text, modifier = Modifier.size(20.dp))
+        if (loading) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(20.dp).clearAndSetSemantics {},
+                color = p.accentForeground,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(icon, contentDescription = null, tint = tint ?: p.text, modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Text(
             title,
@@ -1124,7 +1147,7 @@ fun SettingRow(
             )
             Spacer(Modifier.width(4.dp))
         }
-        if (showChevron) {
+        if (showChevron && !loading) {
             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(18.dp))
         }
     }

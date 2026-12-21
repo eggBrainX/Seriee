@@ -167,6 +167,11 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
         if (bitmap != null) qrHolder = chunk to bitmap
     }
     val qrBitmap = qrHolder?.takeIf { it.first == currentChunk }?.second
+    // Encode/QR-bitmap still running for the current selection (issue
+    // #536): show a same-size skeleton instead of an empty gap (and a
+    // misleading "0 titles" count) until the code lands.
+    val qrPreparing = selectedList != null &&
+        (currentEncoded == null || (currentChunk != null && qrBitmap == null))
 
     // Import state
     var pasteText by rememberSaveable { mutableStateOf("") }
@@ -295,11 +300,13 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text(
-                        stringResource(R.string.shared_list_count, entryCount),
-                        color = p.muted, fontSize = 13.sp
-                    )
-                    if (fittedEntryCount < entryCount) {
+                    if (currentEncoded != null) {
+                        Text(
+                            stringResource(R.string.shared_list_count, entryCount),
+                            color = p.muted, fontSize = 13.sp
+                        )
+                    }
+                    if (currentEncoded != null && fittedEntryCount < entryCount) {
                         Text(
                             stringResource(
                                 R.string.shared_list_truncated, fittedEntryCount, entryCount
@@ -308,7 +315,15 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    if (SharedList.fitsQr(chunks) && qrBitmap != null) {
+                    if (qrPreparing) {
+                        // 240dp QR + 16dp padding on each side, matching
+                        // the rendered code's footprint exactly.
+                        QrSkeletonPlaceholder(
+                            label = stringResource(R.string.loading_qr_preparing),
+                            size = 272.dp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                    } else if (SharedList.fitsQr(chunks) && qrBitmap != null) {
                         Box(
                             Modifier
                                 .align(Alignment.CenterHorizontally)

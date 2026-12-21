@@ -63,6 +63,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.ShareFiles
+import com.seriee.app.data.MediaItem
 import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.WatchTogetherSync
 import com.seriee.app.data.readBoundedBytes
@@ -379,10 +380,46 @@ fun WatchTogetherDialog(
                     }
 
                     if (showQr) {
-                        val qr = remember(effectiveSelected, candidates) {
-                            runCatching { encodeQrBitmap(packetText()) }.getOrNull()
+                        // Encode off the main thread behind a same-size
+                        // skeleton (issue #536): packet + 720px QR bitmap
+                        // used to run synchronously in composition. The
+                        // holder is keyed by the exact selection/candidates
+                        // it was computed for, so a stale QR is never shown
+                        // while its replacement encodes.
+                        var qrHolder by remember {
+                            mutableStateOf<Pair<Pair<Set<String>, List<MediaItem>>, Bitmap?>?>(null)
                         }
-                        if (qr == null) {
+                        LaunchedEffect(effectiveSelected, candidates) {
+                            val selectedSnapshot = effectiveSelected
+                            val candidatesSnapshot = candidates
+                            val bitmap = withContext(Dispatchers.Default) {
+                                runCatching {
+                                    encodeQrBitmap(
+                                        WatchTogetherSync.encode(
+                                            WatchTogetherSync.packetFrom(
+                                                candidatesSnapshot.filter {
+                                                    it.id in selectedSnapshot
+                                                },
+                                                System.currentTimeMillis()
+                                            )
+                                        )
+                                    )
+                                }.getOrNull()
+                            }
+                            qrHolder = (selectedSnapshot to candidatesSnapshot) to bitmap
+                        }
+                        val qrReady = qrHolder?.takeIf {
+                            it.first.first == effectiveSelected &&
+                                it.first.second === candidates
+                        }
+                        val qr = qrReady?.second
+                        if (qrReady == null) {
+                            QrSkeletonPlaceholder(
+                                label = stringResource(R.string.loading_qr_preparing),
+                                size = 260.dp,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
+                        } else if (qr == null) {
                             Text(qrTooBig, fontSize = 13.sp, color = p.dangerForeground)
                         } else {
                             Image(

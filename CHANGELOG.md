@@ -39,6 +39,24 @@ dialog is generated from the `changelog_*` strings in
   with an alpha floor so banners stay readable over a custom
   background photo, frozen spinner/bar under Reduce Motion, and
   stage + count announced to TalkBack (English and Indonesian).
+- **Loading states for background actions**: Automation Preview / Run now
+  run off the main thread with the dialog controls locked while they work;
+  Check for updates shows an inline spinner/status in Settings (tile and
+  list) until the result; custom-background import and the poster picker
+  show decode/encode busy states, with Save/dismiss blocked while a poster
+  import is in flight so it cannot be lost to a save race; share-card
+  preparation shows a skeleton preview (with Cancel) from the tap; the QR
+  scanner shows a Preparing camera state and a failure retry, and QR image
+  import shows a busy row while decoding; Watch Together and Shared List
+  QR codes encode behind a same-size skeleton placeholder. Loading
+  follows the active theme in shape and colour — Metro square accent
+  tiles, Cyber chamfered neon panels, Glass/Liquid/Frost translucent
+  surfaces over the custom background, Neo-Brutalist thick borders —
+  with static skeletons and a frozen spinner under Reduce Motion.
+  Status text is announced to TalkBack.
+
+### Changed
+
 - **Settings tiles**: Settings is now a two-column tile grid whose shape
   follows the active theme — sharp accent-filled Metro tiles, chamfered
   Cyber panels, rounded Glass/Liquid/Frost tiles, Neo-Brutalist hard

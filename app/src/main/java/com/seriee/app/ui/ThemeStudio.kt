@@ -189,6 +189,11 @@ fun ThemeStudioDialog(
     // theme code that is waiting on the import confirmation below.
     var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pickingArtwork by remember { mutableStateOf(false) }
+    // QR-from-image decode in flight (issue #536) plus its generation:
+    // a second pick cannot start while one decodes, and a stale decode
+    // result never overwrites a newer import state.
+    var decodingQr by remember { mutableStateOf(false) }
+    var qrDecodeGeneration by remember { mutableStateOf(0) }
     var codeMessage by remember { mutableStateOf<Int?>(null) }
     // Destructive Studio actions ask first (#329): reset-all, pasting a code
     // over the current theme, and removing the background image.
@@ -210,13 +215,24 @@ fun ThemeStudioDialog(
     val qrImagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !decodingQr) {
+            val generation = ++qrDecodeGeneration
+            decodingQr = true
+            codeMessage = null
             scope.launch {
-                val code = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    decodeThemeQrUri(context, uri)
+                try {
+                    val code = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) {
+                        decodeThemeQrUri(context, uri)
+                    }
+                    if (generation == qrDecodeGeneration) {
+                        if (code != null) pendingImport = code
+                        else codeMessage = R.string.theme_qr_invalid_image
+                    }
+                } finally {
+                    if (generation == qrDecodeGeneration) decodingQr = false
                 }
-                if (code != null) pendingImport = code
-                else codeMessage = R.string.theme_qr_invalid_image
             }
         }
     }
@@ -295,6 +311,7 @@ fun ThemeStudioDialog(
                         if (selectedTab == 2) {
                             ImageBackgroundControls(
                                 extras = extras,
+                                importing = vm.backgroundImporting,
                                 onPick = launchPicker,
                                 onRemove = { pendingConfirm = StudioConfirm.RemoveImage },
                                 onChange = { transform -> vm.updateCustomExtras(switchToCustom = false, transform = transform) }
@@ -530,11 +547,19 @@ fun ThemeStudioDialog(
                         ) { showShareQr = true }
                         CodeRow(
                             icon = Icons.Filled.QrCodeScanner,
-                            label = stringResource(R.string.theme_qr_scan_title)
+                            label = stringResource(R.string.theme_qr_scan_title),
+                            enabled = !decodingQr
                         ) { showScan = true }
                         CodeRow(
                             icon = Icons.Filled.Image,
-                            label = stringResource(R.string.theme_qr_import_image)
+                            label = stringResource(
+                                if (decodingQr) {
+                                    R.string.loading_qr_decoding
+                                } else {
+                                    R.string.theme_qr_import_image
+                                }
+                            ),
+                            loading = decodingQr
                         ) {
                             qrImagePicker.launch(
                                 PickVisualMediaRequest(
@@ -544,7 +569,8 @@ fun ThemeStudioDialog(
                         }
                         CodeRow(
                             icon = Icons.Filled.ContentPaste,
-                            label = stringResource(R.string.theme_paste_code)
+                            label = stringResource(R.string.theme_paste_code),
+                            enabled = !decodingQr
                         ) {
                             val code = extractThemeCode(clipboard.getText()?.text)
                             if (code == null) {
@@ -748,7 +774,7 @@ private fun ActionChip(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 10.dp)
+    val shape = themedLoadingShape(p, 10.dp)
     Row(
         Modifier
             .heightIn(min = 48.dp)
@@ -777,6 +803,7 @@ private fun ActionChip(
 @Composable
 private fun ImageBackgroundControls(
     extras: CustomThemeExtras,
+    importing: Boolean,
     onPick: () -> Unit,
     onRemove: () -> Unit,
     onChange: ((CustomThemeExtras) -> CustomThemeExtras) -> Unit
@@ -800,11 +827,18 @@ private fun ImageBackgroundControls(
             ActionChip(
                 icon = Icons.Filled.Image,
                 label = stringResource(
-                    if (extras.imagePath == null) R.string.studio_pick_image else R.string.studio_change_image
+                    when {
+                        importing -> R.string.loading_background_importing
+                        extras.imagePath == null -> R.string.studio_pick_image
+                        else -> R.string.studio_change_image
+                    }
                 ),
+                enabled = !importing,
+                loading = importing,
                 onClick = onPick
             )
-            if (extras.imagePath != null) {
+            // Remove also cancels an in-flight import.
+            if (extras.imagePath != null || importing) {
                 ActionChip(
                     icon = Icons.Filled.Close,
                     label = stringResource(R.string.studio_remove_image),

@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +62,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -576,6 +582,11 @@ internal fun ThemeQrScanDialog(
     }
     var denied by remember { mutableStateOf(false) }
     var invalidSeen by remember { mutableStateOf(false) }
+    // Camera bind state (issue #536): Preparing until CameraX binds,
+    // Failed (with retry) if the provider/bind errors — previously a
+    // black screen with a "point the camera" hint covered all three.
+    var cameraState by remember { mutableStateOf(QrCameraState.Preparing) }
+    var cameraAttempt by remember { mutableStateOf(0) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { ok ->
@@ -591,8 +602,10 @@ internal fun ThemeQrScanDialog(
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (granted) {
-                QrCameraPreview(
-                    onPayload = { payload ->
+                key(cameraAttempt) {
+                    QrCameraPreview(
+                        onState = { cameraState = it },
+                        onPayload = { payload ->
                         val code = extract(payload)
                         if (code != null) {
                             onCode(code)
@@ -604,8 +617,9 @@ internal fun ThemeQrScanDialog(
                             invalidSeen = true
                             false
                         }
-                    }
-                )
+                        }
+                    )
+                }
             }
             Column(
                 Modifier
@@ -638,18 +652,49 @@ internal fun ThemeQrScanDialog(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                // Viewfinder frame.
+                // Viewfinder frame, with the preparing state inside it
+                // so a not-yet-bound camera never looks like a dead one.
                 Box(
                     Modifier
                         .size(260.dp)
                         .align(Alignment.CenterHorizontally)
-                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-                )
+                        .border(2.dp, Color.White.copy(alpha = 0.85f), themedLoadingShape(p, 20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (granted && cameraState == QrCameraState.Preparing) {
+                        val preparingLabel =
+                            stringResource(R.string.loading_camera_preparing)
+                        Column(
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = preparingLabel
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SerieeCircularProgress(
+                                modifier = Modifier.size(32.dp).clearAndSetSemantics {},
+                                color = Color.White,
+                                strokeWidth = 3.dp
+                            )
+                            Text(
+                                preparingLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
                     stringResource(
                         when {
                             denied -> R.string.theme_qr_camera_denied
+                            granted && cameraState == QrCameraState.Failed ->
+                                R.string.loading_camera_failed
+                            granted && cameraState == QrCameraState.Preparing ->
+                                R.string.loading_camera_preparing
                             invalidSeen -> invalidRes
                             granted -> hintRes
                             else -> R.string.theme_qr_camera_ask
@@ -659,7 +704,7 @@ internal fun ThemeQrScanDialog(
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 )
-                if (denied) {
+                if (denied || (granted && cameraState == QrCameraState.Failed)) {
                     Spacer(Modifier.height(10.dp))
                     Box(
                         Modifier
@@ -668,13 +713,24 @@ internal fun ThemeQrScanDialog(
                             .clip(RoundedCornerShape(10.dp))
                             .background(p.primary)
                             .clickable(role = Role.Button) {
-                                permissionLauncher.launch(Manifest.permission.CAMERA)
+                                if (denied) {
+                                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    cameraState = QrCameraState.Preparing
+                                    cameraAttempt++
+                                }
                             }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            stringResource(R.string.theme_qr_camera_retry),
+                            stringResource(
+                                if (denied) {
+                                    R.string.theme_qr_camera_retry
+                                } else {
+                                    R.string.loading_camera_retry
+                                }
+                            ),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.onPrimary
@@ -686,8 +742,13 @@ internal fun ThemeQrScanDialog(
     }
 }
 
+private enum class QrCameraState { Preparing, Scanning, Failed }
+
 @Composable
-private fun QrCameraPreview(onPayload: (String) -> Boolean) {
+private fun QrCameraPreview(
+    onState: (QrCameraState) -> Unit,
+    onPayload: (String) -> Boolean
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -719,7 +780,11 @@ private fun QrCameraPreview(onPayload: (String) -> Boolean) {
             }
             val future = ProcessCameraProvider.getInstance(ctx)
             future.addListener({
-                val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                val provider = runCatching { future.get() }.getOrNull()
+                if (provider == null) {
+                    if (!camera.disposed) onState(QrCameraState.Failed)
+                    return@addListener
+                }
                 if (camera.disposed) return@addListener
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
@@ -751,13 +816,18 @@ private fun QrCameraPreview(onPayload: (String) -> Boolean) {
                         proxy.close()
                     }
                 }
-                runCatching {
+                val bound = runCatching {
                     provider.unbindAll()
                     provider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
                         analysis
+                    )
+                }.isSuccess
+                if (!camera.disposed) {
+                    onState(
+                        if (bound) QrCameraState.Scanning else QrCameraState.Failed
                     )
                 }
             }, ContextCompat.getMainExecutor(ctx))

@@ -122,6 +122,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1007,8 +1009,20 @@ fun SerieeOverflowMenu(
                                     if (updatesMatches) add(
                                         SettingsTileEntry(
                                             Icons.Filled.SystemUpdate,
-                                            stringResource(R.string.check_for_updates)
-                                        ) { onDismiss(); onCheckUpdates() }
+                                            stringResource(R.string.check_for_updates),
+                                            // Stay in Settings with a spinner
+                                            // until the result toast/dialog
+                                            // (issue #536) instead of closing
+                                            // into silence.
+                                            if (vm.updateCheckRunning) {
+                                                stringResource(
+                                                    R.string.loading_checking_updates
+                                                )
+                                            } else {
+                                                null
+                                            },
+                                            loading = vm.updateCheckRunning
+                                        ) { onCheckUpdates() }
                                     )
                                     if (changelogMatches) add(
                                         SettingsTileEntry(
@@ -1235,9 +1249,14 @@ fun SerieeOverflowMenu(
                         if (updatesMatches) {
                             SettingRow(
                                 icon = Icons.Filled.SystemUpdate,
-                                title = stringResource(R.string.check_for_updates)
+                                title = stringResource(R.string.check_for_updates),
+                                value = if (vm.updateCheckRunning) {
+                                    stringResource(R.string.loading_checking_updates)
+                                } else {
+                                    null
+                                },
+                                loading = vm.updateCheckRunning
                             ) {
-                                onDismiss()
                                 onCheckUpdates()
                             }
                         }
@@ -2193,6 +2212,9 @@ private data class SettingsTileEntry(
     val wide: Boolean = false,
     val checked: Boolean? = null,
     val onToggle: ((Boolean) -> Unit)? = null,
+    // Background action in flight (issue #536): spinner instead of the
+    // chevron, tile locked, status announced as a polite live region.
+    val loading: Boolean = false,
     // Last so navigation entries can use a trailing lambda for the click.
     val onClick: () -> Unit = {}
 )
@@ -2258,11 +2280,21 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
     val interaction = if (toggle != null && entry.checked != null) {
         Modifier
             .semantics(mergeDescendants = true) {}
-            .toggleable(value = entry.checked, role = Role.Switch) { toggle(it) }
+            .toggleable(
+                value = entry.checked,
+                enabled = !entry.loading,
+                role = Role.Switch
+            ) { toggle(it) }
     } else {
         Modifier
-            .semantics(mergeDescendants = true) {}
-            .clickable(role = Role.Button, onClick = entry.onClick)
+            .semantics(mergeDescendants = true) {
+                if (entry.loading) liveRegion = LiveRegionMode.Polite
+            }
+            .clickable(
+                role = Role.Button,
+                enabled = !entry.loading,
+                onClick = entry.onClick
+            )
     }
     Column(
         modifier = modifier
@@ -2288,12 +2320,20 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                entry.icon,
-                contentDescription = null,
-                tint = if (p.isMetro || p.isNeoBrutalist) foreground else p.accentForeground,
-                modifier = Modifier.size(22.dp)
-            )
+            if (entry.loading) {
+                SerieeCircularProgress(
+                    modifier = Modifier.size(22.dp).clearAndSetSemantics {},
+                    color = if (p.isMetro) foreground else p.accentForeground,
+                    strokeWidth = 2.5.dp
+                )
+            } else {
+                Icon(
+                    entry.icon,
+                    contentDescription = null,
+                    tint = if (p.isMetro || p.isNeoBrutalist) foreground else p.accentForeground,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (toggle != null && entry.checked != null) {
                 Switch(
@@ -2312,7 +2352,7 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
                         uncheckedBorderColor = if (p.isMetro) foreground else p.border
                     )
                 )
-            } else {
+            } else if (!entry.loading) {
                 Icon(
                     Icons.Filled.ChevronRight,
                     contentDescription = null,
@@ -2387,12 +2427,13 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BackgroundActionChip(
                 label = stringResource(
-                    if (extras.imagePath == null) {
-                        R.string.studio_pick_image
-                    } else {
-                        R.string.studio_change_image
+                    when {
+                        vm.backgroundImporting -> R.string.loading_background_importing
+                        extras.imagePath == null -> R.string.studio_pick_image
+                        else -> R.string.studio_change_image
                     }
-                )
+                ),
+                loading = vm.backgroundImporting
             ) {
                 picker.launch(
                     androidx.activity.result.PickVisualMediaRequest(
@@ -2401,7 +2442,9 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                     )
                 )
             }
-            if (extras.imagePath != null) {
+            // Reset also cancels an in-flight import, so it stays
+            // available while importing even before a first image lands.
+            if (extras.imagePath != null || vm.backgroundImporting) {
                 BackgroundActionChip(
                     label = stringResource(R.string.settings_custom_background_reset)
                 ) { vm.removeCustomBackgroundImage() }
@@ -2452,24 +2495,48 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
 }
 
 @Composable
-private fun BackgroundActionChip(label: String, onClick: () -> Unit) {
+private fun BackgroundActionChip(
+    label: String,
+    loading: Boolean = false,
+    onClick: () -> Unit
+) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 999.dp)
-    Box(
+    // Theme shape in both states, so entering the busy state does not
+    // change the chip's silhouette: Metro square, Cyber chamfer, Neo 8dp,
+    // glass/other pill.
+    val shape = themedLoadingShape(p, 999.dp)
+    Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(p.chip)
             .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(
+                if (loading) {
+                    Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.Button, enabled = !loading, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (loading) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(14.dp).clearAndSetSemantics {},
+                color = p.accentForeground,
+                strokeWidth = 2.dp
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             label,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = p.text
+            color = if (loading) p.muted else p.text
         )
     }
 }
@@ -2855,6 +2922,10 @@ private fun ThemeSwatch(
 internal fun CodeRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    enabled: Boolean = true,
+    // Background decode in flight (issue #536): spinner replaces the
+    // icon, the row locks, and the status is announced politely.
+    loading: Boolean = false,
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
@@ -2862,17 +2933,34 @@ internal fun CodeRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .then(
+                if (loading) {
+                    Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.Button, enabled = enabled && !loading, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(17.dp))
+        if (loading) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(17.dp).clearAndSetSemantics {},
+                color = p.accentForeground,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(icon, contentDescription = null, tint = if (p.isNeoBrutalist) p.text else p.muted, modifier = Modifier.size(17.dp))
+        }
         Spacer(Modifier.width(10.dp))
         Text(
             label,
             fontSize = 12.sp,
             fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Medium,
-            color = p.text
+            color = if (enabled && !loading) p.text else p.muted
         )
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.seriee.app.R
+import com.seriee.app.AutomationBusyKind
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.AutomationAction
 import com.seriee.app.data.AutomationRule
@@ -49,6 +50,10 @@ fun AutomationRulesDialog(
     val config = vm.automationConfig
     var preview by remember { mutableStateOf<List<AutomationAction>?>(null) }
     var lastRunCount by remember { mutableStateOf<Int?>(null) }
+    // Background pass in flight (issue #536): every control that could
+    // change what the pass computes — or queue a second pass — locks
+    // until it lands, and a status row says what is happening.
+    val busy = vm.automationBusy
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -94,6 +99,7 @@ fun AutomationRulesDialog(
                     title = stringResource(R.string.automation_master_title),
                     subtitle = stringResource(R.string.automation_master_desc),
                     checked = config.masterEnabled,
+                    enabled = busy == null,
                     onCheckedChange = {
                         preview = null
                         vm.setAutomationMasterEnabled(it)
@@ -106,7 +112,7 @@ fun AutomationRulesDialog(
                         title = stringResource(rule.titleRes),
                         subtitle = stringResource(rule.descRes),
                         checked = rule in config.enabledRules,
-                        enabled = config.masterEnabled,
+                        enabled = config.masterEnabled && busy == null,
                         onCheckedChange = {
                             preview = null
                             vm.setAutomationRuleEnabled(rule, it)
@@ -123,16 +129,35 @@ fun AutomationRulesDialog(
                 ) {
                     PrimaryButton(
                         text = stringResource(R.string.automation_preview),
-                        onClick = { preview = vm.previewAutomation() },
+                        onClick = {
+                            preview = null
+                            vm.previewAutomation { preview = it }
+                        },
+                        enabled = busy == null,
                         modifier = Modifier.weight(1f),
                     )
                     PrimaryButton(
                         text = stringResource(R.string.automation_run_now),
                         onClick = {
-                            lastRunCount = vm.runAutomationNow()
                             preview = null
+                            lastRunCount = null
+                            vm.runAutomationNow { lastRunCount = it }
                         },
+                        enabled = busy == null,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+
+                busy?.let { kind ->
+                    LoadingStatusRow(
+                        label = stringResource(
+                            if (kind == AutomationBusyKind.Run) {
+                                R.string.loading_automation_running
+                            } else {
+                                R.string.loading_automation_previewing
+                            }
+                        ),
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
 

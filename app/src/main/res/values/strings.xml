@@ -776,6 +776,7 @@
         <item>@string/changelog_100</item>
         <item>@string/changelog_103</item>
         <item>@string/changelog_101</item>
+        <item>@string/changelog_104</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1889,6 +1890,17 @@
     <string name="ongoing_schedule_day">Schedule day</string>
     <string name="ongoing_schedule_time">Schedule time</string>
     <string name="ongoing_clear_override">Use automatic schedule</string>
+    <string name="loading_checking_updates">Checking for updates…</string>
+    <string name="loading_automation_running">Running automation…</string>
+    <string name="loading_automation_previewing">Checking what would change…</string>
+    <string name="loading_background_importing">Importing image…</string>
+    <string name="loading_poster_importing">Importing poster…</string>
+    <string name="loading_share_card_preparing">Preparing share card…</string>
+    <string name="loading_camera_preparing">Preparing camera…</string>
+    <string name="loading_camera_failed">The camera could not start. Try again, or import a QR image instead.</string>
+    <string name="loading_camera_retry">Try camera again</string>
+    <string name="loading_qr_decoding">Reading QR image…</string>
+    <string name="loading_qr_preparing">Preparing QR code…</string>
     <string name="changelog_91">Ongoing per season: aired episodes unlock weekly, reminders follow the active season with timing choices and snooze, catch-up after a missed episode, weekly schedule override, spoiler guard and day-H stats</string>
     <string name="changelog_92">Phone migration: move your library, progress, history, settings and theme to another phone offline over Wi-Fi or a hotspot, with a QR pairing code, a 6-digit confirmation and the existing password-encrypted backup</string>
     <string name="changelog_93">Discover redesign: underline tabs, one season/year pill with a direct year jump back to 1970, a filter sheet for sort, type and tag with active-filter chips, a 2/3-column grid, card badges and score pills, and a confirmation before removing a title you already added</string>
@@ -1901,4 +1913,5 @@
     <string name="changelog_100">Backup restore and export now show their steps with a real percent when the size is known (read, decrypt, check, copy, apply / prepare, archive, encrypt, write), a safe cancel button, and a banner that stays visible if you close the sheet while they run</string>
     <string name="changelog_103">Loading you can trust in Library tools: episode folder scan shows matching progress (files done / total) with Apply locked and old results cleared while it runs, screenshot import shows preparing and matching progress with a Stop button that keeps titles already added, and Library health shows when it is checking again and only confirms a fix after it has been applied; loading panels, bars and spinners follow the shape and colours of the active theme (Metro square accent, Cyber chamfered neon, Liquid/Frost glass, Neo-Brutalist thick border), stay readable over a custom background, and freeze under Reduce Motion</string>
     <string name="changelog_101">Migration, import and PDF progress: sending a phone migration now names each phase (preparing, encrypting, connecting, sending) with megabytes sent, speed and time left instead of sitting at 0%; applying an external import runs off the main thread with entry percent and a safe cancel before it commits; the PDF catalog shows page and title percent with a cancel button</string>
+    <string name="changelog_104">Loading states for background actions: automation runs off the main thread with locked controls, checking for updates shows progress in Settings, background and poster imports show busy states that protect Save, the share card shows a skeleton preview while it renders, the QR scanner shows a preparing-camera state, QR image import shows it is reading, and Watch Together / Shared List QR codes appear behind a placeholder instead of freezing or jumping; loading shapes and colours follow the active theme (Metro, Cyber, Glass/Liquid/Frost, Neo-Brutalism) and respect Reduce Motion</string>
 </resources>
