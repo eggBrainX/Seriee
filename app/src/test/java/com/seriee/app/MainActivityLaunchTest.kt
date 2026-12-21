@@ -144,6 +144,20 @@ class MainActivityLaunchTest {
         // view button covers every mode (tap cycles, long-press picks).
         composeRule.onAllNodesWithTag("library-view-grid").assertCountEquals(0)
         composeRule.onAllNodesWithTag("library-view-list").assertCountEquals(0)
+
+        // Toolbar order (Egi): View left, gap, then Dice, Tools, Share
+        // right-aligned in that order.
+        fun leftOf(tag: String) =
+            composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
+        val viewLeft = leftOf("library-view-cycle")
+        val diceLeft = leftOf("library-spin")
+        val toolsLeft = leftOf("library-tools")
+        val shareLeft = leftOf("library-share")
+        assert(viewLeft < diceLeft && diceLeft < toolsLeft && toolsLeft < shareLeft) {
+            "Toolbar order must be View | Dice | Tools | Share, got " +
+                "$viewLeft/$diceLeft/$toolsLeft/$shareLeft"
+        }
+
         composeRule.onNodeWithTag("library-view-cycle").performClick()
         composeRule.waitForIdle()
 

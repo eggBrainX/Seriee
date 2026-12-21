@@ -42,7 +42,8 @@ dialog is generated from the `changelog_*` strings in
 - **Library toolbar**: Countdown widget, Import collection, Scan
   episode folder, Watch together and Library health moved from
   Settings into a labelled Tools dropdown in the Library toolbar
-  (View | Spin | Share | Tools), each entry with icon, name and a
+  (View left, gap, then Dice | Tools | Share right-aligned), each
+  entry with icon, name and a
   short description. Share a list
   merged into the Share button (Export list / Share a list menu),
   and Poster language moved into the Look & Feel palette panel. The

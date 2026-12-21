@@ -18,7 +18,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -1457,8 +1456,8 @@ private fun LibraryFilterDropdownsRow(
 }
 
 /**
- * Library toolbar (#532): View | Spin | Share | Tools. The tools
- * moved out of Settings (Countdown widget, Import collection, Scan
+ * Library toolbar (#532): View left, then a gap, then Dice | Tools |
+ * Share right-aligned (Egi's order). The tools moved out of Settings (Countdown widget, Import collection, Scan
  * episode folder, Watch together, Library health) live in the Tools
  * dropdown with icon, name and a short description each, so the row
  * stays short at any display size.
@@ -1492,7 +1491,7 @@ private fun LibraryToolbarRow(
     val scaledDensity = LocalDensity.current
     val viewLabel = stringResource(viewMode.labelRes)
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1558,8 +1557,9 @@ private fun LibraryToolbarRow(
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        // Right: Spin, Share and the moved Settings tools.
+        // Gap: View stays left, Dice/Tools/Share hug the right edge.
+        Spacer(Modifier.weight(1f))
+        // Right, Egi's order: Dice, Tools, Share.
         LibraryToolbarButton(
             icon = Icons.Filled.Casino,
             contentDescription = stringResource(R.string.spin_title),
@@ -1567,52 +1567,6 @@ private fun LibraryToolbarRow(
             onClick = onSpinWheel,
             testTag = "library-spin"
         )
-        Box {
-            LibraryToolbarButton(
-                icon = Icons.Filled.Share,
-                contentDescription = stringResource(R.string.library_share),
-                selected = false,
-                onClick = { shareMenuOpen = true },
-                testTag = "library-share"
-            )
-            DropdownMenu(
-                expanded = shareMenuOpen,
-                onDismissRequest = { shareMenuOpen = false }
-            ) {
-                CompositionLocalProvider(LocalDensity provides scaledDensity) {
-                    DropdownMenuItem(
-                        modifier = Modifier.testTag("library-list-export"),
-                        text = { Text(stringResource(R.string.list_export_button)) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            shareMenuOpen = false
-                            onShare()
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.testTag("library-share-list"),
-                        text = { Text(stringResource(R.string.shared_list_title)) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.QrCode2,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            shareMenuOpen = false
-                            onShareList()
-                        }
-                    )
-                }
-            }
-        }
         Box {
             LibraryToolbarButton(
                 icon = Icons.Filled.Build,
@@ -1664,6 +1618,52 @@ private fun LibraryToolbarRow(
                         descRes = R.string.library_tool_health_desc,
                         testTag = "library-health"
                     ) { toolsMenuOpen = false; onLibraryHealth() }
+                }
+            }
+        }
+        Box {
+            LibraryToolbarButton(
+                icon = Icons.Filled.Share,
+                contentDescription = stringResource(R.string.library_share),
+                selected = false,
+                onClick = { shareMenuOpen = true },
+                testTag = "library-share"
+            )
+            DropdownMenu(
+                expanded = shareMenuOpen,
+                onDismissRequest = { shareMenuOpen = false }
+            ) {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("library-list-export"),
+                        text = { Text(stringResource(R.string.list_export_button)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            shareMenuOpen = false
+                            onShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("library-share-list"),
+                        text = { Text(stringResource(R.string.shared_list_title)) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.QrCode2,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            shareMenuOpen = false
+                            onShareList()
+                        }
+                    )
                 }
             }
         }
