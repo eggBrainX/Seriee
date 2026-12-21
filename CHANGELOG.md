@@ -31,9 +31,14 @@ dialog is generated from the `changelog_*` strings in
   keeping titles already added. Library health keeps the previous
   list visible while rechecking after a fix, labelled "Checking
   again…" with fix buttons locked, and the "Fixed" toast now appears
-  only after the repair has actually been committed. Progress rows
-  use palette colours and announce stage + count to TalkBack
-  (English and Indonesian).
+  only after the repair has actually been committed. Loading
+  follows the active theme in shape and colour — Metro square
+  accent panel/bar/spinner, Cyber chamfered neon panel with octagon
+  spinner, Liquid glass gradient pill, Frost matte glass, Neo-
+  Brutalist thick border with hard shadow, Classic palette card —
+  with an alpha floor so banners stay readable over a custom
+  background photo, frozen spinner/bar under Reduce Motion, and
+  stage + count announced to TalkBack (English and Indonesian).
 - **Settings tiles**: Settings is now a two-column tile grid whose shape
   follows the active theme — sharp accent-filled Metro tiles, chamfered
   Cyber panels, rounded Glass/Liquid/Frost tiles, Neo-Brutalist hard
