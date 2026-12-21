@@ -1447,7 +1447,6 @@ private fun LibraryFilterDropdownsRow(
     }
 }
 
-@Composable
 /**
  * Library toolbar (#532): view controls on the left, Spin / Share and
  * the four tools moved out of Settings (Countdown widget, Import
