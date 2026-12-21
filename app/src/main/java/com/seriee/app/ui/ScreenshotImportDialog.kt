@@ -17,15 +17,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,6 +46,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.ScreenshotTitles
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -54,7 +56,7 @@ import kotlin.coroutines.resumeWithException
 
 private data class ScreenshotRow(val title: String, val checked: Boolean = true)
 
-private enum class ScreenshotPhase { Pick, Recognizing, Confirm, Matching, Done }
+private enum class ScreenshotPhase { Pick, Decoding, Recognizing, Confirm, Matching, Done }
 
 /** Rows as a flat [title, checked, title, checked, ...] string list. */
 private val ScreenshotRowsSaver = listSaver<SnapshotStateList<ScreenshotRow>, String>(
@@ -113,11 +115,20 @@ fun ScreenshotImportDialog(
     var matchUnmatched by rememberSaveable(stateSaver = ScreenshotStringListSaver) {
         mutableStateOf<List<String>>(emptyList())
     }
+    // Stop pressed during Matching: saveable, so a rotation while the
+    // stop is landing still finishes into the partial Done summary
+    // instead of resuming the whole queue.
+    var stopRequested by rememberSaveable { mutableStateOf(false) }
+    var matchingJob by remember { mutableStateOf<Job?>(null) }
+    // Generation of the latest picked/captured image. A decode or OCR
+    // result that is not from the newest image is dropped, so two
+    // images can never race and the slower one win.
+    var imageGeneration by remember { mutableIntStateOf(0) }
     val addedLabel = stringResource(R.string.screenshot_import_added)
     val skippedLabel = stringResource(R.string.screenshot_import_skipped)
     val unmatchedLabel = stringResource(R.string.screenshot_import_unmatched)
 
-    fun recognize(bitmap: Bitmap, rotationDegrees: Int = 0) {
+    fun recognize(bitmap: Bitmap, rotationDegrees: Int = 0, generation: Int) {
         phase = ScreenshotPhase.Recognizing
         errorRes = null
         scope.launch {
@@ -125,12 +136,14 @@ fun ScreenshotImportDialog(
                 val text = recognizeText(bitmap, rotationDegrees)
                 ScreenshotTitles.extract(text.lines())
             }.onSuccess { candidates ->
+                if (generation != imageGeneration) return@onSuccess
                 rows.clear()
                 rows.addAll(candidates.map { ScreenshotRow(it) })
                 phase = ScreenshotPhase.Confirm
                 if (candidates.isEmpty()) errorRes = R.string.screenshot_import_no_titles
             }.onFailure { error ->
                 if (error is CancellationException) throw error
+                if (generation != imageGeneration) return@onFailure
                 phase = ScreenshotPhase.Pick
                 errorRes = R.string.screenshot_import_failed
             }
@@ -140,15 +153,26 @@ fun ScreenshotImportDialog(
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-        if (uri != null) {
+        // The Pick buttons are gone while Decoding/Recognizing/Matching,
+        // so a second pick cannot start; the phase + generation guards
+        // also drop any stale picker result that still lands.
+        if (uri != null && phase == ScreenshotPhase.Pick) {
+            val generation = ++imageGeneration
+            // Enter the busy phase BEFORE decoding: decode of a large
+            // gallery image used to run with the Pick buttons still
+            // live, inviting a second, racing image.
+            phase = ScreenshotPhase.Decoding
+            errorRes = null
             scope.launch {
                 val decoded = withContext(Dispatchers.IO) {
                     runCatching { decodeBounded(context, uri) }.getOrNull()
                 }
+                if (generation != imageGeneration) return@launch
                 if (decoded == null) {
+                    phase = ScreenshotPhase.Pick
                     errorRes = R.string.screenshot_import_failed
                 } else {
-                    recognize(decoded.first, decoded.second)
+                    recognize(decoded.first, decoded.second, generation)
                 }
             }
         }
@@ -157,7 +181,9 @@ fun ScreenshotImportDialog(
     val camera = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
-        if (bitmap != null) recognize(bitmap)
+        if (bitmap != null && phase == ScreenshotPhase.Pick) {
+            recognize(bitmap, generation = ++imageGeneration)
+        }
     }
 
     fun updateSummary() {
@@ -171,8 +197,9 @@ fun ScreenshotImportDialog(
     }
 
     fun runMatching() {
+        if (matchingJob?.isActive == true) return
         phase = ScreenshotPhase.Matching
-        scope.launch {
+        matchingJob = scope.launch {
             // Mutable copies: every title added by THIS import joins the
             // dedupe sets, so the same title appearing twice in one
             // screenshot (or matching the same metadata entry twice) is
@@ -182,6 +209,10 @@ fun ScreenshotImportDialog(
                 .map { ScreenshotTitles.normalize(it.title) }.toMutableSet()
             try {
                 while (matchIndex < matchQueue.size) {
+                    // Stop lands at a candidate boundary: the title in
+                    // flight either completes (and is counted) or its
+                    // search is cancelled below — never half-added.
+                    if (stopRequested) break
                     val candidate = matchQueue[matchIndex]
                     val normalized = ScreenshotTitles.normalize(candidate)
                     if (normalized in existingTitles) {
@@ -219,10 +250,20 @@ fun ScreenshotImportDialog(
                 updateSummary()
                 phase = ScreenshotPhase.Done
             } catch (e: CancellationException) {
-                // Rotation/dispose: progress above is saveable and the
-                // restore effect resumes the loop; never swallow this.
                 updateSummary()
-                throw e
+                if (stopRequested) {
+                    // User pressed Stop: the in-flight search was
+                    // cancelled, everything already added stays, and
+                    // the partial summary is the result.
+                    phase = ScreenshotPhase.Done
+                } else {
+                    // Rotation/dispose: progress above is saveable and
+                    // the restore effect resumes the loop; never
+                    // swallow this.
+                    throw e
+                }
+            } finally {
+                matchingJob = null
             }
         }
     }
@@ -237,6 +278,7 @@ fun ScreenshotImportDialog(
         matchSkipped = 0
         matchUnmatched = emptyList()
         summary = ""
+        stopRequested = false
         runMatching()
     }
 
@@ -247,7 +289,9 @@ fun ScreenshotImportDialog(
     LaunchedEffect(Unit) {
         when (phase) {
             ScreenshotPhase.Matching -> runMatching()
-            ScreenshotPhase.Recognizing -> {
+            // Decoding likewise cannot resume: the picked URI result
+            // was consumed by the old composition.
+            ScreenshotPhase.Decoding, ScreenshotPhase.Recognizing -> {
                 phase = ScreenshotPhase.Pick
                 errorRes = R.string.screenshot_import_failed
             }
@@ -294,22 +338,37 @@ fun ScreenshotImportDialog(
                             Text(stringResource(R.string.screenshot_import_camera))
                         }
                     }
-                    ScreenshotPhase.Recognizing, ScreenshotPhase.Matching -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(color = p.accentForeground)
+                    ScreenshotPhase.Decoding, ScreenshotPhase.Recognizing -> {
+                        ToolIndeterminateProgress(
+                            label = stringResource(
+                                if (phase == ScreenshotPhase.Decoding) {
+                                    R.string.screenshot_import_decoding
+                                } else {
+                                    R.string.screenshot_import_recognizing
+                                }
+                            )
+                        )
+                    }
+                    ScreenshotPhase.Matching -> {
+                        // Determinate x/N over the confirmed queue, the
+                        // title currently being searched, and the
+                        // running partial summary.
+                        ToolDeterminateProgress(
+                            label = stringResource(R.string.screenshot_import_matching),
+                            done = matchIndex,
+                            total = matchQueue.size,
+                        )
+                        matchQueue.getOrNull(matchIndex)?.let { current ->
                             Text(
                                 stringResource(
-                                    if (phase == ScreenshotPhase.Recognizing) {
-                                        R.string.screenshot_import_recognizing
-                                    } else {
-                                        R.string.screenshot_import_matching
-                                    }
+                                    R.string.screenshot_import_matching_title, current
                                 ),
-                                color = p.text,
+                                color = p.muted,
+                                fontSize = 12.sp,
                             )
+                        }
+                        if (summary.isNotBlank()) {
+                            Text(summary, color = p.text, fontSize = 13.sp)
                         }
                     }
                     ScreenshotPhase.Confirm -> {
@@ -335,7 +394,18 @@ fun ScreenshotImportDialog(
                             }
                         }
                     }
-                    ScreenshotPhase.Done -> Text(summary, color = p.text, fontSize = 13.sp)
+                    ScreenshotPhase.Done -> Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (stopRequested) {
+                            Text(
+                                stringResource(R.string.screenshot_import_stopped),
+                                color = p.muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Text(summary, color = p.text, fontSize = 13.sp)
+                    }
                 }
             }
         },
@@ -352,8 +422,29 @@ fun ScreenshotImportDialog(
             }
         },
         dismissButton = {
-            if (phase != ScreenshotPhase.Done && phase != ScreenshotPhase.Matching) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            when (phase) {
+                // Matching cannot be dismissed away (adds are already
+                // landing), but Stop ends it at the next candidate
+                // boundary with the partial summary.
+                ScreenshotPhase.Matching -> TextButton(
+                    onClick = {
+                        stopRequested = true
+                        matchingJob?.cancel()
+                    },
+                    enabled = !stopRequested,
+                ) {
+                    Text(
+                        stringResource(
+                            if (stopRequested) R.string.screenshot_import_stopping
+                            else R.string.screenshot_import_stop
+                        ),
+                        color = p.dangerForeground,
+                    )
+                }
+                ScreenshotPhase.Done -> Unit
+                else -> TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         },
     )

@@ -1456,8 +1456,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Applies the confirmed one-tap repair for [issue]. */
-    fun applyHealthFix(issue: HealthIssue) {
+    /**
+     * Applies the confirmed one-tap repair for [issue]. [onResult]
+     * runs on the main thread AFTER the repair has been committed
+     * (true), or with false when nothing was committed (title gone,
+     * repair turned out to be a no-op, or it failed) — callers must
+     * not toast "fixed" or rescan before this fires, or the rescan
+     * races the repair and briefly re-lists the same issue.
+     */
+    fun applyHealthFix(issue: HealthIssue, onResult: (Boolean) -> Unit = {}) {
         when (issue.kind) {
             HealthIssueKind.DuplicateTitle -> {
                 val removed = issue.itemIds.drop(1)
@@ -1466,17 +1473,31 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         .cancelReminder(getApplication(), it)
                 }
                 commit(mergeDuplicateGroup(items, issue.itemIds))
+                onResult(true)
             }
             else -> {
-                val item = items.firstOrNull { it.id == issue.primaryId } ?: return
+                val item = items.firstOrNull { it.id == issue.primaryId } ?: run {
+                    onResult(false)
+                    return
+                }
                 // The broken-file repair re-opens every episode file —
                 // binder I/O that must not run on the click (main) thread.
                 viewModelScope.launch {
-                    val repaired = withContext(Dispatchers.IO) {
-                        repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                    val repaired = try {
+                        withContext(Dispatchers.IO) {
+                            repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        onResult(false)
+                        return@launch
                     }
                     if (repaired != item) {
                         commit(items.map { if (it.id == item.id) repaired else it })
+                        onResult(true)
+                    } else {
+                        onResult(false)
                     }
                 }
             }

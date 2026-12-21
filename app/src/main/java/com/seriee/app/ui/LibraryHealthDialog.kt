@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +54,13 @@ fun LibraryHealthDialog(
     var pendingFix by remember { mutableStateOf<HealthIssue?>(null) }
     var pendingClear by remember { mutableStateOf<HealthIssue?>(null) }
     var refetchingId by remember { mutableStateOf<String?>(null) }
+    // A non-poster repair in flight (its toast waits for the commit).
+    var repairingId by remember { mutableStateOf<String?>(null) }
+    // A rescan over an already-shown list: the old list stays visible
+    // (never blanked) but is labelled as being rechecked and its fix
+    // buttons lock until the fresh result lands.
+    var rescanning by remember { mutableStateOf(false) }
+    var scanGeneration by remember { mutableIntStateOf(0) }
     // Set on dispose so a refetch callback landing after the dialog was
     // closed (or rotated away) does not toast or bump state nobody sees;
     // the poster itself is already applied by the view model, and a
@@ -65,12 +72,41 @@ fun LibraryHealthDialog(
     // Bump to rescan after a fix lands.
     var scanTick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(scanTick, vm.items) {
-        issues = vm.libraryHealthIssues()
-    }
-
     val fixedToast = stringResource(R.string.health_fixed, "%1\$s")
     val refetchFailed = stringResource(R.string.health_refetch_failed, "%1\$s")
+
+    LaunchedEffect(scanTick, vm.items) {
+        val generation = ++scanGeneration
+        if (issues != null) rescanning = true
+        try {
+            issues = vm.libraryHealthIssues()
+        } finally {
+            // Only the newest scan clears the indicator: a superseded
+            // scan finishing late must not hide that its replacement
+            // is still checking.
+            if (generation == scanGeneration) rescanning = false
+        }
+    }
+
+    // Shared repair path: lock the rows, wait for the view model to
+    // commit, and only then toast + rescan. Toasting/rescanning on
+    // click raced the IO repair and briefly re-listed the fixed issue.
+    fun applyFix(issue: HealthIssue, title: String) {
+        if (refetchingId != null || repairingId != null || rescanning) return
+        repairingId = issue.primaryId
+        vm.applyHealthFix(issue) { committed ->
+            if (disposed) return@applyHealthFix
+            repairingId = null
+            if (committed) {
+                Toast.makeText(
+                    context,
+                    fixedToast.format(title),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            scanTick++
+        }
+    }
 
     pendingFix?.let { issue ->
         val item = vm.items.firstOrNull { it.id == issue.primaryId }
@@ -121,9 +157,11 @@ fun LibraryHealthDialog(
             confirmButton = {
                 TextButton(onClick = {
                     pendingFix = null
-                    // One refetch at a time: a second confirm while one is
-                    // running would clobber the spinner state.
-                    if (refetchingId != null) return@TextButton
+                    // One fix at a time, and none while a rescan is
+                    // replacing the list the fix came from.
+                    if (refetchingId != null || repairingId != null || rescanning) {
+                        return@TextButton
+                    }
                     if (issue.kind == HealthIssueKind.MissingPoster ||
                         issue.kind == HealthIssueKind.BrokenPoster
                     ) {
@@ -149,13 +187,7 @@ fun LibraryHealthDialog(
                             }
                         }
                     } else {
-                        vm.applyHealthFix(issue)
-                        Toast.makeText(
-                            context,
-                            fixedToast.format(item?.title.orEmpty()),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        scanTick++
+                        applyFix(issue, item?.title.orEmpty())
                     }
                 }) {
                     Text(stringResource(R.string.health_apply), color = p.primaryForeground)
@@ -199,14 +231,10 @@ fun LibraryHealthDialog(
             confirmButton = {
                 TextButton(onClick = {
                     pendingClear = null
-                    if (refetchingId != null) return@TextButton
-                    vm.applyHealthFix(issue.copy(kind = HealthIssueKind.BrokenPoster))
-                    Toast.makeText(
-                        context,
-                        fixedToast.format(item?.title.orEmpty()),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    scanTick++
+                    applyFix(
+                        issue.copy(kind = HealthIssueKind.BrokenPoster),
+                        item?.title.orEmpty()
+                    )
                 }) {
                     Text(stringResource(R.string.health_apply), color = p.primaryForeground)
                 }
@@ -239,22 +267,22 @@ fun LibraryHealthDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 val current = issues
+                // Rescan/repair header: the previous list stays on
+                // screen below, clearly marked as not final yet.
+                if (current != null && (rescanning || repairingId != null)) {
+                    ToolIndeterminateProgress(
+                        label = stringResource(
+                            if (repairingId != null) R.string.health_repairing
+                            else R.string.health_rescanning
+                        ),
+                        small = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 when {
-                    current == null -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = p.primaryForeground,
-                            strokeWidth = 2.dp
-                        )
-                        Text(
-                            stringResource(R.string.health_scanning),
-                            color = p.muted,
-                            fontSize = 13.sp
-                        )
-                    }
+                    current == null -> ToolIndeterminateProgress(
+                        label = stringResource(R.string.health_scanning)
+                    )
                     current.isEmpty() -> Column {
                         Text(
                             stringResource(R.string.health_all_good),
@@ -288,12 +316,14 @@ fun LibraryHealthDialog(
                                     vm = vm,
                                     issue = issue,
                                     refetching = refetchingId == issue.primaryId,
-                                    // While a refetch runs, every row's fix
-                                    // buttons lock: concurrent fixes could
-                                    // mutate the title being refetched and
-                                    // duplicate refetches clobbered the
-                                    // single spinner state.
-                                    fixEnabled = refetchingId == null,
+                                    // While a refetch, a repair or a
+                                    // rescan runs, every row's fix buttons
+                                    // lock: concurrent fixes could mutate
+                                    // the title being worked on, and a fix
+                                    // from the stale pre-rescan list could
+                                    // act on an issue that no longer exists.
+                                    fixEnabled = refetchingId == null &&
+                                        repairingId == null && !rescanning,
                                     onFix = { pendingFix = issue },
                                     onClearPoster = { pendingClear = issue },
                                     onOpen = { onOpenTitle(issue.primaryId) }
@@ -368,7 +398,8 @@ private fun HealthIssueRow(
                 HealthIssueKind.StatusMismatch -> {
                     SecondaryButton(
                         text = stringResource(R.string.health_fix_open),
-                        onClick = onOpen
+                        onClick = onOpen,
+                        enabled = fixEnabled
                     )
                 }
                 HealthIssueKind.MissingPoster -> {
@@ -406,7 +437,8 @@ private fun HealthIssueRow(
                     )
                     SecondaryButton(
                         text = stringResource(R.string.health_fix_open),
-                        onClick = onOpen
+                        onClick = onOpen,
+                        enabled = fixEnabled
                     )
                 }
             }

@@ -322,7 +322,19 @@ object EpisodeFolderMatcher {
         return prev[b.length]
     }
 
-    fun match(files: List<ScannedEpisodeFile>, items: List<MediaItem>): Result {
+    /**
+     * Matches [files] against [items]. [onProgress] is called with
+     * (done, total) after every file — matching is the CPU-heavy
+     * files × titles phase, so the caller can show a determinate
+     * i/N bar instead of leaving the dialog looking idle. The
+     * callback may throw to abort (e.g. CancellationException when
+     * the scan dialog is dismissed); the exception propagates.
+     */
+    fun match(
+        files: List<ScannedEpisodeFile>,
+        items: List<MediaItem>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Result {
         val series = items.filter { it.type == MediaType.Series }
         // Tokenize the library once: scoring is files × titles, and
         // re-tokenizing every title per file dominated the cost.
@@ -331,10 +343,12 @@ object EpisodeFolderMatcher {
         }
         val proposals = mutableListOf<Proposal>()
         val unmatched = mutableListOf<Unmatched>()
-        for (file in files) {
+        onProgress(0, files.size)
+        for ((fileIndex, file) in files.withIndex()) {
             val parsedList = parseSeasonEpisodes(file)
             if (parsedList.isEmpty()) {
                 unmatched += Unmatched(file, UnmatchedReason.NoEpisodeNumber)
+                onProgress(fileIndex + 1, files.size)
                 continue
             }
             val tokens = candidateTokens(file)
@@ -346,11 +360,13 @@ object EpisodeFolderMatcher {
             val best = scored.firstOrNull()
             if (best == null || best.second < MIN_SCORE) {
                 unmatched += Unmatched(file, UnmatchedReason.NoTitleMatch)
+                onProgress(fileIndex + 1, files.size)
                 continue
             }
             val runnerUp = scored.getOrNull(1)?.second ?: 0.0
             if (best.second - runnerUp < MIN_MARGIN && runnerUp >= MIN_SCORE) {
                 unmatched += Unmatched(file, UnmatchedReason.AmbiguousTitle)
+                onProgress(fileIndex + 1, files.size)
                 continue
             }
             val item = best.first
@@ -367,6 +383,7 @@ object EpisodeFolderMatcher {
                     item.id, item.title, season, episode, file, best.second, state
                 )
             }
+            onProgress(fileIndex + 1, files.size)
         }
         // One proposal per episode: duplicate files (720p + 1080p copies)
         // must not both default-check as New with apply() silently picking

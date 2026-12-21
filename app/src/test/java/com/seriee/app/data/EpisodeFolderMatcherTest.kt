@@ -2,6 +2,7 @@ package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class EpisodeFolderMatcherTest {
@@ -338,6 +339,46 @@ class EpisodeFolderMatcherTest {
                 it.reason == EpisodeFolderMatcher.UnmatchedReason.NoEpisodeNumber
             }
         )
+    }
+
+    @Test
+    fun `match reports progress for every file including unmatched`() {
+        val items = listOf(item("1", "Moonlit Harbor"))
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = EpisodeFolderMatcher.match(
+            listOf(
+                file("Moonlit Harbor S01E01.mkv"),
+                file("notes.txt"),
+                file("Unknown Title S01E02.mkv"),
+                file("Moonlit Harbor S01E02.mkv")
+            ),
+            items
+        ) { done, total -> progress += done to total }
+        assertEquals(
+            listOf(0 to 4, 1 to 4, 2 to 4, 3 to 4, 4 to 4),
+            progress
+        )
+        assertEquals(2, result.proposals.size)
+        assertEquals(2, result.unmatched.size)
+    }
+
+    @Test
+    fun `match progress callback can abort matching`() {
+        val items = listOf(item("1", "Moonlit Harbor"))
+        try {
+            EpisodeFolderMatcher.match(
+                listOf(
+                    file("Moonlit Harbor S01E01.mkv"),
+                    file("Moonlit Harbor S01E02.mkv")
+                ),
+                items
+            ) { done, _ ->
+                if (done == 1) throw IllegalStateException("stop")
+            }
+            fail("expected the abort exception to propagate")
+        } catch (expected: IllegalStateException) {
+            assertEquals("stop", expected.message)
+        }
     }
 
 }

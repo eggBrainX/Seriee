@@ -19,11 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +43,7 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.EpisodeFolderMatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -134,6 +135,21 @@ private val EpisodeScanCheckedSaver = listSaver<Set<String>, String>(
 )
 
 private const val MAX_SAVED_RESULT_ROWS = 300
+private const val MATCH_PROGRESS_STEP = 16
+
+/**
+ * The single scan phase state. Walking (SAF I/O, total unknown) and
+ * Matching (files × titles, total known) are both "busy": every
+ * trigger — Pick/Rescan, Change folder, the result checkboxes and
+ * Apply — stays locked until the phase returns to [Idle], so a stale
+ * result can never be applied while its replacement is computed and
+ * two scans can never race.
+ */
+private sealed interface EpisodeScanPhase {
+    data object Idle : EpisodeScanPhase
+    data object Walking : EpisodeScanPhase
+    data class Matching(val done: Int, val total: Int) : EpisodeScanPhase
+}
 
 /**
  * Library-wide offline episode folder scan (issue #408).
@@ -153,11 +169,15 @@ fun EpisodeFolderScanDialog(
     val scope = rememberCoroutineScope()
 
     // Folder/result/checkboxes survive rotation (result capped by its
-    // saver). `scanning` deliberately does not: the scan coroutine is
-    // cancelled with the old composition, and a restored true would
-    // strand the dialog on a spinner with no scan running.
+    // saver). The phase deliberately does not: the scan coroutine is
+    // cancelled with the old composition, and a restored busy phase
+    // would strand the dialog on a spinner with no scan running.
     var folderUri by rememberSaveable { mutableStateOf(vm.episodeScanFolderUri) }
-    var scanning by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf<EpisodeScanPhase>(EpisodeScanPhase.Idle) }
+    val scanning = phase != EpisodeScanPhase.Idle
+    // Generation of the latest scan; a superseded scan's late result
+    // (or failure toast) is dropped instead of overwriting newer state.
+    var scanGeneration by remember { mutableIntStateOf(0) }
     var result by rememberSaveable(stateSaver = EpisodeScanResultSaver) {
         mutableStateOf<EpisodeFolderMatcher.Result?>(null)
     }
@@ -174,36 +194,67 @@ fun EpisodeFolderScanDialog(
 
     fun scan(uriString: String) {
         if (uriString.isBlank() || scanning) return
-        scanning = true
-        scope.launch {
-            val scanned = withContext(Dispatchers.IO) {
-                try {
-                    scanEpisodeFolder(context, Uri.parse(uriString))
-                } catch (e: CancellationException) {
-                    // Dismiss/rotation must actually stop the walk, not
-                    // turn into a "scan failed" toast after dispose.
-                    throw e
-                } catch (_: Exception) {
-                    null
+        val generation = ++scanGeneration
+        // Invalidate any previous result up front: while this scan
+        // runs there is nothing stale left to check or Apply, and a
+        // failed rescan cannot resurrect the old proposals.
+        result = null
+        checked = emptySet()
+        truncated = false
+        phase = EpisodeScanPhase.Walking
+        // Match against the library as it was when the scan started,
+        // not whatever it becomes while the folder walk runs.
+        val itemsSnapshot = vm.items
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                val scanned = withContext(Dispatchers.IO) {
+                    try {
+                        scanEpisodeFolder(context, Uri.parse(uriString))
+                    } catch (e: CancellationException) {
+                        // Dismiss/rotation must actually stop the walk, not
+                        // turn into a "scan failed" toast after dispose.
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (generation != scanGeneration) return@launch
+                if (scanned == null) {
+                    Toast.makeText(context, failedMsg, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                // Matching is files × library work — keep it off the main
+                // thread, but stay in the busy phase (with i/N progress)
+                // until it finishes: this is the phase that used to run
+                // with no indicator and every button live again.
+                phase = EpisodeScanPhase.Matching(0, scanned.first.size)
+                val matched = withContext(Dispatchers.Default) {
+                    EpisodeFolderMatcher.match(scanned.first, itemsSnapshot) { done, total ->
+                        // Dismiss cancels the scope; surface that inside
+                        // the CPU loop instead of matching to completion.
+                        if (job?.isCancelled == true) throw CancellationException()
+                        // Throttle state writes: thousands of files must
+                        // not recompose the dialog per file.
+                        if (done == total || done % MATCH_PROGRESS_STEP == 0) {
+                            phase = EpisodeScanPhase.Matching(done, total)
+                        }
+                    }
+                }
+                if (generation != scanGeneration) return@launch
+                truncated = scanned.second
+                result = matched
+                // New assignments default on; conflicts (replacing a
+                // different file) and already-assigned rows default off.
+                checked = matched.proposals
+                    .filter { it.state == EpisodeFolderMatcher.ProposalState.New }
+                    .map { proposalKey(it) }
+                    .toSet()
+            } finally {
+                if (generation == scanGeneration) {
+                    phase = EpisodeScanPhase.Idle
                 }
             }
-            scanning = false
-            if (scanned == null) {
-                Toast.makeText(context, failedMsg, Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            // Matching is files × library work — keep it off the main thread.
-            val matched = withContext(Dispatchers.Default) {
-                EpisodeFolderMatcher.match(scanned.first, vm.items)
-            }
-            truncated = scanned.second
-            result = matched
-            // New assignments default on; conflicts (replacing a different
-            // file) and already-assigned rows default off.
-            checked = matched.proposals
-                .filter { it.state == EpisodeFolderMatcher.ProposalState.New }
-                .map { proposalKey(it) }
-                .toSet()
         }
     }
 
@@ -241,12 +292,17 @@ fun EpisodeFolderScanDialog(
                     color = p.muted
                 )
                 Spacer(Modifier.height(12.dp))
-                if (scanning) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text(stringResource(R.string.folder_scan_scanning), color = p.text)
-                    }
+                val currentPhase = phase
+                if (currentPhase is EpisodeScanPhase.Walking) {
+                    ToolIndeterminateProgress(
+                        label = stringResource(R.string.folder_scan_scanning)
+                    )
+                } else if (currentPhase is EpisodeScanPhase.Matching) {
+                    ToolDeterminateProgress(
+                        label = stringResource(R.string.folder_scan_matching),
+                        done = currentPhase.done,
+                        total = currentPhase.total
+                    )
                 } else if (result == null) {
                     PrimaryButton(
                         text = stringResource(
@@ -383,6 +439,8 @@ fun EpisodeFolderScanDialog(
             }
         },
         confirmButton = {
+            // Apply exists only in Idle: during Walking/Matching the
+            // result is already invalidated and this stays hidden.
             if (result != null && !scanning) {
                 TextButton(
                     enabled = checked.isNotEmpty(),
