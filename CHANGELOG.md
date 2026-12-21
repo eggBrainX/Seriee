@@ -19,6 +19,21 @@ dialog is generated from the `changelog_*` strings in
 
 ### Changed
 
+- **Library tools loading states**: episode folder scan is one phase
+  state from folder walk through matching — matching shows determinate
+  files-done/total progress, Pick/Change/checkboxes/Apply stay locked
+  for the whole scan, and the previous result is invalidated as soon
+  as a rescan starts so stale proposals can never be applied.
+  Screenshot import shows a preparing state while a gallery image
+  decodes (a second image cannot race the first), matching shows
+  titles-done/total with the title being searched and the running
+  summary, and a Stop button ends matching with the partial summary,
+  keeping titles already added. Library health keeps the previous
+  list visible while rechecking after a fix, labelled "Checking
+  again…" with fix buttons locked, and the "Fixed" toast now appears
+  only after the repair has actually been committed. Progress rows
+  use palette colours and announce stage + count to TalkBack
+  (English and Indonesian).
 - **Settings tiles**: Settings is now a two-column tile grid whose shape
   follows the active theme — sharp accent-filled Metro tiles, chamfered
   Cyber panels, rounded Glass/Liquid/Frost tiles, Neo-Brutalist hard

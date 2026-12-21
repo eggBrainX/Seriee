@@ -774,6 +774,7 @@
         <item>@string/changelog_98</item>
         <item>@string/changelog_99</item>
         <item>@string/changelog_100</item>
+        <item>@string/changelog_103</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1084,6 +1085,11 @@
     <string name="screenshot_import_camera">Take a photo</string>
     <string name="screenshot_import_recognizing">Reading text…</string>
     <string name="screenshot_import_matching">Matching titles…</string>
+    <string name="screenshot_import_decoding">Preparing image…</string>
+    <string name="screenshot_import_matching_title">Searching for %1$s</string>
+    <string name="screenshot_import_stop">Stop</string>
+    <string name="screenshot_import_stopping">Stopping…</string>
+    <string name="screenshot_import_stopped">Stopped — titles already added stay in your library.</string>
     <string name="screenshot_import_confirm">Check the titles found. Edit or uncheck anything wrong, then add.</string>
     <string name="screenshot_import_add">Match &amp; add</string>
     <string name="screenshot_import_no_titles">No titles found in that image. Try a clearer screenshot of the list itself.</string>
@@ -1725,6 +1731,8 @@
     <string name="health_title">Library health</string>
     <string name="health_desc">Checks every title for duplicates, broken posters and files, progress mistakes and stale data. Nothing changes until you confirm a fix.</string>
     <string name="health_scanning">Scanning your library…</string>
+    <string name="health_rescanning">Checking again…</string>
+    <string name="health_repairing">Applying fix…</string>
     <string name="health_all_good">All healthy</string>
     <string name="health_all_good_desc">No problems found in %1$d titles.</string>
     <string name="health_issue_count">%1$d problem(s) found</string>
@@ -1773,6 +1781,7 @@
     <string name="folder_scan_rescan">Rescan folder</string>
     <string name="folder_scan_change">Change folder</string>
     <string name="folder_scan_scanning">Scanning…</string>
+    <string name="folder_scan_matching">Matching files…</string>
     <string name="folder_scan_summary">%1$d matched • %2$d unmatched</string>
     <string name="folder_scan_truncated">Folder is very large; only the first part was scanned.</string>
     <string name="folder_scan_state_new">New offline file • %1$d%% match</string>
@@ -1876,4 +1885,5 @@
     <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders; the Calendar tab got a hero countdown, week strip, episode cards, Agenda/Month views and filters</string>
     <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View left, then Dice | Tools | Share on the right), Share a list merged into the Share button, the continue-watching reminder joined the Tools dropdown with its current days in the label, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
     <string name="changelog_100">Backup restore and export now show their steps with a real percent when the size is known (read, decrypt, check, copy, apply / prepare, archive, encrypt, write), a safe cancel button, and a banner that stays visible if you close the sheet while they run</string>
+    <string name="changelog_103">Loading you can trust in Library tools: episode folder scan shows matching progress (files done / total) with Apply locked and old results cleared while it runs, screenshot import shows preparing and matching progress with a Stop button that keeps titles already added, and Library health shows when it is checking again and only confirms a fix after it has been applied</string>
 </resources>
