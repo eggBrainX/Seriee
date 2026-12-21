@@ -12,16 +12,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,13 +38,79 @@ import androidx.compose.ui.unit.sp
  * is being encoded/rendered (QR codes, the share card) so the layout does
  * not jump when the real content lands.
  *
+ * Loading follows the active theme, in shape as well as colour:
+ * - Metro: square accent tile, on-accent text/spinner, no border/glass.
+ * - Cyber: chamfered neon panel (via [liquidGlass]'s cyber branch),
+ *   monospace uppercase label, neon foreground spinner.
+ * - Glass / Liquid / Frost: rounded translucent glass via [liquidGlass]
+ *   (sheen for Liquid, matte for Frost), so a custom background photo
+ *   shows through exactly as it does behind other cards.
+ * - Neo-Brutalism: thick border + hard shadow via [liquidGlass]'s Neo
+ *   branch, monospace label.
+ * - Every other style: rounded palette card with a palette border.
+ *
+ * Reduce Motion: the spinner is [SerieeCircularProgress] (frozen static
+ * arc under Reduce Motion) and skeletons are static blocks — there is no
+ * shimmer animation to disable.
+ *
  * Every placeholder is one TalkBack node: the label is announced politely
  * when it appears, and the decorative skeleton blocks and spinner carry no
- * semantics of their own (no fake percentages, no duplicate nodes). Colours
- * come from the active palette — card/chip surfaces, palette text, and the
- * AA foreground accent for the spinner — so placeholders follow the theme
- * instead of hard-coding a grey.
+ * semantics of their own (no fake percentages, no duplicate nodes).
  */
+
+/** Theme shape for a loading surface/block at the given corner radius. */
+internal fun themedLoadingShape(p: SeriePalette, radius: Dp): Shape = when {
+    p.isMetro -> RectangleShape
+    // Chamfer stays proportional even for pill-shaped chips.
+    p.isCyber -> CutCornerShape(
+        topStart = radius.coerceAtMost(18.dp),
+        bottomEnd = radius.coerceAtMost(18.dp)
+    )
+    p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+    else -> RoundedCornerShape(radius)
+}
+
+/** Label/spinner colour that stays AA on the themed loading surface. */
+internal fun loadingForeground(p: SeriePalette): Color =
+    if (p.isMetro) p.onAccent else p.text
+
+internal fun loadingSpinnerColor(p: SeriePalette): Color =
+    if (p.isMetro) p.onAccent else p.accentForeground
+
+/** Skeleton block colour: derived from the surface's own foreground. */
+internal fun loadingBlockColor(p: SeriePalette, strong: Boolean): Color =
+    loadingForeground(p).copy(alpha = if (strong) 0.28f else 0.14f)
+
+/**
+ * Themed surface for a loading placeholder. Metro gets the solid accent
+ * tile; Cyber/Neo/Glass/Liquid/Frost go through [liquidGlass] so the
+ * chamfer, thick border + shadow, or translucent glass + sheen match the
+ * rest of the theme (including over a custom background photo).
+ */
+@Composable
+internal fun Modifier.loadingSurface(p: SeriePalette, shape: Shape): Modifier = when {
+    p.isMetro -> this.clip(shape).background(p.accent)
+    p.isCyber || p.isNeoBrutalist || p.isGlass -> this.liquidGlass(shape = shape)
+    else -> this
+        .clip(shape)
+        .background(p.card)
+        .border(1.dp, p.border, shape)
+}
+
+@Composable
+private fun LoadingLabel(label: String, p: SeriePalette, onLoadingSurface: Boolean = true) {
+    Text(
+        if (p.isCyber || p.isNeoBrutalist) label.uppercase() else label,
+        fontSize = 13.sp,
+        fontFamily = if (p.isCyber || p.isNeoBrutalist) {
+            FontFamily.Monospace
+        } else {
+            FontFamily.Default
+        },
+        fontWeight = FontWeight.SemiBold,
+        color = if (onLoadingSurface) loadingForeground(p) else p.text
+    )
+}
 
 /** Spinner + label row announced as one polite live region. */
 @Composable
@@ -59,11 +130,22 @@ internal fun LoadingStatusRow(
     ) {
         SerieeCircularProgress(
             modifier = Modifier.size(16.dp).clearAndSetSemantics {},
+            // On the page background (not an accent tile), so the AA
+            // foreground accent is the themed spinner colour here.
             color = p.accentForeground,
             strokeWidth = 2.dp
         )
         Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 12.sp, color = p.text)
+        Text(
+            if (p.isCyber || p.isNeoBrutalist) label.uppercase() else label,
+            fontSize = 12.sp,
+            fontFamily = if (p.isCyber || p.isNeoBrutalist) {
+                FontFamily.Monospace
+            } else {
+                FontFamily.Default
+            },
+            color = p.text
+        )
     }
 }
 
@@ -78,13 +160,11 @@ internal fun QrSkeletonPlaceholder(
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp)
+    val shape = themedLoadingShape(p, 16.dp)
     Box(
         modifier = modifier
             .size(size)
-            .clip(shape)
-            .background(p.card)
-            .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
+            .loadingSurface(p, shape)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 liveRegion = LiveRegionMode.Polite
@@ -92,7 +172,8 @@ internal fun QrSkeletonPlaceholder(
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Faint QR-like blocks behind the status, purely decorative.
+        // Faint QR-like blocks behind the status, purely decorative and
+        // static (no shimmer, so Reduce Motion needs no special case).
         Column(
             modifier = Modifier.clearAndSetSemantics {},
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -103,12 +184,8 @@ internal fun QrSkeletonPlaceholder(
                         Box(
                             Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(if (p.isNeoBrutalist) 4.dp else 8.dp))
-                                .background(
-                                    p.muted.copy(
-                                        alpha = if ((row + col) % 2 == 0) 0.28f else 0.14f
-                                    )
-                                )
+                                .clip(themedLoadingShape(p, 8.dp))
+                                .background(loadingBlockColor(p, (row + col) % 2 == 0))
                         )
                     }
                 }
@@ -120,15 +197,10 @@ internal fun QrSkeletonPlaceholder(
         ) {
             SerieeCircularProgress(
                 modifier = Modifier.size(28.dp).clearAndSetSemantics {},
-                color = p.accentForeground,
+                color = loadingSpinnerColor(p),
                 strokeWidth = 3.dp
             )
-            Text(
-                label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.text
-            )
+            LoadingLabel(label, p)
         }
     }
 }
@@ -143,7 +215,7 @@ internal fun ShareCardSkeleton(
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp)
+    val shape = themedLoadingShape(p, 16.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -157,34 +229,29 @@ internal fun ShareCardSkeleton(
             Modifier
                 .fillMaxWidth()
                 .height(300.dp)
-                .clip(shape)
-                .background(p.chip)
-                .border(if (p.isNeoBrutalist) 2.dp else 1.dp, p.border, shape)
+                .loadingSurface(p, shape)
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center
         ) {
             SerieeCircularProgress(
                 modifier = Modifier.size(32.dp).clearAndSetSemantics {},
-                color = p.accentForeground,
+                color = loadingSpinnerColor(p),
                 strokeWidth = 3.dp
             )
         }
-        // Caption lines.
+        // Caption lines, in the theme's block shape/colour.
         listOf(0.85f, 0.6f).forEach { fraction ->
             Box(
                 Modifier
                     .fillMaxWidth(fraction)
                     .height(12.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(p.muted.copy(alpha = 0.28f))
+                    .clip(themedLoadingShape(p, 6.dp))
+                    .background(p.muted.copy(alpha = 0.35f))
                     .clearAndSetSemantics {}
             )
         }
-        Text(
-            label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = p.text
-        )
+        // Below the poster block, on the dialog surface — not on the
+        // (possibly Metro accent) loading surface itself.
+        LoadingLabel(label, p, onLoadingSurface = false)
     }
 }

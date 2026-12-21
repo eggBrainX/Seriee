@@ -48,8 +48,12 @@ dialog is generated from the `changelog_*` strings in
   preparation shows a skeleton preview (with Cancel) from the tap; the QR
   scanner shows a Preparing camera state and a failure retry, and QR image
   import shows a busy row while decoding; Watch Together and Shared List
-  QR codes encode behind a same-size skeleton placeholder. Status text is
-  announced to TalkBack and placeholders follow the active palette.
+  QR codes encode behind a same-size skeleton placeholder. Loading
+  follows the active theme in shape and colour — Metro square accent
+  tiles, Cyber chamfered neon panels, Glass/Liquid/Frost translucent
+  surfaces over the custom background, Neo-Brutalist thick borders —
+  with static skeletons and a frozen spinner under Reduce Motion.
+  Status text is announced to TalkBack.
 
 ### Changed
 

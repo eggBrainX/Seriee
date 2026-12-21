@@ -1514,9 +1514,7 @@ fun MediaFormDialog(
                                 Box(
                                     Modifier
                                         .size(width = 56.dp, height = 72.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(p.chip)
-                                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                        .loadingSurface(p, themedLoadingShape(p, 12.dp))
                                 )
                                 Spacer(Modifier.width(10.dp))
                             } else if (posterLocalPath.isNotBlank()) {
@@ -1553,9 +1551,11 @@ fun MediaFormDialog(
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(themedLoadingShape(p, 12.dp))
                                         .background(p.chip)
-                                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                        .border(
+                                            1.dp, p.border, themedLoadingShape(p, 12.dp)
+                                        )
                                         .clickable(enabled = !posterBusy) {
                                             posterPicker.launch(arrayOf("image/*"))
                                         }

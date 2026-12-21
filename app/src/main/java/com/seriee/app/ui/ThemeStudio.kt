@@ -774,7 +774,7 @@ private fun ActionChip(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 6.dp else 10.dp)
+    val shape = themedLoadingShape(p, 10.dp)
     Row(
         Modifier
             .heightIn(min = 48.dp)

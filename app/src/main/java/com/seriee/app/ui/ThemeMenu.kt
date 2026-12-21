@@ -2501,7 +2501,10 @@ private fun BackgroundActionChip(
     onClick: () -> Unit
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 999.dp)
+    // Theme shape in both states, so entering the busy state does not
+    // change the chip's silhouette: Metro square, Cyber chamfer, Neo 8dp,
+    // glass/other pill.
+    val shape = themedLoadingShape(p, 999.dp)
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)

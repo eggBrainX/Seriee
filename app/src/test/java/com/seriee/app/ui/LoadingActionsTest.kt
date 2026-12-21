@@ -1,6 +1,10 @@
 package com.seriee.app.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -81,6 +85,54 @@ class LoadingActionsTest {
             LiveRegionMode.Polite,
             node.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
         )
+    }
+
+    @Test
+    fun themedLoadingShape_followsActiveTheme() {
+        // Metro square, Cyber chamfer, Neo/Glass/Frost rounded.
+        assertEquals(
+            RectangleShape,
+            themedLoadingShape(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Metro), 16.dp)
+        )
+        assertTrue(
+            themedLoadingShape(resolvePalette(AppThemeMode.Dark, AppThemeStyle.Cyber), 16.dp)
+                is CutCornerShape
+        )
+        for (style in listOf(
+            AppThemeStyle.NeoBrutalism, AppThemeStyle.Liquid,
+            AppThemeStyle.Frost, AppThemeStyle.Classic
+        )) {
+            val shape = themedLoadingShape(resolvePalette(AppThemeMode.Dark, style), 16.dp)
+            assertTrue("$style shape $shape", shape !is CutCornerShape && shape != RectangleShape)
+        }
+        // Pill chips keep a proportional Cyber chamfer, not a 999dp cut.
+        val pill = themedLoadingShape(
+            resolvePalette(AppThemeMode.Dark, AppThemeStyle.Cyber), 999.dp
+        ) as CutCornerShape
+        assertEquals(
+            androidx.compose.foundation.shape.CornerSize(18.dp),
+            pill.topStart
+        )
+    }
+
+    @Test
+    fun metroPlaceholder_foregroundClearsAaOnAccentTile() {
+        for (mode in listOf(AppThemeMode.Light, AppThemeMode.Dark)) {
+            val p = resolvePalette(mode, AppThemeStyle.Metro)
+            assertTrue(contrastRatio(loadingForeground(p), p.accent) >= 4.5f)
+            assertTrue(contrastRatio(loadingSpinnerColor(p), p.accent) >= 4.5f)
+        }
+    }
+
+    @Test
+    fun qrSkeleton_reduceMotion_stillAnnouncesLabel() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalReduceMotion provides true) {
+                QrSkeletonPlaceholder(label = "Preparing QR code…")
+            }
+        }
+        composeRule.onNodeWithContentDescription("Preparing QR code…")
+            .assertHasNoClickAction()
     }
 
     @Test

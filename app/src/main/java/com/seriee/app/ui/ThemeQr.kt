@@ -658,7 +658,7 @@ internal fun ThemeQrScanDialog(
                     Modifier
                         .size(260.dp)
                         .align(Alignment.CenterHorizontally)
-                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(20.dp)),
+                        .border(2.dp, Color.White.copy(alpha = 0.85f), themedLoadingShape(p, 20.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (granted && cameraState == QrCameraState.Preparing) {
