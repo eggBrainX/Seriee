@@ -497,16 +497,32 @@ internal class SettingsStateHolder(
     private var backgroundImportGeneration = 0
     private var backgroundImportJob: Job? = null
 
+    /**
+     * True while a picked background image is being decoded/re-encoded
+     * (issue #536), so Settings and Theme Studio can show a spinner and
+     * disable the pick chip instead of looking idle for seconds. Remove
+     * stays available and cancels the import.
+     */
+    private val _backgroundImporting = mutableStateOf(false)
+    val backgroundImporting: Boolean get() = _backgroundImporting.value
+
     fun setCustomBackgroundImage(context: Context, uri: Uri) {
         val app = app
         val generation = ++backgroundImportGeneration
         backgroundImportJob?.cancel()
+        _backgroundImporting.value = true
         backgroundImportJob = scope.launch {
             // NonCancellable: cancelling this job (newer pick / remove) must
             // not strand the half-imported file; the generation check below
             // decides whether the result is applied or deleted.
             val saved = withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { importBackgroundImage(app, uri) }.getOrNull()
+            }
+            // Only the current generation clears the busy flag: a
+            // superseded import finishing late must not hide the spinner
+            // of the newer pick that replaced it.
+            if (generation == backgroundImportGeneration) {
+                _backgroundImporting.value = false
             }
             if (generation != backgroundImportGeneration) {
                 // Superseded by a newer pick or a remove while importing.
@@ -536,6 +552,7 @@ internal class SettingsStateHolder(
         backgroundImportGeneration++
         backgroundImportJob?.cancel()
         backgroundImportJob = null
+        _backgroundImporting.value = false
         val old = _customExtras.value.imagePath
         updateCustomExtras(switchToCustom = false) { it.copy(imagePath = null, imageEnabled = false) }
         if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }

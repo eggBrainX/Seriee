@@ -32,6 +32,7 @@ import com.seriee.app.data.AutomationConfig
 import com.seriee.app.data.AutomationLogEntry
 import com.seriee.app.data.AutomationRule
 import com.seriee.app.data.AutomationRules
+import com.seriee.app.data.AutomationRunResult
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.StartTab
 import com.seriee.app.data.FabStyle
@@ -260,7 +261,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     // library awaits restore, export or discard; drives the recovery banner.
     private val _libraryLoadIssue = mutableStateOf<LibraryLoadIssue?>(null)
     val libraryLoadIssue: LibraryLoadIssue? get() = _libraryLoadIssue.value
-    private var updateCheckRunning = false
+    // Observable so Settings can show an inline spinner/status for a
+    // manual check until the result lands (issue #536); the automatic
+    // check stays silent in the UI unless Settings happens to be open.
+    private val _updateCheckRunning = mutableStateOf(false)
+    val updateCheckRunning: Boolean get() = _updateCheckRunning.value
+    // A manual tap that arrives while the automatic check is already
+    // running still earns the result Toast.
+    private var updateCheckManualPending = false
     val reduceTransparency: Boolean get() = settings.reduceTransparency
     val batterySaverAmoled: Boolean get() = settings.batterySaverAmoled
     val hideStatusBar: Boolean get() = settings.hideStatusBar
@@ -290,6 +298,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         get() = _automationLog.value
             ?: repo.loadAutomationLog().also { _automationLog.value = it }
 
+    /**
+     * Which automation pass is running off the main thread, if any
+     * (issue #536). The dialog disables Preview / Run now and the rule
+     * switches while this is non-null, so a second tap cannot queue a
+     * second run behind the first.
+     */
+    private val _automationBusy = mutableStateOf<AutomationBusyKind?>(null)
+    val automationBusy: AutomationBusyKind? get() = _automationBusy.value
+
     fun setAutomationMasterEnabled(enabled: Boolean) {
         val updated = automationConfig.copy(masterEnabled = enabled)
         _automationConfig.value = updated
@@ -314,31 +331,97 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveAutomationConfig(updated)
     }
 
-    /** What the enabled rules would change right now, without changing it. */
-    fun previewAutomation(): List<AutomationAction> =
-        AutomationRules.preview(items, automationConfig, System.currentTimeMillis())
+    /**
+     * What the enabled rules would change right now, without changing it.
+     * Computed on [Dispatchers.Default] over the whole library (issue
+     * #536): a large library must not freeze the dialog on the main
+     * thread. [onResult] runs on the main thread; it is not called if a
+     * pass is already running (the dialog disables the buttons then).
+     */
+    fun previewAutomation(onResult: (List<AutomationAction>) -> Unit) {
+        if (_automationBusy.value != null) return
+        _automationBusy.value = AutomationBusyKind.Preview
+        viewModelScope.launch {
+            try {
+                var actions: List<AutomationAction> = emptyList()
+                // Recompute if the library/config moved under the pass
+                // (background refresh), so the preview never describes a
+                // snapshot that is already gone. Capped: after a few
+                // races the freshest snapshot wins as-is.
+                for (attempt in 0 until AUTOMATION_SNAPSHOT_ATTEMPTS) {
+                    val snapshotItems = items
+                    val snapshotConfig = automationConfig
+                    actions = withContext(Dispatchers.Default) {
+                        AutomationRules.preview(
+                            snapshotItems, snapshotConfig, System.currentTimeMillis()
+                        )
+                    }
+                    if (items === snapshotItems && automationConfig === snapshotConfig) break
+                }
+                onResult(actions)
+            } finally {
+                _automationBusy.value = null
+            }
+        }
+    }
 
     /**
      * Runs the enabled rules once, commits any changes through the normal
-     * commit path, and records the run in the log. Returns how many
-     * titles changed. A no-op (master off / nothing to do) still logs
-     * only when it actually changed something, so the log stays meaningful.
+     * commit path, and records the run in the log. [onDone] receives how
+     * many titles changed, on the main thread. A no-op (master off /
+     * nothing to do) still logs only when it actually changed something,
+     * so the log stays meaningful.
+     *
+     * The rule pass and the pending-writes flush run off the main thread
+     * (issue #536): both scale with the library / write queue and used to
+     * freeze the dialog, with a second tap queuing a second run. Only the
+     * commit and state swaps stay on Main. If the library or config moves
+     * while the pass computes (background refresh, widget edit), the pass
+     * recomputes on the fresh snapshot instead of committing over the
+     * newer edit.
      */
-    fun runAutomationNow(): Int {
-        val now = System.currentTimeMillis()
-        val currentConfig = automationConfig
-        val result = AutomationRules.applyTracked(items, currentConfig, now)
-        val actions = result.actions
+    fun runAutomationNow(onDone: (Int) -> Unit = {}) {
+        if (_automationBusy.value != null) return
+        _automationBusy.value = AutomationBusyKind.Run
+        viewModelScope.launch {
+            try {
+                onDone(runAutomationPass())
+            } finally {
+                _automationBusy.value = null
+            }
+        }
+    }
+
+    private suspend fun runAutomationPass(): Int {
+        var result: AutomationRunResult? = null
+        var currentConfig = automationConfig
+        var now = System.currentTimeMillis()
+        // If the library keeps moving under us, the loop cap commits
+        // the pass computed from the freshest snapshot we could get
+        // rather than spinning forever; commit() still merges against
+        // storage if the version moved.
+        for (attempt in 0 until AUTOMATION_SNAPSHOT_ATTEMPTS) {
+            val snapshotItems = items
+            currentConfig = automationConfig
+            now = System.currentTimeMillis()
+            result = withContext(Dispatchers.Default) {
+                AutomationRules.applyTracked(snapshotItems, currentConfig, now)
+            }
+            if (items === snapshotItems && automationConfig === currentConfig) break
+        }
+        val pass = result ?: return 0
+        val actions = pass.actions
         var flushed = true
         if (actions.isNotEmpty()) {
-            commit(result.items)
+            commit(pass.items)
             // Hunt5 D-L7: commit() only queues the items write. Flush
             // it to Room BEFORE persisting the acted records, so a
             // process death cannot leave acted records for changes
             // that never landed (which would block the rule from ever
             // redoing them). The reverse window — items landed, acted
-            // lost — only re-offers the change once.
-            flushed = repo.flushPendingWrites()
+            // lost — only re-offers the change once. The flush blocks
+            // on the writer thread, so it waits on IO, not Main.
+            flushed = withContext(Dispatchers.IO) { repo.flushPendingWrites() }
         }
         // Persist the acted records even on an action-free run: pruning
         // records whose trigger lapsed is what lets a later re-trigger
@@ -346,15 +429,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // redo changes the user manually undid. After a failed flush the
         // queued write stays pending for retry, so the old records are
         // kept rather than recording acts for changes that never landed.
-        if (result.config != currentConfig && flushed) {
-            _automationConfig.value = result.config
-            repo.saveAutomationConfig(result.config)
+        if (pass.config != currentConfig && flushed) {
+            _automationConfig.value = pass.config
+            repo.saveAutomationConfig(pass.config)
         }
         if (actions.isEmpty()) return 0
         // Status changes from rules (e.g. finale -> On Hold) sync to
         // AniList like manual edits do.
         val changedIds = actions.map { it.itemId }.toSet()
-        result.items.filter { it.id in changedIds }
+        pass.items.filter { it.id in changedIds }
             .forEach { settings.pushProgressToAniList(it) }
         val entry = AutomationLogEntry(
             atMillis = now,
@@ -1598,6 +1681,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         switchToCustom: Boolean = true,
         transform: (CustomThemeExtras) -> CustomThemeExtras
     ) = settings.updateCustomExtras(switchToCustom, transform)
+    val backgroundImporting: Boolean get() = settings.backgroundImporting
     fun setCustomBackgroundImage(context: Context, uri: Uri) = settings.setCustomBackgroundImage(context, uri)
     fun removeCustomBackgroundImage() = settings.removeCustomBackgroundImage()
     fun resetCustomColorOverrides() = settings.resetCustomColorOverrides()
@@ -1750,7 +1834,10 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * run and report their outcome with a Toast.
      */
     fun checkForUpdates(context: Context, manual: Boolean) {
-        if (updateCheckRunning) return
+        if (_updateCheckRunning.value) {
+            if (manual) updateCheckManualPending = true
+            return
+        }
         // Data saver (#18): the automatic check waits for Wi-Fi; a
         // manual check is an explicit user action and always runs.
         if (!manual && !DataSaverPolicy.backgroundRefreshAllowed(
@@ -1758,15 +1845,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                 UnmeteredNetwork.unmetered.value
             )
         ) return
-        updateCheckRunning = true
+        _updateCheckRunning.value = true
+        if (manual) updateCheckManualPending = true
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() }
-            updateCheckRunning = false
+            _updateCheckRunning.value = false
+            val reportManual = updateCheckManualPending
+            updateCheckManualPending = false
             // Stamp successful checks (informational only — automatic
             // checks are deliberately not throttled anymore).
             if (latest != null) repo.saveLastUpdateCheckAt(System.currentTimeMillis())
             if (latest == null) {
-                if (manual) {
+                if (reportManual) {
                     Toast.makeText(context, context.getString(R.string.update_check_failed), Toast.LENGTH_SHORT).show()
                 }
                 return@launch
@@ -1774,7 +1864,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             val newer = UpdateChecker.compareVersions(latest.version, currentVersionName) > 0
             if (newer) {
                 _updateInfo.value = latest
-            } else if (manual) {
+            } else if (reportManual) {
                 Toast.makeText(context, context.getString(R.string.update_up_to_date), Toast.LENGTH_SHORT).show()
             }
         }
@@ -1787,6 +1877,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** A finished restore: how many items came in, plus the backup entries skipped while parsing. */
+/** Which automation pass is running off the main thread (issue #536). */
+enum class AutomationBusyKind { Preview, Run }
+
+/** Snapshot recomputes before an automation pass commits as-is. */
+private const val AUTOMATION_SNAPSHOT_ATTEMPTS = 4
+
 /** In-app update download progress: bytes so far, total when known, failure flag. */
 data class UpdateDownloadState(
     val running: Boolean = false,

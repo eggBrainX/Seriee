@@ -448,6 +448,12 @@ fun MediaFormDialog(
     // Save and dismiss are blocked so the pick cannot be thrown away by
     // saving before the merge lands.
     var pickerBusy by remember { mutableStateOf(false) }
+    // Poster copy/normalise in flight (issue #536): Save and dismiss are
+    // blocked exactly like pickerBusy, so saving immediately after
+    // picking cannot store the old poster and drop the new one when it
+    // lands in the closed form.
+    var posterBusy by remember { mutableStateOf(false) }
+    val formBusy = pickerBusy || posterBusy
 
     fun mergePicked(files: List<Uri>, targetSeasonIdx: Int = 0, persistTreeUri: Uri? = null) {
         if (files.isEmpty()) return
@@ -583,17 +589,22 @@ fun MediaFormDialog(
     }
 
     val posterPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch(Dispatchers.IO) {
-                val id = initial?.id ?: title.trim().hashCode().toString().take(8).ifBlank { "new" }
-                val rel = PosterStore.copyPosterToInternal(context, uri, id)
-                withContext(Dispatchers.Main) {
+        if (uri != null && !posterBusy) {
+            posterBusy = true
+            scope.launch {
+                try {
+                    val id = initial?.id ?: title.trim().hashCode().toString().take(8).ifBlank { "new" }
+                    val rel = withContext(Dispatchers.IO) {
+                        PosterStore.copyPosterToInternal(context, uri, id)
+                    }
                     if (rel != null) {
                         posterLocalPath = rel
                         posterIsStorage = true
                     } else {
                         Toast.makeText(context, context.getString(R.string.poster_copy_failed), Toast.LENGTH_SHORT).show()
                     }
+                } finally {
+                    posterBusy = false
                 }
             }
         }
@@ -802,17 +813,20 @@ fun MediaFormDialog(
     var pendingTypeChange by remember { mutableStateOf<MediaType?>(null) }
     var showDuplicateConfirm by remember { mutableStateOf(false) }
     fun requestDismiss() {
-        if (pickerBusy) return
+        if (formBusy) return
         if (isDirtyNow()) showDiscardConfirm = true else onDismiss()
     }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
-            target != SheetValue.Hidden || mediaSheetCanHide(pickerBusy, isDirtyNow())
+            target != SheetValue.Hidden || mediaSheetCanHide(formBusy, isDirtyNow())
         }
     )
 
         fun performSave(force: Boolean = false) {
+            // Belt and braces behind the disabled Save buttons: a save
+            // must never race a poster/file import still in flight.
+            if (formBusy) return
             error = null
             val countError = if (type == MediaType.Series) {
                 seasonsDraft.firstNotNullOfOrNull { d ->
@@ -1487,20 +1501,32 @@ fun MediaFormDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FieldLabel(stringResource(if (posterIsStorage) R.string.poster_storage_optional else R.string.poster_url_optional))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PosterSourceChip(stringResource(R.string.poster_source_url), selected = !posterIsStorage) { posterIsStorage = false }
-                        PosterSourceChip(stringResource(R.string.poster_source_storage), selected = posterIsStorage) { posterIsStorage = true }
+                        PosterSourceChip(stringResource(R.string.poster_source_url), selected = !posterIsStorage, enabled = !posterBusy) { posterIsStorage = false }
+                        PosterSourceChip(stringResource(R.string.poster_source_storage), selected = posterIsStorage, enabled = !posterBusy) { posterIsStorage = true }
                     }
                     if (!posterIsStorage) {
                         SField(posterUrl, { posterUrl = it }, placeholder = "https://...", label = stringResource(R.string.poster_url_optional), keyboardType = KeyboardType.Uri)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (posterLocalPath.isNotBlank()) {
+                            if (posterBusy && posterLocalPath.isBlank()) {
+                                // Skeleton thumb at the poster's size so
+                                // the row does not jump when it lands.
+                                Box(
+                                    Modifier
+                                        .size(width = 56.dp, height = 72.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(p.chip)
+                                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                            } else if (posterLocalPath.isNotBlank()) {
                                 Poster(posterLocalPath, Modifier.size(width = 56.dp, height = 72.dp))
                                 Spacer(Modifier.width(10.dp))
                             }
                             if (p.isNeoBrutalist) {
                                 NeoBrutalistBox(
                                     onClick = { posterPicker.launch(arrayOf("image/*")) },
+                                    enabled = !posterBusy,
                                     role = Role.Button,
                                     backgroundColor = NeoBrutalistColors.SkyBlue,
                                     borderColor = p.border,
@@ -1511,7 +1537,13 @@ fun MediaFormDialog(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                                 ) {
                                     Text(
-                                        stringResource(R.string.pick_image),
+                                        stringResource(
+                                            if (posterBusy) {
+                                                R.string.loading_poster_importing
+                                            } else {
+                                                R.string.pick_image
+                                            }
+                                        ),
                                         fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.ExtraBold,
@@ -1524,10 +1556,33 @@ fun MediaFormDialog(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(p.chip)
                                         .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                        .clickable { posterPicker.launch(arrayOf("image/*")) }
+                                        .clickable(enabled = !posterBusy) {
+                                            posterPicker.launch(arrayOf("image/*"))
+                                        }
                                         .padding(horizontal = 12.dp, vertical = 12.dp)
                                 ) {
-                                    Text(stringResource(R.string.pick_image), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (posterBusy) {
+                                            SerieeCircularProgress(
+                                                modifier = Modifier.size(14.dp),
+                                                color = p.accentForeground,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            stringResource(
+                                                if (posterBusy) {
+                                                    R.string.loading_poster_importing
+                                                } else {
+                                                    R.string.pick_image
+                                                }
+                                            ),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (posterBusy) p.muted else p.text
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1644,19 +1699,23 @@ fun MediaFormDialog(
 
                 error?.let { Text(it, color = p.dangerForeground, fontSize = 12.sp, fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal) }
 
-                if (pickerBusy) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SerieeCircularProgress(color = p.primaryForeground, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.picker_merging), fontSize = 12.sp, color = p.muted)
-                    }
+                if (formBusy) {
+                    LoadingStatusRow(
+                        label = stringResource(
+                            if (posterBusy) {
+                                R.string.loading_poster_importing
+                            } else {
+                                R.string.picker_merging
+                            }
+                        )
+                    )
                 }
 
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = { requestDismiss() },
-                            enabled = !pickerBusy,
+                            enabled = !formBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.OffWhite,
                             borderColor = p.border,
@@ -1676,7 +1735,7 @@ fun MediaFormDialog(
                         }
                         NeoBrutalistBox(
                             onClick = { performSave() },
-                            enabled = !pickerBusy,
+                            enabled = !formBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -1705,7 +1764,7 @@ fun MediaFormDialog(
                                     refractionAmount = 14.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(enabled = !pickerBusy, onClick = { requestDismiss() })
+                                .clickable(enabled = !formBusy, onClick = { requestDismiss() })
                                 .padding(horizontal = 20.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.cancel), color = p.text.copy(alpha = 0.8f), fontSize = 14.sp) }
 
@@ -1719,7 +1778,7 @@ fun MediaFormDialog(
                                     refractionAmount = 16.dp,
                                     chromaticAberration = false
                                 )
-                                .clickable(enabled = !pickerBusy, onClick = { performSave() })
+                                .clickable(enabled = !formBusy, onClick = { performSave() })
                                 .padding(horizontal = 24.dp, vertical = 12.dp)
                         ) { Text(stringResource(R.string.save), color = p.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
@@ -2731,12 +2790,13 @@ private fun EpisodeAssignRow(ep: Int, file: EpisodeFile?, onPick: () -> Unit, on
 }
 
 @Composable
-private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun PosterSourceChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
             modifier = Modifier.heightIn(min = 48.dp),
             onClick = onClick,
+            enabled = enabled,
             role = Role.RadioButton,
             selected = selected,
             backgroundColor = if (selected) NeoBrutalistColors.Yellow else p.chip,
@@ -2766,7 +2826,7 @@ private fun PosterSourceChip(label: String, selected: Boolean, onClick: () -> Un
                     RoundedCornerShape(100.dp)
                 )
                 .heightIn(min = 48.dp)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (selected) p.onPrimary else p.muted) }
     }

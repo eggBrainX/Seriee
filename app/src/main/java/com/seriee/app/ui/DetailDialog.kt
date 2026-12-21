@@ -215,6 +215,8 @@ fun DetailDialog(
     var shareMode by rememberSaveable(item.id) { mutableStateOf(ShareCardMode.Full) }
     var sharePreview by remember { mutableStateOf<PreparedShareCard?>(null) }
     var sharePreparing by remember { mutableStateOf(false) }
+    var sharePrepareJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var sharePrepareGeneration by remember { mutableStateOf(0) }
     var shareModeMenuOpen by remember { mutableStateOf(false) }
     var sharePopupOpen by rememberSaveable(item.id) { mutableStateOf(false) }
     var reminderPopupOpen by remember { mutableStateOf(false) }
@@ -1993,6 +1995,39 @@ fun DetailDialog(
         )
     }
 
+    // Share-card skeleton (issue #536): visible from the Share Card tap
+    // until the rendered preview lands — previously sharePreparing only
+    // disabled a button inside the popup that had just closed, so the
+    // render looked like a dead tap. Cancel stops the preparation.
+    if (sharePreparing && sharePreview == null) {
+        AlertDialog(
+            onDismissRequest = {
+                sharePrepareGeneration++
+                sharePrepareJob?.cancel()
+                sharePreparing = false
+            },
+            containerColor = p.surface,
+            titleContentColor = p.text,
+            textContentColor = p.muted,
+            title = { Text(stringResource(R.string.share_card_preview)) },
+            text = {
+                ShareCardSkeleton(
+                    label = stringResource(R.string.loading_share_card_preparing)
+                )
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = {
+                    sharePrepareGeneration++
+                    sharePrepareJob?.cancel()
+                    sharePreparing = false
+                }) {
+                    Text(stringResource(R.string.cancel), color = p.muted)
+                }
+            }
+        )
+    }
+
     // Share-card preview: the exact rendered card + caption before sharing.
     sharePreview?.let { prepared ->
         AlertDialog(
@@ -2102,7 +2137,8 @@ fun DetailDialog(
                         )
                         sharePopupOpen = false
                         sharePreparing = true
-                        shareScope.launch {
+                        val generation = ++sharePrepareGeneration
+                        sharePrepareJob = shareScope.launch {
                             try {
                                 sharePreview = prepareShareCard(
                                     context, snapshot, "", shareMode
@@ -2120,7 +2156,11 @@ fun DetailDialog(
                                     context, R.string.share_card_failed, Toast.LENGTH_LONG
                                 ).show()
                             } finally {
-                                sharePreparing = false
+                                // A cancelled preparation finishing late
+                                // must not hide a newer one's skeleton.
+                                if (generation == sharePrepareGeneration) {
+                                    sharePreparing = false
+                                }
                             }
                         }
                     },

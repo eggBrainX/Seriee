@@ -766,6 +766,7 @@
         <item>@string/changelog_100</item>
         <item>@string/changelog_103</item>
         <item>@string/changelog_101</item>
+        <item>@string/changelog_104</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1871,6 +1872,17 @@
     <string name="ongoing_schedule_day">Hari jadwal</string>
     <string name="ongoing_schedule_time">Jam jadwal</string>
     <string name="ongoing_clear_override">Pakai jadwal otomatis</string>
+    <string name="loading_checking_updates">Memeriksa pembaruan…</string>
+    <string name="loading_automation_running">Menjalankan otomasi…</string>
+    <string name="loading_automation_previewing">Memeriksa yang akan berubah…</string>
+    <string name="loading_background_importing">Mengimpor gambar…</string>
+    <string name="loading_poster_importing">Mengimpor poster…</string>
+    <string name="loading_share_card_preparing">Menyiapkan kartu bagikan…</string>
+    <string name="loading_camera_preparing">Menyiapkan kamera…</string>
+    <string name="loading_camera_failed">Kamera tidak dapat dimulai. Coba lagi, atau impor gambar QR saja.</string>
+    <string name="loading_camera_retry">Coba kamera lagi</string>
+    <string name="loading_qr_decoding">Membaca gambar QR…</string>
+    <string name="loading_qr_preparing">Menyiapkan kode QR…</string>
     <string name="changelog_91">Ongoing per season: episode tayang terbuka mingguan, reminder mengikuti season aktif dengan pilihan waktu dan tunda, catch-up episode terlewat, override jadwal mingguan, spoiler guard dan statistik hari-H</string>
     <string name="changelog_92">Migrasi antar ponsel: pindahkan pustaka, progres, riwayat, pengaturan dan tema ke ponsel lain secara offline lewat Wi-Fi atau hotspot, dengan kode QR, konfirmasi 6 digit dan cadangan terenkripsi sandi yang sudah ada</string>
     <string name="changelog_93">Desain ulang Jelajahi: tab garis bawah, satu pil musim/tahun dengan lompatan tahun langsung hingga 1970, lembar filter untuk urutan, jenis dan tag dengan chip filter aktif, kisi 2/3 kolom, lencana kartu dan pil skor, serta konfirmasi sebelum menghapus judul yang sudah ditambahkan</string>
@@ -1883,4 +1895,5 @@
     <string name="changelog_100">Pemulihan dan ekspor backup kini menampilkan langkahnya dengan persen asli bila ukurannya diketahui (baca, dekripsi, periksa, salin, terapkan / siapkan, arsipkan, enkripsi, tulis), tombol batal yang aman, dan banner yang tetap terlihat bila sheet ditutup saat proses berjalan</string>
     <string name="changelog_103">Loading yang bisa dipercaya di Tools Library: pindai folder episode menampilkan progres pencocokan (file selesai / total) dengan tombol Pasang terkunci dan hasil lama dibersihkan selama berjalan, impor screenshot menampilkan progres penyiapan dan pencocokan dengan tombol Berhenti yang mempertahankan judul yang sudah ditambahkan, dan Kesehatan library menampilkan saat memeriksa ulang dan hanya mengonfirmasi perbaikan setelah benar-benar diterapkan; panel, bar, dan spinner loading mengikuti bentuk dan warna tema aktif (Metro kotak aksen, Cyber chamfer neon, kaca Liquid/Frost, border tebal Neo-Brutalist), tetap terbaca di atas latar kustom, dan berhenti bergerak saat Reduce Motion</string>
     <string name="changelog_101">Progres migrasi, impor, dan PDF: mengirim migrasi antar ponsel kini menyebut tiap fase (menyiapkan, mengenkripsi, menghubungkan, mengirim) dengan megabyte terkirim, kecepatan, dan sisa waktu, bukan diam di 0%; menerapkan impor eksternal berjalan di luar main thread dengan persen entri dan batal yang aman sebelum commit; katalog PDF menampilkan persen halaman dan judul dengan tombol batal</string>
+    <string name="changelog_104">Status loading untuk aksi latar: otomasi berjalan di luar thread utama dengan kontrol terkunci, pemeriksaan pembaruan menampilkan progres di Pengaturan, impor latar dan poster menampilkan status sibuk yang melindungi Simpan, kartu bagikan menampilkan pratinjau skeleton saat dirender, pemindai QR menampilkan status menyiapkan kamera, impor gambar QR menunjukkan sedang membaca, dan kode QR Nonton Bareng / Daftar Bersama muncul di balik placeholder alih-alih membeku atau melompat</string>
 </resources>
