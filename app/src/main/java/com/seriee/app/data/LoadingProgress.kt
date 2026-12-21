@@ -84,3 +84,29 @@ data class PdfExportProgress(
     val fraction: Float
         get() = progressFraction(pagesDone.toLong(), pagesTotal.toLong())
 }
+
+/**
+ * Which theme family a loading surface must dress as. Every spinner,
+ * bar, step row and progress banner in this package resolves through
+ * this kind plus the active palette tokens, so loading always follows
+ * the selected theme (Metro square accent tiles, Cyber chamfered neon,
+ * Glass/Liquid translucent sheen, Frost matte glass, Neo-Brutalist
+ * thick borders) instead of one hardcoded style. Frost is the matte
+ * glass member: glass without the liquid lens/drift.
+ */
+enum class LoadingThemeKind { Metro, Cyber, NeoBrutalist, Liquid, Frost, Glass }
+
+fun loadingThemeKind(
+    isMetro: Boolean,
+    isCyber: Boolean,
+    isNeoBrutalist: Boolean,
+    isGlass: Boolean,
+    isLiquidGlass: Boolean
+): LoadingThemeKind = when {
+    isMetro -> LoadingThemeKind.Metro
+    isCyber -> LoadingThemeKind.Cyber
+    isNeoBrutalist -> LoadingThemeKind.NeoBrutalist
+    isLiquidGlass -> LoadingThemeKind.Liquid
+    isGlass -> LoadingThemeKind.Frost
+    else -> LoadingThemeKind.Glass
+}

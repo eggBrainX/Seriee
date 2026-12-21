@@ -1712,7 +1712,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         uri: Uri,
         password: CharArray? = null,
         onPhase: ((com.seriee.app.data.MigrationSendPhase) -> Unit)? = null
-    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password, onPhase)
+    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password, onPhase = onPhase)
 
     fun importBackup(
         context: Context,

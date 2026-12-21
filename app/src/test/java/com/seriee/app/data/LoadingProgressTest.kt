@@ -88,6 +88,31 @@ class LoadingProgressTest {
     }
 
     @Test
+    fun `loading theme kind follows the active theme family`() {
+        fun kind(
+            metro: Boolean = false, cyber: Boolean = false,
+            neo: Boolean = false, glass: Boolean = false,
+            liquid: Boolean = false
+        ) = loadingThemeKind(metro, cyber, neo, glass, liquid)
+        assertEquals(LoadingThemeKind.Metro, kind(metro = true))
+        assertEquals(LoadingThemeKind.Cyber, kind(cyber = true))
+        assertEquals(LoadingThemeKind.NeoBrutalist, kind(neo = true))
+        assertEquals(
+            LoadingThemeKind.Liquid, kind(glass = true, liquid = true)
+        )
+        // Frost is matte glass: glass without the liquid lens/drift.
+        assertEquals(LoadingThemeKind.Frost, kind(glass = true))
+        assertEquals(LoadingThemeKind.Glass, kind())
+        // Structural themes win over glass flags if both ever appear.
+        assertEquals(
+            LoadingThemeKind.Metro, kind(metro = true, glass = true)
+        )
+        assertEquals(
+            LoadingThemeKind.Cyber, kind(cyber = true, liquid = true)
+        )
+    }
+
+    @Test
     fun `progress callback can cancel merge before any result exists`() {
         val imported = listOf(item("a"), item("b"), item("c"))
         try {

@@ -1196,7 +1196,11 @@ private fun MigrationSendProgress(
 ) {
     val p = LocalPalette.current
     val sending = phase == MigrationSendPhase.Sending && transfer != null
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LoadingProgressCard {
+        LoadingStepRow(
+            currentStep = phase.ordinal,
+            stepCount = MigrationSendPhase.entries.size
+        )
         LoadingProgressBar(
             fraction = if (sending) transfer?.fraction else null
         )
@@ -1236,7 +1240,7 @@ private fun MigrationSendProgress(
 private fun MigrationProgress(progress: Float) {
     val p = LocalPalette.current
     val percent = (progress * 100).toInt().coerceIn(0, 100)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LoadingProgressCard {
         LoadingProgressBar(fraction = progress.coerceIn(0f, 1f))
         Text(
             stringResource(R.string.migration_progress, percent),

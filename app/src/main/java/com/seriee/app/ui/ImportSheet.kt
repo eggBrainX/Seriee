@@ -527,7 +527,7 @@ fun ImportSheet(
                             // entry percent from the IO apply, a safe
                             // cancel before the commit point, and an
                             // honest no-cancel note after it.
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LoadingProgressCard {
                                 Text(
                                     stringResource(R.string.import_applying),
                                     fontSize = 12.sp,

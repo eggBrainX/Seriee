@@ -79,9 +79,13 @@ dialog is generated from the `changelog_*` strings in
   that cannot be honoured. The PDF catalog export/share shows page
   and title percent (pages done of planned, titles done of scope)
   with an explicit cancel that stops rendering; dismissing the sheet
-  no longer silently cancels it. All three use the theme-aware
-  progress bar (Neo-Brutalist/Cyber variants included), TalkBack live
-  announcements and Reduce Motion, with EN + ID strings.
+  no longer silently cancels it. All three loading surfaces follow
+  the active theme — palette tokens and theme shape throughout
+  (Metro square accent, Cyber chamfered neon, Glass/Liquid
+  translucent sheen over the custom background, Frost matte glass,
+  Neo-Brutalist thick borders) for the bar, the migration step row
+  and the progress banner card — with TalkBack live announcements,
+  Reduce Motion and EN + ID strings.
 
 ### Changed
 

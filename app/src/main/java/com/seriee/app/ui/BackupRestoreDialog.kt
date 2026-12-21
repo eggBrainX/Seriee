@@ -1003,9 +1003,7 @@ fun BackupRestoreDialog(
                     }
                     if (pdfJob != null) {
                         val progress = pdfProgress
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        LoadingProgressCard {
                             Text(
                                 stringResource(R.string.pdf_exporting),
                                 fontSize = 12.sp,
