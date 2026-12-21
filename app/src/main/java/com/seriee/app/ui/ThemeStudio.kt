@@ -297,7 +297,7 @@ fun ThemeStudioDialog(
                                 extras = extras,
                                 onPick = launchPicker,
                                 onRemove = { pendingConfirm = StudioConfirm.RemoveImage },
-                                onChange = { transform -> vm.updateCustomExtras(transform) }
+                                onChange = { transform -> vm.updateCustomExtras(switchToCustom = false, transform = transform) }
                             )
                         }
 

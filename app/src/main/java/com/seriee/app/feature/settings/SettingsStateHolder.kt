@@ -169,6 +169,10 @@ internal class SettingsStateHolder(
     private val _animatedPoster = mutableStateOf(repo.loadAnimatedPoster())
     val animatedPoster: Boolean get() = _animatedPoster.value
 
+    private val _settingsTilesEnabled =
+        mutableStateOf(repo.loadSettingsTilesEnabled())
+    val settingsTilesEnabled: Boolean get() = _settingsTilesEnabled.value
+
     private val _hideTabsWhileScrolling =
         mutableStateOf(repo.loadHideTabsWhileScrolling())
     val hideTabsWhileScrolling: Boolean get() = _hideTabsWhileScrolling.value
@@ -247,6 +251,12 @@ internal class SettingsStateHolder(
         if (_animatedPoster.value == value) return
         _animatedPoster.value = value
         repo.saveAnimatedPoster(value)
+    }
+
+    fun setSettingsTilesEnabled(value: Boolean) {
+        if (_settingsTilesEnabled.value == value) return
+        _settingsTilesEnabled.value = value
+        repo.saveSettingsTilesEnabled(value)
     }
 
     fun setHideTabsWhileScrolling(value: Boolean) {
@@ -460,11 +470,16 @@ internal class SettingsStateHolder(
     }
 
     /** Updates the fine-grained overrides (per-token colours, image tuning). */
-    fun updateCustomExtras(transform: (CustomThemeExtras) -> CustomThemeExtras) {
+    fun updateCustomExtras(
+        switchToCustom: Boolean = true,
+        transform: (CustomThemeExtras) -> CustomThemeExtras
+    ) {
         val next = transform(_customExtras.value)
         _customExtras.value = next
         repo.saveCustomExtras(next)
-        ensureCustomStyle()
+        // Background-photo edits apply to every theme, so they must not
+        // drag the user onto the Custom style; colour overrides do.
+        if (switchToCustom) ensureCustomStyle()
         onThemeChanged()
     }
 
@@ -508,7 +523,7 @@ internal class SettingsStateHolder(
                 return@launch
             }
             val old = _customExtras.value.imagePath
-            updateCustomExtras { it.copy(imagePath = saved, imageEnabled = true) }
+            updateCustomExtras(switchToCustom = false) { it.copy(imagePath = saved, imageEnabled = true) }
             if (old != null && old != saved) deleteBackdropFile(app, old)
         }
     }
@@ -519,7 +534,7 @@ internal class SettingsStateHolder(
         backgroundImportJob?.cancel()
         backgroundImportJob = null
         val old = _customExtras.value.imagePath
-        updateCustomExtras { it.copy(imagePath = null, imageEnabled = false) }
+        updateCustomExtras(switchToCustom = false) { it.copy(imagePath = null, imageEnabled = false) }
         if (old != null) scope.launch(Dispatchers.IO) { deleteBackdropFile(app, old) }
     }
 

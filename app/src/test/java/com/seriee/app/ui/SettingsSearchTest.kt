@@ -1,5 +1,6 @@
 package com.seriee.app.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,6 +49,28 @@ class SettingsSearchTest {
         assertTrue(finds("reduce motion"))
         assertTrue(finds("amoled"))
         assertFalse(finds("backup"))
+    }
+
+    @Test
+    fun settingsTilesLayoutIsIndexed() {
+        fun finds(query: String) = LOOK_AND_FEEL_SETTINGS.any {
+            settingsRowMatches(query, "", "Appearance", "Look & Feel", it.keywords)
+        }
+        assertTrue(finds("tile"))
+        assertTrue(finds("kotak"))
+        assertTrue(finds("daftar"))
+    }
+
+    @Test
+    fun tileRowsPackTwoColumnsWithWideTilesAlone() {
+        assertEquals(emptyList<List<Int>>(), settingsTileRows(emptyList()))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), settingsTileRows(listOf(1, 1, 1)))
+        assertEquals(
+            listOf(listOf(0, 1), listOf(2), listOf(3, 4)),
+            settingsTileRows(listOf(1, 1, 2, 1, 1))
+        )
+        // A lone tile before a wide tile is not squeezed beside it.
+        assertEquals(listOf(listOf(0), listOf(1)), settingsTileRows(listOf(1, 2)))
     }
 
     @Test
