@@ -1190,7 +1190,7 @@ internal class BackupImportHolder(
         beginProcess(
             ProcessStatusState.exportBackup(
                 full = full,
-                encrypted = !password.isNullOrEmpty(),
+                encrypted = password != null && password.isNotEmpty(),
             )
         )
         processJob = scope.launch {
@@ -1417,7 +1417,8 @@ internal class BackupImportHolder(
     suspend fun previewBackupTitleCount(
         context: Context,
         uri: Uri,
-        password: CharArray? = null
+        password: CharArray? = null,
+        reportProcess: Boolean = false,
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
