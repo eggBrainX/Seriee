@@ -28,6 +28,32 @@ dialog is generated from the `changelog_*` strings in
   an Agenda/Month toggle with a mini-poster month grid, and
   All/Watching/Premiere-finale filters — in theme tile shapes over the
   custom background.
+### Added
+
+- **Library view modes**: the Library view button now cycles Grid 3,
+  Grid 2, List, Compact (dense rows), Banner (wide cards) and Shelf
+  (grouped by watch status); long-press opens a picker and the choice
+  is remembered. An existing grid/list preference maps to Grid 3 /
+  List. The old Grid/List quick buttons are gone — the cycling view
+  button covers every mode.
+
+### Changed
+
+- **Library toolbar**: Countdown widget, Import collection, Scan
+  episode folder, Watch together, Library health and the
+  continue-watching reminder (labelled with its current days, clear
+  "within X days since the last episode watched" copy, example
+  notification, and a don't-remind-me-about-this-title notification
+  action) moved from
+  Settings into a labelled Tools dropdown in the Library toolbar
+  (View left, gap, then Dice | Tools | Share right-aligned), each
+  entry with icon, name and a
+  short description. Share a list
+  merged into the Share button (Export list / Share a list menu),
+  and Poster language moved into the Look & Feel palette panel. The
+  duplicate Settings rows are gone; Settings search still finds
+  them all and routes to the Library tab (or Look & Feel for Poster
+  language) with the target flow open.
 
 ## [0.8.3.1] — 2026-12-19
 

@@ -50,6 +50,8 @@ internal val LOOK_AND_FEEL_SETTINGS: List<LookAndFeelSetting> = listOf(
     LookAndFeelSetting(R.string.settings_custom_background, "background latar wallpaper foto photo gambar image galeri gallery blur dim opacity"),
     LookAndFeelSetting(R.string.settings_layout_tiles, "settings tile tiles kotak grid list daftar layout tampilan pengaturan windows phone"),
     LookAndFeelSetting(R.string.settings_fab_style, "fab add button tombol tambah plus kucing cat"),
+    // Poster language moved from Settings into Look & Feel (#532).
+    LookAndFeelSetting(R.string.poster_language, "poster language bahasa cover artwork look feel palette palet"),
 )
 
 /**
@@ -74,4 +76,87 @@ internal fun settingsTileRows(spans: List<Int>): List<List<Int>> {
     }
     pending?.let { rows.add(listOf(it)) }
     return rows
+}
+
+/**
+ * Library tools that moved from Settings to the Library toolbar
+ * (#532): Countdown widget, Import collection, Scan episode folder
+ * and Watch together. They no longer appear as Settings rows, but
+ * Settings search still indexes them; a match shows a shortcut row
+ * that opens the Library tab and triggers the tool there.
+ */
+internal enum class LibraryToolAction {
+    CountdownWidget,
+    ImportCollection,
+    ScanEpisodeFolder,
+    WatchTogether,
+    ShareList,
+    LibraryHealth,
+    ContinueReminder
+}
+
+internal data class LibraryToolSetting(
+    val action: LibraryToolAction,
+    @StringRes val titleRes: Int,
+    val keywords: String,
+)
+
+internal val LIBRARY_TOOL_SETTINGS: List<LibraryToolSetting> = listOf(
+    LibraryToolSetting(
+        LibraryToolAction.CountdownWidget,
+        R.string.countdown_widget_title,
+        "widget countdown hitung mundur rilis release appearance tampilan library toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.ImportCollection,
+        R.string.import_collection,
+        "import impor collection koleksi csv anilist trakt library tools alat perpustakaan toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.ScanEpisodeFolder,
+        R.string.folder_scan_title,
+        "folder scan pindai episode file saf library tools alat perpustakaan toolbar"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.WatchTogether,
+        R.string.watch_together_title,
+        "watch together nonton bareng sync sinkron sharing berbagi library toolbar"
+    ),
+    // Share a list merged into the Library Share button (#532).
+    LibraryToolSetting(
+        LibraryToolAction.ShareList,
+        R.string.shared_list_title,
+        "share list daftar qr file sharing berbagi library toolbar bagikan"
+    ),
+    // Library health moved to the Library toolbar (#532).
+    // Continue-watching reminder moved to the Library Tools dropdown.
+    LibraryToolSetting(
+        LibraryToolAction.ContinueReminder,
+        R.string.settings_stale_reminder,
+        "continue watching reminder pengingat lanjut nonton menonton notification notifikasi stale library toolbar tools"
+    ),
+    LibraryToolSetting(
+        LibraryToolAction.LibraryHealth,
+        R.string.health_title,
+        "library health kesehatan duplicate duplikat repair perbaiki library tools alat perpustakaan toolbar"
+    ),
+)
+
+/**
+ * Which moved Library tools Settings search should show for [query],
+ * given their already-resolved [titles]. A blank query returns none:
+ * the tools live in the Library toolbar now, so the Settings root
+ * must not duplicate them — only an actual search surfaces the
+ * shortcut rows that route back to Library.
+ */
+internal fun matchingLibraryTools(
+    query: String,
+    titles: Map<LibraryToolAction, String>,
+): List<LibraryToolAction> {
+    if (query.isBlank()) return emptyList()
+    return LIBRARY_TOOL_SETTINGS
+        .filter { setting ->
+            settingsRowMatches(query, titles[setting.action].orEmpty(), setting.keywords)
+        }
+        .map { it.action }
 }

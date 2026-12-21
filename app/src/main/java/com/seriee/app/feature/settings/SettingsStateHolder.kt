@@ -23,6 +23,7 @@ import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.data.CustomThemeExtras
 import com.seriee.app.data.FabStyle
+import com.seriee.app.data.LibraryViewMode
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.SerieeRepository
@@ -146,8 +147,10 @@ internal class SettingsStateHolder(
         return AppLockPolicy.shouldRelock(started, SystemClock.elapsedRealtime(), _appLockTimeout.value.millis)
     }
 
-    private val _gridView = mutableStateOf(repo.loadGridView())
-    val gridView: Boolean get() = _gridView.value
+    private val _libraryViewMode = mutableStateOf(repo.loadLibraryViewMode())
+    val libraryViewMode: LibraryViewMode get() = _libraryViewMode.value
+    /** Legacy grid/list view of [libraryViewMode] for older callers. */
+    val gridView: Boolean get() = _libraryViewMode.value.isGrid
     private val _collectionView = mutableStateOf(repo.loadCollectionView())
     val collectionView: Boolean get() = _collectionView.value
 
@@ -831,9 +834,14 @@ internal class SettingsStateHolder(
         repo.saveCustomExtras(extras)
     }
 
+    fun setLibraryViewMode(mode: LibraryViewMode) {
+        if (_libraryViewMode.value == mode) return
+        _libraryViewMode.value = mode
+        repo.saveLibraryViewMode(mode)
+    }
+
     fun setGridView(value: Boolean) {
-        _gridView.value = value
-        repo.saveGridView(value)
+        setLibraryViewMode(if (value) LibraryViewMode.Grid3 else LibraryViewMode.List)
     }
 
     fun setCollectionView(value: Boolean) {

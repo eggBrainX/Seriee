@@ -118,8 +118,30 @@
     <string name="search_library_placeholder">Cari serial atau film...</string>
     <string name="library_show_filters">Tampilkan filter</string>
     <string name="clear">Hapus</string>
-    <string name="grid">Grid</string>
     <string name="list">Daftar</string>
+    <string name="library_view_grid3">Grid 3</string>
+    <string name="library_view_grid2">Grid 2</string>
+    <string name="library_view_compact">Ringkas</string>
+    <string name="library_view_banner">Banner</string>
+    <string name="library_view_shelf">Rak</string>
+    <string name="library_view_button_desc">Tampilan: %1$s. Ketuk untuk mengganti tampilan, tekan lama untuk memilih tampilan.</string>
+    <string name="library_view_picker_title">Tampilan Library</string>
+    <string name="library_tool_in_library">Toolbar Library</string>
+    <string name="library_tools">Tools</string>
+    <string name="library_tools_title">Tools Library</string>
+    <string name="library_tool_countdown_desc">Pilih judul hitung mundur</string>
+    <string name="library_tool_import_desc">Dari file / layanan</string>
+    <string name="library_tool_scan_desc">Cari file episode lokal</string>
+    <string name="library_tool_watch_desc">Sinkron progress QR</string>
+    <string name="library_tool_health_desc">Cek duplikat &amp; rusak</string>
+    <string name="library_tool_continue_reminder_desc">Ingatkan jika belum lanjut dalam %1$d hari sejak episode terakhir ditonton</string>
+    <string name="continue_reminder_off">Mati</string>
+    <string name="continue_reminder_explain">Kalau kamu berhenti menonton sebuah judul, Seriee mengingatkan sekali untuk melanjutkannya.</string>
+    <string name="continue_reminder_example_title">Contoh notifikasi</string>
+    <string name="continue_reminder_example_body">Lanjut Glass Garden? Terakhir ditonton %1$d hari lalu</string>
+    <string name="stale_reminder_mute_action">Jangan ingatkan judul ini</string>
+    <string name="library_share">Bagikan</string>
+    <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">Semua Tipe</string>
     <string name="no_library_results">Tidak ada hasil untuk "%1$s"</string>
     <string name="no_library_items">Tidak ada koleksi media.</string>
@@ -264,8 +286,8 @@
     <string name="stale_reminder_locked_title">Lanjut menonton?</string>
     <string name="stale_reminder_locked_body">Buka Seriee untuk melanjutkan dari terakhir kamu berhenti.</string>
     <string name="settings_stale_reminder">Pengingat lanjut menonton</string>
-    <string name="settings_stale_reminder_desc">Satu pengingat lembut setelah %1$d hari tidak menonton. Judul yang dibisukan dilewati.</string>
-    <string name="settings_stale_reminder_days">Ingatkan setelah</string>
+    <string name="settings_stale_reminder_desc">Ingatkan jika belum lanjut dalam %1$d hari sejak episode terakhir ditonton. Judul yang dibisukan dilewati.</string>
+    <string name="settings_stale_reminder_days">Ingatkan jika belum lanjut dalam</string>
     <string name="settings_stale_reminder_day_option">%1$d hari</string>
     <string name="settings_stale_reminder_notifications_off">Notifikasi untuk Seriee dimatikan, jadi pengingat ini tidak akan tampil.</string>
     <string name="airing_today_title">🔔 %1$s Tayang Hari Ini!</string>
@@ -740,6 +762,7 @@
         <item>@string/changelog_96</item>
         <item>@string/changelog_97</item>
         <item>@string/changelog_98</item>
+        <item>@string/changelog_99</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1815,4 +1838,5 @@
     <string name="changelog_96">Chart Musiman: Musim Ini memuat seluruh lineup, judul dewasa dikecualikan dari Jelajahi, dan entri &quot;Part 2&quot; mengambil nomor musim dari nama musim eksplisit bila ada</string>
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
     <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap; foto latar kustom kini bekerja di belakang semua tema dengan slider blur, lapisan, dan opasitas kartu; tab Kalender mendapat hero countdown, week strip, kartu episode, tampilan Agenda/Bulan, dan filter</string>
+    <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, Nonton bareng, dan Kesehatan library pindah dari Pengaturan ke dropdown Tools berlabel di toolbar Library (Tampilan di kiri, lalu Dadu | Tools | Bagikan di kanan), Bagikan daftar digabung ke tombol Bagikan, Pengingat lanjut nonton masuk dropdown Tools dengan label hari saat ini, dan Bahasa poster pindah ke Tampilan &amp; Nuansa (pencarian Pengaturan tetap menemukan semuanya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
 </resources>

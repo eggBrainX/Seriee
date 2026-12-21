@@ -401,17 +401,30 @@ object StaleWatchingReminderScheduler {
 class StaleWatchingReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val mute = intent.getBooleanExtra(EXTRA_MUTE, false)
         val appContext = context.applicationContext
         val pending = goAsync()
         Thread {
             try {
-                handle(appContext, id)
+                if (mute) muteTitle(appContext, id) else handle(appContext, id)
             } catch (err: Throwable) {
                 AppLogger.w("Reminder", "Failed to handle stale reminder for $id", err)
             } finally {
                 pending.finish()
             }
         }.start()
+    }
+
+    /** "Don't remind me about this title": mute its notifications,
+     *  cancel the stale alarm and dismiss the posted reminder. */
+    private fun muteTitle(context: Context, id: String) {
+        val repo = SerieeRepository.shared(context)
+        repo.updateItems { items ->
+            items.map { if (it.id == id) it.copy(notificationsMuted = true) else it }
+        }
+        StaleWatchingReminderScheduler.cancel(context, id)
+        NotificationManagerCompat.from(context)
+            .cancel(reminderNotificationId(REMINDER_NS_STALE, id))
     }
 
     private fun handle(context: Context, id: String) {
@@ -499,6 +512,11 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(tapPending)
+            .addAction(
+                0,
+                context.getString(R.string.stale_reminder_mute_action),
+                mutePendingIntent(context, item.id)
+            )
             .build()
         return try {
             manager.notify(
@@ -511,7 +529,22 @@ class StaleWatchingReminderReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun mutePendingIntent(context: Context, itemId: String): PendingIntent {
+        val intent = Intent(context, StaleWatchingReminderReceiver::class.java).apply {
+            data = Uri.parse("seriee://stale-reminder/mute/${Uri.encode(itemId)}")
+            putExtra(EXTRA_ID, itemId)
+            putExtra(EXTRA_MUTE, true)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            "stale-mute:$itemId".hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     companion object {
         const val EXTRA_ID = "extra_stale_media_id"
+        const val EXTRA_MUTE = "extra_stale_mute"
     }
 }

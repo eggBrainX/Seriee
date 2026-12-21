@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -139,8 +140,57 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithTag("nav_tab_library").performClick()
         composeRule.waitForIdle()
 
-        // Toggle Library list view
-        composeRule.onNodeWithContentDescription(context.getString(R.string.list)).performClick()
+        // The old Grid/List quick buttons are gone; the single cycling
+        // view button covers every mode (tap cycles, long-press picks).
+        composeRule.onAllNodesWithTag("library-view-grid").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("library-view-list").assertCountEquals(0)
+
+        // Toolbar order (Egi): View left, gap, then Dice, Tools, Share
+        // right-aligned in that order.
+        fun leftOf(tag: String) =
+            composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
+        val viewLeft = leftOf("library-view-cycle")
+        val diceLeft = leftOf("library-spin")
+        val toolsLeft = leftOf("library-tools")
+        val shareLeft = leftOf("library-share")
+        assert(viewLeft < diceLeft && diceLeft < toolsLeft && toolsLeft < shareLeft) {
+            "Toolbar order must be View | Dice | Tools | Share, got " +
+                "$viewLeft/$diceLeft/$toolsLeft/$shareLeft"
+        }
+
+        composeRule.onNodeWithTag("library-view-cycle").performClick()
+        composeRule.waitForIdle()
+
+        // Tools dropdown holds the moved tools, labelled, including the
+        // continue-watching reminder with its current value.
+        composeRule.onNodeWithTag("library-tools").performClick()
+        composeRule.waitForIdle()
+        for (tag in listOf(
+            "library-countdown-widget", "library-import-collection",
+            "library-scan-folder", "library-watch-together", "library-health",
+            "library-continue-reminder"
+        )) {
+            composeRule.onAllNodesWithTag(tag).assertCountEquals(1)
+        }
+        // Continue-watching reminder opens its clear settings dialog
+        // with the fictional-title example notification.
+        composeRule.onNodeWithTag("library-continue-reminder").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(
+            context.getString(R.string.continue_reminder_example_title)
+        ).onFirst().assertExists()
+        composeRule.onAllNodesWithText(
+            context.getString(R.string.settings_stale_reminder_days)
+        ).onFirst().assertExists()
+        composeRule.onNodeWithText(context.getString(R.string.close)).performClick()
+        composeRule.waitForIdle()
+
+        // Opening a tool closes the dropdown and shows its dialog.
+        composeRule.onNodeWithTag("library-tools").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library-countdown-widget").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_tab_insights").performClick()
@@ -199,12 +249,13 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
         composeRule.waitForIdle()
 
-        // Open overflow menu -> Import
-        composeRule.onNodeWithContentDescription(context.getString(R.string.more_options)).performClick()
+        // Import moved to the Library toolbar (#532); Settings search
+        // routing to it is covered by SettingsSearchTest.
+        composeRule.onNodeWithTag("nav_tab_library").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings-list")
-            .performScrollToNode(hasText(context.getString(R.string.import_collection)))
-        composeRule.onNodeWithText(context.getString(R.string.import_collection)).performClick()
+        composeRule.onNodeWithTag("library-tools").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library-import-collection").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
         composeRule.waitForIdle()

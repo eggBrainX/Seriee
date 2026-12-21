@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
@@ -79,6 +80,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -91,6 +93,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -152,7 +155,7 @@ import com.seriee.app.reminder.ReminderScheduler
 import com.seriee.app.widget.WidgetData
 import kotlinx.coroutines.launch
 
-private enum class MenuPage { Root, Language, PosterLanguage, Experiments, StartTab, CountdownWidget }
+private enum class MenuPage { Root, Language, Experiments, StartTab }
 
 /** An accent preset plus the name screen readers announce for it. */
 internal data class AccentPreset(val color: Color, val labelRes: Int)
@@ -269,8 +272,17 @@ fun SerieeThemeMenu(
     // once, when the thumb is released. Reset on every open, so an
     // interrupted drag never leaves a stale preview behind.
     var previewPercent by remember { mutableStateOf(vm.uiScalePercent) }
+    // Poster language lives in Look & Feel now (#532): a sub-page of
+    // the palette panel instead of a Settings row.
+    var showPosterLanguage by remember { mutableStateOf(false) }
     LaunchedEffect(expanded) {
-        if (expanded) previewPercent = vm.uiScalePercent
+        if (expanded) {
+            previewPercent = vm.uiScalePercent
+            showPosterLanguage = false
+        }
+    }
+    BackHandler(enabled = expanded && showPosterLanguage) {
+        showPosterLanguage = false
     }
 
     DropdownMenu(
@@ -304,19 +316,29 @@ fun SerieeThemeMenu(
         )
     ) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        ThemePage(
-            vm = vm,
-            systemDark = systemDark,
-            maxHeight = maxHeight,
-            onBack = onDismiss,
-            onCustomize = {
-                onDismiss()
-                onOpenStudio()
-            },
-            previewPercent = previewPercent,
-            onPreviewChange = { previewPercent = it },
-            onPreviewFinished = { vm.setUiScalePercent(previewPercent) }
-        )
+        if (showPosterLanguage) {
+            PosterLanguagePage(
+                maxHeight = maxHeight,
+                selected = vm.posterLanguage,
+                onBack = { showPosterLanguage = false },
+                onSelect = vm::setPosterLanguage
+            )
+        } else {
+            ThemePage(
+                vm = vm,
+                systemDark = systemDark,
+                maxHeight = maxHeight,
+                onBack = onDismiss,
+                onCustomize = {
+                    onDismiss()
+                    onOpenStudio()
+                },
+                previewPercent = previewPercent,
+                onPreviewChange = { previewPercent = it },
+                onPreviewFinished = { vm.setUiScalePercent(previewPercent) },
+                onPosterLanguage = { showPosterLanguage = true }
+            )
+        }
         }
     }
 }
@@ -441,6 +463,7 @@ fun SerieeOverflowMenu(
     onQrMigration: () -> Unit,
     onLibraryHealth: () -> Unit,
     onApiKeys: () -> Unit,
+    onCountdownWidget: () -> Unit,
     onImport: () -> Unit,
     onWatchTogether: () -> Unit,
     onSharedList: () -> Unit,
@@ -449,6 +472,7 @@ fun SerieeOverflowMenu(
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onAutomation: () -> Unit,
+    onContinueReminder: () -> Unit = {},
     onOpenLookAndFeel: () -> Unit = {}
 ) {
     val p = LocalPalette.current
@@ -623,34 +647,44 @@ fun SerieeOverflowMenu(
                         settingsQuery, stringResource(R.string.settings_haptics),
                         stringResource(R.string.settings_group_general), "haptics getaran vibration"
                     )
-                    val posterLanguageMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.poster_language),
-                        stringResource(R.string.settings_group_appearance), "poster cover artwork"
+                    // Countdown / Import / Scan / Watch together moved
+                    // to the Library toolbar (#532): no Settings rows
+                    // at the root, but search still finds them and
+                    // routes to Library (matchingLibraryTools returns
+                    // nothing for a blank query).
+                    val libraryToolMatches = matchingLibraryTools(
+                        settingsQuery,
+                        mapOf(
+                            LibraryToolAction.CountdownWidget to
+                                stringResource(R.string.countdown_widget_title),
+                            LibraryToolAction.ImportCollection to
+                                stringResource(R.string.import_collection),
+                            LibraryToolAction.ScanEpisodeFolder to
+                                stringResource(R.string.folder_scan_title),
+                            LibraryToolAction.WatchTogether to
+                                stringResource(R.string.watch_together_title),
+                            LibraryToolAction.ShareList to
+                                stringResource(R.string.shared_list_title),
+                            LibraryToolAction.LibraryHealth to
+                                stringResource(R.string.health_title),
+                            LibraryToolAction.ContinueReminder to
+                                stringResource(R.string.settings_stale_reminder)
+                        )
                     )
-                    val countdownMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.countdown_widget_title),
-                        stringResource(R.string.settings_group_appearance), "widget countdown rilis release"
-                    )
-                    val importMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.import_collection),
-                        stringResource(R.string.settings_group_library_tools), "import impor collection koleksi csv anilist trakt"
-                    )
-                    val folderScanMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.folder_scan_title),
-                        stringResource(R.string.settings_group_library_tools), "folder scan episode file saf"
-                    )
-                    val healthMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.health_title),
-                        stringResource(R.string.settings_group_library_tools), "library health kesehatan duplicate duplikat repair"
-                    )
-                    val watchTogetherMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.watch_together_title),
-                        stringResource(R.string.settings_group_sharing), "watch together nonton bareng sync sinkron"
-                    )
-                    val sharedListMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.shared_list_title),
-                        stringResource(R.string.settings_group_sharing), "share list daftar qr export ekspor"
-                    )
+                    val countdownMatches =
+                        LibraryToolAction.CountdownWidget in libraryToolMatches
+                    val importMatches =
+                        LibraryToolAction.ImportCollection in libraryToolMatches
+                    val folderScanMatches =
+                        LibraryToolAction.ScanEpisodeFolder in libraryToolMatches
+                    val healthMatches =
+                        LibraryToolAction.LibraryHealth in libraryToolMatches
+                    val watchTogetherMatches =
+                        LibraryToolAction.WatchTogether in libraryToolMatches
+                    val sharedListMatches =
+                        LibraryToolAction.ShareList in libraryToolMatches
+                    val continueReminderMatches =
+                        LibraryToolAction.ContinueReminder in libraryToolMatches
                     val backupMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.backup_restore),
                         stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import"
@@ -674,10 +708,6 @@ fun SerieeOverflowMenu(
                     val experimentalMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.experimental_features),
                         stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab"
-                    )
-                    val staleReminderMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.settings_stale_reminder),
-                        stringResource(R.string.settings_group_automation), "reminder pengingat notification notifikasi continue watching"
                     )
                     val updatesMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.check_for_updates),
@@ -718,12 +748,12 @@ fun SerieeOverflowMenu(
                         }
                     }
                     val showGroupGeneral = languageMatches || startTabMatches || hapticsMatches
-                    val showGroupAppearance = posterLanguageMatches || countdownMatches ||
+                    val showGroupAppearance = countdownMatches ||
                         lookAndFeelMatches.isNotEmpty()
-                    val showGroupLibrary = importMatches || folderScanMatches || healthMatches
+                    val showGroupLibrary = importMatches || folderScanMatches || healthMatches || continueReminderMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
-                    val showGroupAutomation = automationMatches || experimentalMatches || staleReminderMatches
+                    val showGroupAutomation = automationMatches || experimentalMatches
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
@@ -831,13 +861,6 @@ fun SerieeOverflowMenu(
                             SectionLabel(stringResource(R.string.settings_group_appearance))
                             SettingsTileGrid(
                                 buildList {
-                                    if (posterLanguageMatches) add(
-                                        SettingsTileEntry(
-                                            Icons.Filled.Image,
-                                            stringResource(R.string.poster_language),
-                                            stringResource(vm.posterLanguage.labelRes)
-                                        ) { page = MenuPage.PosterLanguage }
-                                    )
                                     if (countdownMatches) add(
                                         SettingsTileEntry(
                                             Icons.Filled.HourglassTop,
@@ -847,7 +870,7 @@ fun SerieeOverflowMenu(
                                             }?.title ?: stringResource(
                                                 R.string.countdown_widget_automatic
                                             )
-                                        ) { page = MenuPage.CountdownWidget }
+                                        ) { onDismiss(); onCountdownWidget() }
                                     )
                                     lookAndFeelMatches.forEach { setting ->
                                         add(
@@ -885,6 +908,13 @@ fun SerieeOverflowMenu(
                                             Icons.Filled.CheckCircle,
                                             stringResource(R.string.health_title)
                                         ) { onDismiss(); onLibraryHealth() }
+                                    )
+                                    if (continueReminderMatches) add(
+                                        SettingsTileEntry(
+                                            Icons.Filled.NotificationsActive,
+                                            stringResource(R.string.settings_stale_reminder),
+                                            stringResource(R.string.library_tool_in_library)
+                                        ) { onDismiss(); onContinueReminder() }
                                     )
                                 }
                             )
@@ -967,52 +997,8 @@ fun SerieeOverflowMenu(
                                             stringResource(R.string.experimental_features)
                                         ) { page = MenuPage.Experiments }
                                     )
-                                    if (staleReminderMatches) add(
-                                        SettingsTileEntry(
-                                            Icons.Filled.Notifications,
-                                            stringResource(R.string.settings_stale_reminder),
-                                            onOff(vm.staleWatchingReminderEnabled),
-                                            checked = vm.staleWatchingReminderEnabled,
-                                            onToggle = vm::setStaleWatchingReminderEnabled
-                                        )
-                                    )
                                 }
                             )
-                            if (staleReminderMatches && vm.staleWatchingReminderEnabled) {
-                                StaleWatchingReminderDaysRow(
-                                    selected = vm.staleWatchingReminderDays,
-                                    onSelect = vm::setStaleWatchingReminderDays
-                                )
-                                if (!ReminderScheduler.notificationsEnabled(context)) {
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.settings_stale_reminder_notifications_off
-                                            ),
-                                            fontSize = 11.sp,
-                                            color = p.muted,
-                                            lineHeight = 15.sp
-                                        )
-                                        Text(
-                                            stringResource(R.string.open_notification_settings),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.accentForeground,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .clickable(role = Role.Button) {
-                                                    ReminderScheduler
-                                                        .openNotificationSettings(context)
-                                                }
-                                                .padding(vertical = 12.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                         if (showGroupAbout) {
                             SectionLabel(stringResource(R.string.settings_group_about))
@@ -1079,20 +1065,15 @@ fun SerieeOverflowMenu(
                     }
                     if (showGroupAppearance) {
                         SectionLabel(stringResource(R.string.settings_group_appearance))
-                        if (posterLanguageMatches) {
-                            SettingRow(
-                                icon = Icons.Filled.Image,
-                                title = stringResource(R.string.poster_language),
-                                value = stringResource(vm.posterLanguage.labelRes)
-                            ) { page = MenuPage.PosterLanguage }
-                        }
                         if (countdownMatches) {
                             SettingRow(
                                 icon = Icons.Filled.HourglassTop,
                                 title = stringResource(R.string.countdown_widget_title),
-                                value = vm.items.firstOrNull { it.id == vm.countdownWidgetItemId }?.title
-                                    ?: stringResource(R.string.countdown_widget_automatic)
-                            ) { page = MenuPage.CountdownWidget }
+                                value = stringResource(R.string.library_tool_in_library)
+                            ) {
+                                onDismiss()
+                                onCountdownWidget()
+                            }
                         }
                         lookAndFeelMatches.forEach { setting ->
                             SettingRow(
@@ -1110,7 +1091,8 @@ fun SerieeOverflowMenu(
                         if (importMatches) {
                             SettingRow(
                                 icon = Icons.Filled.CloudDownload,
-                                title = stringResource(R.string.import_collection)
+                                title = stringResource(R.string.import_collection),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onImport()
@@ -1119,7 +1101,8 @@ fun SerieeOverflowMenu(
                         if (folderScanMatches) {
                             SettingRow(
                                 icon = Icons.Filled.FolderOpen,
-                                title = stringResource(R.string.folder_scan_title)
+                                title = stringResource(R.string.folder_scan_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onFolderScan()
@@ -1128,10 +1111,21 @@ fun SerieeOverflowMenu(
                         if (healthMatches) {
                             SettingRow(
                                 icon = Icons.Filled.CheckCircle,
-                                title = stringResource(R.string.health_title)
+                                title = stringResource(R.string.health_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onLibraryHealth()
+                            }
+                        }
+                        if (continueReminderMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.NotificationsActive,
+                                title = stringResource(R.string.settings_stale_reminder),
+                                value = stringResource(R.string.library_tool_in_library)
+                            ) {
+                                onDismiss()
+                                onContinueReminder()
                             }
                         }
                     }
@@ -1140,7 +1134,8 @@ fun SerieeOverflowMenu(
                         if (watchTogetherMatches) {
                             SettingRow(
                                 icon = Icons.Filled.Groups,
-                                title = stringResource(R.string.watch_together_title)
+                                title = stringResource(R.string.watch_together_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onWatchTogether()
@@ -1149,7 +1144,8 @@ fun SerieeOverflowMenu(
                         if (sharedListMatches) {
                             SettingRow(
                                 icon = Icons.Filled.QrCode2,
-                                title = stringResource(R.string.shared_list_title)
+                                title = stringResource(R.string.shared_list_title),
+                                value = stringResource(R.string.library_tool_in_library)
                             ) {
                                 onDismiss()
                                 onSharedList()
@@ -1232,54 +1228,6 @@ fun SerieeOverflowMenu(
                                 icon = Icons.Filled.Science,
                                 title = stringResource(R.string.experimental_features)
                             ) { page = MenuPage.Experiments }
-                        }
-                        if (staleReminderMatches) {
-                            SwitchRow(
-                                title = stringResource(R.string.settings_stale_reminder),
-                                subtitle = stringResource(
-                                    R.string.settings_stale_reminder_desc,
-                                    vm.staleWatchingReminderDays
-                                ),
-                                checked = vm.staleWatchingReminderEnabled,
-                                onCheckedChange = vm::setStaleWatchingReminderEnabled
-                            )
-                            if (vm.staleWatchingReminderEnabled) {
-                                StaleWatchingReminderDaysRow(
-                                    selected = vm.staleWatchingReminderDays,
-                                    onSelect = vm::setStaleWatchingReminderDays
-                                )
-                                if (!ReminderScheduler.notificationsEnabled(context)) {
-                                    // The runtime permission is asked only once
-                                    // in-app; a user who declined gets the system
-                                    // settings path here, never a re-prompt.
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.settings_stale_reminder_notifications_off
-                                            ),
-                                            fontSize = 11.sp,
-                                            color = p.muted,
-                                            lineHeight = 15.sp
-                                        )
-                                        Text(
-                                            stringResource(R.string.open_notification_settings),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.accentForeground,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .clickable(role = Role.Button) {
-                                                    ReminderScheduler.openNotificationSettings(context)
-                                                }
-                                                .padding(vertical = 12.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     if (showGroupAbout) {
@@ -1373,23 +1321,11 @@ fun SerieeOverflowMenu(
                     onBack = { page = MenuPage.Root },
                     onSelect = vm::setStartTab
                 )
-                MenuPage.PosterLanguage -> PosterLanguagePage(
-                    maxHeight = maxHeight,
-                    selected = vm.posterLanguage,
-                    onBack = { page = MenuPage.Root },
-                    onSelect = vm::setPosterLanguage
-                )
                 MenuPage.Language -> LanguagePage(
                     maxHeight = maxHeight,
                     selected = vm.language,
                     onBack = { page = MenuPage.Root },
                     onLanguage = vm::setLanguage
-                )
-
-                MenuPage.CountdownWidget -> CountdownWidgetPage(
-                    maxHeight = maxHeight,
-                    vm = vm,
-                    onBack = { page = MenuPage.Root }
                 )
 
                 MenuPage.Experiments -> ExperimentsPage(
@@ -1487,7 +1423,8 @@ private fun ThemePage(
     onCustomize: () -> Unit,
     previewPercent: Int,
     onPreviewChange: (Int) -> Unit,
-    onPreviewFinished: () -> Unit
+    onPreviewFinished: () -> Unit,
+    onPosterLanguage: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     val custom = CustomThemeColors(
@@ -1907,6 +1844,12 @@ private fun ThemePage(
             onCheckedChange = vm::setAnimatedPoster,
             compact = true
         )
+        // Poster language moved here from Settings (#532).
+        SettingRow(
+            icon = Icons.Filled.Image,
+            title = stringResource(R.string.poster_language),
+            value = stringResource(vm.posterLanguage.labelRes)
+        ) { onPosterLanguage() }
         SwitchRow(
             title = stringResource(R.string.settings_hide_tabs_scrolling),
             subtitle = stringResource(R.string.settings_hide_tabs_scrolling_desc),
@@ -3133,6 +3076,109 @@ internal fun ThemePreview(palette: SeriePalette) {
     }
 }
 
+
+/**
+ * Continue-watching reminder settings, opened from the Library Tools
+ * dropdown (moved out of Settings). Clear copy: remind if not
+ * continued within X days since the last episode watched, with a
+ * fictional-title example notification.
+ */
+@Composable
+internal fun ContinueWatchingReminderDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_stale_reminder)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(R.string.continue_reminder_explain),
+                    fontSize = 13.sp,
+                    color = p.muted,
+                    lineHeight = 18.sp
+                )
+                SwitchRow(
+                    title = stringResource(R.string.settings_stale_reminder),
+                    subtitle = stringResource(
+                        R.string.settings_stale_reminder_desc,
+                        vm.staleWatchingReminderDays
+                    ),
+                    checked = vm.staleWatchingReminderEnabled,
+                    onCheckedChange = vm::setStaleWatchingReminderEnabled
+                )
+                if (vm.staleWatchingReminderEnabled) {
+                    StaleWatchingReminderDaysRow(
+                        selected = vm.staleWatchingReminderDays,
+                        onSelect = vm::setStaleWatchingReminderDays
+                    )
+                    if (!ReminderScheduler.notificationsEnabled(context)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.settings_stale_reminder_notifications_off
+                                ),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 15.sp
+                            )
+                            Text(
+                                stringResource(R.string.open_notification_settings),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.accentForeground,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) {
+                                        ReminderScheduler.openNotificationSettings(context)
+                                    }
+                                    .padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.accentSoft)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.continue_reminder_example_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(
+                            R.string.continue_reminder_example_body,
+                            vm.staleWatchingReminderDays
+                        ),
+                        fontSize = 14.sp,
+                        color = p.text,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        }
+    )
+}
+
 @Composable
 private fun StaleWatchingReminderDaysRow(
     selected: Int,
@@ -3481,6 +3527,52 @@ private fun ExperimentsPage(
             checked = vm.experimental120Hz,
             onCheckedChange = vm::setExperimental120Hz
         )
+    }
+}
+
+/**
+ * Countdown widget picker as a dialog, opened from the Library
+ * toolbar (and from Settings search, which routes to Library)
+ * since #532 moved it out of Settings.
+ */
+@Composable
+internal fun CountdownWidgetDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    val maxHeight = minOf(
+        760.dp,
+        LocalConfiguration.current.screenHeightDp.dp * 0.90f
+    ).coerceAtLeast(120.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = when {
+                p.isMetro -> androidx.compose.ui.graphics.RectangleShape
+                p.isCyber -> CutCornerShape(12.dp)
+                p.isNeoBrutalist -> RoundedCornerShape(8.dp)
+                else -> RoundedCornerShape(24.dp)
+            },
+            color = p.surface,
+            border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+            shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+        ) {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                CountdownWidgetPage(
+                    maxHeight = maxHeight,
+                    vm = vm,
+                    onBack = onDismiss
+                )
+            }
+        }
     }
 }
 

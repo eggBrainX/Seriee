@@ -2083,6 +2083,22 @@ class SerieeRepository(context: Context) {
         prefs.edit().putBoolean(KEY_GRID, grid).apply()
     }
 
+    /**
+     * Library view mode (#532). Stored by enum name; until the user
+     * picks a mode the legacy grid/list boolean decides (see
+     * [LibraryViewMode.resolve]). Saving also mirrors the legacy
+     * boolean so a downgrade keeps a sensible grid/list choice.
+     */
+    fun loadLibraryViewMode(): LibraryViewMode =
+        LibraryViewMode.resolve(prefs.safeGetString(KEY_LIBRARY_VIEW_MODE, null), loadGridView())
+
+    fun saveLibraryViewMode(mode: LibraryViewMode) {
+        prefs.edit()
+            .putString(KEY_LIBRARY_VIEW_MODE, mode.name)
+            .putBoolean(KEY_GRID, mode.isGrid)
+            .apply()
+    }
+
     /** Franchise/collection grouping in Library (issue #430); off by default. */
     fun loadCollectionView(): Boolean = prefs.safeGetBoolean(KEY_COLLECTION_VIEW, false)
 
@@ -3319,6 +3335,7 @@ class SerieeRepository(context: Context) {
         const val KEY_STALE_REMINDER_DAYS = "seriee_stale_reminder_days"
         const val KEY_STALE_REMINDER_SENT = "seriee_stale_reminder_sent"
         const val KEY_GRID = "seriee_grid"
+        const val KEY_LIBRARY_VIEW_MODE = "seriee_library_view_mode"
         const val KEY_COLLECTION_VIEW = "seriee_collection_view"
         const val KEY_MARATHON_PLAN = "seriee_marathon_plan"
         const val KEY_LANG = "seriee_lang"
