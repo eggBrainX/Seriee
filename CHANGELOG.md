@@ -67,6 +67,25 @@ dialog is generated from the `changelog_*` strings in
   is remembered. An existing grid/list preference maps to Grid 3 /
   List. The old Grid/List quick buttons are gone — the cycling view
   button covers every mode.
+- **Migration / import / PDF progress**: the QR migration sender now
+  names its phase (preparing backup → encrypting → connecting →
+  sending) instead of sitting at a determinate 0% during export, and
+  the sending phase shows MB sent of total, percent, speed and a
+  rough time-left estimate. Applying an external import
+  (AniList/Trakt/Simkl/file) now runs off the main thread with entry
+  percent; cancelling before the commit point leaves the library and
+  its reminders untouched and returns to the preview, and once
+  committing starts the sheet says so instead of offering a cancel
+  that cannot be honoured. The PDF catalog export/share shows page
+  and title percent (pages done of planned, titles done of scope)
+  with an explicit cancel that stops rendering; dismissing the sheet
+  no longer silently cancels it. All three loading surfaces follow
+  the active theme — palette tokens and theme shape throughout
+  (Metro square accent, Cyber chamfered neon, Glass/Liquid
+  translucent sheen over the custom background, Frost matte glass,
+  Neo-Brutalist thick borders) for the bar, the migration step row
+  and the progress banner card — with TalkBack live announcements,
+  Reduce Motion and EN + ID strings.
 
 ### Changed
 

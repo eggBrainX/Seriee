@@ -23,6 +23,7 @@ import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
 import com.seriee.app.data.PdfCatalogElement
 import com.seriee.app.data.PdfCatalogScope
+import com.seriee.app.data.PdfExportProgress
 import com.seriee.app.data.PosterStore
 import com.seriee.app.data.pdfCatalogItems
 import com.seriee.app.data.pdfCatalogSections
@@ -281,7 +282,8 @@ private fun drawRow(
 private suspend fun buildCatalogPdf(
     context: Context,
     items: List<MediaItem>,
-    scope: PdfCatalogScope
+    scope: PdfCatalogScope,
+    onProgress: (PdfExportProgress) -> Unit = {}
 ): PdfDocument {
     val scoped = pdfCatalogItems(items, scope)
     // PdfDocument retains every page's native content until writeTo():
@@ -297,6 +299,10 @@ private suspend fun buildCatalogPdf(
         headerCost = HEADER_COST,
         rowCost = ROW_COST
     )
+    // Page/title totals are known once planned, so progress is a real
+    // percent from the first page (loading audit A14), not a spinner.
+    onProgress(PdfExportProgress(0, pages.size, 0, scoped.size))
+    var titlesDone = 0
     val document = PdfDocument()
     // Hunt4 H: the caller can only close the document on success, so a
     // cancellation/failure mid-build must close it here or the native
@@ -346,6 +352,15 @@ private suspend fun buildCatalogPdf(
             footerPaint
         )
         document.finishPage(page)
+        titlesDone += pageRows.size
+        onProgress(
+            PdfExportProgress(
+                pagesDone = pageIndex + 1,
+                pagesTotal = pages.size,
+                titlesDone = titlesDone,
+                titlesTotal = scoped.size
+            )
+        )
     }
     } catch (e: Throwable) {
         runCatching { document.close() }
@@ -363,11 +378,15 @@ suspend fun writeCollectionPdf(
     context: Context,
     uri: Uri,
     items: List<MediaItem>,
-    scope: PdfCatalogScope = PdfCatalogScope.All
+    scope: PdfCatalogScope = PdfCatalogScope.All,
+    onProgress: (PdfExportProgress) -> Unit = {}
 ): Result<Int> =
     withContext(Dispatchers.IO) {
         runCatching {
-            val document = buildCatalogPdf(context, items, scope)
+            val document = buildCatalogPdf(context, items, scope, onProgress)
+            // A cancel during rendering must not start writing a
+            // partial catalog over the picked document.
+            currentCoroutineContext().ensureActive()
             try {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     document.writeTo(out)
@@ -383,11 +402,13 @@ suspend fun writeCollectionPdf(
 suspend fun shareCollectionPdf(
     context: Context,
     items: List<MediaItem>,
-    scope: PdfCatalogScope = PdfCatalogScope.All
+    scope: PdfCatalogScope = PdfCatalogScope.All,
+    onProgress: (PdfExportProgress) -> Unit = {}
 ): Result<Unit> =
     runCatching {
         val file = withContext(Dispatchers.IO) {
-            val document = buildCatalogPdf(context, items, scope)
+            val document = buildCatalogPdf(context, items, scope, onProgress)
+            currentCoroutineContext().ensureActive()
             try {
                 val target = ShareFiles.uniqueFile(
                     File(context.cacheDir, "shared"), "seriee-collection", "pdf"

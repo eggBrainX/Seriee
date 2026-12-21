@@ -55,7 +55,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,10 +85,21 @@ fun ImportSheet(
     var localErrorRes by remember { mutableStateOf<Int?>(null) }
     var confirmReplace by rememberSaveable { mutableStateOf(false) }
     var showScreenshotImport by rememberSaveable { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val loading = state.phase == ImportPhase.Loading
+    val applying = state.phase == ImportPhase.Applying
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        // Swipe-to-dismiss is refused while an apply runs: cancel is
+        // explicit (and only offered before the commit point), never a
+        // silent side effect of closing the sheet (loading audit A6).
+        confirmValueChange = { target ->
+            target != androidx.compose.material3.SheetValue.Hidden || !applying
+        }
+    )
+    // Applying disables the same controls fetching does.
+    val loading = state.phase == ImportPhase.Loading || applying
 
     fun close() {
+        if (applying) return
         vm.dismissImport()
         onDismiss()
     }
@@ -508,6 +522,62 @@ fun ImportSheet(
                             }
                         }
 
+                        if (applying) {
+                            // Apply progress (loading audit A6): real
+                            // entry percent from the IO apply, a safe
+                            // cancel before the commit point, and an
+                            // honest no-cancel note after it.
+                            LoadingProgressCard {
+                                Text(
+                                    stringResource(R.string.import_applying),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
+                                )
+                                LoadingProgressBar(
+                                    fraction = if (state.applyTotal > 0) {
+                                        state.applyDone.toFloat() /
+                                            state.applyTotal.toFloat()
+                                    } else {
+                                        null
+                                    }
+                                )
+                                if (state.applyTotal > 0) {
+                                    Text(
+                                        stringResource(
+                                            R.string.import_apply_progress,
+                                            state.applyDone * 100 /
+                                                state.applyTotal,
+                                            state.applyDone,
+                                            state.applyTotal
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = p.muted,
+                                        modifier = Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                    )
+                                }
+                                if (state.applyCommitting) {
+                                    Text(
+                                        stringResource(
+                                            R.string.import_apply_finishing
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = p.muted
+                                    )
+                                } else {
+                                    SecondaryButton(
+                                        text = stringResource(R.string.cancel),
+                                        onClick = { vm.cancelImportApply() }
+                                    )
+                                }
+                            }
+                        }
+
                         val localError = localErrorRes
                         if (localError != null) {
                             Text(
@@ -617,6 +687,7 @@ fun ImportSheet(
                             }
 
                             SecondaryButton(
+                                enabled = !applying,
                                 text = stringResource(
                                     when (state.source) {
                                         ImportSource.MyAnimeList ->
@@ -655,6 +726,7 @@ fun ImportSheet(
                                 }
                             )
                             SecondaryButton(
+                                enabled = !applying,
                                 text = stringResource(R.string.import_start_over),
                                 onClick = {
                                     localErrorRes = null
@@ -662,7 +734,14 @@ fun ImportSheet(
                                 }
                             )
                             PrimaryButton(
-                                text = stringResource(R.string.import_import_button, preview.total),
+                                text = if (applying) {
+                                    stringResource(R.string.import_applying)
+                                } else {
+                                    stringResource(
+                                        R.string.import_import_button, preview.total
+                                    )
+                                },
+                                enabled = !applying,
                                 gradient = true,
                                 onClick = {
                                     if (state.mode == ImportMode.Replace) confirmReplace = true

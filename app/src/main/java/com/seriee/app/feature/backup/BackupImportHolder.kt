@@ -35,6 +35,7 @@ import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.SimklImportClient
 import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.ParsedBackup
 import com.seriee.app.data.ProcessKind
 import com.seriee.app.data.ProcessProgressUnit
@@ -60,6 +61,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -367,6 +371,9 @@ internal class BackupImportHolder(
     }
 
     fun beginImport() {
+        // A committing apply owns the library until it lands; a new
+        // session must not reset its state from underneath it.
+        if (_importState.value.applyCommitting) return
         importGeneration.incrementAndGet()
         importJob?.cancel()
         // Replace never persists across import sessions (same rule as the
@@ -375,6 +382,7 @@ internal class BackupImportHolder(
     }
 
     fun setImportSource(source: ImportSource) {
+        if (_importState.value.phase == ImportPhase.Applying) return
         importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = _importState.value.copy(
@@ -388,6 +396,7 @@ internal class BackupImportHolder(
     }
 
     fun setImportMode(mode: ImportMode) {
+        if (_importState.value.phase == ImportPhase.Applying) return
         _importState.value = _importState.value.copy(mode = mode)
     }
 
@@ -586,42 +595,158 @@ internal class BackupImportHolder(
         }
     }
 
+    /**
+     * Applies the previewed import off the main thread (loading audit
+     * A6): merge/replace computation and reminder work run on IO with
+     * entry progress, and only the library commit itself hops back to
+     * Main. Cancelling before the commit point leaves the library and
+     * its reminders untouched and returns to the preview; once
+     * committing starts the apply runs to completion under
+     * [NonCancellable] and cancel is no longer offered.
+     */
     fun applyImport() {
-        val preview = _importState.value.preview ?: return
-        val result = if (_importState.value.mode == ImportMode.Replace) {
-            // Replace drops the old library, so clear its pending alarms first.
-            itemsProvider().forEach { old ->
-                if (old.reminderEnabled) {
-                    com.seriee.app.reminder.ReminderScheduler.cancelReminder(app, old.id)
+        val state = _importState.value
+        val preview = state.preview ?: return
+        if (state.phase == ImportPhase.Applying) return
+        val mode = state.mode
+        val existing = itemsProvider()
+        val generation = importGeneration.incrementAndGet()
+        importJob?.cancel()
+        _importState.value = state.copy(
+            phase = ImportPhase.Applying,
+            error = null,
+            applyDone = 0,
+            applyTotal = preview.entries.size,
+            applyCommitting = false
+        )
+        importJob = scope.launch {
+            var lastReported = -1
+            fun report(done: Int, total: Int) {
+                // Throttle state writes (and TalkBack live-region
+                // announcements) to whole-percent steps.
+                val percent = if (total <= 0) 100 else done * 100 / total
+                if (percent == lastReported && done < total) return
+                lastReported = percent
+                if (generation == importGeneration.get()) {
+                    _importState.value = _importState.value.copy(
+                        applyDone = done,
+                        applyTotal = total
+                    )
                 }
             }
-            val (finalItems, result) = ImportMapper.replace(preview.entries)
-            commitItems(finalItems)
-            // History entries snapshot the replaced library's titles;
-            // keeping them would point the timeline at a library that
-            // no longer exists. Theme/settings/streak are not carried
-            // by an import and stay untouched.
-            clearHistory()
-            result
-        } else {
-            val (finalItems, result) = ImportMapper.merge(preview.entries, itemsProvider())
-            commitItems(finalItems)
-            result
-        }
-        _importState.value = _importState.value.copy(
-            phase = ImportPhase.Done,
-            preview = null,
-            result = result
-        )
-        itemsProvider().forEach { item ->
-            if (item.reminderEnabled) {
-                com.seriee.app.reminder.ReminderScheduler.scheduleReminder(app, item)
+            try {
+                val (finalItems, result) = withContext(Dispatchers.IO) {
+                    val job = currentCoroutineContext()
+                    val progress: (Int, Int) -> Unit = { done, total ->
+                        job.ensureActive()
+                        report(done, total)
+                    }
+                    if (mode == ImportMode.Replace) {
+                        ImportMapper.replace(preview.entries, progress)
+                    } else {
+                        ImportMapper.merge(preview.entries, existing, progress)
+                    }
+                }
+                // Commit point. Reminder cancels for a replaced library
+                // deliberately happen only now, after the commit: a
+                // pre-commit cancel must not strip alarms from a
+                // library that is still current.
+                val reminderCancels = if (mode == ImportMode.Replace) {
+                    existing.filter { it.reminderEnabled }
+                } else {
+                    emptyList()
+                }
+                val reminderSchedules = finalItems.filter { it.reminderEnabled }
+                val reminderTotal = reminderCancels.size + reminderSchedules.size
+                withContext(NonCancellable) {
+                    if (generation == importGeneration.get()) {
+                        _importState.value = _importState.value.copy(
+                            applyCommitting = true,
+                            applyDone = preview.entries.size,
+                            applyTotal = preview.entries.size + reminderTotal
+                        )
+                    }
+                    commitItems(finalItems)
+                    if (mode == ImportMode.Replace) {
+                        // History entries snapshot the replaced
+                        // library's titles; keeping them would point
+                        // the timeline at a library that no longer
+                        // exists. Theme/settings/streak are not
+                        // carried by an import and stay untouched.
+                        clearHistory()
+                    }
+                    withContext(Dispatchers.IO) {
+                        var done = preview.entries.size
+                        val total = preview.entries.size + reminderTotal
+                        reminderCancels.forEach { old ->
+                            com.seriee.app.reminder.ReminderScheduler
+                                .cancelReminder(app, old.id)
+                            report(++done, total)
+                        }
+                        reminderSchedules.forEach { item ->
+                            com.seriee.app.reminder.ReminderScheduler
+                                .scheduleReminder(app, item)
+                            report(++done, total)
+                        }
+                    }
+                }
+                if (generation != importGeneration.get()) return@launch
+                _importState.value = _importState.value.copy(
+                    phase = ImportPhase.Done,
+                    preview = null,
+                    result = result,
+                    applyDone = 0,
+                    applyTotal = 0,
+                    applyCommitting = false
+                )
+                maybeTriggerBackupReminder(
+                    itemsProvider().size, importedDelta = result.added
+                )
+            } catch (error: CancellationException) {
+                // Pre-commit cancel: nothing was committed, so the
+                // preview is still valid and the user can retry.
+                if (generation == importGeneration.get() &&
+                    !_importState.value.applyCommitting
+                ) {
+                    _importState.value = _importState.value.copy(
+                        phase = ImportPhase.Preview,
+                        error = ImportError.Cancelled,
+                        applyDone = 0,
+                        applyTotal = 0,
+                        applyCommitting = false
+                    )
+                }
+                throw error
+            } catch (error: Exception) {
+                if (generation == importGeneration.get()) {
+                    _importState.value = _importState.value.copy(
+                        phase = if (_importState.value.applyCommitting) {
+                            ImportPhase.Error
+                        } else {
+                            ImportPhase.Preview
+                        },
+                        error = ImportError.Unknown,
+                        applyDone = 0,
+                        applyTotal = 0,
+                        applyCommitting = false
+                    )
+                }
             }
         }
-        maybeTriggerBackupReminder(itemsProvider().size, importedDelta = result.added)
+    }
+
+    /** Cancels an in-flight apply, but only before its commit point. */
+    fun cancelImportApply() {
+        val state = _importState.value
+        if (state.phase != ImportPhase.Applying || state.applyCommitting) return
+        importJob?.cancel()
     }
 
     fun dismissImport() {
+        // A committing apply cannot be dismissed out from under its
+        // commit; the sheet blocks dismissal too, this is the guard
+        // for every other caller.
+        if (_importState.value.applyCommitting) return
         importGeneration.incrementAndGet()
         importJob?.cancel()
         _importState.value = ImportUiState(source = _importState.value.source)
@@ -996,7 +1121,7 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         password: CharArray? = null,
-        reportProcess: Boolean = false,
+        reportProcess: Boolean = false
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
@@ -1068,11 +1193,18 @@ internal class BackupImportHolder(
         uri: Uri,
         password: CharArray? = null,
         reportProcess: Boolean = false,
+        onPhase: ((MigrationSendPhase) -> Unit)? = null
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
         return withContext(Dispatchers.IO) {
+            // Phase labels for the migration sender (loading audit
+            // A8); other callers pass no callback and see no change.
+            // Cooperative cancellation is checked at phase boundaries
+            // so a cancelled send stops before encrypting/connecting.
+            val exportJob = currentCoroutineContext()
+            onPhase?.invoke(MigrationSendPhase.Exporting)
             runCatching {
                 if (reportProcess) processCheckpoint()
                 val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
@@ -1130,6 +1262,8 @@ internal class BackupImportHolder(
                                     }
                                     processCheckpoint()
                                 }
+                                exportJob.ensureActive()
+                                onPhase?.invoke(MigrationSendPhase.Encrypting)
                                 temp.inputStream().use { plain ->
                                     BackupCrypto.encrypt(
                                         plain, out, password,

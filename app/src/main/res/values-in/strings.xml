@@ -765,6 +765,7 @@
         <item>@string/changelog_99</item>
         <item>@string/changelog_100</item>
         <item>@string/changelog_103</item>
+        <item>@string/changelog_101</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1096,6 +1097,9 @@
     <string name="import_mal_pick_another">Pilih file lain</string>
     <string name="import_start_over">Mulai ulang</string>
     <string name="import_loading">Mengambil daftarmu…</string>
+    <string name="import_applying">Menerapkan impor…</string>
+    <string name="import_apply_progress">%1$d%% · %2$d dari %3$d entri</string>
+    <string name="import_apply_finishing">Menyelesaikan — pengingat sedang diperbarui. Jangan tutup Seriee.</string>
     <string name="import_import_button">Impor %1$d entri</string>
     <string name="import_preview_title">Siap diimpor</string>
     <string name="import_preview_counts">%1$d entri · %2$d serial · %3$d film</string>
@@ -1309,6 +1313,10 @@
     <string name="pdf_export_success">PDF tersimpan: %1$d judul</string>
     <string name="pdf_export_failed">Ekspor PDF gagal: %1$s</string>
     <string name="pdf_catalog_too_large">Katalog terlalu besar untuk diekspor (lebih dari %1$d judul). Persempit cakupan lalu coba lagi.</string>
+    <string name="pdf_exporting">Membuat katalog PDF…</string>
+    <string name="pdf_export_preparing">Menyiapkan halaman…</string>
+    <string name="pdf_export_progress">Halaman %1$d dari %2$d · %3$d dari %4$d judul · %5$d%%</string>
+    <string name="pdf_export_cancelled">Ekspor PDF dibatalkan.</string>
     <string name="export_csv_desc">Simpan seluruh koleksi sebagai spreadsheet CSV (judul, tipe, status, progres, rating, tag, tahun) — praktis untuk pelacak lain.</string>
     <string name="export_csv_button">Ekspor CSV</string>
     <string name="share_csv_button">Bagikan CSV</string>
@@ -1812,6 +1820,12 @@
     <string name="migration_sending">Mengirim migrasi terenkripsi…</string>
     <string name="migration_receiving">Menerima migrasi terenkripsi…</string>
     <string name="migration_progress">%1$d%% terkirim</string>
+    <string name="migration_phase_exporting">Menyiapkan backup…</string>
+    <string name="migration_phase_encrypting">Mengenkripsi backup…</string>
+    <string name="migration_phase_connecting">Menghubungkan ke ponsel lain…</string>
+    <string name="migration_phase_sending">Mengirim data terenkripsi…</string>
+    <string name="migration_sent_of">%1$s dari %2$s terkirim</string>
+    <string name="migration_speed_eta">%1$s/dtk · sisa sekitar %2$s</string>
     <string name="migration_received_title">Migrasi diterima</string>
     <string name="migration_received_desc">Diterima %1$s data terenkripsi. Masukkan sandi yang dibuat di HP pengirim, lalu pilih cara menerapkannya.</string>
     <string name="migration_merge">Merge (disarankan)</string>
@@ -1868,4 +1882,5 @@
     <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, Nonton bareng, dan Kesehatan library pindah dari Pengaturan ke dropdown Tools berlabel di toolbar Library (Tampilan di kiri, lalu Dadu | Tools | Bagikan di kanan), Bagikan daftar digabung ke tombol Bagikan, Pengingat lanjut nonton masuk dropdown Tools dengan label hari saat ini, dan Bahasa poster pindah ke Tampilan &amp; Nuansa (pencarian Pengaturan tetap menemukan semuanya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
     <string name="changelog_100">Pemulihan dan ekspor backup kini menampilkan langkahnya dengan persen asli bila ukurannya diketahui (baca, dekripsi, periksa, salin, terapkan / siapkan, arsipkan, enkripsi, tulis), tombol batal yang aman, dan banner yang tetap terlihat bila sheet ditutup saat proses berjalan</string>
     <string name="changelog_103">Loading yang bisa dipercaya di Tools Library: pindai folder episode menampilkan progres pencocokan (file selesai / total) dengan tombol Pasang terkunci dan hasil lama dibersihkan selama berjalan, impor screenshot menampilkan progres penyiapan dan pencocokan dengan tombol Berhenti yang mempertahankan judul yang sudah ditambahkan, dan Kesehatan library menampilkan saat memeriksa ulang dan hanya mengonfirmasi perbaikan setelah benar-benar diterapkan; panel, bar, dan spinner loading mengikuti bentuk dan warna tema aktif (Metro kotak aksen, Cyber chamfer neon, kaca Liquid/Frost, border tebal Neo-Brutalist), tetap terbaca di atas latar kustom, dan berhenti bergerak saat Reduce Motion</string>
+    <string name="changelog_101">Progres migrasi, impor, dan PDF: mengirim migrasi antar ponsel kini menyebut tiap fase (menyiapkan, mengenkripsi, menghubungkan, mengirim) dengan megabyte terkirim, kecepatan, dan sisa waktu, bukan diam di 0%; menerapkan impor eksternal berjalan di luar main thread dengan persen entri dan batal yang aman sebelum commit; katalog PDF menampilkan persen halaman dan judul dengan tombol batal</string>
 </resources>
