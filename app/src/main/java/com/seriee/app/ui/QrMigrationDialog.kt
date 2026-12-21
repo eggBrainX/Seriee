@@ -18,7 +18,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -50,7 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
+import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.QrMigration
+import com.seriee.app.data.TransferProgress
+import com.seriee.app.data.TransferRateTracker
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -135,6 +137,16 @@ private fun formatMigrationSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+/** Rough time-left as m:ss (or h:mm:ss past an hour) for the ETA line. */
+private fun formatMigrationEta(etaSeconds: Long): String {
+    val seconds = etaSeconds.coerceAtLeast(0L)
+    return if (seconds >= 3600) {
+        "%d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
+    } else {
+        "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+}
+
 /**
  * Offline phone-to-phone migration (issue #503): receiver shows a QR
  * pairing code, sender scans it, the receiving phone's operator types
@@ -162,6 +174,10 @@ fun QrMigrationDialog(
     var receivedBytes by remember { mutableStateOf(0L) }
     var progress by remember { mutableFloatStateOf(0f) }
     var transferringIsSend by remember { mutableStateOf(true) }
+    // Sender phase + transfer detail (loading audit A8): the export and
+    // encrypt phases are indeterminate, only Sending has a real percent.
+    var sendPhase by remember { mutableStateOf(MigrationSendPhase.Exporting) }
+    var sendTransfer by remember { mutableStateOf<TransferProgress?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var applyMode by remember { mutableStateOf(QrMigration.ApplyMode.Merge) }
     var applying by remember { mutableStateOf(false) }
@@ -376,6 +392,8 @@ fun QrMigrationDialog(
         val session = sessions.newSession()
         transferringIsSend = true
         progress = 0f
+        sendPhase = MigrationSendPhase.Exporting
+        sendTransfer = null
         senderCode = null
         confirmRejected = false
         step = MigrationStep.Transferring
@@ -390,7 +408,9 @@ fun QrMigrationDialog(
             try {
                 val exported = vm.exportFullBackup(
                     context, Uri.fromFile(temp), sendPassword
-                )
+                ) { phase ->
+                    if (sessions.isCurrent(session)) sendPhase = phase
+                }
                 exported.getOrThrow()
                 // The pairing may have expired while the (possibly
                 // large) backup was exporting; do not connect with a
@@ -401,8 +421,12 @@ fun QrMigrationDialog(
                     throw QrMigration.MigrationExpiredException()
                 }
                 if (session.cancelled) throw CancellationException()
+                if (sessions.isCurrent(session)) {
+                    sendPhase = MigrationSendPhase.Connecting
+                }
                 withContext(Dispatchers.IO) {
                     var lastPercent = -1
+                    val rateTracker = TransferRateTracker()
                     QrMigration.sendPayload(
                         target, temp,
                         allowExpiredRetry = retryAllowed,
@@ -423,14 +447,16 @@ fun QrMigrationDialog(
                             }
                         }
                     ) { done, total ->
-                        val percent = if (total > 0) {
-                            (done * 100 / total).toInt()
-                        } else 0
-                        if (percent != lastPercent &&
+                        val sample = rateTracker.sample(
+                            done, total, System.currentTimeMillis()
+                        )
+                        if (sample.percent != lastPercent &&
                             sessions.isCurrent(session)
                         ) {
-                            lastPercent = percent
-                            progress = percent / 100f
+                            lastPercent = sample.percent
+                            progress = sample.fraction
+                            sendPhase = MigrationSendPhase.Sending
+                            sendTransfer = sample
                         }
                     }
                 }
@@ -886,10 +912,17 @@ fun QrMigrationDialog(
                     MigrationStep.Transferring -> {
                         Text(
                             stringResource(
-                                if (transferringIsSend) {
-                                    R.string.migration_sending
-                                } else {
+                                if (!transferringIsSend) {
                                     R.string.migration_receiving
+                                } else when (sendPhase) {
+                                    MigrationSendPhase.Exporting ->
+                                        R.string.migration_phase_exporting
+                                    MigrationSendPhase.Encrypting ->
+                                        R.string.migration_phase_encrypting
+                                    MigrationSendPhase.Connecting ->
+                                        R.string.migration_phase_connecting
+                                    MigrationSendPhase.Sending ->
+                                        R.string.migration_phase_sending
                                 }
                             ),
                             fontSize = 15.sp,
@@ -925,7 +958,11 @@ fun QrMigrationDialog(
                                 )
                             }
                         }
-                        MigrationProgress(progress)
+                        if (transferringIsSend) {
+                            MigrationSendProgress(sendPhase, sendTransfer)
+                        } else {
+                            MigrationProgress(progress)
+                        }
                         SecondaryButton(
                             text = stringResource(R.string.cancel),
                             onClick = {
@@ -1146,17 +1183,61 @@ private fun MigrationCodeBlock(code: String) {
     }
 }
 
+/**
+ * Sender progress (loading audit A8): export/encrypt/connect are
+ * indeterminate with a phase label — never a stuck determinate 0% —
+ * and only the actual transfer shows percent, MB sent of total, and
+ * speed/ETA once the rate is measurable.
+ */
+@Composable
+private fun MigrationSendProgress(
+    phase: MigrationSendPhase,
+    transfer: TransferProgress?
+) {
+    val p = LocalPalette.current
+    val sending = phase == MigrationSendPhase.Sending && transfer != null
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LoadingProgressBar(
+            fraction = if (sending) transfer?.fraction else null
+        )
+        if (sending && transfer != null) {
+            Text(
+                stringResource(
+                    R.string.migration_sent_of,
+                    formatMigrationSize(transfer.doneBytes),
+                    formatMigrationSize(transfer.totalBytes)
+                ) + " · " + stringResource(
+                    R.string.migration_progress, transfer.percent
+                ),
+                fontSize = 13.sp,
+                color = p.muted,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                }
+            )
+            val rate = transfer.bytesPerSecond
+            val eta = transfer.etaSeconds
+            if (rate != null && eta != null) {
+                Text(
+                    stringResource(
+                        R.string.migration_speed_eta,
+                        formatMigrationSize(rate.toLong()),
+                        formatMigrationEta(eta)
+                    ),
+                    fontSize = 13.sp,
+                    color = p.muted
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun MigrationProgress(progress: Float) {
     val p = LocalPalette.current
     val percent = (progress * 100).toInt().coerceIn(0, 100)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
-            color = p.primary,
-            trackColor = p.chip
-        )
+        LoadingProgressBar(fraction = progress.coerceIn(0f, 1f))
         Text(
             stringResource(R.string.migration_progress, percent),
             fontSize = 13.sp,

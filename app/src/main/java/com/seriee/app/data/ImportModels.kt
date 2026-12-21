@@ -7,7 +7,7 @@ enum class ImportSource { AniList, MyAnimeList, Trakt, Simkl, Letterboxd, IMDb, 
 
 enum class ImportMode { Merge, Replace }
 
-enum class ImportPhase { Idle, Loading, Preview, Done, Error }
+enum class ImportPhase { Idle, Loading, Preview, Applying, Done, Error }
 
 enum class ImportError(@StringRes val messageRes: Int) {
     UserNotFound(R.string.import_error_user_not_found),
@@ -133,5 +133,15 @@ data class ImportUiState(
     val fileName: String = "",
     val preview: ImportPreview? = null,
     val result: ImportResult? = null,
-    val error: ImportError? = null
+    val error: ImportError? = null,
+    /** Entries processed by the in-flight apply (phase Applying). */
+    val applyDone: Int = 0,
+    /** Entries the in-flight apply will process, reminders included. */
+    val applyTotal: Int = 0,
+    /**
+     * True once the apply has passed its commit point: cancelling is no
+     * longer safe and the UI must not offer it. Before that point a
+     * cancel leaves the library untouched and returns to the preview.
+     */
+    val applyCommitting: Boolean = false
 )

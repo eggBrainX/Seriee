@@ -1656,6 +1656,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applyImport() = backupHolder.applyImport()
 
+    fun cancelImportApply() = backupHolder.cancelImportApply()
+
     /**
      * Applies a previewed watch-together sync packet (issue #448).
      * Returns how many titles actually changed.
@@ -1708,8 +1710,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun exportFullBackup(
         context: Context,
         uri: Uri,
-        password: CharArray? = null
-    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password)
+        password: CharArray? = null,
+        onPhase: ((com.seriee.app.data.MigrationSendPhase) -> Unit)? = null
+    ): Result<Int> = backupHolder.exportFullBackup(context, uri, password, onPhase)
 
     fun importBackup(
         context: Context,

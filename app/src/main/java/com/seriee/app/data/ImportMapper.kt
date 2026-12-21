@@ -266,7 +266,11 @@ object ImportMapper {
      * upgrades (but Completed is reconciled against the merged progress),
      * ratings/descriptions fill blanks, local-only fields survive.
      */
-    fun merge(imported: List<MediaItem>, existing: List<MediaItem>): Pair<List<MediaItem>, ImportResult> {
+    fun merge(
+        imported: List<MediaItem>,
+        existing: List<MediaItem>,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): Pair<List<MediaItem>, ImportResult> {
         val lookup = Lookup(existing)
         val now = System.currentTimeMillis()
         val replaced = HashMap<String, MediaItem>()
@@ -274,7 +278,11 @@ object ImportMapper {
         var updated = 0
         var skipped = 0
 
-        uniqueById(imported).forEach { row ->
+        val unique = uniqueById(imported)
+        unique.forEachIndexed { index, row ->
+            // Progress doubles as the caller's cancellation checkpoint:
+            // throwing here aborts before anything is committed.
+            onProgress?.invoke(index, unique.size)
             val local = lookup.find(row)
             if (local == null) {
                 additions.add(row.copy(seasons = normalizeSeasons(row.seasons)))
@@ -290,14 +298,23 @@ object ImportMapper {
             }
         }
 
+        onProgress?.invoke(unique.size, unique.size)
         val items = existing.map {
             (replaced[it.id] ?: it).let { item -> item.copy(seasons = normalizeSeasons(item.seasons)) }
         } + additions
         return items to ImportResult(added = additions.size, updated = updated, skipped = skipped)
     }
 
-    fun replace(imported: List<MediaItem>): Pair<List<MediaItem>, ImportResult> {
-        val items = uniqueById(imported).map { it.copy(seasons = normalizeSeasons(it.seasons)) }
+    fun replace(
+        imported: List<MediaItem>,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): Pair<List<MediaItem>, ImportResult> {
+        val unique = uniqueById(imported)
+        val items = unique.mapIndexed { index, item ->
+            onProgress?.invoke(index, unique.size)
+            item.copy(seasons = normalizeSeasons(item.seasons))
+        }
+        onProgress?.invoke(unique.size, unique.size)
         return items to ImportResult(added = items.size, updated = 0, skipped = 0)
     }
 

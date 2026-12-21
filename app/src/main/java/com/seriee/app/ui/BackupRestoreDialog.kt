@@ -58,7 +58,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -71,11 +73,14 @@ import com.seriee.app.R
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.PdfCatalogScope
+import com.seriee.app.data.PdfExportProgress
 import com.seriee.app.data.pdfScopeOptions
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -226,6 +231,12 @@ fun BackupRestoreDialog(
     // pdfPendingScope carries the chosen scope into the SAF launcher.
     var pdfScopeAction by remember { mutableStateOf<String?>(null) }
     var pdfPendingScope by remember { mutableStateOf<PdfCatalogScope>(PdfCatalogScope.All) }
+    // PDF render job + page/title progress (loading audit A14): cancel
+    // is explicit, and dismissing the sheet no longer silently kills
+    // a render the user is watching.
+    var pdfJob by remember { mutableStateOf<Job?>(null) }
+    var pdfProgress by remember { mutableStateOf<PdfExportProgress?>(null) }
+    val pdfCancelledText = stringResource(R.string.pdf_export_cancelled)
 
     // Optional export password (issue #405): plain remember only, so the
     // secret never lands in saved-instance-state. The pending flag is
@@ -352,20 +363,33 @@ fun BackupRestoreDialog(
         }
     }
 
-    // Vetro P3d: export the collection as a PDF document.
+    // Vetro P3d: export the collection as a PDF document. Rendering
+    // reports page/title progress and the job is cancellable from the
+    // sheet (loading audit A14).
     val pdfExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri == null) exportBusy = false
         if (uri != null) {
-            coroutineScope.launch {
+            pdfProgress = null
+            pdfJob = coroutineScope.launch {
                 try {
-                writeCollectionPdf(context, uri, vm.items, pdfPendingScope).onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
-                }.onFailure { err ->
-                    Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                    writeCollectionPdf(
+                        context, uri, vm.items, pdfPendingScope
+                    ) { progress -> pdfProgress = progress }
+                        .onSuccess { count ->
+                            Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                        }
+                } catch (error: CancellationException) {
+                    Toast.makeText(context, pdfCancelledText, Toast.LENGTH_LONG).show()
+                    throw error
+                } finally {
+                    exportBusy = false
+                    pdfProgress = null
+                    pdfJob = null
                 }
-                } finally { exportBusy = false }
             }
         }
     }
@@ -404,11 +428,14 @@ fun BackupRestoreDialog(
                                         )
                                     } else {
                                         val items = vm.items
-                                        coroutineScope.launch {
+                                        pdfProgress = null
+                                        pdfJob = coroutineScope.launch {
                                             try {
                                                 shareCollectionPdf(
                                                     context, items, scope
-                                                ).onFailure { err ->
+                                                ) { progress ->
+                                                    pdfProgress = progress
+                                                }.onFailure { err ->
                                                     Toast.makeText(
                                                         context,
                                                         resources.getString(
@@ -418,7 +445,17 @@ fun BackupRestoreDialog(
                                                         Toast.LENGTH_LONG
                                                     ).show()
                                                 }
-                                            } finally { exportBusy = false }
+                                            } catch (error: CancellationException) {
+                                                Toast.makeText(
+                                                    context, pdfCancelledText,
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                                throw error
+                                            } finally {
+                                                exportBusy = false
+                                                pdfProgress = null
+                                                pdfJob = null
+                                            }
                                         }
                                     }
                                 }
@@ -622,8 +659,16 @@ fun BackupRestoreDialog(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // While a PDF renders, dismissal is refused: the explicit
+        // Cancel button is the way out, not a silent swipe (A14).
+        onDismissRequest = { if (pdfJob == null) onDismiss() },
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                target != androidx.compose.material3.SheetValue.Hidden ||
+                    pdfJob == null
+            }
+        ),
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
             topEnd = if (p.isNeoBrutalist) 8.dp else 28.dp
@@ -954,6 +999,52 @@ fun BackupRestoreDialog(
                             enabled = !backupBusy
                         ) {
                             pdfScopeAction = "share"
+                        }
+                    }
+                    if (pdfJob != null) {
+                        val progress = pdfProgress
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.pdf_exporting),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                            )
+                            LoadingProgressBar(
+                                fraction = progress?.fraction
+                            )
+                            Text(
+                                if (progress == null ||
+                                    progress.pagesTotal == 0
+                                ) {
+                                    stringResource(
+                                        R.string.pdf_export_preparing
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.pdf_export_progress,
+                                        progress.pagesDone,
+                                        progress.pagesTotal,
+                                        progress.titlesDone,
+                                        progress.titlesTotal,
+                                        progress.percent
+                                    )
+                                },
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                            )
+                            BackupActionButton(
+                                text = stringResource(R.string.cancel),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { pdfJob?.cancel() }
                         }
                     }
                     // Issue #118: CSV export of the collection, beside the PDF export.
