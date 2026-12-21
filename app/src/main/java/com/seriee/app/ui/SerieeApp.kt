@@ -1175,6 +1175,25 @@ fun SerieeApp(
             }
         }
 
+        // Global process banner (issue #535): a restore/export/preview
+        // keeps running when its sheet is closed, so it stays visible
+        // here above the tab bar; tapping reopens the backup sheet.
+        val runningProcess = vm.processStatus
+        if (runningProcess != null && !shell.showBackupRestore) {
+            ProcessStatusBanner(
+                state = runningProcess,
+                onOpen = { shell.showBackupRestore = true },
+                onCancel = { vm.cancelProcess() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        start = 16.dp + cutoutStart,
+                        end = 16.dp + cutoutEnd,
+                        bottom = navBarBottom + 92.dp,
+                    ),
+            )
+        }
+
         // Reserve the FAB slot only while the FAB is actually on screen:
         // scroll-hiding it used to leave a dead 72dp gap beside the bar
         // (#386). Insights (tab 2) never shows the FAB.

@@ -763,6 +763,7 @@
         <item>@string/changelog_97</item>
         <item>@string/changelog_98</item>
         <item>@string/changelog_99</item>
+        <item>@string/changelog_100</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -774,6 +775,23 @@
     <string name="error_import_in_progress">Pemulihan lain masih berjalan</string>
     <string name="error_restore_library_changed">Pustakamu berubah saat pemulihan berjalan, jadi tidak ada yang ditimpa. Coba pulihkan lagi.</string>
     <string name="restore_in_progress">Memulihkan cadangan…</string>
+    <string name="process_restore_title">Memulihkan backup</string>
+    <string name="process_preview_title">Memeriksa file backup</string>
+    <string name="process_export_title">Mengekspor backup</string>
+    <string name="process_step_read">Membaca file backup</string>
+    <string name="process_step_decrypt">Mendekripsi</string>
+    <string name="process_step_check">Memeriksa data</string>
+    <string name="process_step_copy">Menyalin file</string>
+    <string name="process_step_apply">Menerapkan data</string>
+    <string name="process_step_prepare">Menyiapkan data</string>
+    <string name="process_step_archive">Mengarsipkan gambar</string>
+    <string name="process_step_encrypt">Mengenkripsi</string>
+    <string name="process_step_write">Menulis file</string>
+    <string name="process_progress_detail">%1$d%% · %2$s dari %3$s</string>
+    <string name="process_progress_files">%1$d%% · %2$d dari %3$d file</string>
+    <string name="process_cancel">Batalkan proses</string>
+    <string name="process_dont_close">Jangan tutup Seriee sampai proses ini selesai</string>
+    <string name="process_banner_open">Ketuk untuk membuka backup dan pemulihan</string>
 
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">Ditunda</string>
@@ -1839,4 +1857,5 @@
     <string name="changelog_97">Polesan: chip filter aktif lebih ringkas, baris Koleksi lebih rapat, dan perkiraan kejar-tayang di Progres turun baris alih-alih terpotong</string>
     <string name="changelog_98">Tile pengaturan: Pengaturan kini grid tile dua kolom mengikuti bentuk tema (Metro, Cyber, Glass, Neo-Brutalism, dan lainnya), toggle langsung di tile, mode daftar ada di Tampilan; ikon kalender ganda hilang dari top bar, tab Kalender tetap; foto latar kustom kini bekerja di belakang semua tema dengan slider blur, lapisan, dan opasitas kartu; tab Kalender mendapat hero countdown, week strip, kartu episode, tampilan Agenda/Bulan, dan filter</string>
     <string name="changelog_99">Toolbar Library: Widget hitung mundur, Impor koleksi, Pindai folder episode, Nonton bareng, dan Kesehatan library pindah dari Pengaturan ke dropdown Tools berlabel di toolbar Library (Tampilan di kiri, lalu Dadu | Tools | Bagikan di kanan), Bagikan daftar digabung ke tombol Bagikan, Pengingat lanjut nonton masuk dropdown Tools dengan label hari saat ini, dan Bahasa poster pindah ke Tampilan &amp; Nuansa (pencarian Pengaturan tetap menemukan semuanya), dan tombol tampilan kini berputar Grid 3, Grid 2, Daftar, Ringkas, Banner, dan Rak per status — tekan lama untuk memilih, pilihan tersimpan</string>
+    <string name="changelog_100">Pemulihan dan ekspor backup kini menampilkan langkahnya dengan persen asli bila ukurannya diketahui (baca, dekripsi, periksa, salin, terapkan / siapkan, arsipkan, enkripsi, tulis), tombol batal yang aman, dan banner yang tetap terlihat bila sheet ditutup saat proses berjalan</string>
 </resources>

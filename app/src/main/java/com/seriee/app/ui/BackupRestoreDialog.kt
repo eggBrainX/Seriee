@@ -205,6 +205,11 @@ fun BackupRestoreDialog(
     // document pickers / share sheets. Set before launching, cleared when
     // the picker returns (including cancel) or the share finishes.
     var exportBusy by remember { mutableStateOf(false) }
+    // Holder-owned process status (issue #535): survives this sheet
+    // closing; while set, backup actions stay disabled and the status
+    // card (or the global banner, when closed) shows steps/percent.
+    val processStatus = vm.processStatus
+    val backupBusy = exportBusy || processStatus != null
     // Pending replace-restore awaiting confirmation: picked file + the
     // incoming title count read from it (issue #291).
     var pendingReplaceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -290,32 +295,26 @@ fun BackupRestoreDialog(
             return
         }
         val password = if (encrypted) exportPassword.toCharArray() else null
-        coroutineScope.launch {
-            try {
-                val result = if (full) {
-                    vm.exportFullBackup(context, uri, password)
-                } else {
-                    vm.exportBackup(context, uri, password)
-                }
-                result.onSuccess { count ->
-                    Toast.makeText(
-                        context,
-                        context.getString(
-                            if (full) R.string.backup_success_zip else R.string.backup_success,
-                            count
-                        ),
-                        Toast.LENGTH_LONG
-                    ).show()
-                    onDismiss()
-                }.onFailure { err ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.backup_failed, err.localizedMessage ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } finally {
-                exportBusy = false
+        // Holder-owned job: closing the sheet no longer cancels the
+        // export; the global banner keeps it visible (issue #535).
+        exportBusy = false
+        vm.startBackupExport(context, uri, full, password) { result ->
+            result.onSuccess { count ->
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (full) R.string.backup_success_zip else R.string.backup_success,
+                        count
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+                onDismiss()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.backup_failed, err.localizedMessage ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -549,23 +548,21 @@ fun BackupRestoreDialog(
             pendingRestorePassword?.fill('\u0000')
             pendingRestorePassword = null
         } else {
-            coroutineScope.launch {
-                vm.previewBackupTitleCount(
-                    context, uri, pendingRestorePassword?.copyOf()
-                ).onSuccess { count ->
-                    pendingReplaceUri = uri.toString()
-                    pendingReplaceCount = count
-                }.onFailure { err ->
-                    pendingRestorePassword?.fill('\u0000')
-                    pendingRestorePassword = null
-                    Toast.makeText(
-                        context,
-                        context.getString(
-                            R.string.restore_failed, err.localizedMessage ?: ""
-                        ),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+            // Holder-owned preview with busy status + cancel (audit
+            // A2); success lands in vm.pendingReplacePreview so it
+            // survives the sheet closing during the preview.
+            vm.startPreviewBackupTitleCount(
+                context, uri, pendingRestorePassword?.copyOf()
+            ) { err ->
+                pendingRestorePassword?.fill('\u0000')
+                pendingRestorePassword = null
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        R.string.restore_failed, err.localizedMessage ?: ""
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -574,14 +571,26 @@ fun BackupRestoreDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            coroutineScope.launch {
-                if (vm.isEncryptedBackup(context, uri)) {
+            vm.startEncryptedCheck(context, uri) { encrypted ->
+                if (encrypted) {
                     restorePassword = ""
                     pendingPasswordReplace = replaceMode
                     pendingPasswordUri = uri.toString()
                 } else {
                     proceedImport(uri, replace = replaceMode)
                 }
+            }
+        }
+    }
+
+    // Consume a finished Replace preview (also after reopening the
+    // sheet while it was running) into the confirmation dialog state.
+    val pendingPreview = vm.pendingReplacePreview
+    LaunchedEffect(pendingPreview) {
+        if (pendingPreview != null) {
+            vm.consumePendingReplacePreview()?.let { (uri, count) ->
+                pendingReplaceUri = uri
+                pendingReplaceCount = count
             }
         }
     }
@@ -779,6 +788,15 @@ fun BackupRestoreDialog(
                     }
                 }
 
+                // Shared process status (issue #535): steps, percent
+                // when a total is known, safe cancel.
+                processStatus?.let { status ->
+                    ProcessStatusCard(
+                        state = status,
+                        onCancel = { vm.cancelProcess() },
+                    )
+                }
+
                 // Section 1: Backup / Export
                 Column(
                     modifier = sectionCardModifier(),
@@ -844,7 +862,7 @@ fun BackupRestoreDialog(
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = { launchExport(full = false) },
-                            enabled = !exportBusy && exportPasswordValid,
+                            enabled = !backupBusy && exportPasswordValid,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Yellow,
                             borderColor = p.border,
@@ -879,9 +897,9 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(p.primary)
-                                .alpha(if (exportBusy || !exportPasswordValid) 0.45f else 1f)
+                                .alpha(if (backupBusy || !exportPasswordValid) 0.45f else 1f)
                                 .clickable(
-                                    enabled = !exportBusy && exportPasswordValid,
+                                    enabled = !backupBusy && exportPasswordValid,
                                     role = Role.Button
                                 ) { launchExport(full = false) }
                                 .padding(vertical = 12.dp),
@@ -913,7 +931,7 @@ fun BackupRestoreDialog(
                     BackupActionButton(
                         text = stringResource(R.string.backup_all_button),
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !exportBusy && exportPasswordValid
+                        enabled = !backupBusy && exportPasswordValid
                     ) { launchExport(full = true) }
                     // Vetro P3d: PDF export of the collection, beside JSON backup.
                     Text(
@@ -926,14 +944,14 @@ fun BackupRestoreDialog(
                         BackupActionButton(
                             text = stringResource(R.string.export_pdf_button),
                             modifier = Modifier.weight(1f),
-                            enabled = !exportBusy
+                            enabled = !backupBusy
                         ) {
                             pdfScopeAction = "export"
                         }
                         BackupActionButton(
                             text = stringResource(R.string.share_pdf_button),
                             modifier = Modifier.weight(1f),
-                            enabled = !exportBusy
+                            enabled = !backupBusy
                         ) {
                             pdfScopeAction = "share"
                         }
@@ -949,7 +967,7 @@ fun BackupRestoreDialog(
                         BackupActionButton(
                             text = stringResource(R.string.export_csv_button),
                             modifier = Modifier.weight(1f),
-                            enabled = !exportBusy
+                            enabled = !backupBusy
                         ) {
                             exportBusy = true
                             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
@@ -958,7 +976,7 @@ fun BackupRestoreDialog(
                         BackupActionButton(
                             text = stringResource(R.string.share_csv_button),
                             modifier = Modifier.weight(1f),
-                            enabled = !exportBusy
+                            enabled = !backupBusy
                         ) {
                             // File rendering is on Dispatchers.IO inside
                             // shareCollectionCsv (issue #196).
@@ -1315,19 +1333,12 @@ fun BackupRestoreDialog(
                         }
                     }
 
-                    if (vm.backupImportInProgress) {
-                        Text(
-                            stringResource(R.string.restore_in_progress),
-                            fontSize = 12.sp,
-                            color = p.muted
-                        )
-                    }
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = {
                                 importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                             },
-                            enabled = !vm.backupImportInProgress,
+                            enabled = !backupBusy,
                             role = Role.Button,
                             backgroundColor = NeoBrutalistColors.Mint,
                             borderColor = p.border,
@@ -1362,7 +1373,7 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(p.success)
-                                .clickable(enabled = !vm.backupImportInProgress) {
+                                .clickable(enabled = !backupBusy) {
                                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                                 }
                                 .padding(vertical = 12.dp),

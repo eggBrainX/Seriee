@@ -176,7 +176,8 @@ internal fun writeFullBackupArchive(
     extrasJson: ByteArray,
     themePreset: ByteArray,
     planned: List<PlannedBackupFile>,
-    limits: BackupArchiveLimits = BackupArchiveLimits()
+    limits: BackupArchiveLimits = BackupArchiveLimits(),
+    onProgress: ((doneBytes: Long, totalBytes: Long) -> Unit)? = null,
 ) {
     validatePlainBackupExportSize(backupJson.size.toLong(), limits)
     if (extrasJson.size > limits.maxExtrasJsonBytes) {
@@ -193,6 +194,17 @@ internal fun writeFullBackupArchive(
     }
     var totalBytes =
         backupJson.size.toLong() + extrasJson.size.toLong() + themePreset.size.toLong()
+    // Honest determinate total for the Archive step: every byte that
+    // will be read (JSON payloads + planned files at planned sizes).
+    val progressTotalBytes = totalBytes + planned.sumOf { it.sizeBytes }
+    var progressDoneBytes = 0L
+    fun reportProgress(bytes: Long) {
+        progressDoneBytes += bytes
+        onProgress?.invoke(
+            progressDoneBytes.coerceAtMost(progressTotalBytes),
+            progressTotalBytes,
+        )
+    }
     if (totalBytes > limits.maxTotalBytes) {
         throw BackupExportException(
             BackupExportRefusal.TOTAL_TOO_LARGE,
@@ -209,12 +221,15 @@ internal fun writeFullBackupArchive(
         zip.putNextEntry(ZipEntry(BACKUP_ENTRY_NAME))
         zip.write(backupJson)
         zip.closeEntry()
+        reportProgress(backupJson.size.toLong())
         zip.putNextEntry(ZipEntry(THEME_EXTRAS_ENTRY_NAME))
         zip.write(extrasJson)
         zip.closeEntry()
+        reportProgress(extrasJson.size.toLong())
         zip.putNextEntry(ZipEntry(THEME_PRESET_ENTRY_NAME))
         zip.write(themePreset)
         zip.closeEntry()
+        reportProgress(themePreset.size.toLong())
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         for (entry in planned) {
             zip.putNextEntry(ZipEntry(entry.entryName))
@@ -238,6 +253,8 @@ internal fun writeFullBackupArchive(
                         )
                     }
                     zip.write(buffer, 0, count)
+                    // Cancellation checkpoint as well as progress.
+                    reportProgress(count.toLong())
                 }
             }
             zip.closeEntry()
@@ -305,7 +322,10 @@ internal class StagedBackup internal constructor(
      * has landed, [rollbackFiles]/journal recovery put them back if it
      * has not. Merge mode keeps local files untouched.
      */
-    fun commitFiles(replace: Boolean = false) {
+    fun commitFiles(
+        replace: Boolean = false,
+        onProgress: ((doneFiles: Int, totalFiles: Int) -> Unit)? = null,
+    ) {
         val staging = stagingDir ?: return
         val appFiles = filesDir ?: return
         // Merge restores the library only: bundled theme files must not
@@ -390,6 +410,9 @@ internal class StagedBackup internal constructor(
                 replaced
             }
             writeCommitJournal(staging, plan + replacedPlan)
+            val totalFiles = plan.size + replacedPlan.size
+            var doneFiles = 0
+            onProgress?.invoke(0, totalFiles)
 
             plan.forEach { planned ->
                 val destination = planned.destination
@@ -416,6 +439,9 @@ internal class StagedBackup internal constructor(
                     throw cannotRestore
                 }
                 appliedFiles += AppliedFile(destination, original)
+                // Progress + cancellation checkpoint: throwing here
+                // rolls every applied file back (catch below).
+                onProgress?.invoke(++doneFiles, totalFiles)
             }
             // Quarantine after bundled files land: move each stale local
             // file aside. AppliedFile(destination, quarantine) makes
@@ -426,6 +452,7 @@ internal class StagedBackup internal constructor(
                     throw BackupArchiveException("Cannot quarantine replaced local file")
                 }
                 appliedFiles += AppliedFile(planned.destination, quarantine)
+                onProgress?.invoke(++doneFiles, totalFiles)
             }
             committed = true
         } catch (error: Throwable) {

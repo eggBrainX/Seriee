@@ -81,7 +81,8 @@ internal object BackupCrypto {
         input: InputStream,
         output: OutputStream,
         password: CharArray,
-        iterations: Int = DEFAULT_ITERATIONS
+        iterations: Int = DEFAULT_ITERATIONS,
+        onProgress: ((Long) -> Unit)? = null,
     ) {
         require(password.isNotEmpty()) { "password must not be empty" }
         require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "iterations out of range" }
@@ -98,11 +99,16 @@ internal object BackupCrypto {
         cipher.updateAAD(header)
         output.write(header)
         val buffer = ByteArray(CHUNK_BYTES)
+        var processed = 0L
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
             if (read > 0) {
                 cipher.update(buffer, 0, read)?.let(output::write)
+                processed += read
+                // Also the cancellation checkpoint: the callback may
+                // throw CancellationException to stop mid-stream.
+                onProgress?.invoke(processed)
             }
         }
         output.write(cipher.doFinal())
@@ -122,6 +128,7 @@ internal object BackupCrypto {
         output: OutputStream,
         password: CharArray,
         maxPlainBytes: Long = Long.MAX_VALUE,
+        onProgress: ((Long) -> Unit)? = null,
     ) {
         if (password.isEmpty()) throw BackupPasswordException()
         val header = readHeader(input)
@@ -142,12 +149,15 @@ internal object BackupCrypto {
             if (written > maxPlainBytes) throw BackupTooLargeException()
             output.write(bytes)
         }
+        var processed = 0L
         try {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
                 if (read > 0) {
                     cipher.update(buffer, 0, read)?.let(::writeCapped)
+                    processed += read
+                    onProgress?.invoke(processed)
                 }
             }
             writeCapped(cipher.doFinal())

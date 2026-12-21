@@ -1,0 +1,168 @@
+package com.seriee.app.data
+
+/**
+ * Shared long-running-process status (loading package A, issue #535).
+ *
+ * One model for every heavy data process that used to be a bare boolean
+ * (restore, backup export, restore preview): an ordered step list, the
+ * step currently running, and — only when a real total is known — byte
+ * progress for that step. Percent is never fabricated: with no known
+ * total the UI shows an indeterminate bar and no number.
+ *
+ * The state lives in the holder/ViewModel, not in `remember`, so it
+ * survives the sheet closing and rotation; the global banner reads the
+ * same state while the sheet is closed.
+ */
+enum class ProcessKind {
+    RESTORE,
+    RESTORE_PREVIEW,
+    EXPORT_BACKUP,
+}
+
+/** Steps shared across processes; each process lists only its own. */
+enum class ProcessProgressUnit { BYTES, FILES }
+
+enum class ProcessStep {
+    READ,
+    DECRYPT,
+    CHECK,
+    COPY,
+    APPLY,
+    PREPARE,
+    ARCHIVE,
+    ENCRYPT,
+    WRITE,
+}
+
+data class ProcessStatusState(
+    val kind: ProcessKind,
+    val steps: List<ProcessStep>,
+    val currentStep: ProcessStep,
+    /** Bytes done in [currentStep]; meaningful only with [totalBytes]. */
+    val doneBytes: Long = 0L,
+    /** Known byte total for [currentStep], or null = indeterminate. */
+    val totalBytes: Long? = null,
+    /**
+     * True only while cancelling is safe (before any commit point).
+     * Restore flips this off when Apply starts; export stays cancellable
+     * because the destination is only touched by the final copy, and a
+     * cancelled copy reports instead of pretending success.
+     */
+    val cancellable: Boolean = true,
+    /** Unit of [doneBytes]/[totalBytes] (Copy counts files, not bytes). */
+    val progressUnit: ProcessProgressUnit = ProcessProgressUnit.BYTES,
+) {
+    init {
+        require(steps.isNotEmpty()) { "a process needs at least one step" }
+        require(currentStep in steps) { "current step must be one of the steps" }
+    }
+
+    val currentIndex: Int get() = steps.indexOf(currentStep)
+
+    /** 0f..1f when a real total is known, null = indeterminate. */
+    val fraction: Float?
+        get() {
+            val total = totalBytes ?: return null
+            if (total <= 0L) return null
+            return (doneBytes.coerceIn(0L, total).toFloat() / total.toFloat())
+                .coerceIn(0f, 1f)
+        }
+
+    /** Whole percent when determinate, null otherwise. Never faked. */
+    val percent: Int? get() = fraction?.let { (it * 100).toInt().coerceIn(0, 100) }
+
+    fun isDone(step: ProcessStep): Boolean = steps.indexOf(step) < currentIndex
+
+    /**
+     * Moves to [step], resetting byte progress. Steps may be replaced
+     * wholesale (e.g. Decrypt drops out once a restore file turns out to
+     * be plain) via [withSteps].
+     */
+    fun advanceTo(
+        step: ProcessStep,
+        doneBytes: Long = 0L,
+        totalBytes: Long? = null,
+        cancellable: Boolean = this.cancellable,
+        progressUnit: ProcessProgressUnit = ProcessProgressUnit.BYTES,
+    ): ProcessStatusState = copy(
+        currentStep = step,
+        doneBytes = doneBytes,
+        totalBytes = totalBytes,
+        cancellable = cancellable,
+        progressUnit = progressUnit,
+    )
+
+    fun withProgress(doneBytes: Long, totalBytes: Long?): ProcessStatusState =
+        copy(doneBytes = doneBytes.coerceAtLeast(0L), totalBytes = totalBytes)
+
+    fun withSteps(newSteps: List<ProcessStep>, current: ProcessStep): ProcessStatusState =
+        copy(steps = newSteps, currentStep = current, doneBytes = 0L, totalBytes = null)
+
+    companion object {
+        /** Restore: Decrypt is present until the file proves plain. */
+        fun restore(): ProcessStatusState = ProcessStatusState(
+            kind = ProcessKind.RESTORE,
+            steps = listOf(
+                ProcessStep.READ,
+                ProcessStep.DECRYPT,
+                ProcessStep.CHECK,
+                ProcessStep.COPY,
+                ProcessStep.APPLY,
+            ),
+            currentStep = ProcessStep.READ,
+        )
+
+        /** Replace-preview / encrypted check: read, maybe decrypt, check. */
+        fun restorePreview(): ProcessStatusState = ProcessStatusState(
+            kind = ProcessKind.RESTORE_PREVIEW,
+            steps = listOf(ProcessStep.READ, ProcessStep.DECRYPT, ProcessStep.CHECK),
+            currentStep = ProcessStep.READ,
+        )
+
+        /**
+         * Backup export. Archive only for the full ZIP, Encrypt only with
+         * a password, so the step list always matches the work that will
+         * actually happen.
+         */
+        fun exportBackup(full: Boolean, encrypted: Boolean): ProcessStatusState {
+            val steps = buildList {
+                add(ProcessStep.PREPARE)
+                if (full) add(ProcessStep.ARCHIVE)
+                if (encrypted) add(ProcessStep.ENCRYPT)
+                add(ProcessStep.WRITE)
+            }
+            return ProcessStatusState(
+                kind = ProcessKind.EXPORT_BACKUP,
+                steps = steps,
+                currentStep = ProcessStep.PREPARE,
+            )
+        }
+    }
+}
+
+/**
+ * Throttles byte-progress callbacks so a 200 MB copy does not recompose
+ * the status card per 8 KB chunk: reports at most every [minIntervalMs]
+ * or when the whole percent changes, and always at completion.
+ */
+class ProcessProgressThrottle(
+    private val minIntervalMs: Long = 120L,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private var lastReportMs = Long.MIN_VALUE
+    private var lastPercent = -1
+
+    fun shouldReport(doneBytes: Long, totalBytes: Long?): Boolean {
+        if (totalBytes == null || totalBytes <= 0L) return false
+        val percent = ((doneBytes.coerceIn(0L, totalBytes) * 100) / totalBytes).toInt()
+        val now = nowMs()
+        val due = percent != lastPercent ||
+            doneBytes >= totalBytes ||
+            now - lastReportMs >= minIntervalMs
+        if (due) {
+            lastPercent = percent
+            lastReportMs = now
+        }
+        return due
+    }
+}
