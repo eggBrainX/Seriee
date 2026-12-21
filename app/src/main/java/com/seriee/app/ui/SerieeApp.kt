@@ -327,6 +327,7 @@ fun SerieeApp(
     val context = LocalContext.current
     var showFolderScan by rememberSaveable { mutableStateOf(false) }
     var showCountdownWidget by rememberSaveable { mutableStateOf(false) }
+    var showContinueReminder by rememberSaveable { mutableStateOf(false) }
     // Biometric app lock: starts locked, re-locks after the configured AppLockTimeout in the background.
     // The state lives in the ViewModel so it survives rotation but not process death.
     val appLocked = vm.appLockEnabled && !vm.appUnlocked
@@ -380,6 +381,7 @@ fun SerieeApp(
             shell.showDebugOverlay = false
             showFolderScan = false
             showCountdownWidget = false
+            showContinueReminder = false
         }
     }
     // F2: the automatic backup check runs from the ViewModel's
@@ -927,7 +929,10 @@ fun SerieeApp(
                                 onScanEpisodeFolder = { showFolderScan = true },
                                 onWatchTogether = { shell.showWatchTogether = true },
                                 onShareList = { shell.showSharedList = true },
-                                onLibraryHealth = { shell.showLibraryHealth = true }
+                                onLibraryHealth = { shell.showLibraryHealth = true },
+                                continueReminderEnabled = vm.staleWatchingReminderEnabled,
+                                continueReminderDays = vm.staleWatchingReminderDays,
+                                onContinueReminder = { showContinueReminder = true }
                             )
                             2 -> InsightsScreen(
                                 list = vm.items,
@@ -1058,6 +1063,10 @@ fun SerieeApp(
                 onOpenSharedList = {
                     goToTab(1)
                     shell.showSharedList = true
+                },
+                onOpenContinueReminder = {
+                    goToTab(1)
+                    showContinueReminder = true
                 },
                 onOpenChangelog = { vm.openChangelog() },
                 onOpenAbout = { shell.showAbout = true },
@@ -1452,6 +1461,13 @@ fun SerieeApp(
         CountdownWidgetDialog(
             vm = vm,
             onDismiss = { showCountdownWidget = false }
+        )
+    }
+
+    if (showContinueReminder && !appLocked) {
+        ContinueWatchingReminderDialog(
+            vm = vm,
+            onDismiss = { showContinueReminder = false }
         )
     }
 
@@ -2065,7 +2081,8 @@ private fun SerieeTopBar(
     onCheckUpdates: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     onOpenAutomation: () -> Unit,
-    onOpenFolderScan: () -> Unit
+    onOpenFolderScan: () -> Unit,
+    onOpenContinueReminder: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     // Saveable (hunt5): plain remember closed Settings/Look & Feel on
@@ -2236,6 +2253,7 @@ private fun SerieeTopBar(
                     onAbout = onOpenAbout,
                     onCheckUpdates = onCheckUpdates,
                     onAutomation = onOpenAutomation,
+                    onContinueReminder = onOpenContinueReminder,
                     onOpenLookAndFeel = {
                         optionsMenu = false
                         themeMenu = true

@@ -40,7 +40,11 @@ dialog is generated from the `changelog_*` strings in
 ### Changed
 
 - **Library toolbar**: Countdown widget, Import collection, Scan
-  episode folder, Watch together and Library health moved from
+  episode folder, Watch together, Library health and the
+  continue-watching reminder (labelled with its current days, clear
+  "within X days since the last episode watched" copy, example
+  notification, and a don't-remind-me-about-this-title notification
+  action) moved from
   Settings into a labelled Tools dropdown in the Library toolbar
   (View left, gap, then Dice | Tools | Share right-aligned), each
   entry with icon, name and a

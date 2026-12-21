@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
@@ -79,6 +80,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -91,6 +93,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -469,6 +472,7 @@ fun SerieeOverflowMenu(
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
     onAutomation: () -> Unit,
+    onContinueReminder: () -> Unit = {},
     onOpenLookAndFeel: () -> Unit = {}
 ) {
     val p = LocalPalette.current
@@ -662,7 +666,9 @@ fun SerieeOverflowMenu(
                             LibraryToolAction.ShareList to
                                 stringResource(R.string.shared_list_title),
                             LibraryToolAction.LibraryHealth to
-                                stringResource(R.string.health_title)
+                                stringResource(R.string.health_title),
+                            LibraryToolAction.ContinueReminder to
+                                stringResource(R.string.settings_stale_reminder)
                         )
                     )
                     val countdownMatches =
@@ -677,6 +683,8 @@ fun SerieeOverflowMenu(
                         LibraryToolAction.WatchTogether in libraryToolMatches
                     val sharedListMatches =
                         LibraryToolAction.ShareList in libraryToolMatches
+                    val continueReminderMatches =
+                        LibraryToolAction.ContinueReminder in libraryToolMatches
                     val backupMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.backup_restore),
                         stringResource(R.string.settings_group_data_backup), "backup restore cadangan pulihkan export import"
@@ -700,10 +708,6 @@ fun SerieeOverflowMenu(
                     val experimentalMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.experimental_features),
                         stringResource(R.string.settings_group_automation), "experimental eksperimen beta lab"
-                    )
-                    val staleReminderMatches = settingsRowMatches(
-                        settingsQuery, stringResource(R.string.settings_stale_reminder),
-                        stringResource(R.string.settings_group_automation), "reminder pengingat notification notifikasi continue watching"
                     )
                     val updatesMatches = settingsRowMatches(
                         settingsQuery, stringResource(R.string.check_for_updates),
@@ -746,10 +750,10 @@ fun SerieeOverflowMenu(
                     val showGroupGeneral = languageMatches || startTabMatches || hapticsMatches
                     val showGroupAppearance = countdownMatches ||
                         lookAndFeelMatches.isNotEmpty()
-                    val showGroupLibrary = importMatches || folderScanMatches || healthMatches
+                    val showGroupLibrary = importMatches || folderScanMatches || healthMatches || continueReminderMatches
                     val showGroupSharing = watchTogetherMatches || sharedListMatches
                     val showGroupData = backupMatches || migrationMatches || apiKeysMatches || appLockMatches
-                    val showGroupAutomation = automationMatches || experimentalMatches || staleReminderMatches
+                    val showGroupAutomation = automationMatches || experimentalMatches
                     val showGroupAbout = updatesMatches || changelogMatches || reportBugMatches || aboutMatches
                     val anySettingsVisible = showGroupGeneral || showGroupAppearance || showGroupLibrary ||
                         showGroupSharing || showGroupData || showGroupAutomation || showGroupAbout
@@ -1158,6 +1162,16 @@ fun SerieeOverflowMenu(
                                 onLibraryHealth()
                             }
                         }
+                        if (continueReminderMatches) {
+                            SettingRow(
+                                icon = Icons.Filled.NotificationsActive,
+                                title = stringResource(R.string.settings_stale_reminder),
+                                value = stringResource(R.string.library_tool_in_library)
+                            ) {
+                                onDismiss()
+                                onContinueReminder()
+                            }
+                        }
                     }
                     if (showGroupSharing) {
                         SectionLabel(stringResource(R.string.settings_group_sharing))
@@ -1258,54 +1272,6 @@ fun SerieeOverflowMenu(
                                 icon = Icons.Filled.Science,
                                 title = stringResource(R.string.experimental_features)
                             ) { page = MenuPage.Experiments }
-                        }
-                        if (staleReminderMatches) {
-                            SwitchRow(
-                                title = stringResource(R.string.settings_stale_reminder),
-                                subtitle = stringResource(
-                                    R.string.settings_stale_reminder_desc,
-                                    vm.staleWatchingReminderDays
-                                ),
-                                checked = vm.staleWatchingReminderEnabled,
-                                onCheckedChange = vm::setStaleWatchingReminderEnabled
-                            )
-                            if (vm.staleWatchingReminderEnabled) {
-                                StaleWatchingReminderDaysRow(
-                                    selected = vm.staleWatchingReminderDays,
-                                    onSelect = vm::setStaleWatchingReminderDays
-                                )
-                                if (!ReminderScheduler.notificationsEnabled(context)) {
-                                    // The runtime permission is asked only once
-                                    // in-app; a user who declined gets the system
-                                    // settings path here, never a re-prompt.
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.settings_stale_reminder_notifications_off
-                                            ),
-                                            fontSize = 11.sp,
-                                            color = p.muted,
-                                            lineHeight = 15.sp
-                                        )
-                                        Text(
-                                            stringResource(R.string.open_notification_settings),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.accentForeground,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .clickable(role = Role.Button) {
-                                                    ReminderScheduler.openNotificationSettings(context)
-                                                }
-                                                .padding(vertical = 12.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     if (showGroupAbout) {
@@ -3152,6 +3118,109 @@ internal fun ThemePreview(palette: SeriePalette) {
             }
         }
     }
+}
+
+
+/**
+ * Continue-watching reminder settings, opened from the Library Tools
+ * dropdown (moved out of Settings). Clear copy: remind if not
+ * continued within X days since the last episode watched, with a
+ * fictional-title example notification.
+ */
+@Composable
+internal fun ContinueWatchingReminderDialog(
+    vm: SerieeViewModel,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_stale_reminder)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(R.string.continue_reminder_explain),
+                    fontSize = 13.sp,
+                    color = p.muted,
+                    lineHeight = 18.sp
+                )
+                SwitchRow(
+                    title = stringResource(R.string.settings_stale_reminder),
+                    subtitle = stringResource(
+                        R.string.settings_stale_reminder_desc,
+                        vm.staleWatchingReminderDays
+                    ),
+                    checked = vm.staleWatchingReminderEnabled,
+                    onCheckedChange = vm::setStaleWatchingReminderEnabled
+                )
+                if (vm.staleWatchingReminderEnabled) {
+                    StaleWatchingReminderDaysRow(
+                        selected = vm.staleWatchingReminderDays,
+                        onSelect = vm::setStaleWatchingReminderDays
+                    )
+                    if (!ReminderScheduler.notificationsEnabled(context)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.settings_stale_reminder_notifications_off
+                                ),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 15.sp
+                            )
+                            Text(
+                                stringResource(R.string.open_notification_settings),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.accentForeground,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) {
+                                        ReminderScheduler.openNotificationSettings(context)
+                                    }
+                                    .padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.accentSoft)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.continue_reminder_example_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(
+                            R.string.continue_reminder_example_body,
+                            vm.staleWatchingReminderDays
+                        ),
+                        fontSize = 14.sp,
+                        color = p.text,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        }
+    )
 }
 
 @Composable

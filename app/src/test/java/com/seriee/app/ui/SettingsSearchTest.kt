@@ -145,6 +145,14 @@ class SettingsSearchTest {
             listOf(LibraryToolAction.LibraryHealth),
             matchingLibraryTools("kesehatan library", toolTitles)
         )
+        assertEquals(
+            listOf(LibraryToolAction.ContinueReminder),
+            matchingLibraryTools("continue watching reminder", toolTitles)
+        )
+        assertEquals(
+            listOf(LibraryToolAction.ContinueReminder),
+            matchingLibraryTools("pengingat lanjut nonton", toolTitles)
+        )
     }
 
     @Test
@@ -154,6 +162,7 @@ class SettingsSearchTest {
             listOf(
                 LibraryToolAction.ImportCollection,
                 LibraryToolAction.ScanEpisodeFolder,
+                LibraryToolAction.ContinueReminder,
                 LibraryToolAction.LibraryHealth
             ),
             matchingLibraryTools("library tools", toolTitles)
@@ -170,6 +179,7 @@ class SettingsSearchTest {
         LibraryToolAction.ScanEpisodeFolder to "Scan episode folder",
         LibraryToolAction.WatchTogether to "Watch together",
         LibraryToolAction.ShareList to "Share a list",
-        LibraryToolAction.LibraryHealth to "Library health"
+        LibraryToolAction.LibraryHealth to "Library health",
+        LibraryToolAction.ContinueReminder to "Continue-watching reminder"
     )
 }

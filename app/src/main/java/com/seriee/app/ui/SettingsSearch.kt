@@ -88,7 +88,8 @@ internal enum class LibraryToolAction {
     ScanEpisodeFolder,
     WatchTogether,
     ShareList,
-    LibraryHealth
+    LibraryHealth,
+    ContinueReminder
 }
 
 internal data class LibraryToolSetting(
@@ -125,6 +126,12 @@ internal val LIBRARY_TOOL_SETTINGS: List<LibraryToolSetting> = listOf(
         "share list daftar qr file sharing berbagi library toolbar bagikan"
     ),
     // Library health moved to the Library toolbar (#532).
+    // Continue-watching reminder moved to the Library Tools dropdown.
+    LibraryToolSetting(
+        LibraryToolAction.ContinueReminder,
+        R.string.settings_stale_reminder,
+        "continue watching reminder pengingat lanjut nonton menonton notification notifikasi stale library toolbar tools"
+    ),
     LibraryToolSetting(
         LibraryToolAction.LibraryHealth,
         R.string.health_title,

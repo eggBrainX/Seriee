@@ -161,16 +161,33 @@ class MainActivityLaunchTest {
         composeRule.onNodeWithTag("library-view-cycle").performClick()
         composeRule.waitForIdle()
 
-        // Tools dropdown holds the five moved tools, labelled.
+        // Tools dropdown holds the moved tools, labelled, including the
+        // continue-watching reminder with its current value.
         composeRule.onNodeWithTag("library-tools").performClick()
         composeRule.waitForIdle()
         for (tag in listOf(
             "library-countdown-widget", "library-import-collection",
-            "library-scan-folder", "library-watch-together", "library-health"
+            "library-scan-folder", "library-watch-together", "library-health",
+            "library-continue-reminder"
         )) {
             composeRule.onAllNodesWithTag(tag).assertCountEquals(1)
         }
+        // Continue-watching reminder opens its clear settings dialog
+        // with the fictional-title example notification.
+        composeRule.onNodeWithTag("library-continue-reminder").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(
+            context.getString(R.string.continue_reminder_example_title)
+        ).onFirst().assertExists()
+        composeRule.onAllNodesWithText(
+            context.getString(R.string.settings_stale_reminder_days)
+        ).onFirst().assertExists()
+        composeRule.onNodeWithText(context.getString(R.string.close)).performClick()
+        composeRule.waitForIdle()
+
         // Opening a tool closes the dropdown and shows its dialog.
+        composeRule.onNodeWithTag("library-tools").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("library-countdown-widget").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()

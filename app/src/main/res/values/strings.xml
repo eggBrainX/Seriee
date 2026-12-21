@@ -154,6 +154,12 @@
     <string name="library_tool_scan_desc">Find local episode files</string>
     <string name="library_tool_watch_desc">Sync progress by QR</string>
     <string name="library_tool_health_desc">Check duplicates and damage</string>
+    <string name="library_tool_continue_reminder_desc">Remind me if I have not continued within %1$d days since the last episode watched</string>
+    <string name="continue_reminder_off">Off</string>
+    <string name="continue_reminder_explain">If you stop watching a title, Seriee reminds you once to pick it back up.</string>
+    <string name="continue_reminder_example_title">Example notification</string>
+    <string name="continue_reminder_example_body">Continue Glass Garden? Last watched %1$d days ago</string>
+    <string name="stale_reminder_mute_action">Don\'t remind me about this title</string>
     <string name="library_share">Share</string>
     <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">All Types</string>
@@ -306,8 +312,8 @@
     <string name="stale_reminder_locked_title">Continue watching?</string>
     <string name="stale_reminder_locked_body">Open Seriee to pick up where you left off.</string>
     <string name="settings_stale_reminder">Continue-watching reminder</string>
-    <string name="settings_stale_reminder_desc">One gentle reminder after %1$d days without watching. Muted titles are skipped.</string>
-    <string name="settings_stale_reminder_days">Remind after</string>
+    <string name="settings_stale_reminder_desc">Remind me if I have not continued within %1$d days since the last episode I watched. Muted titles are skipped.</string>
+    <string name="settings_stale_reminder_days">Remind me if I have not continued within</string>
     <string name="settings_stale_reminder_day_option">%1$d days</string>
     <string name="settings_stale_reminder_notifications_off">Notifications are off for Seriee, so this reminder will not be shown.</string>
     <string name="airing_today_title">🔔 %1$s Airing Today!</string>
@@ -1850,8 +1856,5 @@
     <string name="changelog_96">Seasonal Chart: This Season loads the full lineup, adult titles are excluded from Discover, and a split-cour &quot;Part 2&quot; takes its season number from an explicit season name when one is given</string>
     <string name="changelog_97">Polish: compact active-filter chips, a tighter Collections row, and a catch-up estimate on Progress that wraps instead of being cut off</string>
     <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders; the Calendar tab got a hero countdown, week strip, episode cards, Agenda/Month views and filters</string>
-    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder and Watch together moved from Settings into the Library toolbar next to Spin and Share (Settings search still finds them), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
-    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into the Library toolbar next to Spin and Share, Share a list merged into the Share button, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
-    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View | Spin | Share | Tools), Share a list merged into the Share button, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
-    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View left, then Dice | Tools | Share on the right), Share a list merged into the Share button, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
+    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View left, then Dice | Tools | Share on the right), Share a list merged into the Share button, the continue-watching reminder joined the Tools dropdown with its current days in the label, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
 </resources>

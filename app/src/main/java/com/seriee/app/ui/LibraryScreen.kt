@@ -298,7 +298,12 @@ fun LibraryScreen(
     // Share a list merged into the Share button; Library health
     // moved to the toolbar (#532).
     onShareList: () -> Unit = {},
-    onLibraryHealth: () -> Unit = {}
+    onLibraryHealth: () -> Unit = {},
+    // Continue-watching reminder in the Tools dropdown, labelled with
+    // its current value (e.g. "Pengingat lanjut nonton — 14 hari").
+    continueReminderEnabled: Boolean = true,
+    continueReminderDays: Int = 14,
+    onContinueReminder: () -> Unit = {}
 ) {
     val p = LocalPalette.current
     // One clock for the whole library; per-item tickers kept a coroutine and
@@ -772,6 +777,9 @@ fun LibraryScreen(
                 onWatchTogether = onWatchTogether,
                 onShareList = onShareList,
                 onLibraryHealth = onLibraryHealth,
+                continueReminderEnabled = continueReminderEnabled,
+                continueReminderDays = continueReminderDays,
+                onContinueReminder = onContinueReminder,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1480,6 +1488,9 @@ private fun LibraryToolbarRow(
     onWatchTogether: () -> Unit,
     onShareList: () -> Unit,
     onLibraryHealth: () -> Unit,
+    continueReminderEnabled: Boolean,
+    continueReminderDays: Int,
+    onContinueReminder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -1618,6 +1629,23 @@ private fun LibraryToolbarRow(
                         descRes = R.string.library_tool_health_desc,
                         testTag = "library-health"
                     ) { toolsMenuOpen = false; onLibraryHealth() }
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.NotificationsActive,
+                        title = stringResource(R.string.settings_stale_reminder) +
+                            " — " + if (continueReminderEnabled) {
+                                stringResource(
+                                    R.string.settings_stale_reminder_day_option,
+                                    continueReminderDays
+                                )
+                            } else {
+                                stringResource(R.string.continue_reminder_off)
+                            },
+                        desc = stringResource(
+                            R.string.library_tool_continue_reminder_desc,
+                            continueReminderDays
+                        ),
+                        testTag = "library-continue-reminder"
+                    ) { toolsMenuOpen = false; onContinueReminder() }
                 }
             }
         }
@@ -1693,6 +1721,33 @@ private fun LibraryToolMenuItem(
                     fontSize = 12.sp,
                     color = p.muted
                 )
+            }
+        },
+        leadingIcon = {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+        onClick = onClick
+    )
+}
+
+/** Dynamic-label variant (continue-watching reminder shows its days). */
+@Composable
+private fun LibraryToolMenuItem(
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    DropdownMenuItem(
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(testTag),
+        text = {
+            Column {
+                Text(title)
+                Text(desc, fontSize = 12.sp, color = p.muted)
             }
         },
         leadingIcon = {
