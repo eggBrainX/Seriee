@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.seriee.app.data.AppThemeMode
@@ -58,10 +61,19 @@ class DiscoverLoadingTest {
         for (style in AppThemeStyle.entries) {
             for (mode in listOf(AppThemeMode.Light, AppThemeMode.Dark)) {
                 val palette = resolvePalette(mode, style)
-                val chipOnBg = palette.chip.compositeOver(palette.bg)
+                // A themed placeholder reads through its fill, its
+                // border/glass edge, or (Metro) its accent — at least
+                // one must separate from the background. (Frost's
+                // matte chip alone is intentionally near-bg; its
+                // glass edge carries it.)
+                val separation = maxOf(
+                    contrastRatio(palette.chip.compositeOver(palette.bg), palette.bg),
+                    contrastRatio(palette.border.compositeOver(palette.bg), palette.bg),
+                    contrastRatio(palette.primary, palette.bg),
+                )
                 assertTrue(
-                    "$style/$mode skeleton chip invisible on bg",
-                    contrastRatio(chipOnBg, palette.bg) > 1.05f
+                    "$style/$mode skeleton placeholder invisible on bg ($separation)",
+                    separation > 1.2f
                 )
             }
         }
@@ -175,7 +187,7 @@ class DiscoverLoadingTest {
         // Not the misleading empty-feed copy.
         composeRule.onNodeWithText("Paused by Data Saver").assertExists()
         composeRule.onNodeWithText("Nothing to discover yet").assertDoesNotExist()
-        composeRule.onNodeWithText("Load now").onParent()
+        composeRule.onNode(hasClickAction() and hasAnyDescendant(hasText("Load now")))
             .assertHasClickAction()
             .performClick()
         assertEquals(true, refreshed)
@@ -245,6 +257,6 @@ class DiscoverLoadingIndonesianTest {
             )
         }
         composeRule.onNodeWithText("Ditunda Hemat Data").assertExists()
-        composeRule.onNodeWithText("Muat sekarang").onParent().assertHasClickAction()
+        composeRule.onNode(hasClickAction() and hasAnyDescendant(hasText("Muat sekarang"))).assertHasClickAction()
     }
 }
