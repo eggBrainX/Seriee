@@ -625,6 +625,18 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         get() = backupHolder.backupImportInProgress
         private set(value) { backupHolder.backupImportInProgress = value }
 
+    /** Shared restore/export process status (issue #535); null when idle. */
+    val processStatus: com.seriee.app.data.ProcessStatusState?
+        get() = backupHolder.processStatus
+
+    val pendingReplacePreview: Pair<String, Int>?
+        get() = backupHolder.pendingReplacePreview
+
+    fun consumePendingReplacePreview(): Pair<String, Int>? =
+        backupHolder.consumePendingReplacePreview()
+
+    fun cancelProcess(): Boolean = backupHolder.cancelProcess()
+
     // Single source of truth: versionCode/versionName in app/build.gradle.kts,
     // generated into BuildConfig. No hardcoded fallbacks here.
     val currentVersionCode: Int = BuildConfig.VERSION_CODE
@@ -1685,6 +1697,27 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
     ) = backupHolder.importBackup(context, uri, replace, password, onResult)
+
+    fun startBackupExport(
+        context: Context,
+        uri: Uri,
+        full: Boolean,
+        password: CharArray?,
+        onResult: (Result<Int>) -> Unit,
+    ) = backupHolder.startBackupExport(context, uri, full, password, onResult)
+
+    fun startEncryptedCheck(
+        context: Context,
+        uri: Uri,
+        onResult: (Boolean) -> Unit,
+    ) = backupHolder.startEncryptedCheck(context, uri, onResult)
+
+    fun startPreviewBackupTitleCount(
+        context: Context,
+        uri: Uri,
+        password: CharArray?,
+        onFailure: (Throwable) -> Unit,
+    ) = backupHolder.startPreviewBackupTitleCount(context, uri, password, onFailure)
 
     /**
      * Asks GitHub Releases whether a newer Seriee version exists. Automatic

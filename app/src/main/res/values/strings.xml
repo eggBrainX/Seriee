@@ -773,6 +773,7 @@
         <item>@string/changelog_97</item>
         <item>@string/changelog_98</item>
         <item>@string/changelog_99</item>
+        <item>@string/changelog_100</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -784,6 +785,23 @@
     <string name="error_import_in_progress">Another restore is still running</string>
     <string name="error_restore_library_changed">Your library changed while the restore was running, so nothing was overwritten. Please try the restore again.</string>
     <string name="restore_in_progress">Restoring backup…</string>
+    <string name="process_restore_title">Restoring backup</string>
+    <string name="process_preview_title">Checking backup file</string>
+    <string name="process_export_title">Exporting backup</string>
+    <string name="process_step_read">Read backup file</string>
+    <string name="process_step_decrypt">Decrypt</string>
+    <string name="process_step_check">Check data</string>
+    <string name="process_step_copy">Copy files</string>
+    <string name="process_step_apply">Apply data</string>
+    <string name="process_step_prepare">Prepare data</string>
+    <string name="process_step_archive">Archive images</string>
+    <string name="process_step_encrypt">Encrypt</string>
+    <string name="process_step_write">Write file</string>
+    <string name="process_progress_detail">%1$d%% · %2$s of %3$s</string>
+    <string name="process_progress_files">%1$d%% · %2$d of %3$d files</string>
+    <string name="process_cancel">Cancel process</string>
+    <string name="process_dont_close">Don\'t close Seriee while this finishes</string>
+    <string name="process_banner_open">Tap to open backup and restore</string>
 
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">On Hold</string>
@@ -1857,4 +1875,5 @@
     <string name="changelog_97">Polish: compact active-filter chips, a tighter Collections row, and a catch-up estimate on Progress that wraps instead of being cut off</string>
     <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders; the Calendar tab got a hero countdown, week strip, episode cards, Agenda/Month views and filters</string>
     <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View left, then Dice | Tools | Share on the right), Share a list merged into the Share button, the continue-watching reminder joined the Tools dropdown with its current days in the label, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
+    <string name="changelog_100">Backup restore and export now show their steps with a real percent when the size is known (read, decrypt, check, copy, apply / prepare, archive, encrypt, write), a safe cancel button, and a banner that stays visible if you close the sheet while they run</string>
 </resources>

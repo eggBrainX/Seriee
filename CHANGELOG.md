@@ -6,6 +6,17 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Added
+
+- **Backup process status**: restore, the Replace preview/encrypted
+  check and manual backup export now share one status card — ordered
+  steps (restore: Read → Decrypt → Check → Copy → Apply; export:
+  Prepare → Archive → Encrypt → Write), a determinate percent only
+  when a real byte/file total is known, an explicit cancel while it
+  is safe (restore Apply and export Write cannot be cancelled), and
+  a global banner while the sheet is closed so a running process is
+  never invisible. Closing the sheet no longer cancels an export.
+
 ### Changed
 
 - **Settings tiles**: Settings is now a two-column tile grid whose shape

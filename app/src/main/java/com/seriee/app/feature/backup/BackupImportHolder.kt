@@ -36,6 +36,11 @@ import com.seriee.app.data.SimklImportClient
 import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.ProcessKind
+import com.seriee.app.data.ProcessProgressUnit
+import com.seriee.app.data.ProcessProgressThrottle
+import com.seriee.app.data.ProcessStatusState
+import com.seriee.app.data.ProcessStep
 import com.seriee.app.data.PosterLanguage
 import com.seriee.app.data.SerieeRepository
 import com.seriee.app.data.StagedBackup
@@ -102,6 +107,119 @@ internal class BackupImportHolder(
     var backupImportInProgress by mutableStateOf(false)
         internal set
     private var backupImportJob: Job? = null
+
+    /**
+     * Shared process status (issue #535): restore, restore preview/check
+     * and manual backup export publish their steps/percent here, in the
+     * holder, so the state survives the backup sheet closing (the
+     * global banner reads it) and rotation. Null when idle. Only one
+     * reported process runs at a time; auto-backup and QR migration keep
+     * their own reporting and never touch this.
+     */
+    var processStatus by mutableStateOf<ProcessStatusState?>(null)
+        internal set
+    private var processJob: Job? = null
+
+    @Volatile
+    private var processCancelRequested = false
+
+    @Volatile
+    private var restoreDataCommitted = false
+
+    private var progressThrottle = ProcessProgressThrottle()
+
+    /**
+     * Replace-preview result waiting for the sheet: uri + incoming title
+     * count. Held here so closing the sheet during the preview does not
+     * lose the confirmation; the dialog consumes it on (re)open.
+     */
+    var pendingReplacePreview by mutableStateOf<Pair<String, Int>?>(null)
+        internal set
+
+    fun consumePendingReplacePreview(): Pair<String, Int>? =
+        pendingReplacePreview.also { pendingReplacePreview = null }
+
+    private fun beginProcess(state: ProcessStatusState) {
+        processCancelRequested = false
+        restoreDataCommitted = false
+        progressThrottle = ProcessProgressThrottle()
+        processStatus = state
+    }
+
+    private fun endProcess() {
+        processStatus = null
+        processJob = null
+        processCancelRequested = false
+    }
+
+    private fun updateProcess(transform: (ProcessStatusState) -> ProcessStatusState) {
+        processStatus = processStatus?.let(transform)
+    }
+
+    /** Cancellation checkpoint for blocking IO loops. */
+    private fun processCheckpoint() {
+        if (processCancelRequested) throw CancellationException("process cancelled")
+    }
+
+    /**
+     * Byte-progress report from IO loops: throttled, and doubles as the
+     * cancellation checkpoint so a cancel stops a long copy/decrypt
+     * promptly instead of at the next coroutine suspension point.
+     */
+    private fun reportProcessBytes(doneBytes: Long, totalBytes: Long?) {
+        processCheckpoint()
+        if (progressThrottle.shouldReport(doneBytes, totalBytes)) {
+            updateProcess { it.withProgress(doneBytes, totalBytes) }
+        }
+    }
+
+    /**
+     * Explicit safe cancel: only while the current step allows it
+     * (restore Apply and export Write flip cancellable off first).
+     * Returns true when a cancel was actually requested.
+     */
+    fun cancelProcess(): Boolean {
+        val state = processStatus ?: return false
+        if (!state.cancellable) return false
+        processCancelRequested = true
+        (processJob ?: backupImportJob)?.cancel()
+        return true
+    }
+
+    /** Source size via SAF, for honest determinate percent; null if unknown. */
+    private fun queryUriSize(context: Context, uri: Uri): Long? = runCatching {
+        context.contentResolver.query(
+            uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                cursor.getLong(0).takeIf { it > 0 }
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
+    /** Counting wrapper so staging/preview reads report source bytes. */
+    private inner class CountingInputStream(
+        private val delegate: java.io.InputStream,
+        private val totalBytes: Long?,
+    ) : java.io.InputStream() {
+        private var done = 0L
+        override fun read(): Int {
+            val value = delegate.read()
+            if (value >= 0) reportProcessBytes(++done, totalBytes)
+            return value
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = delegate.read(buffer, offset, length)
+            if (count > 0) {
+                done += count
+                reportProcessBytes(done, totalBytes)
+            }
+            return count
+        }
+        override fun close() = delegate.close()
+    }
 
     fun dismissBackupReminder() {
         repo.savePendingBackupPrompt(false)
@@ -806,15 +924,43 @@ internal class BackupImportHolder(
     private fun writeExportToDestination(
         context: Context,
         uri: Uri,
+        reportProcess: Boolean = false,
         build: (java.io.OutputStream) -> Unit
     ) {
         val temp = java.io.File.createTempFile("seriee-export-", ".bin", app.cacheDir)
         try {
             temp.outputStream().use(build)
+            if (reportProcess) {
+                // Write step: the destination is touched from here, so
+                // cancel turns off (a cancelled copy would leave a
+                // partial file) and percent is temp bytes copied.
+                updateProcess {
+                    it.advanceTo(
+                        ProcessStep.WRITE,
+                        totalBytes = temp.length().takeIf { size -> size > 0 },
+                        cancellable = false,
+                    )
+                }
+            }
             val out = context.contentResolver.openOutputStream(uri, "wt")
                 ?: error(app.getString(R.string.error_open_output))
             out.use { destination ->
-                temp.inputStream().use { it.copyTo(destination) }
+                temp.inputStream().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var done = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        destination.write(buffer, 0, count)
+                        done += count
+                        if (reportProcess) {
+                            // No checkpoint: Write is not cancellable.
+                            if (progressThrottle.shouldReport(done, temp.length())) {
+                                updateProcess { it.withProgress(done, temp.length()) }
+                            }
+                        }
+                    }
+                }
                 destination.flush()
             }
         } finally {
@@ -849,12 +995,14 @@ internal class BackupImportHolder(
     suspend fun exportBackup(
         context: Context,
         uri: Uri,
-        password: CharArray? = null
+        password: CharArray? = null,
+        reportProcess: Boolean = false,
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         return withContext(Dispatchers.IO) {
             runCatching {
+                if (reportProcess) processCheckpoint()
                 val jsonBytes = repo.exportBackupJson(snapshotItems, snapshotHistory)
                     .toByteArray(Charsets.UTF_8)
                 try {
@@ -867,13 +1015,20 @@ internal class BackupImportHolder(
                 val payload = if (password == null || password.isEmpty()) {
                     jsonBytes
                 } else {
+                    if (reportProcess) {
+                        updateProcess { it.advanceTo(ProcessStep.ENCRYPT) }
+                        processCheckpoint()
+                    }
                     try {
                         BackupCrypto.encrypt(jsonBytes, password)
                     } finally {
                         password.fill('\u0000')
                     }
                 }
-                writeExportToDestination(context, uri) { out -> out.write(payload) }
+                if (reportProcess) processCheckpoint()
+                writeExportToDestination(context, uri, reportProcess) { out ->
+                    out.write(payload)
+                }
                 snapshotItems.size
             }
         }.onFailure {
@@ -911,13 +1066,15 @@ internal class BackupImportHolder(
     suspend fun exportFullBackup(
         context: Context,
         uri: Uri,
-        password: CharArray? = null
+        password: CharArray? = null,
+        reportProcess: Boolean = false,
     ): Result<Int> {
         val snapshotItems = itemsProvider()
         val snapshotHistory = historyProvider()
         val snapshotExtras = settings.customExtras
         return withContext(Dispatchers.IO) {
             runCatching {
+                if (reportProcess) processCheckpoint()
                 val backupJson = repo.exportBackupJson(snapshotItems, snapshotHistory)
                     .toByteArray(Charsets.UTF_8)
                 val extrasJson = extrasJsonWithSettings(snapshotExtras).toByteArray(Charsets.UTF_8)
@@ -933,10 +1090,20 @@ internal class BackupImportHolder(
                     // while planning/writing/encrypting must happen
                     // before that, never leaving a partial backup where
                     // the user's previous file was.
-                    writeExportToDestination(context, uri) { out ->
+                    if (reportProcess) {
+                        updateProcess { it.advanceTo(ProcessStep.ARCHIVE) }
+                    }
+                    val archiveProgress: ((Long, Long) -> Unit)? =
+                        if (reportProcess) {
+                            { done, total -> reportProcessBytes(done, total) }
+                        } else {
+                            null
+                        }
+                    writeExportToDestination(context, uri, reportProcess) { out ->
                         if (password == null || password.isEmpty()) {
                             writeFullBackupArchive(
-                                out, backupJson, extrasJson, themePreset, planned
+                                out, backupJson, extrasJson, themePreset, planned,
+                                onProgress = archiveProgress,
                             )
                         } else {
                             // Encrypt streaming from a temp file so a large
@@ -949,11 +1116,31 @@ internal class BackupImportHolder(
                             try {
                                 temp.outputStream().use {
                                     writeFullBackupArchive(
-                                        it, backupJson, extrasJson, themePreset, planned
+                                        it, backupJson, extrasJson, themePreset, planned,
+                                        onProgress = archiveProgress,
                                     )
                                 }
+                                if (reportProcess) {
+                                    updateProcess {
+                                        it.advanceTo(
+                                            ProcessStep.ENCRYPT,
+                                            totalBytes = temp.length()
+                                                .takeIf { size -> size > 0 },
+                                        )
+                                    }
+                                    processCheckpoint()
+                                }
                                 temp.inputStream().use { plain ->
-                                    BackupCrypto.encrypt(plain, out, password)
+                                    BackupCrypto.encrypt(
+                                        plain, out, password,
+                                        onProgress = if (reportProcess) {
+                                            { done ->
+                                                reportProcessBytes(done, temp.length())
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    )
                                 }
                             } finally {
                                 password.fill('\u0000')
@@ -975,6 +1162,115 @@ internal class BackupImportHolder(
             }
     }
 
+
+    /**
+     * Manual backup export as a holder-owned process (issue #535): the
+     * job lives in the ViewModel scope, so closing the sheet neither
+     * cancels it nor hides it (global banner), unlike the old
+     * `rememberCoroutineScope` export. [onResult] runs on the main
+     * thread; an explicit cancel suppresses it (no failure toast for a
+     * cancel the user asked for).
+     */
+    fun startBackupExport(
+        context: Context,
+        uri: Uri,
+        full: Boolean,
+        password: CharArray?,
+        onResult: (Result<Int>) -> Unit,
+    ) {
+        if (processStatus != null) {
+            password?.fill('\u0000')
+            onResult(
+                Result.failure(
+                    IllegalStateException(app.getString(R.string.error_import_in_progress))
+                )
+            )
+            return
+        }
+        beginProcess(
+            ProcessStatusState.exportBackup(
+                full = full,
+                encrypted = password != null && password.isNotEmpty(),
+            )
+        )
+        processJob = scope.launch {
+            try {
+                val result = if (full) {
+                    exportFullBackup(context, uri, password, reportProcess = true)
+                } else {
+                    exportBackup(context, uri, password, reportProcess = true)
+                }
+                withContext(Dispatchers.Main) { onResult(result) }
+            } catch (error: CancellationException) {
+                // Explicit cancel: destination untouched (cancel turns
+                // off at Write), nothing to report.
+                password?.fill('\u0000')
+            } finally {
+                endProcess()
+            }
+        }
+    }
+
+    /**
+     * Encrypted check + Replace title-count preview as holder-owned
+     * processes (audit A2): busy status with cancel instead of the old
+     * silent coroutine, buttons disabled by the sheet while
+     * [processStatus] is set. Preview success lands in
+     * [pendingReplacePreview] so it survives the sheet closing.
+     */
+    fun startEncryptedCheck(
+        context: Context,
+        uri: Uri,
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (processStatus != null) return
+        beginProcess(
+            ProcessStatusState(
+                kind = ProcessKind.RESTORE_PREVIEW,
+                steps = listOf(ProcessStep.READ, ProcessStep.CHECK),
+                currentStep = ProcessStep.READ,
+            )
+        )
+        processJob = scope.launch {
+            try {
+                val encrypted = isEncryptedBackup(context, uri)
+                processCheckpoint()
+                withContext(Dispatchers.Main) { onResult(encrypted) }
+            } catch (error: CancellationException) {
+                // Cancelled check: stay idle, no callback.
+            } finally {
+                endProcess()
+            }
+        }
+    }
+
+    fun startPreviewBackupTitleCount(
+        context: Context,
+        uri: Uri,
+        password: CharArray?,
+        onFailure: (Throwable) -> Unit,
+    ) {
+        if (processStatus != null) {
+            password?.fill('\u0000')
+            return
+        }
+        beginProcess(ProcessStatusState.restorePreview())
+        processJob = scope.launch {
+            try {
+                previewBackupTitleCount(context, uri, password, reportProcess = true)
+                    .onSuccess { count ->
+                        pendingReplacePreview = uri.toString() to count
+                    }
+                    .onFailure { error ->
+                        withContext(Dispatchers.Main) { onFailure(error) }
+                    }
+            } catch (error: CancellationException) {
+                password?.fill('\u0000')
+            } finally {
+                endProcess()
+            }
+        }
+    }
 
     /** True when the picked file is a password-encrypted backup (#405). */
     suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean =
@@ -1006,8 +1302,9 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         password: CharArray?,
-        tempDir: java.io.File
-    ): Pair<java.io.InputStream, java.io.File?> {
+        tempDir: java.io.File,
+        reportProcess: Boolean = false,
+    ): Triple<java.io.InputStream, java.io.File?, Long?> {
         val input = context.contentResolver.openInputStream(uri)?.buffered()
             ?: error(app.getString(R.string.error_read_backup))
         val prefix = ByteArray(BackupCrypto.MAGIC.size)
@@ -1017,10 +1314,26 @@ internal class BackupImportHolder(
             if (read < 0) break
             offset += read
         }
+        val sourceSize = if (reportProcess) queryUriSize(context, uri) else null
         if (!BackupCrypto.isEncrypted(prefix.copyOf(offset))) {
-            return java.io.SequenceInputStream(
-                java.io.ByteArrayInputStream(prefix, 0, offset), input
-            ) to null
+            if (reportProcess) {
+                // Plain file: Decrypt never happens, so it leaves the
+                // step list instead of showing as done.
+                updateProcess { state ->
+                    state.withSteps(
+                        state.steps - ProcessStep.DECRYPT,
+                        ProcessStep.CHECK,
+                    )
+                }
+                processCheckpoint()
+            }
+            return Triple(
+                java.io.SequenceInputStream(
+                    java.io.ByteArrayInputStream(prefix, 0, offset), input
+                ),
+                null,
+                sourceSize,
+            )
         }
         if (password == null || password.isEmpty()) {
             input.close()
@@ -1042,9 +1355,21 @@ internal class BackupImportHolder(
                 MAX_DECRYPTED_BACKUP_BYTES,
                 (usable - DECRYPT_SPACE_MARGIN_BYTES).coerceAtLeast(0L)
             )
+            if (reportProcess) {
+                updateProcess {
+                    it.advanceTo(ProcessStep.DECRYPT, totalBytes = sourceSize)
+                }
+            }
             full.use { encrypted ->
                 temp.outputStream().use { plain ->
-                    BackupCrypto.decrypt(encrypted, plain, password, maxPlain)
+                    BackupCrypto.decrypt(
+                        encrypted, plain, password, maxPlain,
+                        onProgress = if (reportProcess) {
+                            { done -> reportProcessBytes(done + offset, sourceSize) }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
         } catch (error: BackupTooLargeException) {
@@ -1068,7 +1393,19 @@ internal class BackupImportHolder(
         } finally {
             password.fill('\u0000')
         }
-        return temp.inputStream().buffered() to temp
+        if (reportProcess) {
+            updateProcess {
+                it.advanceTo(
+                    ProcessStep.CHECK,
+                    totalBytes = temp.length().takeIf { size -> size > 0 },
+                )
+            }
+        }
+        return Triple(
+            temp.inputStream().buffered(),
+            temp,
+            temp.length().takeIf { size -> size > 0 },
+        )
     }
 
     /**
@@ -1080,12 +1417,18 @@ internal class BackupImportHolder(
     suspend fun previewBackupTitleCount(
         context: Context,
         uri: Uri,
-        password: CharArray? = null
+        password: CharArray? = null,
+        reportProcess: Boolean = false,
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (input, decryptedTemp) =
-                    openBackupStream(context, uri, password, app.cacheDir)
+                val (rawInput, decryptedTemp, totalBytes) =
+                    openBackupStream(context, uri, password, app.cacheDir, reportProcess)
+                val input = if (reportProcess) {
+                    CountingInputStream(rawInput, totalBytes)
+                } else {
+                    rawInput
+                }
                 try {
                 val json = input.use { buffered ->
                     val signature = ByteArray(2)
@@ -1133,7 +1476,7 @@ internal class BackupImportHolder(
         password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
     ) {
-        if (backupImportInProgress) {
+        if (backupImportInProgress || processStatus != null) {
             onResult(Result.failure(IllegalStateException(
                 app.getString(R.string.error_import_in_progress)
             )))
@@ -1141,6 +1484,7 @@ internal class BackupImportHolder(
         }
         backupImportInProgress = true
         restorePostCommitWarning = false
+        beginProcess(ProcessStatusState.restore())
         backupImportJob = scope.launch {
             // Staging lives in filesDir/.restore-staging (excluded from
             // Auto Backup): the commit journal and moved-aside originals
@@ -1161,12 +1505,16 @@ internal class BackupImportHolder(
                             // Leftover staging from versions that staged
                             // under cacheDir; reclaim the disk.
                             java.io.File(app.cacheDir, ".restore-staging").deleteRecursively()
-                            val (input, decryptedTemp) = openBackupStream(
+                            val (rawInput, decryptedTemp, totalBytes) = openBackupStream(
                                 context, uri, password,
                                 // Not stagingDir: stageBackupArchive wipes
                                 // it recursively before staging.
-                                java.io.File(app.filesDir, ".decrypted-backup")
+                                java.io.File(app.filesDir, ".decrypted-backup"),
+                                reportProcess = true,
                             )
+                            // Check step: staging + validating the
+                            // archive, percent = source bytes read.
+                            val input = CountingInputStream(rawInput, totalBytes)
                             val staged = try {
                                 input.use { buffered ->
                                 val signature = ByteArray(2)
@@ -1204,6 +1552,7 @@ internal class BackupImportHolder(
                             } finally {
                                 decryptedTemp?.delete()
                             }
+                            processCheckpoint()
                             PreparedBackup(staged, repo.parseBackupJson(staged.backupJson))
                         } catch (error: CancellationException) {
                             throw error
@@ -1273,8 +1622,26 @@ internal class BackupImportHolder(
                         var dataCommitted = false
                         val extras = try {
                             withContext(Dispatchers.IO) {
+                                // Copy step: staged files move into
+                                // place, percent = files done. Still
+                                // cancellable: the journal rollback
+                                // undoes a cancelled copy.
+                                updateProcess {
+                                    it.advanceTo(
+                                        ProcessStep.COPY,
+                                        progressUnit = ProcessProgressUnit.FILES,
+                                    )
+                                }
                                 try {
-                                    staged.commitFiles(replace = replace)
+                                    staged.commitFiles(replace = replace) { done, total ->
+                                        processCheckpoint()
+                                        updateProcess { state ->
+                                            state.withProgress(
+                                                done.toLong(),
+                                                total.takeIf { it > 0 }?.toLong(),
+                                            )
+                                        }
+                                    }
                                 } catch (error: BackupArchiveException) {
                                     throw IllegalStateException(
                                         app.getString(R.string.error_read_backup), error
@@ -1291,6 +1658,12 @@ internal class BackupImportHolder(
                                 // merging an old backup cannot silently
                                 // regress them. Replace applies the
                                 // backup's copies, as its label promises.
+                                // Apply step: data commit point. No
+                                // cancel from here; the card/banner
+                                // switch to "don't close Seriee".
+                                updateProcess {
+                                    it.advanceTo(ProcessStep.APPLY, cancellable = false)
+                                }
                                 val resolvedExtras = if (!replace) null else
                                     staged.extrasJson?.let { raw ->
                                         CustomThemeExtras.fromJson(raw)
@@ -1310,6 +1683,7 @@ internal class BackupImportHolder(
                                     )
                                 }
                                 dataCommitted = true
+                                restoreDataCommitted = true
                                 staged.markDataCommitted()
                                 resolvedExtras
                             }
@@ -1430,11 +1804,21 @@ internal class BackupImportHolder(
                     Result.failure(error)
                 }
                 withContext(Dispatchers.Main) { onResult(result) }
+            } catch (error: CancellationException) {
+                // Explicit cancel before Apply: no result callback, and
+                // staging is reclaimed unless data already committed
+                // (cancel is disabled then, so this is belt-and-braces).
+                if (!restoreDataCommitted) {
+                    withContext(Dispatchers.IO) { stagingDir.deleteRecursively() }
+                }
+                throw error
             } finally {
                 backupImportInProgress = false
                 backupImportJob = null
+                endProcess()
             }
         }
+        processJob = backupImportJob
     }
 }
 
