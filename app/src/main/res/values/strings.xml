@@ -147,6 +147,13 @@
     <string name="library_view_button_desc">View: %1$s. Tap to switch view, long-press to choose a view.</string>
     <string name="library_view_picker_title">Library view</string>
     <string name="library_tool_in_library">Library toolbar</string>
+    <string name="library_tools">Tools</string>
+    <string name="library_tools_title">Library tools</string>
+    <string name="library_tool_countdown_desc">Pick a title to count down to</string>
+    <string name="library_tool_import_desc">From a file or service</string>
+    <string name="library_tool_scan_desc">Find local episode files</string>
+    <string name="library_tool_watch_desc">Sync progress by QR</string>
+    <string name="library_tool_health_desc">Check duplicates and damage</string>
     <string name="library_share">Share</string>
     <string name="library_shelf_section">%1$s · %2$d</string>
     <string name="all_types">All Types</string>
@@ -1845,4 +1852,5 @@
     <string name="changelog_98">Settings tiles: Settings is now a two-column tile grid shaped by your theme (Metro, Cyber, Glass, Neo-Brutalism and more), with toggles on the tile and a list mode in Look &amp; Feel; the duplicate calendar icon left the top bar, the Calendar tab stays; a custom background photo now works behind every theme with blur, dim and card-opacity sliders; the Calendar tab got a hero countdown, week strip, episode cards, Agenda/Month views and filters</string>
     <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder and Watch together moved from Settings into the Library toolbar next to Spin and Share (Settings search still finds them), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
     <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into the Library toolbar next to Spin and Share, Share a list merged into the Share button, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
+    <string name="changelog_99">Library toolbar: Countdown widget, Import collection, Scan episode folder, Watch together and Library health moved from Settings into a labelled Tools dropdown in the Library toolbar (View | Spin | Share | Tools), Share a list merged into the Share button, and Poster language moved to Look &amp; Feel (Settings search still finds them all), and the view button now cycles Grid 3, Grid 2, List, Compact, Banner and Shelf by status — long-press to pick, choice remembered</string>
 </resources>

@@ -34,14 +34,16 @@ dialog is generated from the `changelog_*` strings in
   Grid 2, List, Compact (dense rows), Banner (wide cards) and Shelf
   (grouped by watch status); long-press opens a picker and the choice
   is remembered. An existing grid/list preference maps to Grid 3 /
-  List.
+  List. The old Grid/List quick buttons are gone — the cycling view
+  button covers every mode.
 
 ### Changed
 
 - **Library toolbar**: Countdown widget, Import collection, Scan
   episode folder, Watch together and Library health moved from
-  Settings into the Library toolbar next to Spin and Share, in a
-  horizontally scrolling row of theme-shaped buttons. Share a list
+  Settings into a labelled Tools dropdown in the Library toolbar
+  (View | Spin | Share | Tools), each entry with icon, name and a
+  short description. Share a list
   merged into the Share button (Export list / Share a list menu),
   and Poster language moved into the Look & Feel palette panel. The
   duplicate Settings rows are gone; Settings search still finds

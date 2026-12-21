@@ -59,6 +59,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FolderOpen
@@ -1456,11 +1457,11 @@ private fun LibraryFilterDropdownsRow(
 }
 
 /**
- * Library toolbar (#532): view controls on the left, Spin / Share and
- * the four tools moved out of Settings (Countdown widget, Import
- * collection, Scan episode folder, Watch together) on the right.
- * The whole row scrolls horizontally so narrow widths and large
- * display sizes never squeeze the 48dp touch targets.
+ * Library toolbar (#532): View | Spin | Share | Tools. The tools
+ * moved out of Settings (Countdown widget, Import collection, Scan
+ * episode folder, Watch together, Library health) live in the Tools
+ * dropdown with icon, name and a short description each, so the row
+ * stays short at any display size.
  *
  * The single view button shows the current mode: tap cycles
  * Grid 3 -> Grid 2 -> List -> Compact -> Banner -> Shelf, long-press
@@ -1485,6 +1486,7 @@ private fun LibraryToolbarRow(
     val p = LocalPalette.current
     var pickerOpen by remember { mutableStateOf(false) }
     var shareMenuOpen by remember { mutableStateOf(false) }
+    var toolsMenuOpen by remember { mutableStateOf(false) }
     // Captured outside the popup: popup content renders at window
     // density, so the picker re-provides this scaled density.
     val scaledDensity = LocalDensity.current
@@ -1611,42 +1613,93 @@ private fun LibraryToolbarRow(
                 }
             }
         }
-        LibraryToolbarButton(
-            icon = Icons.Filled.HourglassTop,
-            contentDescription = stringResource(R.string.countdown_widget_title),
-            selected = false,
-            onClick = onCountdownWidget,
-            testTag = "library-countdown-widget"
-        )
-        LibraryToolbarButton(
-            icon = Icons.Filled.CloudDownload,
-            contentDescription = stringResource(R.string.import_collection),
-            selected = false,
-            onClick = onImportCollection,
-            testTag = "library-import-collection"
-        )
-        LibraryToolbarButton(
-            icon = Icons.Filled.FolderOpen,
-            contentDescription = stringResource(R.string.folder_scan_title),
-            selected = false,
-            onClick = onScanEpisodeFolder,
-            testTag = "library-scan-folder"
-        )
-        LibraryToolbarButton(
-            icon = Icons.Filled.Groups,
-            contentDescription = stringResource(R.string.watch_together_title),
-            selected = false,
-            onClick = onWatchTogether,
-            testTag = "library-watch-together"
-        )
-        LibraryToolbarButton(
-            icon = Icons.Filled.CheckCircle,
-            contentDescription = stringResource(R.string.health_title),
-            selected = false,
-            onClick = onLibraryHealth,
-            testTag = "library-health"
-        )
+        Box {
+            LibraryToolbarButton(
+                icon = Icons.Filled.Build,
+                label = stringResource(R.string.library_tools),
+                contentDescription = stringResource(R.string.library_tools_title),
+                selected = false,
+                onClick = { toolsMenuOpen = true },
+                testTag = "library-tools"
+            )
+            DropdownMenu(
+                expanded = toolsMenuOpen,
+                onDismissRequest = { toolsMenuOpen = false }
+            ) {
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    Text(
+                        stringResource(R.string.library_tools_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.HourglassTop,
+                        titleRes = R.string.countdown_widget_title,
+                        descRes = R.string.library_tool_countdown_desc,
+                        testTag = "library-countdown-widget"
+                    ) { toolsMenuOpen = false; onCountdownWidget() }
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.CloudDownload,
+                        titleRes = R.string.import_collection,
+                        descRes = R.string.library_tool_import_desc,
+                        testTag = "library-import-collection"
+                    ) { toolsMenuOpen = false; onImportCollection() }
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.FolderOpen,
+                        titleRes = R.string.folder_scan_title,
+                        descRes = R.string.library_tool_scan_desc,
+                        testTag = "library-scan-folder"
+                    ) { toolsMenuOpen = false; onScanEpisodeFolder() }
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.Groups,
+                        titleRes = R.string.watch_together_title,
+                        descRes = R.string.library_tool_watch_desc,
+                        testTag = "library-watch-together"
+                    ) { toolsMenuOpen = false; onWatchTogether() }
+                    LibraryToolMenuItem(
+                        icon = Icons.Filled.CheckCircle,
+                        titleRes = R.string.health_title,
+                        descRes = R.string.library_tool_health_desc,
+                        testTag = "library-health"
+                    ) { toolsMenuOpen = false; onLibraryHealth() }
+                }
+            }
+        }
     }
+}
+
+/** One labelled entry in the Library Tools dropdown: icon, name and a
+ *  short description, merged for TalkBack. */
+@Composable
+private fun LibraryToolMenuItem(
+    icon: ImageVector,
+    titleRes: Int,
+    descRes: Int,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val p = LocalPalette.current
+    DropdownMenuItem(
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(testTag),
+        text = {
+            Column {
+                Text(stringResource(titleRes))
+                Text(
+                    stringResource(descRes),
+                    fontSize = 12.sp,
+                    color = p.muted
+                )
+            }
+        },
+        leadingIcon = {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+        onClick = onClick
+    )
 }
 
 private fun libraryViewModeIcon(mode: LibraryViewMode): ImageVector = when (mode) {

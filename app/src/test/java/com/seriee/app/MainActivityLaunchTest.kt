@@ -14,6 +14,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModelProvider
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
@@ -146,6 +150,19 @@ class MainActivityLaunchTest {
         composeRule.onAllNodesWithTag("library-view-grid").assertCountEquals(0)
         composeRule.onAllNodesWithTag("library-view-list").assertCountEquals(0)
         composeRule.onNodeWithTag("library-view-cycle").performClick()
+        composeRule.waitForIdle()
+
+        // Tools dropdown holds the five moved tools, labelled.
+        composeRule.onNodeWithTag("library-tools").performClick()
+        composeRule.waitForIdle()
+        for (tag in listOf(
+            "library-countdown-widget", "library-import-collection",
+            "library-scan-folder", "library-watch-together", "library-health"
+        )) {
+            composeRule.onAllNodesWithTag(tag).assertCountEquals(1)
+        }
+        // Tap outside to dismiss the dropdown.
+        composeRule.onRoot().performTouchInput { click(Offset(20f, 800f)) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_tab_insights").performClick()
