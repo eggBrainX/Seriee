@@ -19,6 +19,13 @@
     <string name="discover_retry">Coba Lagi</string>
     <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
     <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
+    <string name="discover_loading_stage">Memuat dari AniList…</string>
+    <string name="discover_loading_stage_slow">Masih memuat dari AniList — koneksi lambat…</string>
+    <string name="discover_loading_more_count">Terambil %1$d dari %2$d judul — memuat sisanya…</string>
+    <string name="discover_loading_more">Terambil %1$d judul — memuat sisanya…</string>
+    <string name="discover_data_saver_title">Ditunda Hemat Data</string>
+    <string name="discover_data_saver_hint">Belum ada cache, dan Hemat Data menahan muatan ini di data seluler. Muat sekarang, atau kembali saat Wi-Fi.</string>
+    <string name="discover_load_now">Muat sekarang</string>
     <string name="discover_seasonal_chart">Chart Musiman</string>
     <string name="season_winter">Winter</string>
     <string name="season_spring">Spring</string>
@@ -373,6 +380,7 @@
     <string name="fetch_change_poster">Poster akan diganti</string>
     <string name="fetch_change_seasons">Jumlah episode season akan diperbarui (progres dan file tetap)</string>
     <string name="fetch_loading">Mencari...</string>
+    <string name="fetch_searching_sources">Mencari di %1$s…</string>
     <string name="tmdb_api_key_title">Kunci API TMDB (opsional)</string>
     <string name="tmdb_api_key_hint">Tempel kunci untuk link streaming resmi</string>
     <string name="tmdb_api_key_save">Simpan kunci</string>
@@ -1908,4 +1916,5 @@
     <string name="title_deleted">\"%1$s\" dihapus</string>
     <string name="poster_deferred_data_saver">Hemat data</string>
     <string name="changelog_105">Poles loading dan keamanan: startup lambat kini menampilkan progres setelah splash dan menawarkan Coba lagi bila pustaka tidak bisa dibaca, Kalender, Insights, dan Koleksi dihitung di latar dengan status memuat, penyimpanan yang tidak sampai ke storage menampilkan banner coba lagi alih-alih gagal diam-diam, penghapusan judul bisa diurungkan, dan poster yang ditunda Hemat Data diberi label alih-alih terlihat kosong, dan setiap permukaan loading mengikuti bentuk dan warna temamu</string>
+    <string name="changelog_102">Pemuatan Jelajahi dan pencarian lebih cepat: Chart Musiman dan Musim Ini menampilkan halaman AniList pertama langsung dengan hitungan terambil yang jujur selagi sisanya tiba, pencarian metadata menampilkan tiap sumber begitu menjawab dan menyebut yang masih ditunggu, Jelajahi dari keadaan dingin memakai skeleton dengan teks tahap pemuatan, dan penundaan Hemat Data tanpa cache kini menjelaskan dirinya dengan aksi Muat sekarang alih-alih terlihat kosong</string>
 </resources>

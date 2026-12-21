@@ -9,6 +9,7 @@ import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.RefreshPolicy
+import com.seriee.app.data.SeasonalChartProgress
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
 import com.seriee.app.data.chartView
@@ -46,6 +47,16 @@ internal class DiscoverStateHolder(
         private set
     var discoverFailed by mutableStateOf(false)
         private set
+    /**
+     * Data Saver held the auto-load and there is no cache to serve:
+     * the UI must say so (with a Load-now action) instead of showing
+     * the "nothing to discover" empty state for a load that never ran.
+     */
+    var discoverDeferred by mutableStateOf(false)
+        private set
+    /** This Season partial-load progress (null when not paging). */
+    var discoverProgress by mutableStateOf<SeasonalChartProgress?>(null)
+        private set
     private val discoverLoadedAt = mutableMapOf<Int, Long>()
     private val discoverFailedAt = mutableMapOf<Int, Long>()
     private val discoverFailedModes = mutableSetOf<Int>()
@@ -78,14 +89,26 @@ internal class DiscoverStateHolder(
         private set
     var chartFailed by mutableStateOf(false)
         private set
+    /** Data Saver held the chart auto-load with no cache to serve. */
+    var chartDeferred by mutableStateOf(false)
+        private set
+    /** Seasonal Chart partial-load progress (null when not paging). */
+    var chartProgress by mutableStateOf<SeasonalChartProgress?>(null)
+        private set
     private val chartCache = mutableMapOf<String, Pair<List<MetadataResult>, Long>>()
     private val chartFailedAt = mutableMapOf<String, Long>()
 
     /** A forced chart refresh requested while a load was in flight (#516). */
     private var pendingChartForceRefresh = false
 
-    /** Unfiltered lineup size for the "showing X of Y" honesty label. */
-    val chartTotalCount: Int get() = chartResults.size
+    /**
+     * Unfiltered lineup size for the "showing X of Y" honesty label.
+     * While pages are still arriving Y is AniList's season total, not
+     * the partial count — "Showing 50 of 50" mid-load would claim the
+     * lineup is complete when it is not.
+     */
+    val chartTotalCount: Int
+        get() = chartProgress?.totalCount ?: chartResults.size
 
     // Memoised chartView (#516): display results and tag options are
     // both read on every composition, and each used to re-run the
@@ -145,6 +168,8 @@ internal class DiscoverStateHolder(
         // Filters survive season/year changes: the active-filter summary
         // and the empty state's reset action keep a no-match grid explained.
         chartFailed = false
+        chartDeferred = false
+        chartProgress = null
         val cached = chartCache[selection.cacheKey]
         chartResults = cached?.first ?: emptyList()
         loadChart()
@@ -162,6 +187,7 @@ internal class DiscoverStateHolder(
         val cached = chartCache[selection.cacheKey]
         if (!force && cached != null && RefreshPolicy.isDiscoverCacheFresh(cached.second, now)) {
             chartResults = cached.first
+            chartDeferred = false
             return
         }
         // Data saver on metered data (#516): the chart auto-load used
@@ -170,12 +196,31 @@ internal class DiscoverStateHolder(
         // cache (possibly stale) instead; force still bypasses.
         if (!force && !backgroundLoadAllowed()) {
             if (cached != null) chartResults = cached.first
+            // No cache to serve: mark deferred so the UI explains the
+            // hold instead of rendering a misleading empty chart.
+            chartDeferred = cached == null
             return
         }
         if (!force && RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[selection.cacheKey] ?: 0L, now)) return
         chartLoading = true
+        chartDeferred = false
+        chartProgress = null
+        // Publish partial pages only into an empty grid: a refresh of
+        // a full cached lineup keeps the old grid (with the progress
+        // banner counting) instead of shrinking to page 1 and growing
+        // back under the user's scroll position. Partials are never
+        // written to the cache — only the final lineup is, below.
+        var publishedPartial = false
         scope.launch {
-            metadataRepo.seasonalChart(selection).onSuccess {
+            metadataRepo.seasonalChart(selection) { partial, progress ->
+                if (chartSelection == selection) {
+                    if (chartResults.isEmpty() || publishedPartial) {
+                        chartResults = partial
+                        publishedPartial = true
+                    }
+                    chartProgress = if (progress.hasMore) progress else null
+                }
+            }.onSuccess {
                 chartCache[selection.cacheKey] = it to System.currentTimeMillis()
                 chartFailedAt.remove(selection.cacheKey)
                 if (chartSelection == selection) {
@@ -187,6 +232,7 @@ internal class DiscoverStateHolder(
                 if (chartSelection == selection) chartFailed = true
             }
             chartLoading = false
+            chartProgress = null
             when {
                 pendingChartForceRefresh -> {
                     pendingChartForceRefresh = false
@@ -212,6 +258,8 @@ internal class DiscoverStateHolder(
         if (mode == discoverMode) return
         discoverMode = mode
         discoverFailed = mode in discoverFailedModes
+        discoverDeferred = false
+        discoverProgress = null
         if (mode == 2) loadChart() else loadDiscover()
     }
 
@@ -227,15 +275,41 @@ internal class DiscoverStateHolder(
             if (force) pendingForceRefresh = true
             return
         }
-        // Data saver on metered data: keep serving the cache (or the
-        // empty state) instead of spending mobile data automatically.
-        if (!force && !backgroundLoadAllowed()) return
+        // Data saver on metered data: keep serving the cache instead
+        // of spending mobile data automatically. With no cache, mark
+        // deferred so the UI explains the hold (Load now / Wi-Fi)
+        // instead of a misleading "nothing to discover" empty state.
+        if (!force && !backgroundLoadAllowed()) {
+            discoverDeferred = discoverResultsFor(mode).isEmpty()
+            return
+        }
         val now = System.currentTimeMillis()
-        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) return
+        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) {
+            discoverDeferred = false
+            return
+        }
         if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) return
         discoverLoading = true
+        discoverDeferred = false
+        discoverProgress = null
+        // Same partial rule as the chart: page 1 replaces the skeleton
+        // immediately, but a refresh keeps the full old list until the
+        // new lineup is complete. Partials never stamp the cache TTL.
+        var publishedPartial = false
         scope.launch {
-            val res = if (mode == 0) metadataRepo.discoverTrending() else metadataRepo.discoverSeasonal()
+            val res = if (mode == 0) {
+                metadataRepo.discoverTrending()
+            } else {
+                metadataRepo.discoverSeasonal { partial, progress ->
+                    if (discoverMode == mode) {
+                        if (discoverSeasonal.isEmpty() || publishedPartial) {
+                            discoverSeasonal = partial
+                            publishedPartial = true
+                        }
+                        discoverProgress = if (progress.hasMore) progress else null
+                    }
+                }
+            }
             res.onSuccess {
                 if (mode == 0) discoverTrending = it else discoverSeasonal = it
                 discoverLoadedAt[mode] = System.currentTimeMillis()
@@ -251,6 +325,7 @@ internal class DiscoverStateHolder(
                 if (discoverMode == mode) discoverFailed = true
             }
             discoverLoading = false
+            discoverProgress = null
             when {
                 pendingForceRefresh -> {
                     pendingForceRefresh = false

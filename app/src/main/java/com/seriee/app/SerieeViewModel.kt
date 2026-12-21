@@ -689,6 +689,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val discoverSeasonal: List<MetadataResult> get() = discoverHolder.discoverSeasonal
     val discoverLoading: Boolean get() = discoverHolder.discoverLoading
     val discoverFailed: Boolean get() = discoverHolder.discoverFailed
+    val discoverDeferred: Boolean get() = discoverHolder.discoverDeferred
+    val discoverProgress get() = discoverHolder.discoverProgress
 
     fun discoverListState(mode: Int): LazyListState = discoverHolder.discoverListState(mode)
 
@@ -705,6 +707,8 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val chartTagFilter get() = discoverHolder.chartTagFilter
     val chartLoading: Boolean get() = discoverHolder.chartLoading
     val chartFailed: Boolean get() = discoverHolder.chartFailed
+    val chartDeferred: Boolean get() = discoverHolder.chartDeferred
+    val chartProgress get() = discoverHolder.chartProgress
     fun chartDisplayResults() = discoverHolder.chartDisplayResults()
     fun chartTagOptions() = discoverHolder.chartTagOptions()
     val chartTotalCount: Int get() = discoverHolder.chartTotalCount

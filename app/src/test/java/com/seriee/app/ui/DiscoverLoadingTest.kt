@@ -1,0 +1,191 @@
+package com.seriee.app.ui
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.seriee.app.data.AppThemeMode
+import com.seriee.app.data.AppThemeStyle
+import com.seriee.app.data.SeasonalChartProgress
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Progressive Discover loading: cold-start skeleton + stage text,
+ * honest partial-load counts, and the Data Saver deferred state —
+ * TalkBack semantics and palette tokens, in English.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+class DiscoverLoadingTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Before
+    fun freezeClock() {
+        composeRule.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun skeleton_announcesStageTextAsOneNode() {
+        composeRule.setContent {
+            DiscoverLoadingSkeleton(stageText = "Loading from AniList…", grid = true)
+        }
+        composeRule.onNodeWithContentDescription("Loading from AniList…").assertExists()
+    }
+
+    @Test
+    fun skeleton_rendersUnderEveryPalette() {
+        // Skeleton placeholders are palette tokens (chip on bg, muted
+        // stage text): every style/mode must render and announce, and
+        // the placeholder token must stay distinguishable from the
+        // background it sits on.
+        for (style in AppThemeStyle.entries) {
+            for (mode in listOf(AppThemeMode.Light, AppThemeMode.Dark)) {
+                val palette = resolvePalette(mode, style)
+                val chipOnBg = palette.chip.compositeOver(palette.bg)
+                assertTrue(
+                    "$style/$mode skeleton chip invisible on bg",
+                    contrastRatio(chipOnBg, palette.bg) > 1.05f
+                )
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalPalette provides resolvePalette(AppThemeMode.Dark, AppThemeStyle.Cyber)
+            ) {
+                DiscoverLoadingSkeleton(stageText = "Loading from AniList…", grid = false)
+            }
+        }
+        composeRule.onNodeWithContentDescription("Loading from AniList…").assertExists()
+    }
+
+    @Test
+    fun loadingMoreBanner_showsHonestCount() {
+        composeRule.setContent {
+            LoadingMoreBanner(
+                SeasonalChartProgress(loadedCount = 50, totalCount = 187, page = 1, hasMore = true)
+            )
+        }
+        composeRule.onNodeWithText("Loaded 50 of 187 titles — loading more…").assertExists()
+    }
+
+    @Test
+    fun loadingMoreBanner_withoutTotalStillCounts() {
+        composeRule.setContent {
+            LoadingMoreBanner(
+                SeasonalChartProgress(loadedCount = 50, totalCount = null, page = 1, hasMore = true)
+            )
+        }
+        composeRule.onNodeWithText("Loaded 50 titles — loading more…").assertExists()
+    }
+
+    @Test
+    fun dataSaverDeferred_explainsItselfWithLoadNow() {
+        var refreshed = false
+        composeRule.setContent {
+            DiscoverScreen(
+                list = emptyList(),
+                padding = PaddingValues(0.dp),
+                onAddFromMetadata = {},
+                mode = 0,
+                onModeChange = {},
+                results = emptyList(),
+                loading = false,
+                failed = false,
+                onLoad = {},
+                onRefresh = { refreshed = true },
+                listState = LazyListState(),
+                discoverDeferred = true,
+            )
+        }
+        // Not the misleading empty-feed copy.
+        composeRule.onNodeWithText("Paused by Data Saver").assertExists()
+        composeRule.onNodeWithText("Nothing to discover yet").assertDoesNotExist()
+        composeRule.onNodeWithText("Load now").onParent()
+            .assertHasClickAction()
+            .performClick()
+        assertEquals(true, refreshed)
+    }
+
+    @Test
+    fun coldStartLoading_showsSkeletonStageNotEmptyState() {
+        composeRule.setContent {
+            DiscoverScreen(
+                list = emptyList(),
+                padding = PaddingValues(0.dp),
+                onAddFromMetadata = {},
+                mode = 0,
+                onModeChange = {},
+                results = emptyList(),
+                loading = true,
+                failed = false,
+                onLoad = {},
+                onRefresh = {},
+                listState = LazyListState(),
+            )
+        }
+        composeRule.onNodeWithContentDescription("Loading from AniList…").assertExists()
+        composeRule.onNodeWithText("Nothing to discover yet").assertDoesNotExist()
+    }
+}
+
+/** Same loading copy in Indonesian (values-in). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "in-w412dp-h915dp-xxhdpi")
+class DiscoverLoadingIndonesianTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Before
+    fun freezeClock() {
+        composeRule.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun loadingMoreBanner_indonesianCount() {
+        composeRule.setContent {
+            LoadingMoreBanner(
+                SeasonalChartProgress(loadedCount = 50, totalCount = 187, page = 1, hasMore = true)
+            )
+        }
+        composeRule.onNodeWithText("Terambil 50 dari 187 judul — memuat sisanya…").assertExists()
+    }
+
+    @Test
+    fun dataSaverDeferred_indonesianCopy() {
+        composeRule.setContent {
+            DiscoverScreen(
+                list = emptyList(),
+                padding = PaddingValues(0.dp),
+                onAddFromMetadata = {},
+                mode = 0,
+                onModeChange = {},
+                results = emptyList(),
+                loading = false,
+                failed = false,
+                onLoad = {},
+                onRefresh = {},
+                listState = LazyListState(),
+                discoverDeferred = true,
+            )
+        }
+        composeRule.onNodeWithText("Ditunda Hemat Data").assertExists()
+        composeRule.onNodeWithText("Muat sekarang").onParent().assertHasClickAction()
+    }
+}

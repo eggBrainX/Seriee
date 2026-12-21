@@ -34,6 +34,18 @@ dialog is generated from the `changelog_*` strings in
   accent, Cyber chamfer, Glass/Liquid/Frost glass, Neo-Brutalist
   thick border) over the custom background, with static indicators
   under Reduce Motion.
+- **Progressive Discover & search loading**: the Seasonal Chart and
+  This Season now show the first AniList page as soon as it arrives,
+  with an honest "Loaded X of Y titles — loading more…" count while
+  later pages stream in (partial pages are never cached as fresh, and
+  a refresh keeps the full old lineup until the new one completes).
+  Metadata search shows each source's results as that source answers
+  and names the sources still pending, instead of waiting for the
+  slowest one. Cold-start Discover shows a theme-palette skeleton with
+  stage text ("Loading from AniList…", then a slow-connection note),
+  and a Data Saver hold with no cache now explains itself with a
+  Load now action instead of looking like an empty feed. Data Saver,
+  the adult-title filter, and cache TTL/backoff rules are unchanged.
 
 ### Changed
 
