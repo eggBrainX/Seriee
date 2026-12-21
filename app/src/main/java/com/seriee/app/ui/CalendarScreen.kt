@@ -162,10 +162,26 @@ fun CalendarScreen(
     onDiscover: () -> Unit = {}
 ) {
     val p = LocalPalette.current
+    val calendarLoadingText = stringResource(R.string.calendar_loading)
     val now = rememberNow()
     val zone = ZoneId.systemDefault()
-    val state = remember(list, now, zone) { calendarState(list, now, zone) }
-    val today = state.today
+    // Grouping + export candidates are a full-library scan: run them
+    // on a background dispatcher, cached per (library snapshot, day).
+    // Keying on the day — not the minute tick — means the 60 s clock
+    // only refreshes countdowns, never re-groups the library. The
+    // previous result stays visible while a pass runs; until the
+    // first pass lands a loading row shows instead of an empty claim.
+    val today = remember(now, zone) {
+        Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    }
+    val (calendarComputed, calendarPending) = rememberBackgroundComputed(
+        slot = "calendar",
+        keyParts = listOf(list, today, zone.id)
+    ) {
+        calendarState(list, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone) to
+            upcomingCalendarEvents(list, today.atStartOfDay(zone).toInstant().toEpochMilli())
+    }
+    val state = calendarComputed?.first ?: CalendarState(today, emptyMap())
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault()) }
     val context = LocalContext.current
     val timeFmt = remember(context) {
@@ -196,7 +212,11 @@ fun CalendarScreen(
     }
     val entriesByDate = grouped
 
-    val exportCandidates = remember(list, now) { upcomingCalendarEvents(list, now) }
+    // Computed from start-of-day (the cache key); the exact-now cut is
+    // a cheap filter over the candidates, not another library scan.
+    val exportCandidates = remember(calendarComputed, now) {
+        calendarComputed?.second.orEmpty().filter { it.at >= now }
+    }
     var showExport by rememberSaveable { mutableStateOf(false) }
     if (showExport) {
         CalendarExportDialog(
@@ -289,6 +309,29 @@ fun CalendarScreen(
                 }
             }
         }
+        if (calendarPending) {
+            item(key = "calendar-loading") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics { contentDescription = calendarLoadingText }
+                ) {
+                    SerieeCircularProgress(
+                        modifier = Modifier.size(20.dp),
+                        color = p.accentForeground,
+                        strokeWidth = 2.5.dp
+                    )
+                    Text(
+                        calendarLoadingText,
+                        color = p.muted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
         if (nextEntry != null) {
             item(key = "hero") {
                 CalendarHero(nextEntry, now, zone, timeFmt) { onOpen(nextEntry.item) }
@@ -303,7 +346,7 @@ fun CalendarScreen(
                     onSelect = { jumpToDate(it) }
                 )
             }
-            if (grouped.isEmpty()) {
+            if (grouped.isEmpty() && !calendarPending) {
                 item(key = "empty") {
                     EmptyState(
                         icon = Icons.Filled.CalendarMonth,

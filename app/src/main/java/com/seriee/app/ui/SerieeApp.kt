@@ -68,6 +68,10 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -303,6 +307,25 @@ fun SerieeApp(
 
     val pagerState = rememberPagerState(initialPage = vm.initialTabIndex()) { 5 }
     val scope = rememberCoroutineScope()
+    // Delete is the one destructive optimistic action that had no way
+    // back; it now confirms with an Undo snackbar like progress +/−.
+    val deleteSnackbarHostState = remember { SnackbarHostState() }
+    val deletedTemplate = stringResource(R.string.title_deleted)
+    val undoLabel = stringResource(R.string.undo)
+    fun deleteWithUndo(id: String) {
+        val deleted = vm.delete(id) ?: return
+        scope.launch {
+            deleteSnackbarHostState.currentSnackbarData?.dismiss()
+            val result = deleteSnackbarHostState.showSnackbar(
+                message = String.format(deletedTemplate, deleted.first.title),
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.undoDelete(deleted.first, deleted.second)
+            }
+        }
+    }
     val uiExceptionHandler = remember { AppLogger.coroutineExceptionHandler("UI") }
     val shell = rememberSaveable(
         saver = remember(pagerState, scope, uiExceptionHandler) {
@@ -740,7 +763,7 @@ fun SerieeApp(
     // the page inset so it never covers the first content rows; the
     // height changes only when the banner appears, swaps or is
     // dismissed, so this does not reintroduce per-frame recomposition.
-    val bannerVisible = vm.libraryLoadIssue != null || vm.showBackupReminder
+    val bannerVisible = vm.libraryLoadIssue != null || vm.writeSaveFailed || vm.showBackupReminder
     val bannerReserve = bannerReserveHeight(
         visible = bannerVisible,
         measuredHeight = with(LocalDensity.current) { shell.bannerHeightPx.toDp() }
@@ -962,7 +985,7 @@ fun SerieeApp(
                                 padding = contentInsets,
                                 onAddFromMetadata = vm::addFromMetadata,
                                 onRemoveFromMetadata = { r ->
-                                    findLibraryItem(vm.items, r)?.let { vm.delete(it.id) }
+                                    findLibraryItem(vm.items, r)?.let { deleteWithUndo(it.id) }
                                 },
                                 mode = vm.discoverMode,
                                 onModeChange = vm::selectDiscoverMode,
@@ -1102,6 +1125,11 @@ fun SerieeApp(
                         issue = loadIssue,
                         modifier = Modifier.onSizeChanged { shell.bannerHeightPx = it.height },
                         onRecover = { shell.showLibraryRecovery = true }
+                    )
+                } else if (vm.writeSaveFailed) {
+                    WriteFailureBanner(
+                        modifier = Modifier.onSizeChanged { shell.bannerHeightPx = it.height },
+                        onRetry = vm::retryPendingWrites
                     )
                 } else if (vm.showBackupReminder) {
                     Row(
@@ -1311,6 +1339,12 @@ fun SerieeApp(
         ) {
             DebugOverlay(onDismiss = { shell.showDebugOverlay = false })
         }
+        SnackbarHost(
+            hostState = deleteSnackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = navBarBottom + 96.dp)
+        )
         // Cyber: one full-screen CRT pass (scanlines, vignette, boot sweep).
         // Draw-only, so it never intercepts a touch; it composes nothing in other styles.
         CyberOverlay(p)
@@ -1369,7 +1403,7 @@ fun SerieeApp(
                 },
                 onDelete = {
                     shell.detailId = null
-                    vm.delete(item.id)
+                    deleteWithUndo(item.id)
                 },
                 onToggleReminder = { vm.toggleReminder(item.id) },
                 onTestReminder = { vm.testReminder(item) },
@@ -1582,6 +1616,72 @@ private fun libraryIssueDescription(issue: LibraryLoadIssue?): String = when {
     (issue?.skippedEntries ?: 0) > 0 ->
         stringResource(R.string.library_issue_desc_partial, issue?.skippedEntries ?: 0)
     else -> stringResource(R.string.library_issue_desc_kept)
+}
+
+/**
+ * Write-behind failure banner: a queued save exhausted its automatic
+ * retries, so the newest changes exist only in memory. Non-blocking
+ * and persistent until a retry (manual here, or the next save) lands;
+ * announced politely to TalkBack.
+ */
+@Composable
+private fun WriteFailureBanner(
+    modifier: Modifier = Modifier,
+    onRetry: () -> Unit
+) {
+    val p = LocalPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
+            .background(p.card)
+            .then(
+                if (p.isNeoBrutalist) {
+                    Modifier.border(2.dp, p.border, RoundedCornerShape(8.dp))
+                } else Modifier
+            )
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            Icons.Filled.WarningAmber,
+            contentDescription = null,
+            tint = p.dangerForeground,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.write_save_failed_title),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Text(
+                stringResource(R.string.write_save_failed_desc),
+                fontSize = 11.sp,
+                color = p.muted,
+                lineHeight = 14.sp
+            )
+        }
+        Button(
+            onClick = onRetry,
+            modifier = Modifier.heightIn(min = 48.dp),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = p.accent,
+                contentColor = p.onAccent
+            )
+        ) {
+            Text(
+                stringResource(R.string.retry),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
 }
 
 /**

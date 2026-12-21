@@ -16,6 +16,20 @@ dialog is generated from the `changelog_*` strings in
   is safe (restore Apply and export Write cannot be cancelled), and
   a global banner while the sheet is closed so a running process is
   never invisible. Closing the sheet no longer cancels an export.
+- **Loading and safety polish**: a startup load that outlasts the
+  splash safety threshold now shows a "Loading your library…"
+  indicator (the deliberate 1.8 s splash minimum is unchanged), and a
+  failed initial library read shows an error state with Retry instead
+  of holding the splash forever. Calendar grouping/export, Insights
+  aggregation, and Collections grouping now compute on a background
+  dispatcher with a one-entry cache and a visible loading state
+  (previous results stay on screen, dimmed, while a pass runs;
+  Calendar re-groups per day, not per minute tick). A write-behind
+  save that exhausts its automatic retries now shows a persistent
+  "Couldn't save changes" banner with a manual Retry instead of
+  failing silently. Deleting a title (from Detail or Discover) can be
+  undone from a snackbar. Posters deferred by Data Saver show a
+  cloud-off glyph and label, distinct from a missing poster.
 
 ### Changed
 

@@ -60,6 +60,7 @@ import androidx.compose.runtime.SideEffect
 import com.seriee.app.data.AppThemeMode
 import com.seriee.app.data.AppThemeStyle
 import com.seriee.app.ui.SerieeSplash
+import com.seriee.app.ui.StartupLoadError
 import com.seriee.app.ui.SerieeTheme
 import com.seriee.app.ui.applyPreferredRefreshRate
 import com.seriee.app.ui.WelcomeScreen
@@ -357,11 +358,21 @@ class MainActivity : AppCompatActivity() {
                         }
                         AnimatedVisibility(
                             // Never reveal the UI before the data is in.
-                            visible = !splashDone || !vm.isLoaded,
+                            // A failed startup load swaps the splash for
+                            // the error/retry state below instead of
+                            // holding the splash forever.
+                            visible = !vm.startupLoadFailed &&
+                                (!splashDone || !vm.isLoaded),
                             enter = EnterTransition.None,
                             exit = fadeOut(motionSpec(tween(240)))
                         ) {
-                            SerieeSplash(onFinished = { splashDone = true })
+                            SerieeSplash(
+                                onFinished = { splashDone = true },
+                                dataLoaded = vm.isLoaded
+                            )
+                        }
+                        if (vm.startupLoadFailed && !vm.isLoaded) {
+                            StartupLoadError(onRetry = vm::retryStartupLoad)
                         }
                     }
                 }

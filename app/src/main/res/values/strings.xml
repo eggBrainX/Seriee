@@ -1914,4 +1914,16 @@
     <string name="changelog_103">Loading you can trust in Library tools: episode folder scan shows matching progress (files done / total) with Apply locked and old results cleared while it runs, screenshot import shows preparing and matching progress with a Stop button that keeps titles already added, and Library health shows when it is checking again and only confirms a fix after it has been applied; loading panels, bars and spinners follow the shape and colours of the active theme (Metro square accent, Cyber chamfered neon, Liquid/Frost glass, Neo-Brutalist thick border), stay readable over a custom background, and freeze under Reduce Motion</string>
     <string name="changelog_101">Migration, import and PDF progress: sending a phone migration now names each phase (preparing, encrypting, connecting, sending) with megabytes sent, speed and time left instead of sitting at 0%; applying an external import runs off the main thread with entry percent and a safe cancel before it commits; the PDF catalog shows page and title percent with a cancel button</string>
     <string name="changelog_104">Loading states for background actions: automation runs off the main thread with locked controls, checking for updates shows progress in Settings, background and poster imports show busy states that protect Save, the share card shows a skeleton preview while it renders, the QR scanner shows a preparing-camera state, QR image import shows it is reading, and Watch Together / Shared List QR codes appear behind a placeholder instead of freezing or jumping; loading shapes and colours follow the active theme (Metro, Cyber, Glass/Liquid/Frost, Neo-Brutalism) and respect Reduce Motion</string>
+    <string name="retry">Retry</string>
+    <string name="startup_loading_library">Loading your library…</string>
+    <string name="startup_load_failed_title">Couldn\'t load your library</string>
+    <string name="startup_load_failed_desc">Seriee could not read your saved library. Your data has not been changed — try again.</string>
+    <string name="calendar_loading">Loading calendar…</string>
+    <string name="insights_loading">Loading insights…</string>
+    <string name="collections_loading">Grouping collections…</string>
+    <string name="write_save_failed_title">Couldn\'t save changes</string>
+    <string name="write_save_failed_desc">Your latest changes are kept in the app but could not be written to storage yet.</string>
+    <string name="title_deleted">Deleted \"%1$s\"</string>
+    <string name="poster_deferred_data_saver">Data saver</string>
+    <string name="changelog_105">Loading and safety polish: a slow startup now shows progress after the splash and offers Retry if the library cannot be read, Calendar, Insights and Collections compute in the background with a loading state, a save that cannot reach storage shows a retry banner instead of failing silently, deleting a title can be undone, and posters deferred by Data Saver are labelled instead of looking empty</string>
 </resources>

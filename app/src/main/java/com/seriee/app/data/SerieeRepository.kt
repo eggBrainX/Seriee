@@ -7,6 +7,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Parsed contents of an export file. [history] is null when the file has no history field. */
 data class BackupPayload(
@@ -228,6 +231,16 @@ class SerieeRepository(context: Context) {
         var historyRetryAttempts: Int = 0
         var itemsRetryScheduled: Boolean = false
         var historyRetryScheduled: Boolean = false
+
+        /**
+         * Per-store "automatic retries exhausted" flags, surfaced as
+         * one flow so the UI can offer a manual retry instead of the
+         * failure staying silent after the last backoff. Cleared by
+         * the next successful flush of that store.
+         */
+        var itemsWriteFailed: Boolean = false
+        var historyWriteFailed: Boolean = false
+        val writeFailureFlow = MutableStateFlow(false)
     }
 
     private val ws: WriteState = synchronized(writeStates) {
@@ -1073,6 +1086,8 @@ class SerieeRepository(context: Context) {
             }
             pendingItems = null
             ws.itemsRetryAttempts = 0
+            ws.itemsWriteFailed = false
+            publishWriteFailure()
             ++ws.itemsVersion
         }
     }
@@ -1162,7 +1177,15 @@ class SerieeRepository(context: Context) {
     private fun scheduleWriteRetry(items: Boolean) {
         val attempts = if (items) ws.itemsRetryAttempts else ws.historyRetryAttempts
         val scheduled = if (items) ws.itemsRetryScheduled else ws.historyRetryScheduled
-        if (scheduled || attempts >= MAX_WRITE_RETRIES) return
+        if (scheduled) return
+        if (attempts >= MAX_WRITE_RETRIES) {
+            // Automatic retries are exhausted: surface it (banner +
+            // manual retry) instead of going silent with the snapshot
+            // still only in memory.
+            if (items) ws.itemsWriteFailed = true else ws.historyWriteFailed = true
+            publishWriteFailure()
+            return
+        }
         if (items) {
             ws.itemsRetryAttempts++
             ws.itemsRetryScheduled = true
@@ -1170,7 +1193,7 @@ class SerieeRepository(context: Context) {
             ws.historyRetryAttempts++
             ws.historyRetryScheduled = true
         }
-        val delayMs = 1_000L shl attempts
+        val delayMs = writeRetryBaseDelayMsForTest?.let { it shl attempts } ?: (1_000L shl attempts)
         retryExecutor.schedule(
             {
                 synchronized(writeLock) {
@@ -1196,6 +1219,8 @@ class SerieeRepository(context: Context) {
                 writeItems(snapshot)
                 pendingItems = null
                 ws.itemsRetryAttempts = 0
+                ws.itemsWriteFailed = false
+                publishWriteFailure()
                 true
             } catch (e: Exception) {
                 // A failed queued write must not poison the flush chain
@@ -1342,6 +1367,28 @@ class SerieeRepository(context: Context) {
     )
 
     /**
+     * True once a queued items/history write has exhausted its
+     * automatic retries. The snapshot is still retained
+     * (read-your-writes keeps serving it); [retryPendingWrites]
+     * re-queues it with a fresh retry budget.
+     */
+    val writeFailure: StateFlow<Boolean> get() = ws.writeFailureFlow.asStateFlow()
+
+    /** Manual retry from the save-failure banner. */
+    fun retryPendingWrites() {
+        synchronized(writeLock) {
+            ws.itemsRetryAttempts = 0
+            ws.historyRetryAttempts = 0
+        }
+        writer.execute { flushItems(); flushHistory(); Unit }
+    }
+
+    /** Caller must hold [writeLock]. */
+    private fun publishWriteFailure() {
+        ws.writeFailureFlow.value = ws.itemsWriteFailed || ws.historyWriteFailed
+    }
+
+    /**
      * Blocks until queued writes reach Room. Call when the UI goes to the
      * background so a process kill cannot lose the last edit.
      *
@@ -1410,6 +1457,8 @@ class SerieeRepository(context: Context) {
             }
             pendingHistory = null
             ws.historyRetryAttempts = 0
+            ws.historyWriteFailed = false
+            publishWriteFailure()
             ++ws.historyVersion
         }
     }
@@ -1499,6 +1548,8 @@ class SerieeRepository(context: Context) {
                 writeHistory(snapshot)
                 pendingHistory = null
                 ws.historyRetryAttempts = 0
+                ws.historyWriteFailed = false
+                publishWriteFailure()
                 true
             } catch (e: Exception) {
                 // Same non-poisoning contract as flushItems (#275).
@@ -3295,6 +3346,10 @@ class SerieeRepository(context: Context) {
          */
         @Volatile
         internal var storageFailureInjectorForTest: ((String) -> Unit)? = null
+
+        /** Test-only retry backoff base; null keeps the production 1 s base. */
+        @Volatile
+        internal var writeRetryBaseDelayMsForTest: Long? = null
         const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         const val KEY_AUTO_BACKUP_INTERVAL = "seriee_auto_backup_interval"
         const val KEY_AUTO_BACKUP_URI = "auto_backup_folder_uri"

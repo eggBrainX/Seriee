@@ -91,7 +91,17 @@ fun InsightsScreen(
     isCurrentTab: Boolean = false
 ) {
     val p = LocalPalette.current
-    val insights = remember(list, history, watchDays) {
+    val insightsLoadingText = stringResource(R.string.insights_loading)
+    // Multi-pass aggregation over the whole library + history: run it
+    // on a background dispatcher, cached per input snapshot, instead
+    // of synchronously on first composition (including as a pager
+    // neighbour). The previous result stays on screen while a pass
+    // runs; until the first pass lands a loading state shows rather
+    // than zeroed stats.
+    val (computedInsights, insightsPending) = rememberBackgroundComputed(
+        slot = "insights",
+        keyParts = listOf(list, history, watchDays)
+    ) {
         InsightsCalculator.calculate(list, history, watchDays)
     }
     // Saveable so rotation/process death keep the full-history view (and
@@ -126,7 +136,27 @@ fun InsightsScreen(
             onOpen = onOpen,
             onClearRequest = { confirmClear = true }
         )
+    } else if (computedInsights == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .semantics {
+                    contentDescription = insightsLoadingText
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            SerieeCircularProgress(
+                modifier = Modifier.size(32.dp),
+                color = p.accentForeground,
+                strokeWidth = 3.dp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(insightsLoadingText, color = p.muted, fontSize = 13.sp)
+        }
     } else {
+    val insights = computedInsights
     LazyColumn(
         state = insightsListState,
         modifier = Modifier.fillMaxSize(),
@@ -138,6 +168,24 @@ fun InsightsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (insightsPending) {
+            item(key = "insights-pending", contentType = "insights-pending") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.semantics {
+                        contentDescription = insightsLoadingText
+                    }
+                ) {
+                    SerieeCircularProgress(
+                        modifier = Modifier.size(18.dp),
+                        color = p.accentForeground,
+                        strokeWidth = 2.5.dp
+                    )
+                    Text(insightsLoadingText, color = p.muted, fontSize = 12.sp)
+                }
+            }
+        }
         item(key = "insights-header", contentType = "insights-header") {
             Column(Modifier.fillMaxWidth().staggeredEntrance(0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

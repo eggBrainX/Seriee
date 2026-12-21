@@ -167,6 +167,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /**
+     * True when the initial library read threw. The UI swaps the
+     * splash for an error state with Retry instead of holding the
+     * splash forever; [retryStartupLoad] re-runs the same load.
+     */
+    var startupLoadFailed by mutableStateOf(false)
+        private set
+
+    private var startupLoadRunning = false
+
+    /**
+     * True when a write-behind save exhausted its automatic retries.
+     * The in-memory library is intact; the banner offers a manual
+     * retry that re-queues the retained snapshot.
+     */
+    var writeSaveFailed by mutableStateOf(false)
+        private set
+
+    fun retryPendingWrites() = repo.retryPendingWrites()
+
+    /**
      * Bumped on every local change to [items] or [history]. A background
      * [refreshFromStorage] compares it before applying, so a slow read can
      * never overwrite an edit the user made in the meantime.
@@ -1157,31 +1177,63 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                // Re-point events whose item id vanished (delete + re-add
-                // gives the title a new UUID) at the current item and persist
-                // the repair atomically. repairHistory reads the newest items
-                // inside its write lock, so a concurrent library edit cannot
-                // mis-remap events against a stale snapshot.
-                val repair = repo.repairHistory { latest, latestItems ->
-                    WatchHistoryRules.reconcile(latest, latestItems).takeIf { it != latest }
-                }
-                LoadedData(
-                    repair.items,
-                    repair.itemsVersion,
-                    repair.history,
-                    repair.historyVersion
+            repo.writeFailure.collect { writeSaveFailed = it }
+        }
+        loadLibraryAtStartup(app)
+    }
+
+    /**
+     * Initial library read, factored out of `init` so a failure can be
+     * retried from the startup error state. A throw from the repair /
+     * read path sets [startupLoadFailed] instead of leaving
+     * [isLoaded] false (and the splash up) forever; cancellation is
+     * never converted into a failure.
+     */
+    private fun loadLibraryAtStartup(app: Application) {
+        if (startupLoadRunning || isLoaded) return
+        startupLoadRunning = true
+        startupLoadFailed = false
+        viewModelScope.launch {
+            try {
+                runStartupLoad(
+                    load = {
+                        withContext(Dispatchers.IO) {
+                            // Re-point events whose item id vanished (delete + re-add
+                            // gives the title a new UUID) at the current item and persist
+                            // the repair atomically. repairHistory reads the newest items
+                            // inside its write lock, so a concurrent library edit cannot
+                            // mis-remap events against a stale snapshot.
+                            val repair = repo.repairHistory { latest, latestItems ->
+                                WatchHistoryRules.reconcile(latest, latestItems)
+                                    .takeIf { it != latest }
+                            }
+                            LoadedData(
+                                repair.items,
+                                repair.itemsVersion,
+                                repair.history,
+                                repair.historyVersion
+                            )
+                        }
+                    },
+                    onSuccess = { loaded ->
+                        knownItemsVersion = loaded.itemsVersion
+                        knownHistoryVersion = loaded.historyVersion
+                        itemsState.value = loaded.items
+                        historyState.value = loaded.history
+                        _libraryLoadIssue.value = repo.loadIssue()
+                        isLoaded = true
+                        onDataLoaded(app, loaded.items)
+                    },
+                    onFailure = { startupLoadFailed = true }
                 )
+            } finally {
+                startupLoadRunning = false
             }
-            knownItemsVersion = loaded.itemsVersion
-            knownHistoryVersion = loaded.historyVersion
-            itemsState.value = loaded.items
-            historyState.value = loaded.history
-            _libraryLoadIssue.value = repo.loadIssue()
-            isLoaded = true
-            onDataLoaded(app, loaded.items)
         }
     }
+
+    /** Retry from the startup error state; no-op once loaded. */
+    fun retryStartupLoad() = loadLibraryAtStartup(getApplication())
 
     /** Everything that used to run in `init` and needs the library to be present. */
     private fun onDataLoaded(app: Application, loaded: List<MediaItem>) {
@@ -1486,7 +1538,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         return changed
     }
 
-    fun delete(id: String) {
+    /**
+     * Deletes a title and returns it with its former index so the UI
+     * can offer Undo (null when the id is already gone).
+     */
+    fun delete(id: String): Pair<MediaItem, Int>? {
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val deleted = items[index]
         com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
         // No immediate poster delete: another item may share the same
         // posters/… path (restore/import duplicates), and process death
@@ -1494,6 +1553,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // present but posterless. commit()'s prune deletes the file once
         // no remaining (or quarantined) entry references it.
         commit(items.filterNot { it.id == id })
+        return deleted to index
+    }
+
+    /** Restores a title deleted via [delete] at its former position. */
+    fun undoDelete(item: MediaItem, index: Int) {
+        if (items.any { it.id == item.id }) return
+        commit(restoreDeletedItem(items, item, index))
+        com.seriee.app.reminder.ReminderScheduler.scheduleReminder(getApplication(), item)
     }
 
     // --- Library health check (issue #407) -------------------------------
@@ -1901,4 +1968,38 @@ data class BackupImportResult(
     val ambiguousKept: Int = 0
 ) {
     val skippedTotal: Int get() = skippedMalformed + skippedDuplicates
+}
+
+/**
+ * Runs one startup load attempt: [onSuccess] with the loaded data, or
+ * [onFailure] when the load throws. Cancellation propagates — a
+ * cancelled scope is not a load failure and must not flash the error
+ * state. Pure seam so the failure/retry contract is unit-testable
+ * without a device or a real database.
+ */
+internal suspend fun <T> runStartupLoad(
+    load: suspend () -> T,
+    onSuccess: (T) -> Unit,
+    onFailure: () -> Unit
+) {
+    val loaded = try {
+        load()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onFailure()
+        return
+    }
+    onSuccess(loaded)
+}
+
+/** [items] with [item] re-inserted at [index], clamped to the list. */
+internal fun restoreDeletedItem(
+    items: List<MediaItem>,
+    item: MediaItem,
+    index: Int
+): List<MediaItem> {
+    if (items.any { it.id == item.id }) return items
+    val at = index.coerceIn(0, items.size)
+    return items.toMutableList().apply { add(at, item) }
 }

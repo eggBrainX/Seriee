@@ -28,6 +28,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import com.seriee.app.R
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
@@ -45,7 +53,15 @@ import kotlinx.coroutines.launch
  * minimum (#345); the whole lockup is one "Seriee" semantics node.
  */
 @Composable
-fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
+fun SerieeSplash(
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    // False while the library is still being read. The deliberate
+    // 1.8 s minimum is untouched; only a load that outlasts the
+    // safety threshold earns a visible indicator, so a slow storage
+    // read never looks like a frozen splash.
+    dataLoaded: Boolean = true
+) {
     val p = LocalPalette.current
     val reduceMotion = LocalReduceMotion.current
 
@@ -65,6 +81,16 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     // install the library load finishes in a few ms — without both guards
     // the splash handed over instantly and the logo flashed past unseen.
     var minTimeElapsed by remember { mutableStateOf(false) }
+    var showLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(dataLoaded) {
+        if (dataLoaded) {
+            showLoading = false
+        } else {
+            delay(2800)
+            if (!dataLoaded) showLoading = true
+        }
+    }
+    val loadingText = stringResource(R.string.startup_loading_library)
     LaunchedEffect(Unit) {
         launch {
             delay(500)
@@ -99,7 +125,7 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(p.bg)
             .pointerInput(Unit) { detectTapGestures { } }
-            .clearAndSetSemantics { contentDescription = "Seriee" },
+            .clearAndSetSemantics { contentDescription = if (showLoading) "Seriee. $loadingText" else "Seriee" },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -127,6 +153,62 @@ fun SerieeSplash(onFinished: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 )
             }
+        }
+        if (showLoading) {
+            Spacer(Modifier.height(28.dp))
+            SerieeCircularProgress(
+                modifier = Modifier.size(28.dp),
+                color = p.accentForeground,
+                strokeWidth = 3.dp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                loadingText,
+                style = TextStyle(color = p.muted, fontSize = 14.sp)
+            )
+        }
+    }
+}
+
+/**
+ * Startup load failure: shown instead of an endless splash when the
+ * initial library read throws. Retry re-runs the same load; the
+ * stored data is untouched either way.
+ */
+@Composable
+fun StartupLoadError(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(p.bg)
+            .padding(horizontal = 32.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            stringResource(R.string.startup_load_failed_title),
+            style = TextStyle(
+                color = p.text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            stringResource(R.string.startup_load_failed_desc),
+            style = TextStyle(color = p.muted, fontSize = 14.sp)
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = p.accent,
+                contentColor = p.onAccent
+            )
+        ) {
+            Text(stringResource(R.string.retry))
         }
     }
 }
