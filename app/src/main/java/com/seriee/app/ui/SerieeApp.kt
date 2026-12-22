@@ -794,6 +794,61 @@ fun SerieeApp(
         return
     }
 
+    // Holder process results (hunt7 A10): consumed here, only while
+    // unlocked (the lock gate returns above), so a restore/export
+    // finishing behind the gate is reported after unlock instead of
+    // toasting title counts over it — and reporting never dismisses
+    // the backup sheet, reopened or not.
+    val pendingProcessNotice = vm.pendingProcessNotice
+    LaunchedEffect(pendingProcessNotice) {
+        val notice = pendingProcessNotice ?: return@LaunchedEffect
+        vm.consumePendingProcessNotice()
+        val message = when {
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_BACKUP &&
+                notice.success -> context.getString(
+                if (notice.fullBackup) {
+                    R.string.backup_success_zip
+                } else {
+                    R.string.backup_success
+                },
+                notice.count,
+            )
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_BACKUP ->
+                context.getString(R.string.backup_failed, notice.message ?: "")
+            notice.success -> {
+                val base = if (notice.skipped > 0) {
+                    context.getString(
+                        R.string.restore_success_with_skipped,
+                        notice.count,
+                        notice.skipped,
+                    )
+                } else {
+                    context.getString(R.string.restore_success, notice.count)
+                }
+                val withConflicts =
+                    if (notice.deletionsKept > 0 || notice.ambiguousKept > 0) {
+                        base + " " + context.getString(
+                            R.string.restore_merge_conflict_summary,
+                            notice.deletionsKept,
+                            notice.ambiguousKept,
+                        )
+                    } else {
+                        base
+                    }
+                if (notice.warning) {
+                    withConflicts + " " +
+                        context.getString(R.string.restore_success_with_warning)
+                } else {
+                    withConflicts
+                }
+            }
+            else -> context.getString(
+                R.string.restore_failed, notice.message ?: "",
+            )
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
     // While a dialog covers the shell (or the app is backgrounded),
     // perpetual animations and tickers underneath pause. Dialogs are
     // composed outside this provider, so their own content still
@@ -1218,7 +1273,7 @@ fun SerieeApp(
         if (runningProcess != null && !shell.showBackupRestore) {
             ProcessStatusBanner(
                 state = runningProcess,
-                onOpen = { shell.showBackupRestore = true },
+                onOpen = { vm.resetRestoreMode(); shell.showBackupRestore = true },
                 onCancel = { vm.cancelProcess() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

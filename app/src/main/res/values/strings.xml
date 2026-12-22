@@ -787,6 +787,7 @@
         <item>@string/changelog_104</item>
         <item>@string/changelog_106</item>
         <item>@string/changelog_108</item>
+        <item>@string/changelog_107</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -820,6 +821,8 @@
     <string name="process_cancel">Cancel process</string>
     <string name="process_dont_close">Don\'t close Seriee while this finishes</string>
     <string name="process_banner_open">Tap to open backup and restore</string>
+    <string name="process_cancelling">Cancelling… finishing the current step safely</string>
+    <string name="error_auto_backup_in_progress">Automatic backup is still running. Please try again in a moment.</string>
 
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">On Hold</string>
@@ -1157,6 +1160,7 @@
     <string name="import_error_file_invalid">That file is not a valid MyAnimeList export</string>
     <string name="import_error_cancelled">Import cancelled</string>
     <string name="import_error_unknown">Import failed. Try again.</string>
+    <string name="import_error_process_busy">A backup restore, export or automatic backup is still running. Wait for it to finish, then apply the import again.</string>
     <string name="import_no_entries">No entries found in that list</string>
     <string name="import_source_trakt">Trakt</string>
     <string name="import_source_simkl">Simkl</string>
@@ -1944,5 +1948,6 @@
     <string name="changelog_105">Loading and safety polish: a slow startup now shows progress after the splash and offers Retry if the library cannot be read, Calendar, Insights and Collections compute in the background with a loading state, a save that cannot reach storage shows a retry banner instead of failing silently, deleting a title can be undone, and posters deferred by Data Saver are labelled instead of looking empty, and every loading surface follows your theme shape and colours</string>
     <string name="changelog_106">Fixed backup restore failing with \"Another restore is still running\": the file check now releases its busy state before handing over to the restore, a process left behind by a dead job clears itself instead of blocking every retry, and the running-process card with its cancel button also shows next to the restore button</string>
     <string name="changelog_108">Migration, PDF and CSV no longer die when you rotate the phone, close the sheet or the app locks: a phone migration keeps its session and always reports when the received library was applied, PDF/CSV exports show the same step card and banner as backup export with a safe cancel, a cancelled export no longer leaves an empty file or reports cancelled after writing the complete file, share cards decode big posters at card size instead of full size, cancelling an update download can no longer lock its dialog, and the QR scanner offers retry instead of preparing the camera forever</string>
+    <string name="changelog_107">Backup restore and export safety fixes: encrypted Replace now completes with the password you typed once, closing the sheet or rotating during the file check no longer loses the password prompt or the restore, an accepted cancel can no longer commit silently at the last step, import and automatic backup wait while a restore or export runs (and the other way round), results are reported after unlock instead of over the lock screen and never close a reopened sheet, cancelling shows its progress, and restore merge and reminder work no longer freezes the app</string>
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
 </resources>

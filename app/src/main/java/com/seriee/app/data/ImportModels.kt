@@ -20,7 +20,10 @@ enum class ImportError(@StringRes val messageRes: Int) {
     NoEntries(R.string.import_no_entries),
     MissingCredentials(R.string.import_error_missing_credentials),
     InvalidCredentials(R.string.import_error_invalid_credentials),
-    Unknown(R.string.import_error_unknown)
+    Unknown(R.string.import_error_unknown),
+
+    /** A restore/export/auto-backup process owns the library right now. */
+    ProcessBusy(R.string.import_error_process_busy)
 }
 
 class ImportException(val error: ImportError, cause: Throwable? = null) :

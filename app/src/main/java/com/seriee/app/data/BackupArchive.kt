@@ -260,6 +260,12 @@ internal fun writeFullBackupArchive(
             zip.closeEntry()
         }
     }
+    // The archive is complete: report the planned total even when a
+    // file shrank between planning and writing, so the Archive step
+    // reaches 100% instead of stalling below it until Write. This is
+    // also a last cancellation checkpoint before the destination is
+    // touched.
+    onProgress?.invoke(progressTotalBytes, progressTotalBytes)
 }
 
 internal data class StagedFile(val entryName: String, val stagedFile: File)

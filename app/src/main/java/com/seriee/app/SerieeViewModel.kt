@@ -781,6 +781,26 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     fun consumePendingReplacePreview(): Pair<String, Int>? =
         backupHolder.consumePendingReplacePreview()
 
+    /** Encrypted-check result waiting for the sheet's password prompt. */
+    val pendingEncryptedCheck: com.seriee.app.data.PendingEncryptedCheck?
+        get() = backupHolder.pendingEncryptedCheck
+
+    fun consumePendingEncryptedCheck() =
+        backupHolder.consumePendingEncryptedCheck()
+
+    /** Terminal process result waiting to be shown while unlocked. */
+    val pendingProcessNotice: com.seriee.app.data.ProcessNotice?
+        get() = backupHolder.pendingProcessNotice
+
+    fun consumePendingProcessNotice() =
+        backupHolder.consumePendingProcessNotice()
+
+    fun consumePendingReplacePassword(): CharArray? =
+        backupHolder.consumePendingReplacePassword()
+
+    fun clearPendingReplacePassword() =
+        backupHolder.clearPendingReplacePassword()
+
     fun cancelProcess(): Boolean = backupHolder.cancelProcess()
 
     /**
@@ -1329,6 +1349,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupJsonOnlyFallback get() = backupHolder.autoBackupJsonOnlyFallback
     val restorePostCommitWarning get() = backupHolder.restorePostCommitWarning
     val autoBackupPasswordSet get() = backupHolder.autoBackupPasswordSet
+    val autoBackupRunning get() = backupHolder.autoBackupRunningState
 
     fun refreshAutoBackupPasswordState() = backupHolder.refreshAutoBackupPasswordState()
 
@@ -2048,28 +2069,32 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         uri: Uri,
         replace: Boolean,
         password: CharArray? = null,
-        onResult: (Result<BackupImportResult>) -> Unit
-    ) = backupHolder.importBackup(context, uri, replace, password, onResult)
+        reportNotice: Boolean = true,
+        onResult: (Result<BackupImportResult>) -> Unit = {},
+    ) = backupHolder.importBackup(
+        context, uri, replace, password, reportNotice, onResult,
+    )
 
     fun startBackupExport(
         context: Context,
         uri: Uri,
         full: Boolean,
         password: CharArray?,
-        onResult: (Result<Int>) -> Unit,
+        onResult: (Result<Int>) -> Unit = {},
     ) = backupHolder.startBackupExport(context, uri, full, password, onResult)
 
     fun startEncryptedCheck(
         context: Context,
         uri: Uri,
-        onResult: (Boolean) -> Unit,
-    ) = backupHolder.startEncryptedCheck(context, uri, onResult)
+        replace: Boolean,
+        onResult: (Boolean) -> Unit = {},
+    ) = backupHolder.startEncryptedCheck(context, uri, replace, onResult)
 
     fun startPreviewBackupTitleCount(
         context: Context,
         uri: Uri,
         password: CharArray?,
-        onFailure: (Throwable) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
     ) = backupHolder.startPreviewBackupTitleCount(context, uri, password, onFailure)
 
     /**

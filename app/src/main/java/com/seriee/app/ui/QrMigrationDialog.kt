@@ -597,7 +597,8 @@ fun QrMigrationDialog(
             context,
             Uri.fromFile(file),
             applyMode.replace,
-            applyPassword.toCharArray()
+            applyPassword.toCharArray(),
+            reportNotice = false,
         ) { result ->
             session.applying = false
             // Only a superseded session's callback is dropped. A
