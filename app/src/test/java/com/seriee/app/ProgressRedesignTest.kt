@@ -41,6 +41,10 @@ class ProgressRedesignTest {
     @Test fun quickFilters() {
         assertTrue(item(7).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertFalse(item(2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
+        // A 2-episode title with nothing watched is NotStarted, not
+        // "almost done": the watched-in-last-two range includes 0.
+        assertFalse(item(0, total = 2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
+        assertTrue(item(1, total = 2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertTrue(item(0).matchesQuickFilter(ProgressQuickFilter.NotStarted, noon))
         assertTrue(item(2, lastAiredAt = noon).matchesQuickFilter(ProgressQuickFilter.NewEpisode, noon))
     }

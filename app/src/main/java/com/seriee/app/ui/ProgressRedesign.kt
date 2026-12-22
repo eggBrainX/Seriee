@@ -79,7 +79,8 @@ fun MediaItem.matchesQuickFilter(filter: ProgressQuickFilter, now: Long): Boolea
             lastAiredAt?.let { now - it in 0..(7L * 86_400_000) } == true &&
                 watchedEpisodes < totalEpisodes
         ProgressQuickFilter.AlmostDone ->
-            totalEpisodes > 1 && watchedEpisodes in (totalEpisodes - 2) until totalEpisodes
+            watchedEpisodes > 0 && totalEpisodes > 1 &&
+                watchedEpisodes in (totalEpisodes - 2) until totalEpisodes
         ProgressQuickFilter.NotStarted -> watchedEpisodes == 0
     }
 

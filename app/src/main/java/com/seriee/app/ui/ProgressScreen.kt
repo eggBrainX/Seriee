@@ -1364,7 +1364,7 @@ private fun ProgressCard(
                     }
                     val countdownDays = item.nextAirAt?.let {
                         ((it - now) / 86_400_000L).toInt()
-                    }?.takeIf { it >= 0 }
+                    }?.takeIf { it > 0 }
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
