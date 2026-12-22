@@ -793,6 +793,7 @@
         <item>@string/changelog_111</item>
         <item>@string/changelog_109</item>
         <item>@string/changelog_112</item>
+        <item>@string/changelog_113</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1962,4 +1963,33 @@
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
     <string name="changelog_109">Discover and search honesty fixes: a Seasonal Chart or This Season lineup that fails partway now says some titles are missing with a Retry instead of posing as the complete season for hours, a queued pull-to-refresh no longer force-loads a different season or mode past Data Saver, returning to a failed or still-loading season restores its failed state, partial titles and loaded count, the Data Saver hold clears when Wi-Fi returns, Data Saver judges only the network actually in use, and editing a metadata search cancels the old search instead of letting its results flicker backwards</string>
     <string name="changelog_112">Calendar and polish fixes: tapping a week-strip date while the calendar is still loading now lands on the right day, the Next up hero no longer shows an episode that already aired today, and the calendar reopens on today after midnight instead of a stale date; Settings search for Scan episode folder now switches to Library like the other tools; the continue-watching reminder dialog follows your theme (Metro, Cyber, Glass, Neo-Brutalist) and its notifications warning refreshes when you return from system settings; loading rows are announced once by TalkBack; the Library toolbar fits 125% display size and large fonts, Settings tiles grow instead of clipping text at the largest font, a missing custom-background photo no longer leaves a stale picture or active-looking sliders, and a startup hiccup after loading offers Retry instead of crashing</string>
+    <string name="spin_to_watch">Spin to watch</string>
+    <string name="progress_greeting_morning">Good morning</string>
+    <string name="progress_greeting_afternoon">Good afternoon</string>
+    <string name="progress_greeting_evening">Good evening</string>
+    <string name="progress_new_today">%1$d new episode(s) aired today</string>
+    <string name="progress_streak_chip">%1$d-day streak</string>
+    <string name="progress_goal_chip">Goal %1$d/%2$d this week</string>
+    <string name="progress_density">Card density</string>
+    <string name="progress_collapse_header">Collapse header</string>
+    <string name="progress_continue_watching">CONTINUE WATCHING</string>
+    <string name="progress_hero_next">Season %1$d · Episode %2$d of %3$d</string>
+    <string name="progress_mark_next">Mark next episode</string>
+    <string name="progress_filter_new">New episode</string>
+    <string name="progress_filter_almost">Almost done</string>
+    <string name="progress_filter_not_started">Not started</string>
+    <string name="progress_section_tonight">Tonight</string>
+    <string name="progress_section_watching">Watching</string>
+    <string name="progress_section_not_started">Not started</string>
+    <string name="progress_show_not_started">Show</string>
+    <string name="progress_hide_not_started">Hide</string>
+    <string name="progress_badge_new">New episode</string>
+    <string name="progress_badge_finale">Finale soon</string>
+    <string name="progress_badge_hiatus">On hiatus</string>
+    <string name="progress_badge_almost">Almost done</string>
+    <string name="progress_countdown_days">Next episode in %1$d day(s)</string>
+    <string name="progress_remaining">About %1$d min left</string>
+    <string name="progress_snoozed">Snoozed until tomorrow</string>
+    <string name="progress_stats_week">%1$d episodes this week</string>
+    <string name="changelog_113">Progress redesigned: greeting header with streak and goal chips, Continue Watching hero, Tonight/Watching/Not started sections, episode dots, status badges, countdowns, quick filters, swipe to mark or snooze, card density, and season-complete confetti — all following your theme</string>
 </resources>

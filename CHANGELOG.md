@@ -148,6 +148,16 @@ dialog is generated from the `changelog_*` strings in
 
 ### Added
 
+- **Progress redesign**: greeting header with streak/weekly-goal chips,
+  Spin and Marathon as header icons, collapsible stats, a Continue
+  Watching hero, Tonight/Watching/Not started sections (ongoing grouped
+  by air day), episode dots, status badges, next-episode countdown,
+  remaining-time estimate, quick filters, swipe right to mark / left to
+  snooze, comfortable/compact card density, larger gradient posters,
+  and a season-complete confetti burst. Search, status filter, smart
+  order and the progress lock stay in the sticky strip and floating
+  pill. All surfaces follow the active theme and Reduce Motion.
+
 - **Backup process status**: restore, the Replace preview/encrypted
   check and manual backup export now share one status card — ordered
   steps (restore: Read → Decrypt → Check → Copy → Apply; export:
