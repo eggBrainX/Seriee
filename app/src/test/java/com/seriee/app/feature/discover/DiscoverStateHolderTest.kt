@@ -46,8 +46,8 @@ class DiscoverStateHolderTest {
         seasonalLoader: suspend (
             (List<MetadataResult>, SeasonalChartProgress) -> Unit,
         ) -> Result<SeasonalChartOutcome> = { complete() },
-        allowed: () -> Boolean = { true },
         nowMs: () -> Long = { System.currentTimeMillis() },
+        allowed: () -> Boolean = { true },
     ) = DiscoverStateHolder(
         MetadataRepository(),
         CoroutineScope(Dispatchers.Unconfined),
