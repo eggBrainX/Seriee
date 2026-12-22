@@ -17,10 +17,12 @@ enum class ProcessKind {
     RESTORE,
     RESTORE_PREVIEW,
     EXPORT_BACKUP,
+    EXPORT_PDF,
+    EXPORT_CSV,
 }
 
 /** Steps shared across processes; each process lists only its own. */
-enum class ProcessProgressUnit { BYTES, FILES }
+enum class ProcessProgressUnit { BYTES, FILES, PAGES }
 
 enum class ProcessStep {
     READ,
@@ -31,6 +33,7 @@ enum class ProcessStep {
     PREPARE,
     ARCHIVE,
     ENCRYPT,
+    RENDER,
     WRITE,
 }
 
@@ -124,6 +127,26 @@ data class ProcessStatusState(
          * a password, so the step list always matches the work that will
          * actually happen.
          */
+        /**
+         * PDF catalog export (hunt7 B): Render reports real page
+         * progress and is cancellable; Write flips cancellable off
+         * atomically before the destination is touched, so a cancel
+         * can never be reported for a file that was fully written.
+         */
+        fun exportPdf(): ProcessStatusState = ProcessStatusState(
+            kind = ProcessKind.EXPORT_PDF,
+            steps = listOf(ProcessStep.RENDER, ProcessStep.WRITE),
+            currentStep = ProcessStep.RENDER,
+            progressUnit = ProcessProgressUnit.PAGES,
+        )
+
+        /** CSV export (hunt7 B): same guard/banner as PDF and backup. */
+        fun exportCsv(): ProcessStatusState = ProcessStatusState(
+            kind = ProcessKind.EXPORT_CSV,
+            steps = listOf(ProcessStep.PREPARE, ProcessStep.WRITE),
+            currentStep = ProcessStep.PREPARE,
+        )
+
         fun exportBackup(full: Boolean, encrypted: Boolean): ProcessStatusState {
             val steps = buildList {
                 add(ProcessStep.PREPARE)
@@ -214,4 +237,47 @@ class ProcessGuard {
         activeGeneration = null
         return true
     }
+}
+
+/**
+ * Atomic cancel-vs-commit gate (hunt7 B, A5/A8): a cancel is either
+ * accepted before the commit point (Write/Apply) is entered — and the
+ * commit then refuses to start — or the commit point is entered first
+ * and cancel is refused from then on. Without one lock around both
+ * decisions, a cancel accepted in the window before the UI flipped
+ * `cancellable` off still let the write run to completion while the
+ * result was suppressed as "cancelled": a complete file the user was
+ * told did not happen.
+ */
+class ProcessCommitGate {
+    private val lock = Any()
+    private var cancelRequested = false
+    private var committed = false
+
+    /** True when the cancel was accepted (commit not yet entered). */
+    fun requestCancel(): Boolean = synchronized(lock) {
+        if (committed) {
+            false
+        } else {
+            cancelRequested = true
+            true
+        }
+    }
+
+    /**
+     * Enters the commit point. True when the caller may proceed (no
+     * accepted cancel); false when a cancel already won and the
+     * caller must abort before touching the destination.
+     */
+    fun tryCommit(): Boolean = synchronized(lock) {
+        if (cancelRequested) {
+            false
+        } else {
+            committed = true
+            true
+        }
+    }
+
+    val isCancelRequested: Boolean get() = synchronized(lock) { cancelRequested }
+    val isCommitted: Boolean get() = synchronized(lock) { committed }
 }

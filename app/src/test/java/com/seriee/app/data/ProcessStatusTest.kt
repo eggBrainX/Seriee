@@ -203,4 +203,54 @@ class ProcessStatusTest {
         assertTrue(stopped)
         password.fill('\u0000')
     }
+
+    @Test
+    fun `pdf and csv exports are guarded processes with a write step`() {
+        // Hunt7 B: catalog exports share the restore/backup guard,
+        // card and banner instead of living in sheet composition.
+        val pdf = ProcessStatusState.exportPdf()
+        assertEquals(ProcessKind.EXPORT_PDF, pdf.kind)
+        assertEquals(
+            listOf(ProcessStep.RENDER, ProcessStep.WRITE),
+            pdf.steps,
+        )
+        assertEquals(ProcessProgressUnit.PAGES, pdf.progressUnit)
+        assertTrue(pdf.cancellable)
+        val writing = pdf.advanceTo(ProcessStep.WRITE, cancellable = false)
+        assertFalse(writing.cancellable)
+        // Page progress is a real percent, never fabricated.
+        assertEquals(
+            50,
+            pdf.copy(doneBytes = 3, totalBytes = 6).percent,
+        )
+        assertNull(pdf.percent)
+
+        val csv = ProcessStatusState.exportCsv()
+        assertEquals(ProcessKind.EXPORT_CSV, csv.kind)
+        assertEquals(
+            listOf(ProcessStep.PREPARE, ProcessStep.WRITE),
+            csv.steps,
+        )
+    }
+
+    @Test
+    fun `commit gate lets exactly one of cancel and write win`() {
+        // Cancel accepted first: Write must refuse to start, so the
+        // destination is never touched.
+        val cancelFirst = ProcessCommitGate()
+        assertTrue(cancelFirst.requestCancel())
+        assertFalse(cancelFirst.tryCommit())
+        assertTrue(cancelFirst.isCancelRequested)
+        assertFalse(cancelFirst.isCommitted)
+
+        // Write entered first: a later cancel is refused, so the
+        // completed file is reported as success, never "cancelled".
+        val writeFirst = ProcessCommitGate()
+        assertTrue(writeFirst.tryCommit())
+        assertFalse(writeFirst.requestCancel())
+        assertTrue(writeFirst.isCommitted)
+        assertFalse(writeFirst.isCancelRequested)
+        // Re-entering the commit point stays committed.
+        assertTrue(writeFirst.tryCommit())
+    }
 }

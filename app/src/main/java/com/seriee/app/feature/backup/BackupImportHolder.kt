@@ -37,6 +37,7 @@ import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.ProcessCommitGate
 import com.seriee.app.data.ProcessGuard
 import com.seriee.app.data.ProcessKind
 import com.seriee.app.data.ProcessProgressUnit
@@ -137,6 +138,14 @@ internal class BackupImportHolder(
     @Volatile
     private var processCancelRequested = false
 
+    /**
+     * Atomic cancel-vs-commit gate for the running process (hunt7 B):
+     * recreated at every [beginProcess]; cancel and Write-entry both
+     * decide through it, so they can never both win.
+     */
+    @Volatile
+    private var processGate = ProcessCommitGate()
+
     @Volatile
     private var restoreDataCommitted = false
 
@@ -158,6 +167,7 @@ internal class BackupImportHolder(
         val generation = processGuard.tryAcquire()
             ?: error("process guard already held")
         processCancelRequested = false
+        processGate = ProcessCommitGate()
         restoreDataCommitted = false
         progressThrottle = ProcessProgressThrottle()
         processStatus = state
@@ -229,10 +239,67 @@ internal class BackupImportHolder(
         clearStaleProcess()
         val state = processStatus ?: return hadStatus
         if (!state.cancellable) return false
+        // Atomic against Write-entry (hunt7 B): if the write already
+        // committed, this cancel loses even if the card had not yet
+        // recomposed with cancellable=false.
+        if (!processGate.requestCancel()) return false
         processCancelRequested = true
         (processJob ?: backupImportJob)?.cancel()
         return true
     }
+
+    /**
+     * Enters the non-cancellable commit point (export/PDF/CSV Write)
+     * atomically against [cancelProcess] (hunt7 B): throws
+     * [CancellationException] when a cancel was already accepted, so
+     * the destination is never touched; otherwise flips the card to
+     * [step] with cancel off and later cancels are refused.
+     */
+    internal fun enterProcessCommitStep(
+        step: ProcessStep,
+        totalBytes: Long? = null,
+    ) {
+        if (!processGate.tryCommit()) {
+            throw CancellationException("process cancelled before write")
+        }
+        updateProcess {
+            it.advanceTo(step, totalBytes = totalBytes, cancellable = false)
+        }
+    }
+
+    /**
+     * Guarded-process entry for work owned outside this holder
+     * (PDF/CSV catalog export in the ViewModel, hunt7 B): acquires the
+     * same guard + status card/banner as restore/backup export, so a
+     * catalog export can never overlap a restore and closing the sheet
+     * or rotating never kills it invisibly. Returns the generation,
+     * or null when another process is already running.
+     */
+    internal fun tryBeginExternalProcess(state: ProcessStatusState): Long? {
+        clearStaleProcess()
+        if (processStatus != null) return null
+        return beginProcess(state)
+    }
+
+    internal fun registerExternalProcessJob(generation: Long, job: Job) {
+        if (processGuard.activeGeneration == generation) processJob = job
+    }
+
+    internal fun updateExternalProcess(
+        generation: Long,
+        transform: (ProcessStatusState) -> ProcessStatusState,
+    ) {
+        if (processGuard.activeGeneration == generation) updateProcess(transform)
+    }
+
+    internal fun endExternalProcess(generation: Long) = endProcess(generation)
+
+    /** True while any guarded process (incl. PDF/CSV) is running. */
+    internal val isProcessRunning: Boolean
+        get() {
+            clearStaleProcess()
+            return processStatus != null
+        }
 
     /** Source size via SAF, for honest determinate percent; null if unknown. */
     private fun queryUriSize(context: Context, uri: Uri): Long? = runCatching {
@@ -373,9 +440,10 @@ internal class BackupImportHolder(
     private val constructedAtMs = System.currentTimeMillis()
 
     init {
-        // Sweep temp plaintext left behind by a process death: decrypted
-        // backups mid-restore (issue #461) and the plain archive/export
-        // temps an encrypted full export builds before encrypting.
+        // Sweep temp files left behind by a process death: decrypted
+        // backups mid-restore (issue #461), the plain archive/export
+        // temps an encrypted full export builds before encrypting, and
+        // encrypted QR-migration receive/send temps (hunt7 B).
         // Only files older than this
         // holder are touched, so a temp created by a restore started
         // after construction can never be swept from under it.
@@ -386,6 +454,7 @@ internal class BackupImportHolder(
                         dir.listFiles()?.forEach { file ->
                             if ((file.name.startsWith("seriee-decrypted-") ||
                                     file.name.startsWith("seriee-backup-") ||
+                                    file.name.startsWith("seriee-migration-") ||
                                     file.name.startsWith("seriee-export-")) &&
                                 file.lastModified() < constructedAtMs
                             ) {
@@ -1102,14 +1171,15 @@ internal class BackupImportHolder(
             if (reportProcess) {
                 // Write step: the destination is touched from here, so
                 // cancel turns off (a cancelled copy would leave a
-                // partial file) and percent is temp bytes copied.
-                updateProcess {
-                    it.advanceTo(
-                        ProcessStep.WRITE,
-                        totalBytes = temp.length().takeIf { size -> size > 0 },
-                        cancellable = false,
-                    )
-                }
+                // partial file) and percent is temp bytes copied. The
+                // flip is atomic against cancel (hunt7 B): a cancel
+                // accepted before this point aborts here, before the
+                // destination is opened, instead of copying the whole
+                // file and then reporting "cancelled".
+                enterProcessCommitStep(
+                    ProcessStep.WRITE,
+                    totalBytes = temp.length().takeIf { size -> size > 0 },
+                )
             }
             val out = context.contentResolver.openOutputStream(uri, "wt")
                 ?: error(app.getString(R.string.error_open_output))
@@ -1269,11 +1339,14 @@ internal class BackupImportHolder(
                     if (reportProcess) {
                         updateProcess { it.advanceTo(ProcessStep.ARCHIVE) }
                     }
-                    val archiveProgress: ((Long, Long) -> Unit)? =
-                        if (reportProcess) {
-                            { done, total -> reportProcessBytes(done, total) }
-                        } else {
-                            null
+                    // Always checkpoint: a migration send cancelled
+                    // during Exporting must stop archiving promptly
+                    // (hunt7 B), not run to completion behind a
+                    // "cancelled" UI while a retry exports again.
+                    val archiveProgress: (Long, Long) -> Unit =
+                        { done, total ->
+                            exportJob.ensureActive()
+                            if (reportProcess) reportProcessBytes(done, total)
                         }
                     writeExportToDestination(context, uri, reportProcess) { out ->
                         if (password == null || password.isEmpty()) {
@@ -1311,12 +1384,11 @@ internal class BackupImportHolder(
                                 temp.inputStream().use { plain ->
                                     BackupCrypto.encrypt(
                                         plain, out, password,
-                                        onProgress = if (reportProcess) {
-                                            { done ->
+                                        onProgress = { done ->
+                                            exportJob.ensureActive()
+                                            if (reportProcess) {
                                                 reportProcessBytes(done, temp.length())
                                             }
-                                        } else {
-                                            null
                                         },
                                     )
                                 }

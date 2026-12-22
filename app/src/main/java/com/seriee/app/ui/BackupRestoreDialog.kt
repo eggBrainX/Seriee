@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,14 +72,11 @@ import com.seriee.app.R
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.PdfCatalogScope
-import com.seriee.app.data.PdfExportProgress
 import com.seriee.app.data.pdfScopeOptions
 import com.seriee.app.SerieeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -201,7 +197,6 @@ fun BackupRestoreDialog(
     val context = LocalContext.current
     // Configuration-aware resources for toasts shown from coroutines.
     val resources = LocalResources.current
-    val coroutineScope = rememberCoroutineScope()
     // Held by the ViewModel: survives rotation (#187) but is reset on
     // every sheet open, so Replace never stays selected across sessions
     // (issue #291).
@@ -214,7 +209,9 @@ fun BackupRestoreDialog(
     // closing; while set, backup actions stay disabled and the status
     // card (or the global banner, when closed) shows steps/percent.
     val processStatus = vm.processStatus
-    val backupBusy = exportBusy || processStatus != null
+    // Migration owns the library/files while transferring/applying:
+    // backup actions wait for it, exactly as it waits for them.
+    val backupBusy = exportBusy || processStatus != null || vm.migrationBusy
     // Pending replace-restore awaiting confirmation: picked file + the
     // incoming title count read from it (issue #291).
     var pendingReplaceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -231,12 +228,12 @@ fun BackupRestoreDialog(
     // pdfPendingScope carries the chosen scope into the SAF launcher.
     var pdfScopeAction by remember { mutableStateOf<String?>(null) }
     var pdfPendingScope by remember { mutableStateOf<PdfCatalogScope>(PdfCatalogScope.All) }
-    // PDF render job + page/title progress (loading audit A14): cancel
-    // is explicit, and dismissing the sheet no longer silently kills
-    // a render the user is watching.
-    var pdfJob by remember { mutableStateOf<Job?>(null) }
-    var pdfProgress by remember { mutableStateOf<PdfExportProgress?>(null) }
+    // PDF/CSV run as guarded holder processes (hunt7 B): the shared
+    // process card above shows steps/page progress with safe cancel,
+    // and the global banner keeps them visible when this sheet is
+    // closed or the phone rotates — neither kills the render.
     val pdfCancelledText = stringResource(R.string.pdf_export_cancelled)
+    val csvCancelledText = stringResource(R.string.csv_export_cancelled)
 
     // Optional export password (issue #405): plain remember only, so the
     // secret never lands in saved-instance-state. The pending flag is
@@ -369,26 +366,18 @@ fun BackupRestoreDialog(
     val pdfExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
-        if (uri == null) exportBusy = false
+        exportBusy = false
         if (uri != null) {
-            pdfProgress = null
-            pdfJob = coroutineScope.launch {
-                try {
-                    writeCollectionPdf(
-                        context, uri, vm.items, pdfPendingScope
-                    ) { progress -> pdfProgress = progress }
-                        .onSuccess { count ->
-                            Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
-                        }.onFailure { err ->
-                            Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                        }
-                } catch (error: CancellationException) {
+            vm.startPdfCatalogExport(
+                context, uri, pdfPendingScope,
+                onCancelled = {
                     Toast.makeText(context, pdfCancelledText, Toast.LENGTH_LONG).show()
-                    throw error
-                } finally {
-                    exportBusy = false
-                    pdfProgress = null
-                    pdfJob = null
+                },
+            ) { result ->
+                result.onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -427,34 +416,22 @@ fun BackupRestoreDialog(
                                             "seriee_collection_$timeStamp.pdf"
                                         )
                                     } else {
-                                        val items = vm.items
-                                        pdfProgress = null
-                                        pdfJob = coroutineScope.launch {
-                                            try {
-                                                shareCollectionPdf(
-                                                    context, items, scope
-                                                ) { progress ->
-                                                    pdfProgress = progress
-                                                }.onFailure { err ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        resources.getString(
-                                                            R.string.pdf_export_failed,
-                                                            err.localizedMessage ?: ""
-                                                        ),
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
-                                            } catch (error: CancellationException) {
+                                        exportBusy = false
+                                        vm.startPdfCatalogShare(
+                                            context, scope,
+                                            onCancelled = {
+                                                Toast.makeText(context, pdfCancelledText, Toast.LENGTH_LONG).show()
+                                            },
+                                        ) { result ->
+                                            result.onFailure { err ->
                                                 Toast.makeText(
-                                                    context, pdfCancelledText,
+                                                    context,
+                                                    resources.getString(
+                                                        R.string.pdf_export_failed,
+                                                        err.localizedMessage ?: ""
+                                                    ),
                                                     Toast.LENGTH_LONG
                                                 ).show()
-                                                throw error
-                                            } finally {
-                                                exportBusy = false
-                                                pdfProgress = null
-                                                pdfJob = null
                                             }
                                         }
                                     }
@@ -492,17 +469,19 @@ fun BackupRestoreDialog(
     val csvExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        if (uri == null) exportBusy = false
+        exportBusy = false
         if (uri != null) {
-            val items = vm.items
-            coroutineScope.launch {
-                try {
-                writeCollectionCsv(context, uri, items).onSuccess { count ->
+            vm.startCsvCatalogExport(
+                context, uri,
+                onCancelled = {
+                    Toast.makeText(context, csvCancelledText, Toast.LENGTH_LONG).show()
+                },
+            ) { result ->
+                result.onSuccess { count ->
                     Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
                     Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
                 }
-                } finally { exportBusy = false }
             }
         }
     }
@@ -659,15 +638,12 @@ fun BackupRestoreDialog(
     }
 
     ModalBottomSheet(
-        // While a PDF renders, dismissal is refused: the explicit
-        // Cancel button is the way out, not a silent swipe (A14).
-        onDismissRequest = { if (pdfJob == null) onDismiss() },
+        // Dismissal (swipe, scrim, X) is always safe (hunt7 B): every
+        // long process here is holder-owned with a global banner, so
+        // closing the sheet neither cancels nor hides a render.
+        onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
-            confirmValueChange = { target ->
-                target != androidx.compose.material3.SheetValue.Hidden ||
-                    pdfJob == null
-            }
         ),
         shape = RoundedCornerShape(
             topStart = if (p.isNeoBrutalist) 8.dp else 28.dp,
@@ -1001,50 +977,6 @@ fun BackupRestoreDialog(
                             pdfScopeAction = "share"
                         }
                     }
-                    if (pdfJob != null) {
-                        val progress = pdfProgress
-                        LoadingProgressCard {
-                            Text(
-                                stringResource(R.string.pdf_exporting),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.text,
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                }
-                            )
-                            LoadingProgressBar(
-                                fraction = progress?.fraction
-                            )
-                            Text(
-                                if (progress == null ||
-                                    progress.pagesTotal == 0
-                                ) {
-                                    stringResource(
-                                        R.string.pdf_export_preparing
-                                    )
-                                } else {
-                                    stringResource(
-                                        R.string.pdf_export_progress,
-                                        progress.pagesDone,
-                                        progress.pagesTotal,
-                                        progress.titlesDone,
-                                        progress.titlesTotal,
-                                        progress.percent
-                                    )
-                                },
-                                fontSize = 11.sp,
-                                color = p.muted,
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                }
-                            )
-                            BackupActionButton(
-                                text = stringResource(R.string.cancel),
-                                modifier = Modifier.fillMaxWidth()
-                            ) { pdfJob?.cancel() }
-                        }
-                    }
                     // Issue #118: CSV export of the collection, beside the PDF export.
                     Text(
                         stringResource(R.string.export_csv_desc),
@@ -1067,16 +999,15 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f),
                             enabled = !backupBusy
                         ) {
-                            // File rendering is on Dispatchers.IO inside
-                            // shareCollectionCsv (issue #196).
-                            exportBusy = true
-                            val items = vm.items
-                            coroutineScope.launch {
-                                try {
-                                    shareCollectionCsv(context, items).onFailure { err ->
-                                        Toast.makeText(context, resources.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                                    }
-                                } finally { exportBusy = false }
+                            vm.startCsvCatalogShare(
+                                context,
+                                onCancelled = {
+                                    Toast.makeText(context, csvCancelledText, Toast.LENGTH_LONG).show()
+                                },
+                            ) { result ->
+                                result.onFailure { err ->
+                                    Toast.makeText(context, resources.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     }

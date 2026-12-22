@@ -88,6 +88,16 @@ import com.seriee.app.ui.CyberColors
 import com.seriee.app.ui.NeoBrutalistColors
 import com.seriee.app.ui.MetroAccent
 import com.seriee.app.ui.MetroColors
+import com.seriee.app.data.PdfCatalogScope
+import com.seriee.app.data.PdfExportProgress
+import com.seriee.app.data.ProcessProgressUnit
+import com.seriee.app.data.ProcessStatusState
+import com.seriee.app.data.ProcessStep
+import com.seriee.app.ui.MigrationUiState
+import com.seriee.app.ui.shareCollectionCsv
+import com.seriee.app.ui.shareCollectionPdf
+import com.seriee.app.ui.writeCollectionCsv
+import com.seriee.app.ui.writeCollectionPdf
 import com.seriee.app.ui.NeoTone
 import com.seriee.app.data.UpdateChecker
 import com.seriee.app.data.UpdateDownloader
@@ -239,38 +249,67 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     private var updateDownloadJob: Job? = null
     private var updateDownloadGeneration = 0
 
+    /**
+     * Guards every update-download state transition (hunt7 B): the
+     * progress callback runs on an IO thread while Cancel runs on the
+     * main thread, and their check-then-assign race could resurrect
+     * `running=true` on a cancelled download, locking the dialog.
+     */
+    private val updateDownloadLock = Any()
+
     fun startUpdateDownload(context: Context) {
         val info = _updateInfo.value ?: return
         val url = info.apkUrl ?: return
         if (!UpdateChecker.isTrustedUpdateUrl(url)) return
-        if (updateDownload.running) return
-        updateDownloadJob?.cancel()
-        val generation = ++updateDownloadGeneration
-        updateDownload = UpdateDownloadState(running = true)
+        val generation = synchronized(updateDownloadLock) {
+            if (updateDownload.running) return
+            updateDownloadJob?.cancel()
+            updateDownload = UpdateDownloadState(running = true)
+            ++updateDownloadGeneration
+        }
         val appContext = context.applicationContext
-        updateDownloadJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             val file = UpdateDownloader(appContext).download(
                 url,
                 UpdateChecker.updateFileName(info.version)
             ) { done, total ->
-                if (updateDownloadGeneration == generation) {
-                    updateDownload = updateDownload.copy(done = done, total = total)
+                synchronized(updateDownloadLock) {
+                    if (updateDownloadGeneration == generation &&
+                        updateDownload.running
+                    ) {
+                        updateDownload =
+                            updateDownload.copy(done = done, total = total)
+                    }
                 }
             }
             // Cancel bumps the generation: a cancelled transfer's late
             // completion must not overwrite the reset state or launch the
-            // installer.
-            if (updateDownloadGeneration != generation) return@launch
-            updateDownload = updateDownload.copy(running = false, failed = file == null)
-            if (file != null) pendingUpdateInstall = file
+            // installer. The check-and-assign is atomic against Cancel.
+            synchronized(updateDownloadLock) {
+                if (updateDownloadGeneration == generation) {
+                    updateDownload = updateDownload.copy(
+                        running = false, failed = file == null
+                    )
+                    if (file != null) pendingUpdateInstall = file
+                }
+            }
+        }
+        synchronized(updateDownloadLock) {
+            if (updateDownloadGeneration == generation) {
+                updateDownloadJob = job
+            } else {
+                job.cancel()
+            }
         }
     }
 
     fun cancelUpdateDownload() {
-        updateDownloadGeneration++
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        updateDownload = UpdateDownloadState()
+        val job = synchronized(updateDownloadLock) {
+            updateDownloadGeneration++
+            updateDownload = UpdateDownloadState()
+            updateDownloadJob.also { updateDownloadJob = null }
+        }
+        job?.cancel()
     }
 
     fun consumePendingUpdateInstall() {
@@ -743,6 +782,141 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         backupHolder.consumePendingReplacePreview()
 
     fun cancelProcess(): Boolean = backupHolder.cancelProcess()
+
+    /**
+     * QR-migration session state (hunt7 B): owned here, not by the
+     * dialog composition, so rotation and the app-lock gate neither
+     * cancel a transfer nor drop a committed apply's result. Jobs run
+     * in [viewModelScope] via the holder's scope.
+     */
+    internal val migrationState = MigrationUiState(viewModelScope)
+
+    /** True while a migration transfer/apply owns the library/files. */
+    val migrationBusy: Boolean get() = migrationState.busy
+
+    /** True while any guarded process (restore/export/PDF/CSV) runs. */
+    val guardedProcessRunning: Boolean get() = backupHolder.isProcessRunning
+
+    /**
+     * PDF/CSV catalog export as guarded holder processes (hunt7 B):
+     * same card/banner/cancel as backup export, so closing the sheet
+     * or rotating never kills a render, and a catalog export can
+     * never overlap a restore (or vice versa). [onCancelled] fires
+     * only for a cancel accepted before the Write commit point.
+     */
+    fun startPdfCatalogExport(
+        context: Context,
+        uri: Uri,
+        scope: PdfCatalogScope,
+        onCancelled: () -> Unit,
+        onResult: (Result<Int>) -> Unit,
+    ) {
+        val snapshot = items
+        launchCatalogProcess(
+            state = ProcessStatusState.exportPdf(),
+            onCancelled = onCancelled,
+            onResult = onResult,
+        ) { reportPages, onWriting ->
+            writeCollectionPdf(context, uri, snapshot, scope, reportPages, onWriting)
+        }
+    }
+
+    fun startPdfCatalogShare(
+        context: Context,
+        scope: PdfCatalogScope,
+        onCancelled: () -> Unit,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        val snapshot = items
+        launchCatalogProcess(
+            state = ProcessStatusState.exportPdf(),
+            onCancelled = onCancelled,
+            onResult = onResult,
+        ) { reportPages, onWriting ->
+            shareCollectionPdf(context, snapshot, scope, reportPages, onWriting)
+        }
+    }
+
+    fun startCsvCatalogExport(
+        context: Context,
+        uri: Uri,
+        onCancelled: () -> Unit,
+        onResult: (Result<Int>) -> Unit,
+    ) {
+        val snapshot = items
+        launchCatalogProcess(
+            state = ProcessStatusState.exportCsv(),
+            onCancelled = onCancelled,
+            onResult = onResult,
+        ) { _, onWriting ->
+            writeCollectionCsv(context, uri, snapshot, onWriting)
+        }
+    }
+
+    fun startCsvCatalogShare(
+        context: Context,
+        onCancelled: () -> Unit,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        val snapshot = items
+        launchCatalogProcess(
+            state = ProcessStatusState.exportCsv(),
+            onCancelled = onCancelled,
+            onResult = onResult,
+        ) { _, onWriting ->
+            shareCollectionCsv(context, snapshot, onWriting)
+        }
+    }
+
+    private fun <T> launchCatalogProcess(
+        state: ProcessStatusState,
+        onCancelled: () -> Unit,
+        onResult: (Result<T>) -> Unit,
+        block: suspend (
+            reportPages: (PdfExportProgress) -> Unit,
+            onWriting: () -> Unit,
+        ) -> Result<T>,
+    ) {
+        val generation = backupHolder.tryBeginExternalProcess(state)
+        if (generation == null) {
+            onResult(
+                Result.failure(
+                    IllegalStateException(
+                        getApplication<Application>()
+                            .getString(R.string.process_busy)
+                    )
+                )
+            )
+            return
+        }
+        val job = viewModelScope.launch {
+            var result: Result<T>? = null
+            var cancelled = false
+            try {
+                result = block(
+                    { progress ->
+                        backupHolder.updateExternalProcess(generation) {
+                            it.copy(
+                                doneBytes = progress.pagesDone.toLong(),
+                                totalBytes = progress.pagesTotal
+                                    .takeIf { total -> total > 0 }?.toLong(),
+                                progressUnit = ProcessProgressUnit.PAGES,
+                            )
+                        }
+                    },
+                    { backupHolder.enterProcessCommitStep(ProcessStep.WRITE) },
+                )
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                cancelled = true
+            } finally {
+                backupHolder.endExternalProcess(generation)
+            }
+            withContext(Dispatchers.Main) {
+                if (cancelled) onCancelled() else result?.let(onResult)
+            }
+        }
+        backupHolder.registerExternalProcessJob(generation, job)
+    }
 
     // Single source of truth: versionCode/versionName in app/build.gradle.kts,
     // generated into BuildConfig. No hardcoded fallbacks here.
@@ -1944,6 +2118,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     /** Closes the update dialog for this session; the next app open checks again and re-offers. */
     fun dismissUpdate() {
         _updateInfo.value = null
+        // A stale failure must not greet the next manual check in the
+        // same session before any new download runs (hunt7 B).
+        synchronized(updateDownloadLock) {
+            if (!updateDownload.running) {
+                updateDownload = UpdateDownloadState()
+            }
+        }
     }
 }
 

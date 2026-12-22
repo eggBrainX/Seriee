@@ -167,21 +167,56 @@ internal fun sharePosterSource(poster: String, localFile: File?): Any? = when {
     else -> null
 }
 
-/** Best-effort poster decode from [sharePosterSource]. */
+/**
+ * Largest poster decode the share card needs: cards render at
+ * 1080x1350 with the poster full-bleed, so anything beyond that is
+ * memory the canvas immediately scales away (hunt7 B).
+ */
+internal const val SHARE_CARD_POSTER_WIDTH = 1080
+internal const val SHARE_CARD_POSTER_HEIGHT = 1350
+
+/**
+ * Power-of-two sample size keeping the decoded poster at or above
+ * the card size class while never decoding full-size: a legacy /
+ * restored multi-megapixel poster decoded whole could OOM the card
+ * render. Pure so the bound is unit-tested.
+ */
+internal fun sharePosterSampleSize(width: Int, height: Int): Int {
+    if (width <= 0 || height <= 0) return 1
+    var sample = 1
+    // Bound by the longest edge: decoded posters stay within 2x of
+    // the card's long edge whatever the source aspect ratio.
+    while (maxOf(width, height) / (sample * 2) >= SHARE_CARD_POSTER_HEIGHT) {
+        sample *= 2
+    }
+    return sample
+}
+
+/** Bounds-first sampled decode sized for the share card. */
+private fun decodeSharePosterFile(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = sharePosterSampleSize(bounds.outWidth, bounds.outHeight)
+    }
+    return BitmapFactory.decodeFile(file.absolutePath, opts)
+}
+
+/** Best-effort poster decode from [sharePosterSource], sampled/bounded. */
 private suspend fun loadPosterBitmap(context: Context, poster: String): Bitmap? {
     val source = sharePosterSource(
         poster,
         if (PosterStore.isLocalPath(poster)) PosterStore.fileFor(context, poster) else null
     ) ?: return null
     if (source is File) {
-        val fromFile = runCatching {
-            BitmapFactory.decodeFile(source.absolutePath)
-        }.getOrNull()
+        val fromFile = runCatching { decodeSharePosterFile(source) }.getOrNull()
         if (fromFile != null) return fromFile
     }
     return runCatching {
         val request = ImageRequest.Builder(context)
             .data(source)
+            .size(SHARE_CARD_POSTER_WIDTH, SHARE_CARD_POSTER_HEIGHT)
             .allowHardware(false)
             .build()
         (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
