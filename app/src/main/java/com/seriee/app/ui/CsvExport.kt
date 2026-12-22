@@ -132,6 +132,17 @@ fun buildCollectionCsv(
 }
 
 /**
+ * True only when an export destination is provably the empty
+ * document the picker just created (hunt8 C1). A provider may return
+ * a pre-existing document for the chosen name (overwrite-confirm /
+ * document-reuse flows): deleting that on cancel/failure would
+ * destroy the user's previous file, which they only agreed to
+ * replace with a successful export. Unknown size is never deleted.
+ */
+internal fun shouldDeleteExportDocument(sizeBytes: Long?): Boolean =
+    sizeBytes == 0L
+
+/**
  * Writes the collection CSV into [uri] (e.g. from a CreateDocument
  * picker). A UTF-8 BOM is prepended so Excel detects the encoding.
  * Building the document and writing it run on [Dispatchers.IO] so a very
