@@ -72,10 +72,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -240,21 +242,30 @@ fun ProgressScreen(
     val snoozedMessage = stringResource(R.string.progress_snoozed)
     val snoozeActionLabel = stringResource(R.string.progress_snooze_action)
     val onStep: (MediaItem, Boolean) -> Unit = { item, isIncrement ->
-        if (isIncrement) {
-            onIncrement(item.id)
-            if (!progressLocked && EpisodeProgressRules.canIncrement(item, now) &&
-                completesSeasonOnIncrement(item, now)
-            ) confettiTrigger++
-        } else onDecrement(item.id)
-        snackbarScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = progressUpdatedMessage,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
+        // Gate every step here, not only in each button (hunt8 H1/H2):
+        // the hero and card swipe used to bypass the lock / aired-episode
+        // gate, and a no-op increment still showed "Progress updated"
+        // with an Undo that removed a real watched episode. Confetti
+        // fires on season completion (hunt8 M9), still inside the gate.
+        val stepAllowed = if (isIncrement) {
+            canMarkNextEpisode(item, progressLocked, now)
+        } else {
+            !progressLocked && EpisodeProgressRules.canDecrement(item)
+        }
+        if (stepAllowed) {
+            if (isIncrement) {
+                onIncrement(item.id)
+                if (completesSeasonOnIncrement(item, now)) confettiTrigger++
+            } else onDecrement(item.id)
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = progressUpdatedMessage,
+                    actionLabel = undoLabel,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    if (isIncrement) onDecrement(item.id) else onIncrement(item.id)
             }
         }
     }
@@ -362,16 +373,58 @@ fun ProgressScreen(
             quickFilter != ProgressQuickFilter.All
         ) null else pickProgressHero(displayed, history, now)
     }
-    val sectioned = remember(displayed, heroItem, dayKey) {
-        displayed.filter { it.id != heroItem?.id }
-            .groupBy { progressSectionOf(it, now) }
-    }
-    val dayGroupsBySection = remember(sectioned, dayKey) {
-        sectioned.mapValues { (_, items) -> orderedDayGroups(items, now) }
+    // Rendered blocks (hunt8 H3 reconciled with M1/M2): Smart Order
+    // stays flat/ranked, manual order is preserved inside each
+    // section/day group, and drag or TalkBack reorder operates on one
+    // group at a time. Watching day groups are dated (M2).
+    val renderGroups = remember(
+        displayed, heroItem?.id, heroItem, showNotStarted, showFinishedPaused,
+        quickFilter, smartOrder, dayKey
+    ) {
+        progressRenderGroups(
+            displayed = displayed,
+            heroId = heroItem?.id,
+            heroSection = heroItem?.let { progressSectionOf(it, now) },
+            now = now,
+            showNotStarted = showNotStarted,
+            showFinishedPaused = showFinishedPaused,
+            quickFilter = quickFilter,
+            smartOrder = smartOrder
+        )
     }
     val newToday = remember(list, dayKey) { newTodayCount(list, now) }
+    // One week definition for the whole screen (hunt8 H6): the Mon-Sun
+    // calendar week summing event counts, same as the goal block below
+    // and the widget — not a rolling 7x24h event count.
     val weeklyWatched = remember(history, now / 3_600_000L) {
-        history.count { it.watchedAt > now - 7L * 86_400_000 && it.watchedAt <= now }
+        WidgetData.episodesThisWeekTotal(history, now)
+    }
+    // Weekly goal state hoisted here (hunt8 H6) so the header chip and
+    // the goal stepper below share one value; re-reading the stored
+    // goal each recomposition keeps external changes (widget, restore)
+    // visible, and own updates save first so the re-read matches.
+    val storedWeeklyGoal = SerieeRepository(uiContext).loadWeeklyGoal()
+    var weeklyGoal by remember(storedWeeklyGoal) { mutableIntStateOf(storedWeeklyGoal) }
+    val onWeeklyGoalChange: (Int) -> Unit = { next ->
+        val clamped = next.coerceIn(1, 99)
+        if (clamped != weeklyGoal) {
+            SerieeRepository(uiContext).saveWeeklyGoal(clamped)
+            weeklyGoal = clamped
+            WeeklyGoalWidgetProvider().notifyChanged(uiContext)
+        }
+    }
+    // "Clear filters" must clear every cause of an empty list (hunt8 H4):
+    // search, status filter, quick filter and snoozes alike.
+    val clearAllProgressFilters: () -> Unit = {
+        query = ""
+        filter = LibraryFilter.All
+        quickFilter = ProgressQuickFilter.All
+        if (snoozedUntil.isNotEmpty()) {
+            val editor = uiPrefs.edit()
+            snoozedUntil.keys.forEach { editor.remove("snooze_" + it) }
+            editor.apply()
+            snoozedUntil = emptyMap()
+        }
     }
     val smartReasons = remember(smartRanked) {
         smartRanked.associate { it.item.id to it.reason }
@@ -488,7 +541,7 @@ fun ProgressScreen(
                 newToday = newToday,
                 streakDays = streakDays,
                 weeklyWatched = weeklyWatched,
-                weeklyGoal = remember { SerieeRepository(uiContext).loadWeeklyGoal() },
+                weeklyGoal = weeklyGoal,
                 collapsed = headerCollapsed,
                 onToggleCollapsed = {
                     headerCollapsed = !headerCollapsed
@@ -517,7 +570,9 @@ fun ProgressScreen(
                     bestStreak = bestStreak,
                     watchDays = watchDays,
                     history = history,
-                    now = now
+                    now = now,
+                    weeklyGoal = weeklyGoal,
+                    onWeeklyGoalChange = onWeeklyGoalChange
                 )
             }
             if ((marathonOpen || marathonPlan != null) && !marathonHidden) {
@@ -539,8 +594,7 @@ fun ProgressScreen(
                         item = hero,
                         onOpen = { onOpen(hero) },
                         onIncrement = { onStep(hero, true) },
-                        canMarkNext = !progressLocked &&
-                            EpisodeProgressRules.canIncrement(hero, now),
+                        canMarkNext = canMarkNextEpisode(hero, progressLocked, now),
                         now = now
                     )
                 }
@@ -805,56 +859,49 @@ fun ProgressScreen(
                         }
                     }
                 }
-                // Active quick-filter / snooze state stays visible in the
-                // sticky strip instead of only in the scrolled-away header
-                // (hunt8 M4); tapping clears both.
+                // Quick-filter / snooze state stays visible (and clearable)
+                // in the sticky strip (hunt8 H4/M4): the header chips scroll
+                // away, and a snoozed or quick-filtered list otherwise
+                // looks mysteriously short with no escape.
                 if (quickFilter != ProgressQuickFilter.All || snoozedCount > 0) {
+                    val activeFilterParts = mutableListOf<String>()
+                    if (quickFilter != ProgressQuickFilter.All) {
+                        activeFilterParts += stringResource(
+                            R.string.progress_quick_filter_active,
+                            stringResource(
+                                when (quickFilter) {
+                                    ProgressQuickFilter.NewEpisode ->
+                                        R.string.progress_filter_new
+                                    ProgressQuickFilter.AlmostDone ->
+                                        R.string.progress_filter_almost
+                                    ProgressQuickFilter.NotStarted ->
+                                        R.string.progress_filter_not_started
+                                    ProgressQuickFilter.All -> R.string.filter_all
+                                }
+                            )
+                        )
+                    }
+                    if (snoozedCount > 0) {
+                        activeFilterParts +=
+                            stringResource(R.string.progress_snoozed_count, snoozedCount)
+                    }
                     Row(
-                        Modifier.heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) {
-                                quickFilter = ProgressQuickFilter.All
-                                val ids = snoozedUntil.keys
-                                snoozedUntil = emptyMap()
-                                uiPrefs.edit().apply {
-                                    ids.forEach { remove("snooze_" + it) }
-                                }.apply()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            when {
-                                quickFilter != ProgressQuickFilter.All && snoozedCount > 0 ->
-                                    stringResource(
-                                        when (quickFilter) {
-                                            ProgressQuickFilter.NewEpisode -> R.string.progress_filter_new
-                                            ProgressQuickFilter.AlmostDone -> R.string.progress_filter_almost
-                                            else -> R.string.progress_filter_not_started
-                                        }
-                                    ) + " · " + stringResource(
-                                        R.string.progress_snoozed_count, snoozedCount
-                                    )
-                                quickFilter != ProgressQuickFilter.All -> stringResource(
-                                    when (quickFilter) {
-                                        ProgressQuickFilter.NewEpisode -> R.string.progress_filter_new
-                                        ProgressQuickFilter.AlmostDone -> R.string.progress_filter_almost
-                                        else -> R.string.progress_filter_not_started
-                                    }
-                                )
-                                else -> stringResource(
-                                    R.string.progress_snoozed_count, snoozedCount
-                                )
-                            },
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            color = p.primaryForeground,
+                            activeFilterParts.joinToString(" \u00b7 "),
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.text,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.clear_filters),
-                            tint = p.primaryForeground,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            stringResource(R.string.clear_filters),
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = p.primaryForeground,
+                            modifier = Modifier
+                                .clickable(role = Role.Button) { clearAllProgressFilters() }
+                                .padding(horizontal = 8.dp, vertical = 12.dp)
                         )
                     }
                 }
@@ -894,16 +941,7 @@ fun ProgressScreen(
                         },
                         hint = stringResource(R.string.empty_library_filters_hint),
                         ctaLabel = stringResource(R.string.clear_filters),
-                        onCta = {
-                            query = ""
-                            filter = LibraryFilter.All
-                            quickFilter = ProgressQuickFilter.All
-                            val ids = snoozedUntil.keys
-                            snoozedUntil = emptyMap()
-                            uiPrefs.edit().apply {
-                                ids.forEach { remove("snooze_" + it) }
-                            }.apply()
-                        },
+                        onCta = clearAllProgressFilters,
                         // Filtered-empty is also where a missing title is
                         // noticed (#362): offer Add beside Clear filters.
                         secondaryCtaLabel = stringResource(R.string.add),
@@ -918,23 +956,13 @@ fun ProgressScreen(
             // same whatever the media type, so a single reuse pool
             // recycles compositions instead of partitioning by type
             // (same as Library, PR #247).
-            ProgressSection.entries.forEach { section ->
-                val sectionItems = sectioned[section].orEmpty()
-                if (sectionItems.isNotEmpty()) {
-                    val collapsible = section == ProgressSection.NotStarted ||
-                        section == ProgressSection.FinishedPaused
-                    val expanded = when (section) {
-                        ProgressSection.NotStarted -> showNotStarted ||
-                            quickFilter == ProgressQuickFilter.NotStarted ||
-                            (sectioned[ProgressSection.Watching].isNullOrEmpty() &&
-                                sectioned[ProgressSection.Tonight].isNullOrEmpty() &&
-                                sectioned[ProgressSection.FinishedPaused].isNullOrEmpty())
-                        ProgressSection.FinishedPaused -> showFinishedPaused ||
-                            (sectioned[ProgressSection.Watching].isNullOrEmpty() &&
-                                sectioned[ProgressSection.Tonight].isNullOrEmpty() &&
-                                sectioned[ProgressSection.NotStarted].isNullOrEmpty())
-                        else -> true
-                    }
+            // Groups are exactly what renders (hunt8 H3): drag and
+            // TalkBack Move up/down reorder inside one section/day group
+            // only, so a swap is always visible and the hero or hidden
+            // titles never take part.
+            renderGroups.forEach { group ->
+                val section = group.section
+                if (group.showSectionHeader && section != null) {
                     item(key = "section-" + section.name, contentType = "section") {
                         ProgressSectionHeader(
                             title = stringResource(when (section) {
@@ -944,13 +972,10 @@ fun ProgressScreen(
                                 ProgressSection.FinishedPaused ->
                                     R.string.progress_section_finished_paused
                             }),
-                            // The hero belongs to a section too; counts must
-                            // not under-report it (hunt8 M1).
-                            count = sectionItems.size +
-                                if (heroItem != null &&
-                                    progressSectionOf(heroItem, now) == section
-                                ) 1 else 0,
-                            trailing = if (collapsible) {
+                            count = group.sectionCount,
+                            trailing = if (section == ProgressSection.NotStarted ||
+                                section == ProgressSection.FinishedPaused
+                            ) {
                                 {
                                     Box(
                                         Modifier.heightIn(min = 48.dp)
@@ -966,7 +991,7 @@ fun ProgressScreen(
                                     ) {
                                         Text(
                                             stringResource(
-                                                if (expanded) R.string.progress_hide_not_started
+                                                if (group.items.isNotEmpty()) R.string.progress_hide_not_started
                                                 else R.string.progress_show_not_started
                                             ),
                                             fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -977,85 +1002,76 @@ fun ProgressScreen(
                             } else null
                         )
                     }
-                    if (expanded) {
-                        // Chronological, dated day groups; undated last
-                        // with its own header (hunt8 M2).
-                        val dayGroups = if (section == ProgressSection.Watching) {
-                            dayGroupsBySection[section].orEmpty()
-                        } else {
-                            listOf(null to sectionItems)
-                        }
-                        dayGroups.forEach { (day, dayItems) ->
-                            if (section == ProgressSection.Watching) {
-                                item(
-                                    key = "day-" + section.name + (day?.toString() ?: "none"),
-                                    contentType = "day"
-                                ) {
-                                    val locale = LocalConfiguration.current.primaryLocale()
-                                    Text(
-                                        if (day != null) {
-                                            day.format(
-                                                java.time.format.DateTimeFormatter
-                                                    .ofPattern("EEEE, d MMM", locale)
-                                            )
-                                        } else {
-                                            stringResource(R.string.progress_day_no_upcoming)
-                                        },
-                                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                        color = p.muted
+                if (group.showDayHeader && section == ProgressSection.Watching) {
+                    item(
+                        key = "day-" + section.name + (group.day?.toString() ?: "none"),
+                        contentType = "day"
+                    ) {
+                        val locale = LocalConfiguration.current.primaryLocale()
+                        Text(
+                            if (group.day != null) {
+                                group.day.format(
+                                    java.time.format.DateTimeFormatter
+                                        .ofPattern("EEEE, d MMM", locale)
+                                )
+                            } else {
+                                stringResource(R.string.progress_day_no_upcoming)
+                            },
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = p.muted
+                        )
+                    }
+                }
+                items(group.items, key = { it.id }, contentType = { "progress" }) { item ->
+                    ProgressCard(
+                        item = item, now = now,
+                        onClick = { onOpen(item) },
+                        onIncrement = { onStep(item, true) },
+                        onDecrement = { onStep(item, false) },
+                        progressLocked = progressLocked,
+                        catchup = catchupPredictions[item.id],
+                        smartReason = if (smartOrder) {
+                            smartReasons[item.id] ?: SmartReason.None
+                        } else SmartReason.None,
+                        density = cardDensity,
+                        snoozeLabel = snoozeActionLabel,
+                        onSnooze = {
+                            if (canSnoozeProgress(item, progressLocked)) {
+                                // Snooze from the tap to tomorrow
+                                // midnight, with Undo (hunt8 H2/M3).
+                                val until = snoozeUntilTomorrow(System.currentTimeMillis())
+                                snoozedUntil = snoozedUntil + (item.id to until)
+                                uiPrefs.edit()
+                                    .putLong("snooze_" + item.id, until).apply()
+                                snackbarScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = snoozedMessage,
+                                        actionLabel = undoLabel,
+                                        duration = SnackbarDuration.Short
                                     )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        snoozedUntil = snoozedUntil - item.id
+                                        uiPrefs.edit()
+                                            .remove("snooze_" + item.id).apply()
+                                    }
                                 }
                             }
-                            items(dayItems, key = { it.id }, contentType = { "progress" }) { item ->
-                                ProgressCard(
-                                    item = item, now = now,
-                                    onClick = { onOpen(item) },
-                                    onIncrement = { onStep(item, true) },
-                                    onDecrement = { onStep(item, false) },
-                                    progressLocked = progressLocked,
-                                    catchup = catchupPredictions[item.id],
-                                    smartReason = if (smartOrder) {
-                                        smartReasons[item.id] ?: SmartReason.None
-                                    } else SmartReason.None,
-                                    density = cardDensity,
-                                    snoozeLabel = snoozeActionLabel,
-                                    onSnooze = {
-                                        if (!progressLocked) {
-                                            val until = snoozeUntilTomorrow(now)
-                                            snoozedUntil = snoozedUntil + (item.id to until)
-                                            uiPrefs.edit()
-                                                .putLong("snooze_" + item.id, until).apply()
-                                            snackbarScope.launch {
-                                                snackbarHostState.currentSnackbarData?.dismiss()
-                                                val result = snackbarHostState.showSnackbar(
-                                                    message = snoozedMessage,
-                                                    actionLabel = undoLabel,
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                                if (result == SnackbarResult.ActionPerformed) {
-                                                    snoozedUntil = snoozedUntil - item.id
-                                                    uiPrefs.edit()
-                                                        .remove("snooze_" + item.id).apply()
-                                                }
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = null,
-                                        placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                                        fadeOutSpec = null
-                                    ).dragReorderItem(
-                                        state = dragState, id = item.id,
-                                        dragEnabled = !smartOrder, actionsEnabled = !smartOrder,
-                                        listState = listState, spacingPx = reorderSpacingPx,
-                                        moveUpLabel = moveUpLabel, moveDownLabel = moveDownLabel,
-                                        currentOrder = { displayed.map { it.id } },
-                                        onCommit = onReorder
-                                    )
-                                )
-                            }
-                        }
-                    }
+                        },
+                        isReordering = { dragState.draggingId != null },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                            fadeOutSpec = null
+                        ).dragReorderItem(
+                            state = dragState, id = item.id,
+                            dragEnabled = !smartOrder, actionsEnabled = !smartOrder,
+                            listState = listState, spacingPx = reorderSpacingPx,
+                            moveUpLabel = moveUpLabel, moveDownLabel = moveDownLabel,
+                            currentOrder = { group.items.map { it.id } },
+                            onCommit = onReorder
+                        )
+                    )
                 }
             }
         }
@@ -1285,24 +1301,64 @@ private fun ProgressCard(
     density: ProgressDensity = ProgressDensity.Comfortable,
     snoozeLabel: String = "",
     onSnooze: () -> Unit = {},
+    isReordering: () -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val shape = themeCardShape()
-    var swipeTotal = remember { 0f }
-    val swipeModifier = Modifier.pointerInput(item.id, progressLocked) {
-        detectHorizontalDragGestures(
-            onDragStart = { swipeTotal = 0f },
-            onHorizontalDrag = { _, drag -> swipeTotal += drag },
-            onDragEnd = {
-                when {
-                    swipeTotal > 120f && !progressLocked -> onIncrement()
-                    swipeTotal < -120f -> onSnooze()
-                }
-            }
-        )
-    }
+    // Card swipe (hunt8 H2): density-based threshold (was raw 120px),
+    // the same gates as the stepper/snooze rules, fresh callbacks via
+    // rememberUpdatedState (was stale composition-time captures), a
+    // small visual follow, cancel handling, and no firing while a
+    // long-press reorder drag is running or the gesture turns vertical.
+    val latestOnIncrement by rememberUpdatedState(onIncrement)
+    val latestOnSnooze by rememberUpdatedState(onSnooze)
+    val latestCanMark by rememberUpdatedState(canMarkNextEpisode(item, progressLocked, now))
+    val latestCanSnooze by rememberUpdatedState(canSnoozeProgress(item, progressLocked))
+    val latestIsReordering by rememberUpdatedState(isReordering)
+    var swipeOffset by remember(item.id) { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val swipeFollowPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val swipeModifier = Modifier
+        .graphicsLayer { translationX = swipeOffset.coerceIn(-swipeFollowPx, swipeFollowPx) }
+        .pointerInput(item.id, swipeThresholdPx) {
+            var totalX = 0f
+            var totalY = 0f
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    totalX = 0f
+                    totalY = 0f
+                    swipeOffset = 0f
+                },
+                onHorizontalDrag = { change, drag ->
+                    totalX += drag
+                    totalY += change.position.y - change.previousPosition.y
+                    swipeOffset = totalX
+                },
+                onDragEnd = {
+                    val action = if (latestIsReordering() ||
+                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX)
+                    ) {
+                        ProgressSwipeAction.None
+                    } else {
+                        progressSwipeAction(
+                            totalPx = totalX,
+                            thresholdPx = swipeThresholdPx,
+                            canMarkNext = latestCanMark,
+                            canSnooze = latestCanSnooze
+                        )
+                    }
+                    swipeOffset = 0f
+                    when (action) {
+                        ProgressSwipeAction.MarkNext -> latestOnIncrement()
+                        ProgressSwipeAction.Snooze -> latestOnSnooze()
+                        ProgressSwipeAction.None -> Unit
+                    }
+                },
+                onDragCancel = { swipeOffset = 0f }
+            )
+        }
     // Memoize date-derived strings (they call SimpleDateFormat etc.)
     val badgeText = remember(item.releaseDate, item.status, now) {
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownShortBadge(context, item.releaseDate, now) else ""
@@ -1973,7 +2029,9 @@ private fun StreakCard(
     bestStreak: Int,
     watchDays: Set<String>,
     history: List<WatchEvent>,
-    now: Long
+    now: Long,
+    weeklyGoal: Int,
+    onWeeklyGoalChange: (Int) -> Unit
 ) {
     val p = LocalPalette.current
     val configuration = LocalConfiguration.current
@@ -2039,7 +2097,7 @@ private fun StreakCard(
         )
         Spacer(Modifier.height(12.dp))
 
-        WeeklyGoalBlock(history = history, now = now)
+        WeeklyGoalBlock(history = history, now = now, goal = weeklyGoal, onGoalChange = onWeeklyGoalChange)
     }
 }
 
@@ -2051,22 +2109,17 @@ private fun StreakCard(
  * placed widgets.
  */
 @Composable
-private fun WeeklyGoalBlock(history: List<WatchEvent>, now: Long) {
+private fun WeeklyGoalBlock(
+    history: List<WatchEvent>,
+    now: Long,
+    goal: Int,
+    onGoalChange: (Int) -> Unit
+) {
     val p = LocalPalette.current
-    val context = LocalContext.current
-    // Keyed on the stored value so external changes (widget, restore)
-    // are reflected instead of the first-loaded goal sticking for the
-    // life of the composition (issue #354). Own updates save first, so
-    // the re-read matches and the state reseeds to the same value.
-    val storedGoal = SerieeRepository(context).loadWeeklyGoal()
-    var goal by remember(storedGoal) { mutableIntStateOf(storedGoal) }
-    fun update(next: Int) {
-        val clamped = next.coerceIn(1, 99)
-        if (clamped == goal) return
-        goal = clamped
-        SerieeRepository(context).saveWeeklyGoal(clamped)
-        WeeklyGoalWidgetProvider().notifyChanged(context)
-    }
+    // Goal state lives in ProgressScreen (hunt8 H6) so this stepper and
+    // the header goal chip always show the same value; saving and the
+    // widget refresh happen in the hoisted change handler.
+    fun update(next: Int) = onGoalChange(next)
     // Read the in-memory history passed down from the ViewModel, not
     // SerieeRepository.loadHistory(): that parsed the persisted JSON on the
     // main thread during composition. vm.history is a snapshot state, so

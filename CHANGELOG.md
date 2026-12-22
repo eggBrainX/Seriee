@@ -77,6 +77,26 @@ dialog is generated from the `changelog_*` strings in
   no-op or while locked); list regrouping is day-keyed instead of
   per-minute, and cards/hero/quick filters expose proper TalkBack roles
   and selected/expanded state.
+- **Progress HIGH fixes (hunt round 8)**: the Continue Watching hero's
+  Mark next episode and card swipe now share the stepper gate — the
+  progress lock, Coming Soon status and the aired-episode rule all
+  apply, and a no-op step no longer shows "Progress updated" with an
+  Undo that removed a real watched episode (or fires confetti). Swipe
+  uses a density-based 72dp threshold instead of raw 120px, follows the
+  finger, handles cancel, ignores vertical-dominant and reorder-drag
+  gestures, reads fresh callbacks instead of composition-time captures,
+  snoozes from the tap time, and snooze now offers Undo. Smart Order
+  renders flat so its ranking is the shown order; manual order is
+  preserved inside each section, Watching weekday groups sort Mon-Sun
+  with undated last, and drag/TalkBack reorder operates inside one
+  section/day group only (the hero and hidden Not started titles never
+  take part, and a group drag no longer rewrites their stored slots).
+  Clear filters also clears the quick filter and all snoozes, and the
+  sticky control bar shows active quick-filter/snooze state with a
+  clear action. Episode dots scale to the available card width instead
+  of overflowing from ~16 episodes, the badge/countdown/remaining row
+  wraps instead of clipping, and the header goal chip shares the weekly
+  goal state and Mon-Sun week count with the goal block below it.
 
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and
