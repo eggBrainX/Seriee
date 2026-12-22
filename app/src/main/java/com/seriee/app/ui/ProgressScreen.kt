@@ -808,7 +808,7 @@ fun ProgressScreen(
                             if (day != null && section == ProgressSection.Watching) {
                                 item(key = "day-" + section.name + day.name, contentType = "day") {
                                     Text(
-                                        day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
+                                        day.getDisplayName(java.time.format.TextStyle.FULL, LocalConfiguration.current.primaryLocale()),
                                         fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.muted
                                     )
                                 }
