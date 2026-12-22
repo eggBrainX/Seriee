@@ -50,10 +50,11 @@ internal class DiscoverStateHolder(
     ) -> Result<SeasonalChartOutcome> = { onProgress ->
         metadataRepo.discoverSeasonal(onProgress)
     },
-    /** Data saver (#18): false defers automatic loads; force bypasses. */
-    private val backgroundLoadAllowed: () -> Boolean = { true },
     /** Clock seam so cache-TTL / failure-backoff rules are testable. */
-    private val nowMs: () -> Long = { nowMs() },
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    /** Data saver (#18): false defers automatic loads; force bypasses.
+     *  Last parameter: the ViewModel passes it as a trailing lambda. */
+    private val backgroundLoadAllowed: () -> Boolean = { true },
 ) {
 
     // ---- Discover cache ---------------------------------------------------
