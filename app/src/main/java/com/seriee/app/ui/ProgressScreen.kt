@@ -42,11 +42,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
@@ -91,6 +89,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -160,6 +160,21 @@ fun ProgressScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var quickFilter by rememberSaveable { mutableStateOf(ProgressQuickFilter.All) }
+    var showNotStarted by rememberSaveable { mutableStateOf(false) }
+    var marathonOpen by rememberSaveable { mutableStateOf(false) }
+    var confettiTrigger by remember { mutableIntStateOf(0) }
+    val uiContext = LocalContext.current
+    val uiPrefs = remember { uiContext.getSharedPreferences("seriee_progress_ui", 0) }
+    var headerCollapsed by rememberSaveable { mutableStateOf(uiPrefs.getBoolean("collapsed", false)) }
+    var cardDensity by rememberSaveable {
+        mutableStateOf(if (uiPrefs.getBoolean("compact", false)) ProgressDensity.Compact else ProgressDensity.Comfortable)
+    }
+    var snoozedUntil by remember {
+        mutableStateOf(uiPrefs.all.filterKeys { it.startsWith("snooze_") }
+            .mapKeys { it.key.removePrefix("snooze_") }
+            .mapValues { (it.value as? Long) ?: 0L })
+    }
 
     // Light version of the Library filter collapse: while the list scrolls
     // down, the sticky control strip slims down (the search pill drops its
@@ -216,8 +231,12 @@ fun ProgressScreen(
     val snackbarScope = rememberCoroutineScope()
     val progressUpdatedMessage = stringResource(R.string.progress_updated)
     val undoLabel = stringResource(R.string.undo)
+    val snoozedMessage = stringResource(R.string.progress_snoozed)
     val onStep: (MediaItem, Boolean) -> Unit = { item, isIncrement ->
-        if (isIncrement) onIncrement(item.id) else onDecrement(item.id)
+        if (isIncrement) {
+            onIncrement(item.id)
+            if (item.watchedEpisodes + 1 >= item.totalEpisodes) confettiTrigger++
+        } else onDecrement(item.id)
         snackbarScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(
@@ -290,8 +309,23 @@ fun ProgressScreen(
     // Drag order applies only to the manual order (#462): under Smart
     // Order reorder is disabled, because committing a drag there would
     // persist the smart ranking as the user's manual order.
-    val displayed = if (smartOrder) baseDisplayed
-        else baseDisplayed.inDragOrder(dragState.order)
+    val quickDisplayed = baseDisplayed.filter {
+        it.matchesQuickFilter(quickFilter, now) && (snoozedUntil[it.id] ?: 0L) <= now
+    }
+    val displayed = if (smartOrder) quickDisplayed
+        else quickDisplayed.inDragOrder(dragState.order)
+    val heroItem = remember(displayed, history) {
+        val lastId = history.maxByOrNull { it.watchedAt }?.itemId
+        displayed.firstOrNull { it.id == lastId && it.watchedEpisodes in 1 until it.totalEpisodes }
+            ?: displayed.firstOrNull { it.watchedEpisodes in 1 until it.totalEpisodes }
+    }
+    val sectioned = remember(displayed, heroItem, now) {
+        displayed.filter { it.id != heroItem?.id }
+            .groupBy { progressSectionOf(it, now) }
+    }
+    val weeklyWatched = remember(history, now) {
+        history.count { it.watchedAt > now - 7L * 86_400_000 && it.watchedAt <= now }
+    }
     val smartReasons = remember(smartRanked) {
         smartRanked.associate { it.item.id to it.reason }
     }
@@ -402,38 +436,58 @@ fun ProgressScreen(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    stringResource(R.string.active_progress),
-                    fontSize = if (p.isMetro) 40.sp else 24.sp,
-                    fontWeight = if (p.isMetro) FontWeight.Light else FontWeight.ExtraBold,
-                    color = p.text
-                )
-                Text(
-                    stringResource(R.string.active_progress_subtitle),
-                    fontSize = 12.sp,
-                    fontWeight = if (p.isNeoBrutalist) FontWeight.SemiBold else FontWeight.Normal,
-                    color = p.muted
-                )
-
-                SpinToWatchCard(onClick = onSpinWheel)
-
-                StreakCard(
+                ProgressGreetingHeader(
+                    now = now,
+                    newToday = newTodayCount(list, now),
                     streakDays = streakDays,
-                    bestStreak = bestStreak,
-                    watchDays = watchDays,
-                    history = history,
-                    now = now
+                    weeklyWatched = weeklyWatched,
+                    weeklyGoal = remember { SerieeRepository(uiContext).loadWeeklyGoal() },
+                    collapsed = headerCollapsed,
+                    onToggleCollapsed = {
+                        headerCollapsed = !headerCollapsed
+                        uiPrefs.edit().putBoolean("collapsed", headerCollapsed).apply()
+                    },
+                    onSpin = onSpinWheel,
+                    onMarathon = { marathonOpen = !marathonOpen },
+                    density = cardDensity,
+                    onToggleDensity = {
+                        cardDensity = if (cardDensity == ProgressDensity.Compact)
+                            ProgressDensity.Comfortable else ProgressDensity.Compact
+                        uiPrefs.edit().putBoolean("compact", cardDensity == ProgressDensity.Compact).apply()
+                    }
                 )
-
-                MarathonModeCard(
-                    items = list,
-                    plan = marathonPlan,
-                    onStart = onStartMarathon,
-                    onPaceChange = onMarathonPaceChange,
-                    onEnd = onEndMarathon,
-                    onOpen = onOpen,
-                    now = now
-                )
+                if (!headerCollapsed) {
+                    Text(
+                        stringResource(R.string.progress_stats_week, weeklyWatched),
+                        fontSize = 12.sp, color = p.muted
+                    )
+                    StreakCard(
+                        streakDays = streakDays,
+                        bestStreak = bestStreak,
+                        watchDays = watchDays,
+                        history = history,
+                        now = now
+                    )
+                }
+                if (marathonOpen || marathonPlan != null) {
+                    MarathonModeCard(
+                        items = list,
+                        plan = marathonPlan,
+                        onStart = onStartMarathon,
+                        onPaceChange = onMarathonPaceChange,
+                        onEnd = onEndMarathon,
+                        onOpen = onOpen,
+                        now = now
+                    )
+                }
+                heroItem?.let { hero ->
+                    ProgressHeroCard(
+                        item = hero,
+                        onOpen = { onOpen(hero) },
+                        onIncrement = { onStep(hero, true) }
+                    )
+                }
+                ProgressQuickFilterRow(quickFilter) { quickFilter = it }
             }
         }
 
@@ -719,42 +773,78 @@ fun ProgressScreen(
             // same whatever the media type, so a single reuse pool
             // recycles compositions instead of partitioning by type
             // (same as Library, PR #247).
-            items(displayed, key = { it.id }, contentType = { "progress" }) { item ->
-                ProgressCard(
-                    item = item,
-                    now = now,
-                    onClick = { onOpen(item) },
-                    onIncrement = { onStep(item, true) },
-                    onDecrement = { onStep(item, false) },
-                    progressLocked = progressLocked,
-                    catchup = catchupPredictions[item.id],
-                    smartReason = if (smartOrder) {
-                        smartReasons[item.id] ?: SmartReason.None
-                    } else {
-                        SmartReason.None
-                    },
-                    // Placement only, matching Library (#247): a fade spec
-                    // runs for every card a fling composes, putting an
-                    // alpha layer animation on each entering row.
-                    // Placement still animates genuine data changes
-                    // (pin/filter/sort/step).
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        placementSpec = motionSpec(SerieeMotion.PlacementSpring),
-                        fadeOutSpec = null
-                    ).dragReorderItem(
-                        state = dragState,
-                        id = item.id,
-                        dragEnabled = !smartOrder,
-                        actionsEnabled = !smartOrder,
-                        listState = listState,
-                        spacingPx = reorderSpacingPx,
-                        moveUpLabel = moveUpLabel,
-                        moveDownLabel = moveDownLabel,
-                        currentOrder = { displayed.map { it.id } },
-                        onCommit = onReorder
+            ProgressSection.entries.forEach { section ->
+                val sectionItems = sectioned[section].orEmpty()
+                if (sectionItems.isNotEmpty()) {
+                    item(key = "section-" + section.name, contentType = "section") {
+                        ProgressSectionHeader(
+                            title = stringResource(when (section) {
+                                ProgressSection.Tonight -> R.string.progress_section_tonight
+                                ProgressSection.Watching -> R.string.progress_section_watching
+                                ProgressSection.NotStarted -> R.string.progress_section_not_started
+                            }),
+                            count = sectionItems.size,
+                            trailing = if (section == ProgressSection.NotStarted) {
+                                {
+                                    Text(
+                                        stringResource(if (showNotStarted) R.string.progress_hide_not_started else R.string.progress_show_not_started),
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.primaryForeground,
+                                        modifier = Modifier.clickable(role = Role.Button) { showNotStarted = !showNotStarted }
+                                            .padding(8.dp)
+                                    )
+                                }
+                            } else null
+                        )
+                    }
+                    if (section != ProgressSection.NotStarted || showNotStarted || quickFilter == ProgressQuickFilter.NotStarted || (sectioned[ProgressSection.Watching].isNullOrEmpty() && sectioned[ProgressSection.Tonight].isNullOrEmpty())) {
+                        // Ongoing titles sub-group by their next air day.
+                        val dayGroups = sectionItems.groupBy { item ->
+                            item.nextAirAt?.let { at ->
+                                java.time.Instant.ofEpochMilli(at)
+                                    .atZone(java.time.ZoneId.systemDefault()).dayOfWeek
+                            }
+                        }
+                        dayGroups.forEach { (day, dayItems) ->
+                            if (day != null && section == ProgressSection.Watching) {
+                                item(key = "day-" + section.name + day.name, contentType = "day") {
+                                    Text(
+                                        day.getDisplayName(java.time.format.TextStyle.FULL, LocalConfiguration.current.primaryLocale()),
+                                        fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.muted
+                                    )
+                                }
+                            }
+                            items(dayItems, key = { it.id }, contentType = { "progress" }) { item ->
+                                ProgressCard(
+                        item = item, now = now,
+                        onClick = { onOpen(item) },
+                        onIncrement = { onStep(item, true) },
+                        onDecrement = { onStep(item, false) },
+                        progressLocked = progressLocked,
+                        catchup = catchupPredictions[item.id],
+                        smartReason = if (smartOrder) smartReasons[item.id] ?: SmartReason.None else SmartReason.None,
+                        density = cardDensity,
+                        onSnooze = {
+                            val until = now + 86_400_000L
+                            snoozedUntil = snoozedUntil + (item.id to until)
+                            uiPrefs.edit().putLong("snooze_" + item.id, until).apply()
+                            snackbarScope.launch { snackbarHostState.showSnackbar(snoozedMessage) }
+                        },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = motionSpec(SerieeMotion.PlacementSpring),
+                            fadeOutSpec = null
+                        ).dragReorderItem(
+                            state = dragState, id = item.id,
+                            dragEnabled = !smartOrder, actionsEnabled = !smartOrder,
+                            listState = listState, spacingPx = reorderSpacingPx,
+                            moveUpLabel = moveUpLabel, moveDownLabel = moveDownLabel,
+                            currentOrder = { displayed.map { it.id } }, onCommit = onReorder
+                        )
                     )
-                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -942,6 +1032,7 @@ fun ProgressScreen(
             }
         }
 
+        ConfettiBurst(confettiTrigger)
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -961,11 +1052,26 @@ private fun ProgressCard(
     progressLocked: Boolean = false,
     catchup: CatchupPrediction.Prediction? = null,
     smartReason: SmartReason = SmartReason.None,
+    density: ProgressDensity = ProgressDensity.Comfortable,
+    onSnooze: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = themeCardShape()
+    var swipeTotal = remember { 0f }
+    val swipeModifier = Modifier.pointerInput(item.id, progressLocked) {
+        detectHorizontalDragGestures(
+            onDragStart = { swipeTotal = 0f },
+            onHorizontalDrag = { _, drag -> swipeTotal += drag },
+            onDragEnd = {
+                when {
+                    swipeTotal > 120f && !progressLocked -> onIncrement()
+                    swipeTotal < -120f -> onSnooze()
+                }
+            }
+        )
+    }
     // Memoize date-derived strings (they call SimpleDateFormat etc.)
     val badgeText = remember(item.releaseDate, item.status, now) {
         if (item.status == WatchStatus.ComingSoon) ReminderScheduler.countdownShortBadge(context, item.releaseDate, now) else ""
@@ -993,8 +1099,16 @@ private fun ProgressCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.size(width = 68.dp, height = 86.dp)) {
+            Box(modifier = Modifier.size(
+                width = if (density == ProgressDensity.Compact) 56.dp else 76.dp,
+                height = if (density == ProgressDensity.Compact) 72.dp else 104.dp
+            )) {
                 Poster(item.poster, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                    )
+                ))
                 // A premiere's countdown is more informative than the
                 // generic Coming Soon label, so it wins for Coming Soon
                 // titles; airing episodes keep their badge (issue #354).
@@ -1133,7 +1247,7 @@ private fun ProgressCard(
                         )
                     }
                 }
-                if (item.tags.isNotEmpty()) {
+                if (item.tags.isNotEmpty() && density == ProgressDensity.Comfortable) {
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1234,6 +1348,39 @@ private fun ProgressCard(
                         modifier = Modifier.fillMaxWidth(),
                         height = if (p.isNeoBrutalist) 12.dp else 6.dp
                     )
+                    Spacer(Modifier.height(6.dp))
+                    EpisodeDots(item)
+                    val statusBadge = when {
+                        item.lastAiredAt?.let { now - it in 0..(7L * 86_400_000) } == true ->
+                            stringResource(R.string.progress_badge_new)
+                        item.totalEpisodes > 1 && item.watchedEpisodes >= item.totalEpisodes - 1 &&
+                            item.watchedEpisodes < item.totalEpisodes ->
+                            stringResource(R.string.progress_badge_finale)
+                        item.nextAirAt?.let { it - now > 14L * 86_400_000 } == true ->
+                            stringResource(R.string.progress_badge_hiatus)
+                        item.matchesQuickFilter(ProgressQuickFilter.AlmostDone, now) ->
+                            stringResource(R.string.progress_badge_almost)
+                        else -> null
+                    }
+                    val countdownDays = item.nextAirAt?.let {
+                        ((it - now) / 86_400_000L).toInt()
+                    }?.takeIf { it > 0 }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (statusBadge != null) {
+                            Text(statusBadge, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                                color = p.successForeground)
+                        }
+                        if (countdownDays != null) {
+                            Text(stringResource(R.string.progress_countdown_days, countdownDays),
+                                fontSize = 11.sp, color = p.muted)
+                        }
+                        Text(stringResource(R.string.progress_remaining, remainingMinutes(item)),
+                            fontSize = 11.sp, color = p.muted)
+                    }
                     if (catchup != null) {
                         Spacer(Modifier.height(4.dp))
                         val locale = LocalConfiguration.current.primaryLocale()
@@ -1420,7 +1567,7 @@ private fun ProgressCard(
 
     if (p.isNeoBrutalist) {
         NeoBrutalistBox(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().then(swipeModifier),
             onClick = onClick,
             backgroundColor = p.card,
             borderColor = p.border,
@@ -1443,6 +1590,7 @@ private fun ProgressCard(
         Box(
             modifier = modifier
                 .fillMaxWidth()
+                .then(swipeModifier)
                 .graphicsLayer {
                     scaleX = cardScale
                     scaleY = cardScale
@@ -1872,54 +2020,3 @@ private fun StreakDays(watchDays: Set<String>, now: Long) {
     }
 }
 
-/**
- * Spin to watch entry card in the Progress header (relocated from the
- * gear menu, Egi 2026-12-14). Tap opens the existing Spin Wheel dialog.
- */
-@Composable
-private fun SpinToWatchCard(onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 20.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(shape)
-            .background(if (p.isNeoBrutalist) NeoBrutalistColors.Yellow else p.primary)
-            .then(
-                if (p.isNeoBrutalist) Modifier.border(2.5.dp, NeoBrutalistColors.Black, shape)
-                else Modifier
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("progress-spin-card"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.Filled.Casino,
-            contentDescription = null,
-            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary,
-            modifier = Modifier.size(34.dp)
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.spin_title),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
-            )
-            Text(
-                stringResource(R.string.spin_card_subtitle),
-                fontSize = 12.sp,
-                color = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary
-            )
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = if (p.isNeoBrutalist) NeoBrutalistColors.Black else p.onPrimary,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}

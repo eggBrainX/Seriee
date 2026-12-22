@@ -782,6 +782,7 @@
         <item>@string/changelog_109</item>
         <item>@string/changelog_106</item>
         <item>@string/changelog_112</item>
+        <item>@string/changelog_113</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1943,4 +1944,33 @@
     <string name="changelog_102">Pemuatan Jelajahi dan pencarian lebih cepat: Chart Musiman dan Musim Ini menampilkan halaman AniList pertama langsung dengan hitungan terambil yang jujur selagi sisanya tiba, pencarian metadata menampilkan tiap sumber begitu menjawab dan menyebut yang masih ditunggu, Jelajahi dari keadaan dingin memakai skeleton dengan teks tahap pemuatan, dan penundaan Hemat Data tanpa cache kini menjelaskan dirinya dengan aksi Muat sekarang alih-alih terlihat kosong; semua permukaan loading mengikuti tema aktif (kotak aksen Metro, neon chamfer Cyber, kaca Glass/Liquid/Frost, border tebal Neo-Brutalist) dan membeku saat Reduce Motion</string>
     <string name="changelog_109">Perbaikan kejujuran Jelajahi dan pencarian: daftar Chart Musiman atau Musim Ini yang gagal di tengah kini mengatakan sebagian judul belum tampil dengan tombol Coba lagi, bukan berpura-pura lengkap selama berjam-jam, pull-to-refresh yang antre tidak lagi memaksa muat musim atau mode lain melewati Hemat Data, kembali ke musim yang gagal atau masih memuat memulihkan status gagal, judul parsial, dan hitungan terambilnya, penundaan Hemat Data hilang saat Wi-Fi kembali, Hemat Data hanya menilai jaringan yang benar-benar dipakai, dan mengubah pencarian metadata membatalkan pencarian lama alih-alih membiarkan hasilnya berkedip mundur</string>
     <string name="changelog_112">Perbaikan Kalender dan poles: mengetuk tanggal di strip minggu saat kalender masih memuat kini mendarat di hari yang benar, hero Berikutnya tidak lagi menampilkan episode yang sudah tayang hari ini, dan kalender membuka kembali di hari ini setelah tengah malam alih-alih tanggal basi; pencarian Pengaturan untuk Pindai folder episode kini berpindah ke Pustaka seperti alat lain; dialog pengingat lanjut menonton mengikuti temamu (Metro, Cyber, Glass, Neo-Brutalist) dan peringatan notifikasinya segar saat kamu kembali dari pengaturan sistem; baris loading diumumkan sekali oleh TalkBack; toolbar Pustaka muat di ukuran tampilan 125% dan font besar, tile Pengaturan membesar alih-alih memotong teks di font terbesar, foto latar kustom yang hilang tidak lagi meninggalkan gambar basi atau slider yang terlihat aktif, dan gangguan startup setelah pemuatan menawarkan Coba lagi alih-alih crash</string>
+    <string name="spin_to_watch">Spin untuk menonton</string>
+    <string name="progress_greeting_morning">Selamat pagi</string>
+    <string name="progress_greeting_afternoon">Selamat siang</string>
+    <string name="progress_greeting_evening">Selamat malam</string>
+    <string name="progress_new_today">%1$d episode baru tayang hari ini</string>
+    <string name="progress_streak_chip">Streak %1$d hari</string>
+    <string name="progress_goal_chip">Target %1$d/%2$d minggu ini</string>
+    <string name="progress_density">Kepadatan kartu</string>
+    <string name="progress_collapse_header">Lipat header</string>
+    <string name="progress_continue_watching">LANJUT NONTON</string>
+    <string name="progress_hero_next">Season %1$d · Episode %2$d dari %3$d</string>
+    <string name="progress_mark_next">Tandai episode berikutnya</string>
+    <string name="progress_filter_new">Episode baru</string>
+    <string name="progress_filter_almost">Hampir selesai</string>
+    <string name="progress_filter_not_started">Belum mulai</string>
+    <string name="progress_section_tonight">Malam ini</string>
+    <string name="progress_section_watching">Sedang ditonton</string>
+    <string name="progress_section_not_started">Belum mulai</string>
+    <string name="progress_show_not_started">Tampilkan</string>
+    <string name="progress_hide_not_started">Sembunyikan</string>
+    <string name="progress_badge_new">Episode baru</string>
+    <string name="progress_badge_finale">Finale segera</string>
+    <string name="progress_badge_hiatus">Hiatus</string>
+    <string name="progress_badge_almost">Hampir selesai</string>
+    <string name="progress_countdown_days">Episode berikutnya dalam %1$d hari</string>
+    <string name="progress_remaining">Sisa sekitar %1$d menit</string>
+    <string name="progress_snoozed">Ditunda sampai besok</string>
+    <string name="progress_stats_week">%1$d episode minggu ini</string>
+    <string name="changelog_113">Progress didesain ulang: header sapaan dengan chip streak dan target, hero Lanjut Nonton, seksi Malam ini/Sedang ditonton/Belum mulai, titik episode, badge status, countdown, filter cepat, geser untuk tandai atau tunda, kepadatan kartu, dan confetti selesai season — semua mengikuti tema</string>
 </resources>
