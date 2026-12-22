@@ -183,8 +183,9 @@ internal fun clampedYearRange(
  * still carries it (case-insensitive, matching the filter predicate).
  */
 internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
-    selected?.takeIf { sel ->
-        available.any { it.trim().equals(sel.trim(), ignoreCase = true) }
+    selected?.trim()?.takeIf { sel ->
+        sel.isNotEmpty() &&
+            available.any { it.trim().equals(sel, ignoreCase = true) }
     }
 
 /**
