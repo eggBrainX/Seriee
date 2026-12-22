@@ -390,7 +390,10 @@ fun SerieeApp(
             shell.showForm = false
             shell.detailId = null
             shell.showBackupRestore = false
-            shell.showQrMigration = false
+            // QR migration is NOT cleared on lock (hunt7 B): its state
+            // and jobs live in the ViewModel, the sheet is not composed
+            // while locked, and it must reappear over the same live
+            // session after unlock instead of cancelling the transfer.
             shell.showApiKeys = false
             shell.showAbout = false
             shell.showThemeStudio = false

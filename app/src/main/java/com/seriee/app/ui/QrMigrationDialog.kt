@@ -23,14 +23,12 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class MigrationStep {
+internal enum class MigrationStep {
     Choose, Receive, ReceiveApply, Scan, SendConfirm, Transferring, Done, Failed
 }
 
@@ -79,7 +77,7 @@ private enum class MigrationStep {
  * closes the listener AND the accepted peer socket, so blocking IO
  * stops immediately instead of running to completion behind the UI.
  */
-private class MigrationSession {
+internal class MigrationSession {
     @Volatile var server: ServerSocket? = null
     @Volatile var accepted: Socket? = null
     @Volatile var client: Socket? = null
@@ -114,7 +112,7 @@ private class MigrationSession {
     }
 }
 
-private class MigrationSessionHolder {
+internal class MigrationSessionHolder {
     @Volatile var current: MigrationSession? = null
 
     fun newSession(): MigrationSession {
@@ -124,6 +122,78 @@ private class MigrationSessionHolder {
 
     fun isCurrent(session: MigrationSession): Boolean =
         current === session && !session.cancelled
+}
+
+/**
+ * Migration session state owned by the ViewModel (hunt7 B): the whole
+ * flow used to live in the dialog composition, so rotating the phone
+ * or the app-lock gate disposing the sheet cancelled the transfer
+ * session and dropped a committed apply's result. State and jobs now
+ * survive both; only an explicit cancel/dismiss ends a session.
+ * Secrets stay in memory only, never saved-instance-state.
+ */
+internal class MigrationUiState(
+    val scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val sessions = MigrationSessionHolder()
+
+    var step by mutableStateOf(MigrationStep.Choose)
+    var pairing by mutableStateOf<QrMigration.Pairing?>(null)
+    var scanned by mutableStateOf<QrMigration.Pairing?>(null)
+    var receiveGeneration by mutableIntStateOf(0)
+    var receivedBytes by mutableStateOf(0L)
+    var progress by mutableFloatStateOf(0f)
+    var transferringIsSend by mutableStateOf(true)
+    var sendPhase by mutableStateOf(MigrationSendPhase.Exporting)
+    var sendTransfer by mutableStateOf<TransferProgress?>(null)
+    var errorText by mutableStateOf<String?>(null)
+    var applyMode by mutableStateOf(QrMigration.ApplyMode.Merge)
+    var applying by mutableStateOf(false)
+    var password by mutableStateOf("")
+    var confirm by mutableStateOf("")
+    var applyPassword by mutableStateOf("")
+    var transferJob by mutableStateOf<Job?>(null)
+    var awaitingConfirm by mutableStateOf(false)
+    var confirmAttempt by mutableIntStateOf(1)
+    var enteredCode by mutableStateOf("")
+    var senderCode by mutableStateOf<String?>(null)
+    var confirmRejected by mutableStateOf(false)
+    var retryWaiting by mutableStateOf(false)
+    var sendRetryUntilMs by mutableStateOf(0L)
+    var failedWasSend by mutableStateOf(false)
+    var nowTickMs by mutableStateOf(System.currentTimeMillis())
+
+    /**
+     * Receiver generation whose listener job already started: the
+     * dialog's LaunchedEffect re-runs after rotation/recomposition,
+     * and must not restart (and thereby cancel) the live listener.
+     */
+    var receiverStartedGeneration: Int = -1
+
+    /** True while a transfer/apply owns the library and its files. */
+    val busy: Boolean
+        get() = applying || transferJob?.isActive == true ||
+            step == MigrationStep.Receive ||
+            step == MigrationStep.ReceiveApply ||
+            step == MigrationStep.Transferring
+
+    /** Back to a clean Choose after an explicit close. */
+    fun resetToChoose() {
+        step = MigrationStep.Choose
+        pairing = null
+        scanned = null
+        progress = 0f
+        errorText = null
+        password = ""
+        confirm = ""
+        applyPassword = ""
+        senderCode = null
+        awaitingConfirm = false
+        retryWaiting = false
+        confirmRejected = false
+        failedWasSend = false
+        sendRetryUntilMs = 0L
+    }
 }
 
 private fun formatMigrationCountdown(remainingMs: Long): String {
@@ -164,44 +234,46 @@ fun QrMigrationDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val sessions = remember { MigrationSessionHolder() }
+    // Session state + job scope live in the ViewModel (hunt7 B), so
+    // rotation and the app-lock gate recompose this sheet over the
+    // same live session instead of cancelling it.
+    val m = vm.migrationState
+    val scope = m.scope
+    val sessions = m.sessions
 
-    var step by remember { mutableStateOf(MigrationStep.Choose) }
-    var pairing by remember { mutableStateOf<QrMigration.Pairing?>(null) }
-    var scanned by remember { mutableStateOf<QrMigration.Pairing?>(null) }
-    var receiveGeneration by remember { mutableIntStateOf(0) }
-    var receivedBytes by remember { mutableStateOf(0L) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var transferringIsSend by remember { mutableStateOf(true) }
+    var step by m::step
+    var pairing by m::pairing
+    var scanned by m::scanned
+    var receiveGeneration by m::receiveGeneration
+    var receivedBytes by m::receivedBytes
+    var progress by m::progress
+    var transferringIsSend by m::transferringIsSend
     // Sender phase + transfer detail (loading audit A8): the export and
     // encrypt phases are indeterminate, only Sending has a real percent.
-    var sendPhase by remember { mutableStateOf(MigrationSendPhase.Exporting) }
-    var sendTransfer by remember { mutableStateOf<TransferProgress?>(null) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-    var applyMode by remember { mutableStateOf(QrMigration.ApplyMode.Merge) }
-    var applying by remember { mutableStateOf(false) }
-    // Secrets: plain remember only, never saved-instance-state.
-    var password by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    var applyPassword by remember { mutableStateOf("") }
-    var transferJob by remember { mutableStateOf<Job?>(null) }
-    // Receiver code entry / sender code display (session transcript code).
-    var awaitingConfirm by remember { mutableStateOf(false) }
-    var confirmAttempt by remember { mutableIntStateOf(1) }
-    var enteredCode by remember { mutableStateOf("") }
-    var senderCode by remember { mutableStateOf<String?>(null) }
-    var confirmRejected by remember { mutableStateOf(false) }
-    var retryWaiting by remember { mutableStateOf(false) }
-    // Same-code send retry window after an authenticated failure.
-    var sendRetryUntilMs by remember { mutableStateOf(0L) }
-    var failedWasSend by remember { mutableStateOf(false) }
-    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var sendPhase by m::sendPhase
+    var sendTransfer by m::sendTransfer
+    var errorText by m::errorText
+    var applyMode by m::applyMode
+    var applying by m::applying
+    var password by m::password
+    var confirm by m::confirm
+    var applyPassword by m::applyPassword
+    var transferJob by m::transferJob
+    var awaitingConfirm by m::awaitingConfirm
+    var confirmAttempt by m::confirmAttempt
+    var enteredCode by m::enteredCode
+    var senderCode by m::senderCode
+    var confirmRejected by m::confirmRejected
+    var retryWaiting by m::retryWaiting
+    var sendRetryUntilMs by m::sendRetryUntilMs
+    var failedWasSend by m::failedWasSend
+    var nowTickMs by m::nowTickMs
 
     val failedText = stringResource(R.string.migration_failed)
     val expiredText = stringResource(R.string.migration_expired)
     val noNetworkText = stringResource(R.string.migration_no_network)
     val cancelledText = stringResource(R.string.migration_cancelled)
+    val busyText = stringResource(R.string.process_busy)
 
     fun fail(message: String) {
         errorText = message
@@ -215,16 +287,18 @@ fun QrMigrationDialog(
         sessions.current?.requestCancel()
         transferJob?.cancel()
         sessions.current?.cleanupFiles()
+        m.resetToChoose()
         onDismiss()
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            sessions.current?.requestCancel()
-            // Deferred while applying; the apply callback deletes it.
-            sessions.current?.cleanupFiles()
-        }
+    fun closeAndReset() {
+        m.resetToChoose()
+        onDismiss()
     }
+
+    // No DisposableEffect cancel (hunt7 B): leaving composition now
+    // means rotation or the app-lock gate, neither of which may kill
+    // the session. Explicit cancel/dismiss above is the only exit.
 
     // 1s tick for the pairing countdowns while they are on screen.
     LaunchedEffect(step) {
@@ -240,6 +314,12 @@ fun QrMigrationDialog(
     // Receiver listener: one pairing per generation, regenerated on ask.
     LaunchedEffect(step, receiveGeneration) {
         if (step != MigrationStep.Receive) return@LaunchedEffect
+        // Rotation/app-lock recomposes the sheet and re-runs this
+        // effect over the same live listener: never restart it.
+        if (m.receiverStartedGeneration == receiveGeneration) {
+            return@LaunchedEffect
+        }
+        m.receiverStartedGeneration = receiveGeneration
         pairing = null
         progress = 0f
         awaitingConfirm = false
@@ -378,6 +458,16 @@ fun QrMigrationDialog(
     }
 
     fun startSend() {
+        // A previous send still unwinding (cancel during export) must
+        // finish before a retry exports the library a second time.
+        if (transferJob?.isActive == true) return
+        // Never archive the library while a restore/export/catalog
+        // process is rewriting it (hunt7 B).
+        if (vm.guardedProcessRunning) {
+            failedWasSend = true
+            fail(busyText)
+            return
+        }
         val target = scanned ?: return
         if (QrMigration.checkPassword(password, confirm) !=
             QrMigration.PasswordCheck.Ok
@@ -496,6 +586,10 @@ fun QrMigrationDialog(
         val session = sessions.current ?: return
         val file = session.tempFile ?: return
         if (applyPassword.isEmpty() || applying || session.cancelled) return
+        if (vm.guardedProcessRunning) {
+            errorText = busyText
+            return
+        }
         applying = true
         session.applying = true
         errorText = null
@@ -506,9 +600,12 @@ fun QrMigrationDialog(
             applyPassword.toCharArray()
         ) { result ->
             session.applying = false
-            // A callback for a cancelled/superseded session only
-            // releases its file; it never resurrects UI state.
-            if (!sessions.isCurrent(session)) {
+            // Only a superseded session's callback is dropped. A
+            // committed apply always reports Done/error (hunt7 B),
+            // even if the sheet was rotated/locked away meanwhile —
+            // the state lives in the ViewModel and is waiting when
+            // the sheet recomposes.
+            if (sessions.current !== session) {
                 session.cleanupFiles()
                 return@importBackup
             }
@@ -1097,7 +1194,7 @@ fun QrMigrationDialog(
                         )
                         PrimaryButton(
                             text = stringResource(R.string.close),
-                            onClick = onDismiss,
+                            onClick = ::closeAndReset,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1145,7 +1242,7 @@ fun QrMigrationDialog(
                         )
                         SecondaryButton(
                             text = stringResource(R.string.close),
-                            onClick = onDismiss,
+                            onClick = ::closeAndReset,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

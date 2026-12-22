@@ -69,6 +69,8 @@ internal fun processKindLabel(kind: ProcessKind): String = stringResource(
         ProcessKind.RESTORE -> R.string.process_restore_title
         ProcessKind.RESTORE_PREVIEW -> R.string.process_preview_title
         ProcessKind.EXPORT_BACKUP -> R.string.process_export_title
+        ProcessKind.EXPORT_PDF -> R.string.process_pdf_title
+        ProcessKind.EXPORT_CSV -> R.string.process_csv_title
     }
 )
 
@@ -83,6 +85,7 @@ internal fun processStepLabel(step: ProcessStep): String = stringResource(
         ProcessStep.PREPARE -> R.string.process_step_prepare
         ProcessStep.ARCHIVE -> R.string.process_step_archive
         ProcessStep.ENCRYPT -> R.string.process_step_encrypt
+        ProcessStep.RENDER -> R.string.process_step_render
         ProcessStep.WRITE -> R.string.process_step_write
     }
 )
@@ -95,6 +98,13 @@ private fun processProgressDetail(state: ProcessStatusState): String? {
     return if (state.progressUnit == ProcessProgressUnit.FILES) {
         stringResource(
             R.string.process_progress_files,
+            percent,
+            state.doneBytes.toInt(),
+            total.toInt(),
+        )
+    } else if (state.progressUnit == ProcessProgressUnit.PAGES) {
+        stringResource(
+            R.string.process_progress_pages,
             percent,
             state.doneBytes.toInt(),
             total.toInt(),

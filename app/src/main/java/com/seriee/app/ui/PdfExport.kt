@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
@@ -379,36 +380,67 @@ suspend fun writeCollectionPdf(
     uri: Uri,
     items: List<MediaItem>,
     scope: PdfCatalogScope = PdfCatalogScope.All,
-    onProgress: (PdfExportProgress) -> Unit = {}
+    onProgress: (PdfExportProgress) -> Unit = {},
+    onWriting: () -> Unit = {}
 ): Result<Int> =
     withContext(Dispatchers.IO) {
-        runCatching {
-            val document = buildCatalogPdf(context, items, scope, onProgress)
-            // A cancel during rendering must not start writing a
-            // partial catalog over the picked document.
-            currentCoroutineContext().ensureActive()
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    document.writeTo(out)
-                } ?: error(context.getString(R.string.error_open_output))
-            } finally {
-                document.close()
+        var writingStarted = false
+        try {
+            val result = runCatching {
+                val document = buildCatalogPdf(context, items, scope, onProgress)
+                // A cancel during rendering must not start writing a
+                // partial catalog over the picked document.
+                currentCoroutineContext().ensureActive()
+                try {
+                    // Commit point (hunt7 B): from here the write runs
+                    // to completion and cancel is no longer offered,
+                    // so a complete file is never reported cancelled.
+                    // onWriting may throw CancellationException when a
+                    // cancel was accepted first — before the picked
+                    // document is opened.
+                    onWriting()
+                    writingStarted = true
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        document.writeTo(out)
+                    } ?: error(context.getString(R.string.error_open_output))
+                } finally {
+                    document.close()
+                }
+                pdfCatalogItems(items, scope).size
+            }.onFailure { if (it is CancellationException) throw it }
+            if (result.isFailure && !writingStarted) {
+                deleteEmptyExportDocument(context, uri)
             }
-            pdfCatalogItems(items, scope).size
-        }.onFailure { if (it is CancellationException) throw it }
+            result
+        } catch (error: Throwable) {
+            // The picker already created the destination document:
+            // a render that never reached Write must not leave a
+            // 0-byte file that looks like the export (hunt7 B).
+            if (!writingStarted) deleteEmptyExportDocument(context, uri)
+            throw error
+        }
     }
+
+/** Best-effort removal of a picker-created document never written to. */
+internal fun deleteEmptyExportDocument(context: Context, uri: Uri) {
+    runCatching {
+        DocumentsContract.deleteDocument(context.contentResolver, uri)
+    }
+}
 
 /** Renders the catalog PDF for [scope] into the cache on IO, then opens the share sheet. */
 suspend fun shareCollectionPdf(
     context: Context,
     items: List<MediaItem>,
     scope: PdfCatalogScope = PdfCatalogScope.All,
-    onProgress: (PdfExportProgress) -> Unit = {}
+    onProgress: (PdfExportProgress) -> Unit = {},
+    onWriting: () -> Unit = {}
 ): Result<Unit> =
     runCatching {
         val file = withContext(Dispatchers.IO) {
             val document = buildCatalogPdf(context, items, scope, onProgress)
             currentCoroutineContext().ensureActive()
+            onWriting()
             try {
                 val target = ShareFiles.uniqueFile(
                     File(context.cacheDir, "shared"), "seriee-collection", "pdf"

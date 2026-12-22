@@ -8,6 +8,27 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Migration/PDF/CSV survive rotation, sheet close and app lock;
+  cancel can no longer lie** (hunt7 B): the QR-migration session and
+  its jobs moved from the dialog composition into the ViewModel, so
+  rotating the phone or the app-lock gate no longer cancels a
+  transfer, a committed apply always reports Done/error, migration
+  temp files are swept at startup, cancelling a send stops the
+  export/encrypt work (no double export on retry), and migration
+  refuses to overlap a restore/export. PDF and CSV catalog exports
+  now run as guarded holder processes with the same theme-following
+  step card, global banner and safe cancel as backup export: the X
+  button and rotation no longer kill a render, Write is a
+  non-cancellable commit point entered atomically against cancel
+  (a complete file is never reported "cancelled", for PDF/CSV and
+  backup export alike), and a cancelled/failed export deletes the
+  empty picker-created document instead of leaving a 0-byte file.
+  Share-card posters decode sampled/bounded at card size instead of
+  full-size (OOM on multi-megapixel legacy posters), update-download
+  progress/cancel transitions are atomic and a stale failure clears
+  when the update dialog is dismissed, and the QR scanner's
+  Preparing state times out into Failed with retry.
+
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result
   callback synchronously started the restore, but the check released

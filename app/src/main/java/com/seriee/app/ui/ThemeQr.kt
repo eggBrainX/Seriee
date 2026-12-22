@@ -98,6 +98,7 @@ import com.seriee.app.data.ThemePresetCodec
 import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -596,6 +597,24 @@ internal fun ThemeQrScanDialog(
     LaunchedEffect(Unit) {
         if (!granted) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
+    // Preparing must not spin forever (hunt7 B): if the provider/bind
+    // never completes, fall into Failed so the retry button appears.
+    // A late bind callback for this attempt can still move it to
+    // Scanning; retry starts a fresh attempt with a fresh timeout.
+    LaunchedEffect(granted, cameraAttempt) {
+        if (!granted) return@LaunchedEffect
+        delay(QR_CAMERA_PREPARE_TIMEOUT_MS)
+        if (cameraState == QrCameraState.Preparing) {
+            cameraState = QrCameraState.Failed
+        }
+    }
+    // The foreign-QR hint expires instead of sticking for the whole
+    // session after the code leaves the frame (hunt7 B).
+    LaunchedEffect(invalidSeen) {
+        if (!invalidSeen) return@LaunchedEffect
+        delay(QR_INVALID_HINT_MS)
+        invalidSeen = false
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -743,6 +762,12 @@ internal fun ThemeQrScanDialog(
 }
 
 private enum class QrCameraState { Preparing, Scanning, Failed }
+
+/** Preparing-camera timeout before the scanner offers retry. */
+internal const val QR_CAMERA_PREPARE_TIMEOUT_MS = 10_000L
+
+/** How long the "not a Seriee code" hint stays after a foreign QR. */
+internal const val QR_INVALID_HINT_MS = 4_000L
 
 @Composable
 private fun QrCameraPreview(

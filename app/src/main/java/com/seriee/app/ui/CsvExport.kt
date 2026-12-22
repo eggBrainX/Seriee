@@ -136,24 +136,50 @@ fun buildCollectionCsv(
  * large collection or a slow SAF provider never janks or ANRs the main
  * thread (issues #194, #196).
  */
-suspend fun writeCollectionCsv(context: Context, uri: Uri, items: List<MediaItem>): Result<Int> =
+suspend fun writeCollectionCsv(
+    context: Context,
+    uri: Uri,
+    items: List<MediaItem>,
+    onWriting: () -> Unit = {}
+): Result<Int> =
     withContext(Dispatchers.IO) {
-        runCatching {
-            val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(bytes)
-            } ?: error(context.getString(R.string.error_open_output))
-            items.size
-        }.onFailure { if (it is CancellationException) throw it }
+        var writingStarted = false
+        try {
+            val result = runCatching {
+                val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+                // Commit point (hunt7 B), as in the PDF export: a
+                // cancel accepted before Write aborts before the
+                // picked document is opened; after it, the write
+                // completes and is reported as success.
+                onWriting()
+                writingStarted = true
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                } ?: error(context.getString(R.string.error_open_output))
+                items.size
+            }.onFailure { if (it is CancellationException) throw it }
+            if (result.isFailure && !writingStarted) {
+                deleteEmptyExportDocument(context, uri)
+            }
+            result
+        } catch (error: Throwable) {
+            if (!writingStarted) deleteEmptyExportDocument(context, uri)
+            throw error
+        }
     }
 
 /**
  * Renders the collection CSV into the cache (on [Dispatchers.IO]) and
  * opens the share sheet back on the caller's dispatcher.
  */
-suspend fun shareCollectionCsv(context: Context, items: List<MediaItem>): Result<Unit> =
+suspend fun shareCollectionCsv(
+    context: Context,
+    items: List<MediaItem>,
+    onWriting: () -> Unit = {}
+): Result<Unit> =
     runCatching {
         val file = withContext(Dispatchers.IO) {
+            onWriting()
             val target = ShareFiles.uniqueFile(
                 File(context.cacheDir, "shared"), "seriee-collection", "csv"
             )
