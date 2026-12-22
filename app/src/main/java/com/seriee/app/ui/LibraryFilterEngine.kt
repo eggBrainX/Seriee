@@ -14,6 +14,28 @@ internal enum class LibrarySort(@StringRes val labelRes: Int) {
     MANUAL(R.string.sort_manual),
 }
 
+/**
+ * Collapse distance to restore once the filter block is first measured
+ * after a recreation (rotation / process death, issue #555). The saved
+ * px value belongs to the old density/viewport, so the saved fraction
+ * of the old height wins; a legacy save with px but no fraction was
+ * collapsed, so it restores fully collapsed instead of stranding the
+ * block expanded with collapse permanently dead.
+ */
+internal fun restoredFilterCollapsePx(
+    savedPx: Float,
+    savedFraction: Float,
+    measuredHeightPx: Int
+): Float {
+    if (measuredHeightPx <= 0) return savedPx.coerceAtLeast(0f)
+    val height = measuredHeightPx.toFloat()
+    return when {
+        savedFraction > 0f -> (savedFraction.coerceIn(0f, 1f) * height)
+        savedPx > 0f -> height
+        else -> 0f
+    }
+}
+
 internal fun releaseYearOf(ts: Long): Int {
     val cal = Calendar.getInstance()
     cal.timeInMillis = ts

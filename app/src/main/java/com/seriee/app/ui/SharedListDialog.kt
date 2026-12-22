@@ -141,7 +141,10 @@ fun SharedListDialog(vm: SerieeViewModel, onDismiss: () -> Unit) {
                 val payload = SharedList.payloadFor(list, items)
                 Triple(
                     SharedList.encode(payload),
-                    payload.entries.size,
+                    // Source-list size, not the capped payload size:
+                    // comparing fitted against the capped count hid
+                    // the over-500 truncation entirely (issue #555).
+                    payload.totalCount,
                     SharedList.fittedPayload(payload).entries.size
                 )
             }

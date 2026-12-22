@@ -37,6 +37,16 @@ object PosterStore {
     internal fun registerPendingPoster(relativePath: String, nowMs: Long = System.currentTimeMillis()) {
         pendingPosters[normalizePosterPath(relativePath) ?: relativePath] = nowMs
     }
+
+    /**
+     * Ends pending protection early (the delete-Undo window expired,
+     * issue #555) so the next prune can reclaim the file instead of
+     * waiting out [PENDING_POSTER_TTL_MS]. A path another pending
+     * delete/form still needs must not be released by the caller.
+     */
+    internal fun releasePendingPoster(relativePath: String) {
+        pendingPosters.remove(normalizePosterPath(relativePath) ?: relativePath)
+    }
     private val ALLOWED_EXTENSIONS = setOf(
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"
     )

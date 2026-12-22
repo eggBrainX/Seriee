@@ -312,18 +312,33 @@ fun SerieeApp(
     // back; it now confirms with an Undo snackbar like progress +/−.
     val deleteSnackbarHostState = remember { SnackbarHostState() }
     val deletedTemplate = stringResource(R.string.title_deleted)
+    val deletedCountTemplate = stringResource(R.string.titles_deleted_count)
     val undoLabel = stringResource(R.string.undo)
+    // Generation guard: a sequential delete replaces the snackbar, and
+    // the replaced snackbar's dismissal must not expire the whole
+    // pending-delete stack (issue #555) — only the latest snackbar's
+    // own timeout/dismissal closes the Undo window.
+    var deleteSnackbarGeneration by remember { mutableIntStateOf(0) }
     fun deleteWithUndo(id: String) {
         val deleted = vm.delete(id) ?: return
+        val generation = ++deleteSnackbarGeneration
+        val count = vm.pendingDeleteCount
         scope.launch {
             deleteSnackbarHostState.currentSnackbarData?.dismiss()
             val result = deleteSnackbarHostState.showSnackbar(
-                message = String.format(deletedTemplate, deleted.first.title),
+                message = if (count > 1) {
+                    String.format(deletedCountTemplate, count)
+                } else {
+                    String.format(deletedTemplate, deleted.first.title)
+                },
                 actionLabel = undoLabel,
                 duration = SnackbarDuration.Long
             )
+            if (generation != deleteSnackbarGeneration) return@launch
             if (result == SnackbarResult.ActionPerformed) {
-                vm.undoDelete(deleted.first, deleted.second)
+                vm.undoPendingDeletes()
+            } else {
+                vm.expirePendingDeletes()
             }
         }
     }

@@ -583,7 +583,19 @@ fun LibraryScreen(
     // search) animate it. While the search field has focus the block never
     // collapses — the user is typing in it.
     var filterCollapsePx by rememberSaveable { mutableFloatStateOf(0f) }
+    // Fraction of the block height that is collapsed, saveable alongside
+    // the px value: px alone is meaningless after rotation to a
+    // different density/viewport (issue #555).
+    var filterCollapseFraction by rememberSaveable { mutableFloatStateOf(0f) }
     var filterHeightPx by remember { mutableIntStateOf(0) }
+    // Keep the fraction mirror current whenever either side moves, so a
+    // recreation can rebuild the px distance from the new height.
+    LaunchedEffect(filterCollapsePx, filterHeightPx) {
+        if (filterHeightPx > 0) {
+            filterCollapseFraction =
+                (filterCollapsePx / filterHeightPx.toFloat()).coerceIn(0f, 1f)
+        }
+    }
     val filtersCollapsed = filterHeightPx > 0 && filterCollapsePx >= filterHeightPx.toFloat()
     val collapseScope = rememberCoroutineScope()
     // Captured here: motionSpec() is @Composable (reads Reduce Motion),
@@ -710,8 +722,28 @@ fun LibraryScreen(
                             }
                         )
                         .onSizeChanged {
-                            if (filterCollapsePx == 0f && it.height > 0) {
+                            // First measure after a recreation: the block
+                            // is unconstrained (height unknown), so this
+                            // is its natural height even when a collapsed
+                            // state was restored. The old guard required
+                            // collapse == 0, so a collapsed restore never
+                            // measured and collapse stayed dead (#555).
+                            // Later measures only count while expanded:
+                            // collapsed, the size is the remaining slice.
+                            if (it.height > 0 &&
+                                (filterHeightPx == 0 || filterCollapsePx == 0f)
+                            ) {
+                                val firstMeasure = filterHeightPx == 0
                                 filterHeightPx = it.height
+                                if (firstMeasure) {
+                                    filterCollapsePx = restoredFilterCollapsePx(
+                                        filterCollapsePx,
+                                        filterCollapseFraction,
+                                        it.height
+                                    )
+                                } else if (filterCollapsePx > it.height) {
+                                    filterCollapsePx = it.height.toFloat()
+                                }
                             }
                         }
                         .heightIn(max = libraryFilterMaxHeightDp(viewportHeightDp).dp)

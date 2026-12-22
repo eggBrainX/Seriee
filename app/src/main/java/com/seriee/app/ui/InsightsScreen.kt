@@ -98,11 +98,21 @@ fun InsightsScreen(
     // neighbour). The previous result stays on screen while a pass
     // runs; until the first pass lands a loading state shows rather
     // than zeroed stats.
+    // Daily/monthly/90-day windows depend on the calendar day and zone,
+    // so both are part of the cache key (mirroring Calendar): without
+    // them the figures froze across midnight / a timezone change until
+    // the library happened to change (issue #555). The minute tick
+    // only re-reads the day; it never re-runs the pass by itself.
+    val insightsNow = rememberNow()
+    val insightsZone = java.time.ZoneId.systemDefault()
+    val insightsToday = remember(insightsNow, insightsZone) {
+        todayAt(insightsNow, insightsZone)
+    }
     val (computedInsights, insightsPending) = rememberBackgroundComputed(
         slot = "insights",
-        keyParts = listOf(list, history, watchDays)
+        keyParts = listOf(list, history, watchDays, insightsToday, insightsZone.id)
     ) {
-        InsightsCalculator.calculate(list, history, watchDays)
+        InsightsCalculator.calculate(list, history, watchDays, zone = insightsZone)
     }
     // Saveable so rotation/process death keep the full-history view (and
     // a pending clear confirmation) instead of dropping back to the
