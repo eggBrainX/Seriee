@@ -2870,4 +2870,4 @@ internal data class RestoreMergeData(
  * expired or the file changed; [Accepted] handed it to the
  * preview/restore.
  */
-internal enum class PendingConfirmResult { Accepted, Busy, Stale }
+enum class PendingConfirmResult { Accepted, Busy, Stale }
