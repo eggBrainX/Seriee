@@ -47,6 +47,7 @@ class DiscoverStateHolderTest {
             (List<MetadataResult>, SeasonalChartProgress) -> Unit,
         ) -> Result<SeasonalChartOutcome> = { complete() },
         allowed: () -> Boolean = { true },
+        nowMs: () -> Long = { System.currentTimeMillis() },
     ) = DiscoverStateHolder(
         MetadataRepository(),
         CoroutineScope(Dispatchers.Unconfined),
@@ -54,6 +55,7 @@ class DiscoverStateHolderTest {
         trendingLoader = trendingLoader,
         seasonalLoader = seasonalLoader,
         backgroundLoadAllowed = allowed,
+        nowMs = nowMs,
     )
 
     @Test
@@ -307,5 +309,66 @@ class DiscoverStateHolderTest {
         assertTrue(holder.chartFailed)
         assertTrue(holder.chartResults.isEmpty())
         assertEquals(2, loaded.size)
+    }
+
+    @Test
+    fun freshChartCacheDoesNotShieldPartialFailureFromRetry() {
+        // Hunt8 C2: complete lineup cached, forced refresh an hour
+        // later comes back partial. The still-fresh cache must not
+        // block auto-retry for the rest of the 6 h TTL — only for
+        // the 5 min failure backoff.
+        var now = 1_800_000_000_000L
+        var calls = 0
+        val holder = holder(
+            chartLoader = { _, _ ->
+                calls++
+                if (calls == 2) partial(180, "a") else complete("a", "b")
+            },
+            nowMs = { now },
+        )
+        holder.loadChart()
+        assertEquals(1, calls)
+        assertFalse(holder.chartFailed)
+        now += 60 * 60 * 1000L
+        holder.loadChart(force = true)
+        assertEquals(2, calls)
+        assertTrue(holder.chartFailed)
+        // Inside backoff: fresh cache served, no refetch.
+        now += 4 * 60 * 1000L
+        holder.loadChart()
+        assertEquals(2, calls)
+        // Backoff expired, cache still fresh: auto-retry runs and
+        // a complete lineup clears the failed state.
+        now += 2 * 60 * 1000L
+        holder.loadChart()
+        assertEquals(3, calls)
+        assertFalse(holder.chartFailed)
+    }
+
+    @Test
+    fun freshDiscoverCacheDoesNotShieldPartialFailureFromRetry() {
+        // Hunt8 C2, This Season mode: same fresh-cache shield.
+        var now = 1_800_000_000_000L
+        var calls = 0
+        val holder = holder(
+            seasonalLoader = {
+                calls++
+                if (calls == 2) partial(90, "a") else complete("a", "b")
+            },
+            nowMs = { now },
+        )
+        holder.selectDiscoverMode(1)
+        assertEquals(1, calls)
+        now += 60 * 60 * 1000L
+        holder.loadDiscover(force = true)
+        assertEquals(2, calls)
+        assertTrue(holder.discoverFailed)
+        now += 4 * 60 * 1000L
+        holder.loadDiscover()
+        assertEquals(2, calls)
+        now += 2 * 60 * 1000L
+        holder.loadDiscover()
+        assertEquals(3, calls)
+        assertFalse(holder.discoverFailed)
     }
 }

@@ -7,6 +7,7 @@ import com.seriee.app.data.WatchStatus
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -191,5 +192,15 @@ class CsvExportTest {
         } finally {
             Locale.setDefault(previous)
         }
+    }
+
+    @Test
+    fun `cancelled export only deletes a provably empty destination`() {
+        // Hunt8 C1: a provider may return a pre-existing document
+        // for the chosen name; cancel/failure must not delete it.
+        assertTrue(shouldDeleteExportDocument(0L))
+        assertFalse(shouldDeleteExportDocument(1L))
+        assertFalse(shouldDeleteExportDocument(4096L))
+        assertFalse(shouldDeleteExportDocument(null))
     }
 }

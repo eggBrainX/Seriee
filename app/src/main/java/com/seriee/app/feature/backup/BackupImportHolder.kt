@@ -145,6 +145,16 @@ internal class BackupImportHolder(
      */
     private val processGuard = ProcessGuard()
 
+    /**
+     * Serializes guard ownership changes (begin/end/stale-clear)
+     * against an external process entering its commit step (hunt8
+     * C13): the generation check and the gate commit must be atomic
+     * with respect to a new process replacing the gate, or a stale
+     * catalog export could flip the next process to non-cancellable
+     * Write. Monitor is reentrant; no path blocks inside it.
+     */
+    private val processOwnershipLock = Any()
+
     @Volatile
     private var processCancelRequested = false
 
@@ -216,16 +226,17 @@ internal class BackupImportHolder(
         pendingProcessNotice.also { pendingProcessNotice = null }
 
     /** Acquires the guard and publishes [state]; returns the generation. */
-    private fun beginProcess(state: ProcessStatusState): Long {
-        val generation = processGuard.tryAcquire()
-            ?: error("process guard already held")
-        processCancelRequested = false
-        processGate = ProcessCommitGate()
-        restoreDataCommitted = false
-        progressThrottle = ProcessProgressThrottle()
-        processStatus = state
-        return generation
-    }
+    private fun beginProcess(state: ProcessStatusState): Long =
+        synchronized(processOwnershipLock) {
+            val generation = processGuard.tryAcquire()
+                ?: error("process guard already held")
+            processCancelRequested = false
+            processGate = ProcessCommitGate()
+            restoreDataCommitted = false
+            progressThrottle = ProcessProgressThrottle()
+            processStatus = state
+            generation
+        }
 
     /**
      * Releases the guard/status only if [generation] still owns them,
@@ -233,10 +244,12 @@ internal class BackupImportHolder(
      * callback already started.
      */
     private fun endProcess(generation: Long) {
-        if (!processGuard.release(generation)) return
-        processStatus = null
-        processJob = null
-        processCancelRequested = false
+        synchronized(processOwnershipLock) {
+            if (!processGuard.release(generation)) return
+            processStatus = null
+            processJob = null
+            processCancelRequested = false
+        }
     }
 
     /**
@@ -247,6 +260,10 @@ internal class BackupImportHolder(
      * A live job is never timed out, however long it runs.
      */
     private fun clearStaleProcess() {
+        synchronized(processOwnershipLock) { clearStaleProcessLocked() }
+    }
+
+    private fun clearStaleProcessLocked() {
         // Only a completed job's guard is stale (hunt7 A18): a
         // cancelled job is inactive while it unwinds, and releasing
         // then would let the next process start into staging the old
@@ -363,8 +380,40 @@ internal class BackupImportHolder(
         return beginProcess(state)
     }
 
+    /**
+     * Commit point for an external (catalog) process, generation-
+     * checked (hunt8 C13): if this process's guard was stale-cleared
+     * before its job registered and another process has since begun,
+     * entering Write must abort this export — never flip the other
+     * process to non-cancellable Write or throw from its gate. The
+     * check + commit are atomic against begin/end/stale-clear.
+     */
+    internal fun enterExternalProcessCommitStep(
+        generation: Long,
+        step: ProcessStep,
+    ) {
+        synchronized(processOwnershipLock) {
+            if (processGuard.activeGeneration != generation) {
+                throw CancellationException(
+                    "external process superseded before write"
+                )
+            }
+            enterProcessCommitStep(step)
+        }
+    }
+
     internal fun registerExternalProcessJob(generation: Long, job: Job) {
-        if (processGuard.activeGeneration == generation) processJob = job
+        synchronized(processOwnershipLock) {
+            if (processGuard.activeGeneration == generation) {
+                processJob = job
+            } else {
+                // Guard already stale-cleared (job was not yet
+                // registered when recovery ran): this export no
+                // longer owns the process slot, so stop it before
+                // it can reach Write (hunt8 C13).
+                job.cancel()
+            }
+        }
     }
 
     internal fun updateExternalProcess(

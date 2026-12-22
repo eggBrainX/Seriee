@@ -17,6 +17,8 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -147,6 +149,8 @@ suspend fun writeCollectionCsv(
         try {
             val result = runCatching {
                 val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+                // A cancel during the build must not enter Write.
+                currentCoroutineContext().ensureActive()
                 // Commit point (hunt7 B), as in the PDF export: a
                 // cancel accepted before Write aborts before the
                 // picked document is opened; after it, the write
@@ -179,13 +183,16 @@ suspend fun shareCollectionCsv(
 ): Result<Unit> =
     runCatching {
         val file = withContext(Dispatchers.IO) {
+            // Build before the commit point (hunt8 C17, like PDF
+            // share): entering Write first refused cancel during
+            // the build for no reason.
+            val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+            currentCoroutineContext().ensureActive()
             onWriting()
             val target = ShareFiles.uniqueFile(
                 File(context.cacheDir, "shared"), "seriee-collection", "csv"
             )
-            FileOutputStream(target).use { out ->
-                out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
-            }
+            FileOutputStream(target).use { out -> out.write(bytes) }
             target
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

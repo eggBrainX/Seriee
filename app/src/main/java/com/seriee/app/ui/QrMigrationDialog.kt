@@ -177,6 +177,23 @@ internal class MigrationUiState(
             step == MigrationStep.ReceiveApply ||
             step == MigrationStep.Transferring
 
+    /**
+     * An apply callback landed for [session]: always clear the
+     * applying flags, even when a newer session superseded this one
+     * (hunt8 C7). Clearing only on the current-session path left
+     * [applying] stuck true forever — sheet undismissable,
+     * [busy] (and backup blocking) permanent until process death.
+     * No newer apply can be running instead: applyReceived refuses
+     * to start while [applying] is true, and only this callback
+     * clears it. Returns true when [session] is still current and
+     * the result should be shown.
+     */
+    fun finishApply(session: MigrationSession): Boolean {
+        session.applying = false
+        applying = false
+        return sessions.current === session
+    }
+
     /** Back to a clean Choose after an explicit close. */
     fun resetToChoose() {
         step = MigrationStep.Choose
@@ -600,17 +617,16 @@ fun QrMigrationDialog(
             applyPassword.toCharArray(),
             reportNotice = false,
         ) { result ->
-            session.applying = false
-            // Only a superseded session's callback is dropped. A
-            // committed apply always reports Done/error (hunt7 B),
-            // even if the sheet was rotated/locked away meanwhile —
-            // the state lives in the ViewModel and is waiting when
-            // the sheet recomposes.
-            if (sessions.current !== session) {
+            // Only a superseded session's result is dropped, but the
+            // applying flags clear either way (hunt8 C7) or the sheet
+            // can never be dismissed again. A committed apply always
+            // reports Done/error (hunt7 B), even if the sheet was
+            // rotated/locked away meanwhile — the state lives in the
+            // ViewModel and is waiting when the sheet recomposes.
+            if (!m.finishApply(session)) {
                 session.cleanupFiles()
                 return@importBackup
             }
-            applying = false
             applyPassword = ""
             result.fold(
                 onSuccess = {

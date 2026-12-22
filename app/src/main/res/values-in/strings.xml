@@ -783,6 +783,7 @@
         <item>@string/changelog_106</item>
         <item>@string/changelog_112</item>
         <item>@string/changelog_113</item>
+        <item>@string/changelog_116</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1973,4 +1974,5 @@
     <string name="progress_snoozed">Ditunda sampai besok</string>
     <string name="progress_stats_week">%1$d episode minggu ini</string>
     <string name="changelog_113">Progress didesain ulang: header sapaan dengan chip streak dan target, hero Lanjut Nonton, seksi Malam ini/Sedang ditonton/Belum mulai, titik episode, badge status, countdown, filter cepat, geser untuk tandai atau tunda, kepadatan kartu, dan confetti selesai season — semua mengikuti tema</string>
+    <string name="changelog_116">Perbaikan Undo, Discover, kesehatan library, migrasi, dan ekspor: jendela Undo judul yang dihapus kini berakhir tepat waktu meski HP diputar, jadi hapusan lama tidak bisa muncul lagi di Undo berikutnya; Discover dan chart musiman mencoba lagi refresh yang parsial atau gagal setelah jeda singkat, bukan menyajikan daftar lama selama berjam-jam; perbaikan kesehatan library tidak lagi membatalkan perbaikan manual yang kamu buat saat prosesnya berjalan; sheet migrasi antar-HP tidak bisa lagi macet di status Menerapkan; dan membatalkan ekspor PDF atau CSV tidak akan pernah menghapus file yang sudah ada, dengan ekspor bagikan tetap bisa dibatalkan sampai file benar-benar ditulis</string>
 </resources>

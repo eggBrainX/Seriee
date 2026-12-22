@@ -241,6 +241,28 @@ fun analyzeLibraryHealth(
     )
 }
 
+/**
+ * True when [kind] still applies to [item] as it stands now (hunt8
+ * C3). A repair recomputed after the title changed mid-repair must
+ * revalidate first: a manual fix made during attempt 1 (a good poster
+ * set, a source relinked, airing fields refreshed) must not be undone
+ * by attempt 2 clearing/unlinking the fresh values. Detection is the
+ * same [analyzeLibraryHealth] the finding came from, scoped to the
+ * one title (duplicates are list-level and never apply here).
+ */
+fun healthIssueStillApplies(
+    item: MediaItem,
+    kind: HealthIssueKind,
+    now: Long = System.currentTimeMillis(),
+    localPosterExists: (String) -> Boolean = { true },
+    episodeFileReadable: (String) -> Boolean? = { null }
+): Boolean = analyzeLibraryHealth(
+    items = listOf(item),
+    now = now,
+    localPosterExists = localPosterExists,
+    episodeFileReadable = episodeFileReadable
+).any { it.kind == kind && it.primaryId == item.id }
+
 // --- Repairs -------------------------------------------------------------
 // Each returns the repaired item (or list); the caller commits only
 // after user confirmation. Repairs never invent data: they merge,
