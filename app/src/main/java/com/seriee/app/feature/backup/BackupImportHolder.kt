@@ -37,6 +37,7 @@ import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.ProcessGuard
 import com.seriee.app.data.ProcessKind
 import com.seriee.app.data.ProcessProgressUnit
 import com.seriee.app.data.ProcessProgressThrottle
@@ -124,6 +125,15 @@ internal class BackupImportHolder(
         internal set
     private var processJob: Job? = null
 
+    /**
+     * Generation-token guard behind [processStatus]. Every terminal
+     * path releases by generation BEFORE invoking its result callback:
+     * the encrypted check's callback synchronously starts the restore,
+     * and releasing after the callback made that restore fail with
+     * "another restore is still running" against its own check.
+     */
+    private val processGuard = ProcessGuard()
+
     @Volatile
     private var processCancelRequested = false
 
@@ -143,17 +153,47 @@ internal class BackupImportHolder(
     fun consumePendingReplacePreview(): Pair<String, Int>? =
         pendingReplacePreview.also { pendingReplacePreview = null }
 
-    private fun beginProcess(state: ProcessStatusState) {
+    /** Acquires the guard and publishes [state]; returns the generation. */
+    private fun beginProcess(state: ProcessStatusState): Long {
+        val generation = processGuard.tryAcquire()
+            ?: error("process guard already held")
         processCancelRequested = false
         restoreDataCommitted = false
         progressThrottle = ProcessProgressThrottle()
         processStatus = state
+        return generation
     }
 
-    private fun endProcess() {
+    /**
+     * Releases the guard/status only if [generation] still owns them,
+     * so a finishing process never clears the next process its result
+     * callback already started.
+     */
+    private fun endProcess(generation: Long) {
+        if (!processGuard.release(generation)) return
         processStatus = null
         processJob = null
         processCancelRequested = false
+    }
+
+    /**
+     * Stale-guard recovery, run at every process entry point: if the
+     * status is set but its owning job is gone or finished (cancelled
+     * scope, recreation, a terminal path that never ran), the guard is
+     * orphaned and clears instead of blocking restore/export forever.
+     * A live job is never timed out, however long it runs.
+     */
+    private fun clearStaleProcess() {
+        val job = processJob ?: backupImportJob
+        if (processStatus != null && processGuard.releaseIfStale(job?.isActive == true)) {
+            processStatus = null
+            processJob = null
+            processCancelRequested = false
+        }
+        if (backupImportInProgress && backupImportJob?.isActive != true) {
+            backupImportInProgress = false
+            backupImportJob = null
+        }
     }
 
     private fun updateProcess(transform: (ProcessStatusState) -> ProcessStatusState) {
@@ -183,7 +223,11 @@ internal class BackupImportHolder(
      * Returns true when a cancel was actually requested.
      */
     fun cancelProcess(): Boolean {
-        val state = processStatus ?: return false
+        // A banner whose job already died must still be dismissible:
+        // cancelling it clears the stale guard (recovery path).
+        val hadStatus = processStatus != null
+        clearStaleProcess()
+        val state = processStatus ?: return hadStatus
         if (!state.cancellable) return false
         processCancelRequested = true
         (processJob ?: backupImportJob)?.cancel()
@@ -1312,6 +1356,7 @@ internal class BackupImportHolder(
         password: CharArray?,
         onResult: (Result<Int>) -> Unit,
     ) {
+        clearStaleProcess()
         if (processStatus != null) {
             password?.fill('\u0000')
             onResult(
@@ -1321,27 +1366,31 @@ internal class BackupImportHolder(
             )
             return
         }
-        beginProcess(
+        val generation = beginProcess(
             ProcessStatusState.exportBackup(
                 full = full,
                 encrypted = password != null && password.isNotEmpty(),
             )
         )
         processJob = scope.launch {
+            var result: Result<Int>? = null
             try {
-                val result = if (full) {
+                result = if (full) {
                     exportFullBackup(context, uri, password, reportProcess = true)
                 } else {
                     exportBackup(context, uri, password, reportProcess = true)
                 }
-                withContext(Dispatchers.Main) { onResult(result) }
             } catch (error: CancellationException) {
                 // Explicit cancel: destination untouched (cancel turns
                 // off at Write), nothing to report.
                 password?.fill('\u0000')
+                result = null
             } finally {
-                endProcess()
+                endProcess(generation)
             }
+            // Callback after the guard is released: it may start the
+            // next process (or dismiss the sheet) synchronously.
+            result?.let { withContext(Dispatchers.Main) { onResult(it) } }
         }
     }
 
@@ -1357,8 +1406,9 @@ internal class BackupImportHolder(
         uri: Uri,
         onResult: (Boolean) -> Unit,
     ) {
+        clearStaleProcess()
         if (processStatus != null) return
-        beginProcess(
+        val generation = beginProcess(
             ProcessStatusState(
                 kind = ProcessKind.RESTORE_PREVIEW,
                 steps = listOf(ProcessStep.READ, ProcessStep.CHECK),
@@ -1366,15 +1416,21 @@ internal class BackupImportHolder(
             )
         )
         processJob = scope.launch {
+            var encrypted: Boolean? = null
             try {
-                val encrypted = isEncryptedBackup(context, uri)
+                encrypted = isEncryptedBackup(context, uri)
                 processCheckpoint()
-                withContext(Dispatchers.Main) { onResult(encrypted) }
             } catch (error: CancellationException) {
                 // Cancelled check: stay idle, no callback.
+                encrypted = null
             } finally {
-                endProcess()
+                endProcess(generation)
             }
+            // The callback starts the restore (or password prompt)
+            // synchronously, so the guard must already be released —
+            // releasing in a finally AFTER the callback made every
+            // restore fail against its own check.
+            encrypted?.let { withContext(Dispatchers.Main) { onResult(it) } }
         }
     }
 
@@ -1384,25 +1440,27 @@ internal class BackupImportHolder(
         password: CharArray?,
         onFailure: (Throwable) -> Unit,
     ) {
+        clearStaleProcess()
         if (processStatus != null) {
             password?.fill('\u0000')
             return
         }
-        beginProcess(ProcessStatusState.restorePreview())
+        val generation = beginProcess(ProcessStatusState.restorePreview())
         processJob = scope.launch {
+            var failure: Throwable? = null
             try {
                 previewBackupTitleCount(context, uri, password, reportProcess = true)
                     .onSuccess { count ->
                         pendingReplacePreview = uri.toString() to count
                     }
-                    .onFailure { error ->
-                        withContext(Dispatchers.Main) { onFailure(error) }
-                    }
+                    .onFailure { error -> failure = error }
             } catch (error: CancellationException) {
                 password?.fill('\u0000')
+                failure = null
             } finally {
-                endProcess()
+                endProcess(generation)
             }
+            failure?.let { withContext(Dispatchers.Main) { onFailure(it) } }
         }
     }
 
@@ -1610,6 +1668,7 @@ internal class BackupImportHolder(
         password: CharArray? = null,
         onResult: (Result<BackupImportResult>) -> Unit
     ) {
+        clearStaleProcess()
         if (backupImportInProgress || processStatus != null) {
             onResult(Result.failure(IllegalStateException(
                 app.getString(R.string.error_import_in_progress)
@@ -1618,8 +1677,9 @@ internal class BackupImportHolder(
         }
         backupImportInProgress = true
         restorePostCommitWarning = false
-        beginProcess(ProcessStatusState.restore())
+        val generation = beginProcess(ProcessStatusState.restore())
         backupImportJob = scope.launch {
+            var importResult: Result<BackupImportResult>? = null
             // Staging lives in filesDir/.restore-staging (excluded from
             // Auto Backup): the commit journal and moved-aside originals
             // must survive process death so an interrupted restore can be
@@ -1937,7 +1997,7 @@ internal class BackupImportHolder(
                 } catch (error: Throwable) {
                     Result.failure(error)
                 }
-                withContext(Dispatchers.Main) { onResult(result) }
+                importResult = result
             } catch (error: CancellationException) {
                 // Explicit cancel before Apply: no result callback, and
                 // staging is reclaimed unless data already committed
@@ -1949,8 +2009,13 @@ internal class BackupImportHolder(
             } finally {
                 backupImportInProgress = false
                 backupImportJob = null
-                endProcess()
+                endProcess(generation)
             }
+            // Result callback only after every guard is released, so a
+            // retry (or the next restore) started from it is not
+            // rejected by this restore's own guard. On cancellation
+            // the rethrow above skips this, as before.
+            importResult?.let { withContext(Dispatchers.Main) { onResult(it) } }
         }
         processJob = backupImportJob
     }

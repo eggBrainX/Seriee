@@ -6,6 +6,21 @@ dialog is generated from the `changelog_*` strings in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Restore no longer fails against its own file check**: picking a
+  backup ran the encrypted check as a holder process whose result
+  callback synchronously started the restore, but the check released
+  its busy guard only in a `finally` after that callback — so every
+  restore was rejected with "Another restore is still running". All
+  holder processes (check, preview, export, restore) now release a
+  generation-token guard before invoking their result callback, a
+  finishing process can never clear the next process's guard, and a
+  guard orphaned by a dead job recovers at the next entry point (or
+  via the banner's cancel) instead of blocking retries forever; a
+  live job is never timed out. The process card with cancel also
+  renders next to the restore button, not only at the sheet top.
+
 ### Added
 
 - **Backup process status**: restore, the Replace preview/encrypted

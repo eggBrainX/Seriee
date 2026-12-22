@@ -166,3 +166,52 @@ class ProcessProgressThrottle(
         return due
     }
 }
+
+/**
+ * Single-owner guard for holder-reported processes.
+ *
+ * The generation token is the fix for the stuck-restore bug: a process
+ * releases the guard BEFORE its result callback runs, because that
+ * callback may synchronously start the next process (the encrypted
+ * check hands straight over to the restore). Releasing by generation
+ * means the finishing process's `finally` can never clear the guard
+ * (or status) of the process its callback just started, and a guard
+ * whose owning job is already dead can be recovered instead of
+ * blocking every later restore with "another restore is running".
+ */
+class ProcessGuard {
+    private var nextGeneration = 0L
+
+    var activeGeneration: Long? = null
+        private set
+
+    val isHeld: Boolean get() = activeGeneration != null
+
+    /** Acquires the guard, returning its generation, or null if held. */
+    fun tryAcquire(): Long? {
+        if (activeGeneration != null) return null
+        val generation = ++nextGeneration
+        activeGeneration = generation
+        return generation
+    }
+
+    /** Releases only if [generation] still owns the guard. */
+    fun release(generation: Long): Boolean {
+        if (activeGeneration != generation) return false
+        activeGeneration = null
+        return true
+    }
+
+    /**
+     * Recovery for a guard orphaned by a dead job (cancelled scope,
+     * process recreation, a terminal path that never ran): when the
+     * owning job is no longer active the guard is stale and clears.
+     * A live job always keeps its guard, however long it runs — a
+     * 200 MB restore must never be timed out from under the user.
+     */
+    fun releaseIfStale(jobActive: Boolean): Boolean {
+        if (activeGeneration == null || jobActive) return false
+        activeGeneration = null
+        return true
+    }
+}
