@@ -2,35 +2,74 @@ package com.seriee.app
 
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MediaType
+import com.seriee.app.data.Season
+import com.seriee.app.data.WatchEvent
 import com.seriee.app.data.WatchStatus
+import com.seriee.app.ui.ProgressBadgeKind
 import com.seriee.app.ui.ProgressQuickFilter
 import com.seriee.app.ui.ProgressSection
+import com.seriee.app.ui.calendarDaysUntil
+import com.seriee.app.ui.completesSeasonOnIncrement
 import com.seriee.app.ui.matchesQuickFilter
+import com.seriee.app.ui.newTodayCount
+import com.seriee.app.ui.nextEpisodePosition
+import com.seriee.app.ui.orderedDayGroups
+import com.seriee.app.ui.pickProgressHero
+import com.seriee.app.ui.progressBadgeKind
 import com.seriee.app.ui.progressSectionOf
 import com.seriee.app.ui.remainingMinutes
+import com.seriee.app.ui.snoozeUntilTomorrow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class ProgressRedesignTest {
     private fun item(
         current: Int = 0,
         total: Int = 8,
         lastAiredAt: Long? = null,
-        nextAirAt: Long? = null
+        nextAirAt: Long? = null,
+        status: WatchStatus = WatchStatus.Watching,
+        id: String = "x",
+        seasons: List<Season> = emptyList(),
+        airing: Boolean = false,
+        nextEpisode: Int? = null,
+        nextEpisodeSeason: Int? = null,
+        lastAiredEpisode: Int? = null,
+        lastAiredEpisodeSeason: Int? = null,
+        type: MediaType = MediaType.Series,
+        duration: Int = 45
     ) = MediaItem(
-        id = "x", title = "Glass Garden", type = MediaType.Series,
-        status = WatchStatus.Watching, poster = "", currentEp = current,
+        id = id, title = "Glass Garden", type = type,
+        status = status, poster = "", currentEp = current,
         totalEp = total, lastAiredAt = lastAiredAt, nextAirAt = nextAirAt,
-        episodeDurationMin = 45
+        seasons = seasons, airing = airing, nextEpisode = nextEpisode,
+        nextEpisodeSeason = nextEpisodeSeason, lastAiredEpisode = lastAiredEpisode,
+        lastAiredEpisodeSeason = lastAiredEpisodeSeason,
+        episodeDurationMin = duration
     )
 
-    private val noon = java.time.LocalDateTime.of(2026, 12, 22, 12, 0)
-        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private val zone = ZoneId.systemDefault()
+    private val noon = LocalDateTime.of(2026, 12, 22, 12, 0)
+        .atZone(zone).toInstant().toEpochMilli()
+    private val day = 86_400_000L
 
     @Test fun sectionTonightWhenAiredToday() {
-        assertEquals(ProgressSection.Tonight, progressSectionOf(item(2, lastAiredAt = noon - 3_600_000), noon))
+        val aired = item(
+            2, lastAiredAt = noon - 3_600_000, airing = true,
+            lastAiredEpisode = 3, lastAiredEpisodeSeason = 1,
+            nextEpisode = 4, nextEpisodeSeason = 1, nextAirAt = noon + 7 * day
+        )
+        assertEquals(ProgressSection.Tonight, progressSectionOf(aired, noon, zone))
+        // Already watched that episode: not Tonight.
+        assertEquals(
+            ProgressSection.Watching,
+            progressSectionOf(aired.copy(currentEp = 3), noon, zone)
+        )
     }
 
     @Test fun sectionWatchingAndNotStarted() {
@@ -38,19 +77,163 @@ class ProgressRedesignTest {
         assertEquals(ProgressSection.NotStarted, progressSectionOf(item(0), noon))
     }
 
+    @Test fun sectionsAreStatusAware() {
+        assertEquals(
+            ProgressSection.FinishedPaused,
+            progressSectionOf(item(8, status = WatchStatus.Completed, lastAiredAt = noon), noon)
+        )
+        assertEquals(
+            ProgressSection.FinishedPaused,
+            progressSectionOf(item(3, status = WatchStatus.Dropped), noon)
+        )
+        assertEquals(
+            ProgressSection.FinishedPaused,
+            progressSectionOf(item(3, status = WatchStatus.OnHold), noon)
+        )
+        // Finished by progress but status not yet Completed.
+        assertEquals(ProgressSection.FinishedPaused, progressSectionOf(item(8), noon))
+        assertEquals(
+            ProgressSection.NotStarted,
+            progressSectionOf(item(0, status = WatchStatus.ComingSoon), noon)
+        )
+    }
+
     @Test fun quickFilters() {
         assertTrue(item(7).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertFalse(item(2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
-        // A 2-episode title with nothing watched is NotStarted, not
-        // "almost done": the watched-in-last-two range includes 0.
+        // 1-of-3 has 2 left but is not almost done; 22-of-24 is.
+        assertFalse(item(1, total = 3).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
+        assertTrue(item(22, total = 24).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertFalse(item(0, total = 2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertTrue(item(1, total = 2).matchesQuickFilter(ProgressQuickFilter.AlmostDone, noon))
         assertTrue(item(0).matchesQuickFilter(ProgressQuickFilter.NotStarted, noon))
-        assertTrue(item(2, lastAiredAt = noon).matchesQuickFilter(ProgressQuickFilter.NewEpisode, noon))
+        assertFalse(
+            item(0, status = WatchStatus.ComingSoon)
+                .matchesQuickFilter(ProgressQuickFilter.NotStarted, noon)
+        )
+        assertFalse(
+            item(0, status = WatchStatus.Dropped)
+                .matchesQuickFilter(ProgressQuickFilter.NotStarted, noon)
+        )
+    }
+
+    @Test fun newEpisodeFilterNeedsUnwatchedAiredEpisode() {
+        val aired = item(
+            2, lastAiredAt = noon - day, airing = true,
+            lastAiredEpisode = 3, lastAiredEpisodeSeason = 1,
+            nextEpisode = 4, nextEpisodeSeason = 1, nextAirAt = noon + 6 * day
+        )
+        assertTrue(aired.matchesQuickFilter(ProgressQuickFilter.NewEpisode, noon))
+        assertFalse(
+            aired.copy(currentEp = 3).matchesQuickFilter(ProgressQuickFilter.NewEpisode, noon)
+        )
+        assertFalse(
+            aired.copy(status = WatchStatus.Dropped)
+                .matchesQuickFilter(ProgressQuickFilter.NewEpisode, noon)
+        )
     }
 
     @Test fun remainingUsesRealDuration() {
-        assertEquals(135, remainingMinutes(item(5)))
-        assertEquals(0, remainingMinutes(item(8)))
+        assertEquals(135, remainingMinutes(item(5), noon))
+        assertEquals(0, remainingMinutes(item(8), noon))
+    }
+
+    @Test fun remainingCountsOnlyAiredEpisodes() {
+        // S1 done, S2 has 2 of 12 aired and 2 watched: nothing to watch now.
+        val multi = item(
+            seasons = listOf(Season(1, 8, 8), Season(2, 2, 12)),
+            airing = true, nextEpisode = 3, nextEpisodeSeason = 2,
+            nextAirAt = noon + 3 * day, lastAiredEpisode = 2, lastAiredEpisodeSeason = 2
+        )
+        assertEquals(0, remainingMinutes(multi, noon))
+        // Unwatched movie with unknown runtime invents nothing.
+        assertEquals(
+            0,
+            remainingMinutes(item(type = MediaType.Movie, duration = 0), noon)
+        )
+        assertEquals(
+            110,
+            remainingMinutes(item(type = MediaType.Movie, duration = 110), noon)
+        )
+    }
+
+    @Test fun heroLabelUsesSeasonNumbering() {
+        val multi = item(seasons = listOf(Season(1, 8, 8), Season(2, 2, 12)))
+        val next = nextEpisodePosition(multi, noon)!!
+        assertEquals(2, next.season)
+        assertEquals(3, next.episode)
+        assertEquals(12, next.seasonTotal)
+        assertTrue(next.aired)
+        assertNull(nextEpisodePosition(item(8), noon))
+    }
+
+    @Test fun heroPickSkipsDroppedAndFutureHistory() {
+        val dropped = item(3, id = "d", status = WatchStatus.Dropped)
+        val watching = item(3, id = "w")
+        val history = listOf(
+            WatchEvent("d", "Glass Garden", MediaType.Series, 1, 3, 1, noon + day),
+            WatchEvent("w", "Glass Garden", MediaType.Series, 1, 3, 1, noon - day)
+        )
+        assertEquals("w", pickProgressHero(listOf(dropped, watching), history, noon)?.id)
+        assertNull(pickProgressHero(listOf(dropped), history, noon))
+    }
+
+    @Test fun snoozeEndsAtTomorrowMidnight() {
+        val late = LocalDateTime.of(2026, 12, 22, 23, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        val until = snoozeUntilTomorrow(late, zone)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 23, 0, 0).atZone(zone).toInstant().toEpochMilli(),
+            until
+        )
+    }
+
+    @Test fun countdownUsesCalendarDays() {
+        assertEquals(0, calendarDaysUntil(noon + 3_600_000, noon, zone))
+        // 13 hours later is tomorrow on the calendar.
+        val late = LocalDateTime.of(2026, 12, 22, 23, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        assertEquals(1, calendarDaysUntil(late + 13 * 3_600_000, late, zone))
+        assertNull(calendarDaysUntil(noon - 1, noon, zone))
+    }
+
+    @Test fun dayGroupsAreChronologicalWithUndatedLast() {
+        val a = item(1, id = "a", nextAirAt = noon + 5 * day)
+        val b = item(1, id = "b", nextAirAt = noon + day)
+        val c = item(1, id = "c", nextAirAt = null)
+        val stale = item(1, id = "s", nextAirAt = noon - day)
+        val groups = orderedDayGroups(listOf(a, c, stale, b), noon, zone)
+        assertEquals(listOf("b", "a"), groups.take(2).map { it.second.single().id })
+        assertNull(groups.last().first)
+        assertEquals(setOf("c", "s"), groups.last().second.map { it.id }.toSet())
+    }
+
+    @Test fun badgeGuardsAndPriority() {
+        // Unwatched movie / completed: no Finale badge.
+        assertNull(progressBadgeKind(item(0, total = 1), noon))
+        assertNull(
+            progressBadgeKind(item(8, status = WatchStatus.Completed), noon)
+        )
+        assertEquals(ProgressBadgeKind.Finale, progressBadgeKind(item(7), noon))
+        // Far-future premiere is not a hiatus for a not-started title.
+        assertNull(progressBadgeKind(item(0, nextAirAt = noon + 60 * day), noon))
+    }
+
+    @Test fun confettiOnSeasonFinishNotOnlySeriesFinish() {
+        val multi = item(seasons = listOf(Season(1, 7, 8), Season(2, 0, 12)))
+        assertTrue(completesSeasonOnIncrement(multi, noon))
+        assertFalse(completesSeasonOnIncrement(item(3), noon))
+        assertTrue(completesSeasonOnIncrement(item(7), noon))
+    }
+
+    @Test fun newTodayExcludesCompletedAndWatched() {
+        val aired = item(
+            2, id = "a", lastAiredAt = noon - 3_600_000, airing = true,
+            lastAiredEpisode = 3, lastAiredEpisodeSeason = 1,
+            nextEpisode = 4, nextEpisodeSeason = 1, nextAirAt = noon + 7 * day
+        )
+        val done = aired.copy(id = "b", status = WatchStatus.Completed)
+        val watched = aired.copy(id = "c", currentEp = 3)
+        assertEquals(1, newTodayCount(listOf(aired, done, watched), noon, zone))
     }
 }

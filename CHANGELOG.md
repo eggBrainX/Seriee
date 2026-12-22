@@ -54,6 +54,29 @@ dialog is generated from the `changelog_*` strings in
   as before) instead of reverting on the next toggle/pass, and
   automation runs, previews and toggles refuse while a restore or
   migration owns the library.
+- **Progress MED polish (hunt round 8, package E)**: sections and quick
+  filters are status-aware (Completed/Dropped/OnHold titles move to a
+  collapsed Finished & paused section, Tonight needs an unwatched episode
+  today, New episode needs an aired unwatched episode, Almost done needs
+  at least half watched, Not started excludes Coming Soon/Dropped);
+  section counts include the hero and the hero only appears in the
+  default view, naming the real next season/episode; day groups run in
+  chronological dated order with undated titles last under their own
+  header; snoozing ends at tomorrow midnight with Undo, a TalkBack custom
+  action, expired/deleted-entry cleanup, a snoozed-count indicator and a
+  progress-lock guard; quick filters show counts, 48dp selectable chips
+  and an active-filter indicator in the sticky strip and floating pill;
+  header actions are labelled chips with expanded/density state, collapse
+  hides chips/actions/streak/marathon/hero, and the marathon toggle works
+  with an active plan; dots use theme shapes and fit their column, new
+  surfaces go through the theme glass/Neo/Cyber treatment, and the hero
+  uses contrast-adjusted gradient fills and grows at large fonts; badges
+  are guarded and colour-coded by kind, countdowns use calendar days
+  (today/tomorrow), and remaining time counts aired episodes only with
+  hours formatting; confetti fires on season completion (never on a
+  no-op or while locked); list regrouping is day-keyed instead of
+  per-minute, and cards/hero/quick filters expose proper TalkBack roles
+  and selected/expanded state.
 
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and
