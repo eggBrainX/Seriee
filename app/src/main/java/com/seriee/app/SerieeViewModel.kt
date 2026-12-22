@@ -789,7 +789,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * cancel a transfer nor drop a committed apply's result. Jobs run
      * in [viewModelScope] via the holder's scope.
      */
-    val migrationState = MigrationUiState(viewModelScope)
+    internal val migrationState = MigrationUiState(viewModelScope)
 
     /** True while a migration transfer/apply owns the library/files. */
     val migrationBusy: Boolean get() = migrationState.busy
