@@ -56,6 +56,24 @@ private fun linkageKey(item: MediaItem): String? =
         null
     }
 
+/**
+ * Which season(s) an entry represents, for duplicate detection.
+ * Entries kept per season (a Season 1 entry next to a Season 2 entry
+ * with the same base title, or two AniList entries distinguished only
+ * by [MediaItem.linkedSeason]) are NOT duplicates of each other, and
+ * proposing their merge would delete one season entry. The identity
+ * is deliberately exact — same season rows and same linked season —
+ * so health never proposes a destructive merge on a guess; a copy
+ * whose season rows differ is simply not flagged here.
+ */
+private fun seasonIdentity(item: MediaItem): String =
+    if (item.type == MediaType.Movie) {
+        "movie"
+    } else {
+        val seasons = item.effectiveSeasons.map { it.number }.distinct().sorted()
+        "s${seasons.joinToString(",")}|linked=${item.linkedSeason ?: "-"}"
+    }
+
 /** A poster value the app can actually render: remote http(s) or a local path. */
 internal fun isRenderablePosterForm(poster: String): Boolean {
     val trimmed = poster.trim()
@@ -72,31 +90,31 @@ fun analyzeLibraryHealth(
 ): List<HealthIssue> {
     val issues = mutableListOf<HealthIssue>()
 
-    // Duplicates: same normalized title + type, or same source linkage.
-    // A group found by both rules is reported once (union of members).
+    // Duplicates: same normalized title + type + season identity, or
+    // same source linkage + season identity. Groups from the two
+    // rules are reported separately and are NEVER unioned
+    // transitively: A duplicating B by title and B duplicating C by
+    // linkage does not make A and C duplicates, and one merge must
+    // not delete an entry that only connects through an intermediary.
+    // Overlapping findings resolve one merge at a time — the dialog
+    // rescans after each fix. Only the exact same member set found
+    // by both rules is reported once.
     val duplicateGroups = mutableListOf<List<MediaItem>>()
+    val seenGroupIds = mutableSetOf<Set<String>>()
     fun addGroup(group: List<MediaItem>) {
-        if (group.size < 2) return
-        // Union with EVERY overlapping group, not just the first:
-        // [A,B] + [C,D] + [B,C] is one group of four, and merging
-        // into only the first match left overlapping findings whose
-        // merge survivor could be wrong.
-        val ids = group.map { it.id }.toSet()
-        val overlapping = duplicateGroups.filter { g -> g.any { it.id in ids } }
-        if (overlapping.isEmpty()) {
-            duplicateGroups += group
-        } else {
-            duplicateGroups.removeAll(overlapping)
-            duplicateGroups += (overlapping.flatten() + group).distinctBy { it.id }
+        val distinct = group.distinctBy { it.id }
+        if (distinct.size < 2) return
+        if (seenGroupIds.add(distinct.map { it.id }.toSet())) {
+            duplicateGroups += distinct
         }
     }
     // Symbol-only titles ("!!!", "???") normalize to "" and must not
     // be reported as duplicates of each other.
     items.filter { normalizedTitle(it.title).isNotEmpty() }
-        .groupBy { "${normalizedTitle(it.title)}|${it.type}" }
+        .groupBy { "${normalizedTitle(it.title)}|${it.type}|${seasonIdentity(it)}" }
         .values.forEach(::addGroup)
     items.mapNotNull { item -> linkageKey(item)?.let { it to item } }
-        .groupBy({ it.first }, { it.second })
+        .groupBy({ (key, item) -> "$key|${seasonIdentity(item)}" }, { it.second })
         .values.forEach(::addGroup)
     duplicateGroups.forEach { group ->
         // Keep the copy with the most progress (then most recently
@@ -235,8 +253,13 @@ fun analyzeLibraryHealth(
  * position. Other copies are removed.
  */
 fun mergeDuplicateGroup(items: List<MediaItem>, groupIds: List<String>): List<MediaItem> {
-    val group = groupIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
+    val group = groupIds.distinct()
+        .mapNotNull { id -> items.firstOrNull { it.id == id } }
     if (group.size < 2) return items
+    // Backstop for a stale confirmation: never merge entries that
+    // represent different seasons, whatever the caller believed when
+    // the finding was produced.
+    if (group.map { seasonIdentity(it) }.distinct().size > 1) return items
     val survivor = group.drop(1).fold(group.first()) { acc, other ->
         val merged = mergeBackupItem(acc, other).items.single()
         // Fields merge-restore takes wholesale from the newer copy

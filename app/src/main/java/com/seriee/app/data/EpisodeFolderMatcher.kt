@@ -56,7 +56,14 @@ object EpisodeFolderMatcher {
         val file: ScannedEpisodeFile,
         /** 0..1 title-match confidence. */
         val score: Double,
-        val state: ProposalState
+        val state: ProposalState,
+        /**
+         * URI the episode pointed at when the scan ran (null = none).
+         * [apply] revalidates against it: a conflict the user opted
+         * into replaces exactly this file, never a third file that
+         * was assigned after the scan.
+         */
+        val existingUri: String? = null
     )
 
     enum class UnmatchedReason { NoEpisodeNumber, NoTitleMatch, AmbiguousTitle }
@@ -343,12 +350,17 @@ object EpisodeFolderMatcher {
         }
         val proposals = mutableListOf<Proposal>()
         val unmatched = mutableListOf<Unmatched>()
-        onProgress(0, files.size)
-        for ((fileIndex, file) in files.withIndex()) {
+        // A SAF provider alias/cycle can hand the same document over
+        // more than once; identical URIs are one file, and keeping
+        // both produced duplicate proposals/unmatched rows (and
+        // duplicate lazy-list keys in the dialog).
+        val uniqueFiles = files.distinctBy { it.uri }
+        onProgress(0, uniqueFiles.size)
+        for ((fileIndex, file) in uniqueFiles.withIndex()) {
             val parsedList = parseSeasonEpisodes(file)
             if (parsedList.isEmpty()) {
                 unmatched += Unmatched(file, UnmatchedReason.NoEpisodeNumber)
-                onProgress(fileIndex + 1, files.size)
+                onProgress(fileIndex + 1, uniqueFiles.size)
                 continue
             }
             val tokens = candidateTokens(file)
@@ -360,13 +372,13 @@ object EpisodeFolderMatcher {
             val best = scored.firstOrNull()
             if (best == null || best.second < MIN_SCORE) {
                 unmatched += Unmatched(file, UnmatchedReason.NoTitleMatch)
-                onProgress(fileIndex + 1, files.size)
+                onProgress(fileIndex + 1, uniqueFiles.size)
                 continue
             }
             val runnerUp = scored.getOrNull(1)?.second ?: 0.0
             if (best.second - runnerUp < MIN_MARGIN && runnerUp >= MIN_SCORE) {
                 unmatched += Unmatched(file, UnmatchedReason.AmbiguousTitle)
-                onProgress(fileIndex + 1, files.size)
+                onProgress(fileIndex + 1, uniqueFiles.size)
                 continue
             }
             val item = best.first
@@ -380,10 +392,11 @@ object EpisodeFolderMatcher {
                     else -> ProposalState.Conflict
                 }
                 proposals += Proposal(
-                    item.id, item.title, season, episode, file, best.second, state
+                    item.id, item.title, season, episode, file, best.second, state,
+                    existingUri = existing?.uri
                 )
             }
-            onProgress(fileIndex + 1, files.size)
+            onProgress(fileIndex + 1, uniqueFiles.size)
         }
         // One proposal per episode: duplicate files (720p + 1080p copies)
         // must not both default-check as New with apply() silently picking
@@ -415,18 +428,44 @@ object EpisodeFolderMatcher {
     }
 
     /**
-     * Folds accepted [proposals] into [items]. A missing season is created
-     * (total grows to cover the episode); an existing episode file is
-     * replaced only for proposals the caller accepted — the confirmation
-     * list keeps conflicts unchecked by default. Returns the new library
-     * and how many episode files were assigned/changed.
+     * Folds accepted [proposals] into [items], revalidating every
+     * proposal against the library as it is NOW — the scan result
+     * may be minutes (or a process-death restore) old:
+     *  - an episode already pointing at the proposed file is a
+     *    no-op and is not counted;
+     *  - a [ProposalState.New] proposal whose episode gained a
+     *    different file since the scan is skipped (the user never
+     *    saw it as a conflict, so it must not overwrite);
+     *  - a [ProposalState.Conflict] proposal replaces only the exact
+     *    file shown at scan time ([Proposal.existingUri]); a third
+     *    file assigned since is left alone;
+     *  - two checked copies for one episode are ambiguous and both
+     *    are skipped rather than the later one silently winning;
+     *  - a title that is gone (or no longer a series) is skipped.
+     * A missing season is created (total grows to cover the episode).
+     * Returns the new library and how many episodes actually changed
+     * file — never more than the number of distinct episodes.
      */
     fun apply(items: List<MediaItem>, proposals: List<Proposal>): Pair<List<MediaItem>, Int> {
         if (proposals.isEmpty()) return items to 0
-        val byItem = proposals.groupBy { it.itemId }
+        // One decision per episode: identical repeats collapse, two
+        // different files for the same episode cancel out.
+        val byEpisode = proposals.groupBy { Triple(it.itemId, it.season, it.episode) }
+        val accepted = byEpisode.values.mapNotNull { group ->
+            val distinctFiles = group.distinctBy { it.file.uri }
+            if (distinctFiles.size == 1) distinctFiles.single() else null
+        }
+        if (accepted.isEmpty()) return items to 0
+        val byItem = accepted.groupBy { it.itemId }
         var changed = 0
+        val seenItemIds = mutableSetOf<String>()
         val updated = items.map { item ->
             val mine = byItem[item.id] ?: return@map item
+            // Duplicate library ids (damaged restore/import): only the
+            // first entry is assigned, so one proposal cannot change
+            // two titles while counting once.
+            if (!seenItemIds.add(item.id)) return@map item
+            if (item.type != MediaType.Series) return@map item
             // Flat (no season list) counters are whole-show totals.
             // Materialising them as the active season and then adding
             // another season double-counted progress, so a flat item
@@ -434,7 +473,37 @@ object EpisodeFolderMatcher {
             // counters as the floor below.
             val wasFlat = item.seasons.isEmpty()
             var seasons = if (wasFlat) emptyList() else item.effectiveSeasons
+            var itemChanged = 0
             for (proposal in mine) {
+                // A flat item's legacy videoUri is an assigned file
+                // too (match() saw it via effectiveSeasons), even
+                // though its season rows are built from proposals.
+                val currentUri = seasons
+                    .firstOrNull { it.number == proposal.season }
+                    ?.episodes?.firstOrNull { it.number == proposal.episode }
+                    ?.uri
+                    ?: if (wasFlat) {
+                        item.effectiveSeasons
+                            .firstOrNull { it.number == proposal.season }
+                            ?.episodes?.firstOrNull { it.number == proposal.episode }
+                            ?.uri
+                    } else {
+                        null
+                    }
+                val applies = when {
+                    // Already this exact file: nothing to do.
+                    currentUri == proposal.file.uri -> false
+                    // Episode still empty: New, or a conflict whose
+                    // file was removed since the scan (the user
+                    // explicitly checked this row either way).
+                    currentUri == null -> true
+                    // A different file is in place now. Replace it
+                    // only when that exact file is the conflict the
+                    // user opted into at scan time.
+                    else -> proposal.state == ProposalState.Conflict &&
+                        proposal.existingUri == currentUri
+                }
+                if (!applies) continue
                 val episodeFile = EpisodeFile(
                     number = proposal.episode,
                     uri = proposal.file.uri,
@@ -459,8 +528,10 @@ object EpisodeFolderMatcher {
                         )
                     }
                 }
-                changed++
+                itemChanged++
             }
+            if (itemChanged == 0) return@map item
+            changed += itemChanged
             val sorted = seasons.sortedBy { it.number }
             val seasonWatched =
                 sorted.sumOf { it.currentEp.coerceIn(0, it.totalEp.coerceAtLeast(1)) }

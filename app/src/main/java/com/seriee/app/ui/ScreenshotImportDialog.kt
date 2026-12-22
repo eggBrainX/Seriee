@@ -219,17 +219,12 @@ fun ScreenshotImportDialog(
                         matchSkipped++
                     } else {
                         val hits = vm.searchMetadata(candidate).getOrDefault(emptyList())
-                        val scored = hits.map { hit ->
-                            hit to (listOf(hit.title) + hit.altTitles).maxOf {
-                                ScreenshotTitles.similarity(candidate, it)
-                            }
-                        }.sortedByDescending { it.second }
-                        val best = scored.firstOrNull()?.first
-                        val bestScore = scored.firstOrNull()?.second ?: 0.0
-                        val runnerUp = scored.getOrNull(1)?.second ?: 0.0
+                        // Same work from two sources corroborates
+                        // instead of cancelling the margin (exact
+                        // AniList + TMDB hits used to be unmatched).
+                        val best = ScreenshotTitles.confidentMatch(candidate, hits)
                         when {
-                            best == null ||
-                                !ScreenshotTitles.isConfidentMatch(bestScore, runnerUp) ->
+                            best == null ->
                                 matchUnmatched = matchUnmatched + candidate
                             (best.source to best.sourceId) in existingKeys -> matchSkipped++
                             else -> {
@@ -486,6 +481,9 @@ private fun decodeBounded(
     context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, bounds)
     } ?: return null
+    // Corrupt/crafted headers report non-positive or absurd sizes;
+    // never feed those into the sampling loop or the decoder.
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { input ->
         runCatching {
             when (
@@ -501,11 +499,18 @@ private fun decodeBounded(
             }
         }.getOrDefault(0)
     } ?: 0
-    var sample = 1
-    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+    // Overflow-safe sampling (Long math, hard cap): extreme header
+    // dimensions must not wrap the sample size negative.
+    val sample = ScreenshotTitles.sampleSize(bounds.outWidth, bounds.outHeight)
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     val bitmap = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, options)
     } ?: return null
+    // A decoder that ignored the sample size must not hand ML Kit a
+    // multi-hundred-megapixel bitmap.
+    if (bitmap.width.toLong() * bitmap.height.toLong() > 4096L * 4096L) {
+        bitmap.recycle()
+        return null
+    }
     return bitmap to rotationDegrees
 }

@@ -50,6 +50,28 @@ dialog is generated from the `changelog_*` strings in
   determinate Encrypt percent, and the progress throttle resets per
   step.
 
+- **Library health, folder scan and screenshot import safety**
+  (hunt round 7): duplicate detection is season-aware — Season 1 and
+  Season 2 entries with the same base title (or entries distinguished
+  only by linked season) are no longer reported as duplicates, and
+  title/linkage groups are never unioned transitively into one
+  destructive merge. A health repair recomputes from the current
+  title instead of committing a stale snapshot over newer edits, a
+  poster refetch never overwrites a poster/title/linkage changed
+  while it searched, the fix lock is view-model state so rotation
+  cannot unlock a running fix, stale confirmations clear on rescan,
+  and a duplicate merge that no longer applies reports failure
+  instead of "fixed". Folder-scan Apply revalidates every proposal
+  against the current library (already-assigned rows and episodes
+  that gained a different file since the scan are skipped, two
+  checked copies of one episode cancel out) and reports how many
+  episodes actually changed; SAF aliases/cycles are deduped by
+  document ID so they cannot produce duplicate rows or crash the
+  result list. Screenshot import treats the same exact title from
+  two metadata sources as corroboration instead of a zero-margin
+  ambiguity (a same-title remake from a different known year still
+  blocks auto-add), and image decode sampling is overflow-safe for
+  extreme header dimensions.
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result
   callback synchronously started the restore, but the check released

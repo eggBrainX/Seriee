@@ -89,4 +89,83 @@ class ScreenshotTitlesTest {
         assertTrue(ScreenshotTitles.isConfidentMatch(1.0, 0.5))
     }
 
+    private fun hit(
+        source: String,
+        id: String,
+        title: String,
+        year: String = "2024",
+        type: MediaType = MediaType.Series,
+        poster: String = "https://cdn.example/p.jpg",
+        altTitles: List<String> = emptyList()
+    ) = MetadataResult(
+        source = source,
+        sourceId = id,
+        title = title,
+        posterUrl = poster,
+        description = "",
+        tags = emptyList(),
+        seasonEpisodeCounts = listOf(12),
+        streamCandidates = emptyList(),
+        year = year,
+        type = type,
+        altTitles = altTitles
+    )
+
+    @Test
+    fun exactMatchFromTwoSourcesIsConfident() {
+        // AniList and TMDB both return the exact title: corroboration,
+        // not a zero-margin ambiguity.
+        val hits = listOf(
+            hit("AniList", "1", "Moonlit Harbor"),
+            hit("TMDB", "2", "Moonlit Harbor")
+        )
+        val best = ScreenshotTitles.confidentMatch("Moonlit Harbor", hits)
+        assertEquals("AniList", best?.source)
+        // A poster-bearing corroborating hit wins over a posterless one.
+        val posterlessFirst = listOf(
+            hit("AniList", "1", "Moonlit Harbor", poster = ""),
+            hit("TMDB", "2", "Moonlit Harbor")
+        )
+        assertEquals(
+            "TMDB",
+            ScreenshotTitles.confidentMatch("Moonlit Harbor", posterlessFirst)?.source
+        )
+    }
+
+    @Test
+    fun sameTitleRemakeFromDifferentYearStillBlocksAutoAdd() {
+        val hits = listOf(
+            hit("AniList", "1", "Moonlit Harbor", year = "2024"),
+            hit("TMDB", "2", "Moonlit Harbor", year = "1998")
+        )
+        assertEquals(null, ScreenshotTitles.confidentMatch("Moonlit Harbor", hits))
+        // A different work at the same score also blocks.
+        val rivals = listOf(
+            hit("AniList", "1", "Moonlit Harbor"),
+            hit("TMDB", "2", "Moonlit Harbor Nights")
+        )
+        // "Moonlit Harbor Nights" scores 2/3 against the candidate,
+        // inside the margin of an exact 1.0? No: 1.0 - 0.667 >= 0.08,
+        // so the exact hit still wins.
+        assertEquals(
+            "AniList",
+            ScreenshotTitles.confidentMatch("Moonlit Harbor", rivals)?.source
+        )
+    }
+
+    @Test
+    fun sampleSizeIsOverflowSafeForExtremeDimensions() {
+        assertEquals(2, ScreenshotTitles.sampleSize(1080, 2400))
+        assertEquals(1, ScreenshotTitles.sampleSize(1080, 1920))
+        assertEquals(2, ScreenshotTitles.sampleSize(4096, 4096))
+        assertEquals(1, ScreenshotTitles.sampleSize(0, 0))
+        assertEquals(1, ScreenshotTitles.sampleSize(-5, 100))
+        // Crafted header: must terminate with a bounded power of two.
+        val sample = ScreenshotTitles.sampleSize(Int.MAX_VALUE, Int.MAX_VALUE)
+        assertTrue(sample > 0)
+        assertTrue(Int.MAX_VALUE / sample <= 2048 || sample == (1 shl 20))
+        val wide = ScreenshotTitles.sampleSize(Int.MAX_VALUE, 10)
+        assertTrue(wide > 0 && Int.MAX_VALUE / wide <= 2048)
+    }
+
 }

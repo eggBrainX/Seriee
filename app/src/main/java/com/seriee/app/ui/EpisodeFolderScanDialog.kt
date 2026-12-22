@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Saveable scan result as a flat string list: a header
- * [proposalCount, unmatchedCount], then 9 fields per proposal and 4 per
+ * [proposalCount, unmatchedCount], then 10 fields per proposal and 4 per
  * unmatched file. Results over [MAX_SAVED_RESULT_ROWS] rows are not
  * persisted (empty list): stuffing thousands of paths into the saved
  * instance state risks TransactionTooLargeException, and a rescan is
@@ -79,6 +79,7 @@ private val EpisodeScanResultSaver =
                         add(proposal.file.relativePath)
                         add(proposal.score.toString())
                         add(proposal.state.name)
+                        add(proposal.existingUri.orEmpty())
                     }
                     result.unmatched.forEach { unmatched ->
                         add(unmatched.file.uri)
@@ -111,6 +112,7 @@ private val EpisodeScanResultSaver =
                             ),
                             score = next().toDouble(),
                             state = EpisodeFolderMatcher.ProposalState.valueOf(next()),
+                            existingUri = next().ifEmpty { null },
                         )
                     }
                     val unmatched = List(unmatchedCount) {
@@ -187,10 +189,31 @@ fun EpisodeFolderScanDialog(
     }
 
     val appliedMsg = stringResource(R.string.folder_scan_applied)
+    val appliedPartialMsg = stringResource(R.string.folder_scan_applied_partial)
     val failedMsg = stringResource(R.string.folder_scan_failed)
 
     fun proposalKey(proposal: EpisodeFolderMatcher.Proposal): String =
         "${proposal.itemId}|${proposal.season}|${proposal.episode}|${proposal.file.uri}"
+
+    // One checked copy per episode: checking a copy unchecks any
+    // other copy of the same episode, so Apply never has to guess
+    // which of two checked files the user meant.
+    fun toggleChecked(proposal: EpisodeFolderMatcher.Proposal, value: Boolean) {
+        val key = proposalKey(proposal)
+        checked = if (value) {
+            val sameEpisode = result?.proposals.orEmpty()
+                .filter {
+                    it.itemId == proposal.itemId &&
+                        it.season == proposal.season &&
+                        it.episode == proposal.episode
+                }
+                .map { proposalKey(it) }
+                .toSet()
+            (checked - sameEpisode) + key
+        } else {
+            checked - key
+        }
+    }
 
     fun scan(uriString: String) {
         if (uriString.isBlank() || scanning) return
@@ -326,8 +349,8 @@ fun EpisodeFolderScanDialog(
                     Text(
                         stringResource(
                             R.string.folder_scan_summary,
-                            matched.proposals.size,
-                            matched.unmatched.size
+                            matched.proposals.distinctBy { proposalKey(it) }.size,
+                            matched.unmatched.distinctBy { it.file.uri }.size
                         ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -342,14 +365,17 @@ fun EpisodeFolderScanDialog(
                     }
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(matched.proposals, key = { proposalKey(it) }) { proposal ->
+                        items(
+                            matched.proposals.distinctBy { proposalKey(it) },
+                            key = { proposalKey(it) }
+                        ) { proposal ->
                             val key = proposalKey(proposal)
                             val isChecked = key in checked
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(role = Role.Checkbox) {
-                                        checked = if (isChecked) checked - key else checked + key
+                                        toggleChecked(proposal, !isChecked)
                                     }
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -357,7 +383,7 @@ fun EpisodeFolderScanDialog(
                                 Checkbox(
                                     checked = isChecked,
                                     onCheckedChange = { value ->
-                                        checked = if (value) checked + key else checked - key
+                                        toggleChecked(proposal, value)
                                     }
                                 )
                                 Column(Modifier.weight(1f)) {
@@ -404,7 +430,10 @@ fun EpisodeFolderScanDialog(
                                     color = p.text
                                 )
                             }
-                            items(matched.unmatched, key = { it.file.uri }) { unmatched ->
+                            items(
+                                matched.unmatched.distinctBy { it.file.uri },
+                                key = { it.file.uri }
+                            ) { unmatched ->
                                 Column(
                                     Modifier
                                         .fillMaxWidth()
@@ -442,21 +471,35 @@ fun EpisodeFolderScanDialog(
             // Apply exists only in Idle: during Walking/Matching the
             // result is already invalidated and this stays hidden.
             if (result != null && !scanning) {
+                // Episodes, not rows: two copies of one episode are
+                // one assignment, and the label must not promise more
+                // changes than Apply can make.
+                val accepted = result!!.proposals
+                    .filter { proposalKey(it) in checked }
+                    .distinctBy { Triple(it.itemId, it.season, it.episode) }
                 TextButton(
-                    enabled = checked.isNotEmpty(),
+                    enabled = accepted.isNotEmpty(),
                     onClick = {
-                        val accepted = result!!.proposals.filter { proposalKey(it) in checked }
+                        // Revalidated in the matcher against the
+                        // current library; the toast reports episodes
+                        // that actually changed, plus any skipped
+                        // because the library moved since the scan.
                         val count = vm.applyScannedEpisodeFiles(accepted)
+                        val skipped = accepted.size - count
                         Toast.makeText(
                             context,
-                            String.format(appliedMsg, count),
+                            if (skipped > 0) {
+                                String.format(appliedPartialMsg, count, skipped)
+                            } else {
+                                String.format(appliedMsg, count)
+                            },
                             Toast.LENGTH_LONG
                         ).show()
                         onDismiss()
                     }
                 ) {
                     Text(
-                        stringResource(R.string.folder_scan_apply, checked.size),
+                        stringResource(R.string.folder_scan_apply, accepted.size),
                         color = p.primaryForeground
                     )
                 }
@@ -495,8 +538,15 @@ internal suspend fun scanEpisodeFolder(
     var truncated = false
     var visited = 0
     val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+    // Provider aliases/cycles: a directory document already walked
+    // (or a file document already collected) is never entered or
+    // emitted twice — duplicates crashed the result list's lazy keys
+    // and could loop until the entry bound.
+    val walkedDirIds = mutableSetOf<String>()
+    val collectedFileIds = mutableSetOf<String>()
 
     suspend fun walk(documentId: String, relativeDir: String, depth: Int) {
+        if (!walkedDirIds.add(documentId)) return
         currentCoroutineContext().ensureActive()
         if (out.size >= MAX_SCAN_FILES || visited >= MAX_SCAN_ENTRIES) {
             truncated = true
@@ -538,6 +588,7 @@ internal suspend fun scanEpisodeFolder(
                     }
                     mime?.startsWith("video/") == true ||
                         VIDEO_EXTENSIONS.any { name.endsWith(it, ignoreCase = true) } -> {
+                        if (!collectedFileIds.add(docId)) continue
                         out += EpisodeFolderMatcher.ScannedEpisodeFile(
                             uri = DocumentsContract
                                 .buildDocumentUriUsingTree(treeUri, docId).toString(),
