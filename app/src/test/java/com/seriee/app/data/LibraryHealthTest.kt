@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -336,5 +337,47 @@ class LibraryHealthTest {
         assertEquals(15, repaired.totalEp)
         assertEquals(1, repaired.season)
         assertEquals(null, repaired.linkedSeason)
+    }
+
+    @Test
+    fun healthRepairRevalidatesIssueStillApplies() {
+        // Hunt8 C3: a manual fix made while a repair runs must not
+        // be undone by the recomputed second attempt.
+        val brokenPoster = item(poster = "not-a-poster")
+        assertTrue(
+            healthIssueStillApplies(brokenPoster, HealthIssueKind.BrokenPoster, now = now)
+        )
+        val posterFixed = brokenPoster.copy(poster = "https://cdn.example/good.jpg")
+        assertFalse(
+            healthIssueStillApplies(posterFixed, HealthIssueKind.BrokenPoster, now = now)
+        )
+        // Half linkage relinked to a full pair: no longer orphaned.
+        val halfLinked = item(source = "AniList", sourceId = "")
+        assertTrue(
+            healthIssueStillApplies(halfLinked, HealthIssueKind.OrphanLinkage, now = now)
+        )
+        assertFalse(
+            healthIssueStillApplies(
+                halfLinked.copy(sourceId = "42"),
+                HealthIssueKind.OrphanLinkage,
+                now = now
+            )
+        )
+        // Stale airing refreshed to a future episode: no longer stale.
+        val stale = item().copy(
+            airing = true,
+            nextAirAt = now - 30L * 86_400_000L,
+            airingCheckedAt = now - 40L * 86_400_000L
+        )
+        assertTrue(
+            healthIssueStillApplies(stale, HealthIssueKind.StaleAiring, now = now)
+        )
+        assertFalse(
+            healthIssueStillApplies(
+                stale.copy(nextAirAt = now + 86_400_000L, airingCheckedAt = now),
+                HealthIssueKind.StaleAiring,
+                now = now
+            )
+        )
     }
 }

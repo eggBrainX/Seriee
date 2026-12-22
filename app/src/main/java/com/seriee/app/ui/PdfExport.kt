@@ -13,6 +13,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
@@ -415,16 +416,32 @@ suspend fun writeCollectionPdf(
         } catch (error: Throwable) {
             // The picker already created the destination document:
             // a render that never reached Write must not leave a
-            // 0-byte file that looks like the export (hunt7 B).
+            // 0-byte file that looks like the export (hunt7 B) — but
+            // only a provably empty document is removed (hunt8 C1).
             if (!writingStarted) deleteEmptyExportDocument(context, uri)
             throw error
         }
     }
 
-/** Best-effort removal of a picker-created document never written to. */
+/**
+ * Best-effort removal of a picker-created document never written to:
+ * only when it is still provably empty (see
+ * [shouldDeleteExportDocument]).
+ */
 internal fun deleteEmptyExportDocument(context: Context, uri: Uri) {
     runCatching {
-        DocumentsContract.deleteDocument(context.contentResolver, uri)
+        val size = context.contentResolver.query(
+            uri, arrayOf(OpenableColumns.SIZE), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                cursor.getLong(0)
+            } else {
+                null
+            }
+        }
+        if (shouldDeleteExportDocument(size)) {
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+        }
     }
 }
 

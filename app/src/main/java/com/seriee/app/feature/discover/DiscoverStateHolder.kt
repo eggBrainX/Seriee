@@ -50,7 +50,10 @@ internal class DiscoverStateHolder(
     ) -> Result<SeasonalChartOutcome> = { onProgress ->
         metadataRepo.discoverSeasonal(onProgress)
     },
-    /** Data saver (#18): false defers automatic loads; force bypasses. */
+    /** Clock seam so cache-TTL / failure-backoff rules are testable. */
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    /** Data saver (#18): false defers automatic loads; force bypasses.
+     *  Last parameter: the ViewModel passes it as a trailing lambda. */
     private val backgroundLoadAllowed: () -> Boolean = { true },
 ) {
 
@@ -255,9 +258,17 @@ internal class DiscoverStateHolder(
         }
         val selection = chartSelection
         val key = selection.cacheKey
-        val now = System.currentTimeMillis()
+        val now = nowMs()
         val cached = chartCache[key]
-        if (!force && cached != null && RefreshPolicy.isDiscoverCacheFresh(cached.second, now)) {
+        // A fresh complete cache must not shield a later partial/failed
+        // refresh from auto-retry (hunt8 C2): once the failure backoff
+        // has expired, fall through and reload instead of serving the
+        // fresh cache until the 6 h TTL runs out.
+        val chartRetryDue = key in chartFailedKeys &&
+            !RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[key] ?: 0L, now)
+        if (!force && !chartRetryDue && cached != null &&
+            RefreshPolicy.isDiscoverCacheFresh(cached.second, now)
+        ) {
             chartResults = cached.first
             chartDeferred = false
             chartFailed = key in chartFailedKeys
@@ -316,7 +327,7 @@ internal class DiscoverStateHolder(
                     }
                 }.onSuccess { outcome ->
                     if (outcome.complete) {
-                        chartCache[key] = outcome.results to System.currentTimeMillis()
+                        chartCache[key] = outcome.results to nowMs()
                         chartFailedAt.remove(key)
                         chartFailedKeys.remove(key)
                         chartPartialByKey.remove(key)
@@ -330,7 +341,7 @@ internal class DiscoverStateHolder(
                         // never cache it as fresh for the 6 h TTL. A
                         // complete cached lineup stays on screen instead
                         // (stale banner) when one exists.
-                        chartFailedAt[key] = System.currentTimeMillis()
+                        chartFailedAt[key] = nowMs()
                         chartFailedKeys.add(key)
                         chartPartialByKey[key] = outcome.results to outcome.totalCount
                         if (chartSelection == selection) {
@@ -341,7 +352,7 @@ internal class DiscoverStateHolder(
                         }
                     }
                 }.onFailure {
-                    chartFailedAt[key] = System.currentTimeMillis()
+                    chartFailedAt[key] = nowMs()
                     chartFailedKeys.add(key)
                     if (chartSelection == selection) chartFailed = true
                 }
@@ -399,11 +410,17 @@ internal class DiscoverStateHolder(
             if (force) pendingForceMode = mode
             return
         }
-        val now = System.currentTimeMillis()
+        val now = nowMs()
         // Fresh cache first, like the chart (B3): a lineup that loaded
         // successfully — even an empty one — is not "deferred" just
-        // because the network turned metered afterwards.
-        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) {
+        // because the network turned metered afterwards. But a fresh
+        // cache must not shield a later partial/failed refresh from
+        // auto-retry once its backoff expires (hunt8 C2, as chart).
+        val discoverRetryDue = mode in discoverFailedModes &&
+            !RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)
+        if (!force && !discoverRetryDue &&
+            RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)
+        ) {
             discoverDeferred = false
             return
         }
@@ -413,6 +430,7 @@ internal class DiscoverStateHolder(
         // instead of a misleading "nothing to discover" empty state.
         if (!force && !backgroundLoadAllowed()) {
             discoverDeferred = discoverResultsFor(mode).isEmpty()
+            discoverFailed = mode in discoverFailedModes
             return
         }
         if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) {
@@ -437,7 +455,7 @@ internal class DiscoverStateHolder(
                 if (mode == 0) {
                     trendingLoader().onSuccess {
                         discoverTrending = it
-                        discoverLoadedAt[mode] = System.currentTimeMillis()
+                        discoverLoadedAt[mode] = nowMs()
                         discoverFailedAt.remove(mode)
                         discoverFailedModes.remove(mode)
                         if (discoverMode == mode) discoverFailed = false
@@ -445,7 +463,7 @@ internal class DiscoverStateHolder(
                         // Stamp the failure for backoff and surface it even when
                         // a cached list is shown (as a stale-data banner), so a
                         // silent failure no longer looks like fresh data (#289).
-                        discoverFailedAt[mode] = System.currentTimeMillis()
+                        discoverFailedAt[mode] = nowMs()
                         discoverFailedModes.add(mode)
                         if (discoverMode == mode) discoverFailed = true
                     }
@@ -463,7 +481,7 @@ internal class DiscoverStateHolder(
                     }.onSuccess { outcome ->
                         if (outcome.complete) {
                             discoverSeasonal = outcome.results
-                            discoverLoadedAt[mode] = System.currentTimeMillis()
+                            discoverLoadedAt[mode] = nowMs()
                             discoverFailedAt.remove(mode)
                             discoverFailedModes.remove(mode)
                             seasonalPartialFailed = false
@@ -474,7 +492,7 @@ internal class DiscoverStateHolder(
                             // next auto-load retries instead of serving
                             // the subset for 6 h. A complete earlier
                             // list stays on screen (stale banner).
-                            discoverFailedAt[mode] = System.currentTimeMillis()
+                            discoverFailedAt[mode] = nowMs()
                             discoverFailedModes.add(mode)
                             if (discoverSeasonal.isEmpty() || publishedPartial || replacingPartial) {
                                 discoverSeasonal = outcome.results
@@ -483,7 +501,7 @@ internal class DiscoverStateHolder(
                             if (discoverMode == mode) discoverFailed = true
                         }
                     }.onFailure {
-                        discoverFailedAt[mode] = System.currentTimeMillis()
+                        discoverFailedAt[mode] = nowMs()
                         discoverFailedModes.add(mode)
                         if (discoverMode == mode) discoverFailed = true
                     }

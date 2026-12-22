@@ -17,6 +17,8 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -130,6 +132,17 @@ fun buildCollectionCsv(
 }
 
 /**
+ * True only when an export destination is provably the empty
+ * document the picker just created (hunt8 C1). A provider may return
+ * a pre-existing document for the chosen name (overwrite-confirm /
+ * document-reuse flows): deleting that on cancel/failure would
+ * destroy the user's previous file, which they only agreed to
+ * replace with a successful export. Unknown size is never deleted.
+ */
+internal fun shouldDeleteExportDocument(sizeBytes: Long?): Boolean =
+    sizeBytes == 0L
+
+/**
  * Writes the collection CSV into [uri] (e.g. from a CreateDocument
  * picker). A UTF-8 BOM is prepended so Excel detects the encoding.
  * Building the document and writing it run on [Dispatchers.IO] so a very
@@ -147,6 +160,8 @@ suspend fun writeCollectionCsv(
         try {
             val result = runCatching {
                 val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+                // A cancel during the build must not enter Write.
+                currentCoroutineContext().ensureActive()
                 // Commit point (hunt7 B), as in the PDF export: a
                 // cancel accepted before Write aborts before the
                 // picked document is opened; after it, the write
@@ -179,13 +194,16 @@ suspend fun shareCollectionCsv(
 ): Result<Unit> =
     runCatching {
         val file = withContext(Dispatchers.IO) {
+            // Build before the commit point (hunt8 C17, like PDF
+            // share): entering Write first refused cancel during
+            // the build for no reason.
+            val bytes = (CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8)
+            currentCoroutineContext().ensureActive()
             onWriting()
             val target = ShareFiles.uniqueFile(
                 File(context.cacheDir, "shared"), "seriee-collection", "csv"
             )
-            FileOutputStream(target).use { out ->
-                out.write((CSV_BOM + buildCollectionCsv(items)).toByteArray(Charsets.UTF_8))
-            }
+            FileOutputStream(target).use { out -> out.write(bytes) }
             target
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

@@ -63,6 +63,7 @@ import com.seriee.app.data.LibraryLoadIssue
 import com.seriee.app.data.analyzeLibraryHealth
 import com.seriee.app.data.mergeDuplicateGroup
 import com.seriee.app.data.repairHealthIssue
+import com.seriee.app.data.healthIssueStillApplies
 import com.seriee.app.data.readPlainBackup
 import com.seriee.app.data.MalXmlParser
 import com.seriee.app.data.MarathonPlan
@@ -976,7 +977,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         }
                     },
-                    { backupHolder.enterProcessCommitStep(ProcessStep.WRITE) },
+                    {
+                        backupHolder.enterExternalProcessCommitStep(
+                            generation, ProcessStep.WRITE
+                        )
+                    },
                 )
             } catch (error: kotlinx.coroutines.CancellationException) {
                 cancelled = true
@@ -1801,6 +1806,34 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val pendingDeletes = mutableListOf<Pair<MediaItem, Int>>()
 
+    /**
+     * Undo-window expiry timer, owned here — not by the snackbar
+     * coroutine (hunt8 D2). Rotation recreates the activity and
+     * cancels the composition scope, so a snackbar-owned expiry never
+     * ran: poster protection leaked and the stale delete resurfaced
+     * in the next delete's Undo count, restorable long past its
+     * window. Each delete (re)starts the window, matching the
+     * replaced snackbar; Undo/expire cancels it. The generation
+     * guard keeps a superseded timer from expiring a newer window.
+     */
+    private var pendingDeleteExpiryJob: Job? = null
+    private var pendingDeleteGeneration = 0L
+
+    private fun restartPendingDeleteExpiry() {
+        val generation = ++pendingDeleteGeneration
+        pendingDeleteExpiryJob?.cancel()
+        pendingDeleteExpiryJob = viewModelScope.launch {
+            delay(PENDING_DELETE_UNDO_WINDOW_MS)
+            if (generation == pendingDeleteGeneration) expirePendingDeletes()
+        }
+    }
+
+    private fun cancelPendingDeleteExpiry() {
+        pendingDeleteGeneration++
+        pendingDeleteExpiryJob?.cancel()
+        pendingDeleteExpiryJob = null
+    }
+
     /** How many deletes the current Undo offer covers. */
     val pendingDeleteCount: Int get() = pendingDeletes.size
 
@@ -1828,12 +1861,14 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         // no remaining (or quarantined) entry references it and the
         // Undo window has expired.
         commit(items.filterNot { it.id == id })
+        restartPendingDeleteExpiry()
         return deleted to index
     }
 
     /** Restores a title deleted via [delete] at its former position. */
     fun undoDelete(item: MediaItem, index: Int) {
         pendingDeletes.removeAll { it.first.id == item.id }
+        if (pendingDeletes.isEmpty()) cancelPendingDeleteExpiry()
         releaseDeletedPoster(item)
         if (items.any { it.id == item.id }) return
         commit(restoreDeletedItem(items, item, index))
@@ -1842,6 +1877,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Restores every delete still in its Undo window, in order. */
     fun undoPendingDeletes() {
+        cancelPendingDeleteExpiry()
         if (pendingDeletes.isEmpty()) return
         val restoring = pendingDeletes.toList()
         pendingDeletes.clear()
@@ -1859,6 +1895,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * poster protection, and prune so the files are actually reclaimed.
      */
     fun expirePendingDeletes() {
+        cancelPendingDeleteExpiry()
         if (pendingDeletes.isEmpty()) return
         val expired = pendingDeletes.toList()
         pendingDeletes.clear()
@@ -1984,11 +2021,34 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         for (attempt in 0 until 2) {
                             val snapshot = items.firstOrNull { it.id == issue.primaryId }
                                 ?: break
+                            // Revalidate before repairing (hunt8 C3):
+                            // if the title changed during an earlier
+                            // attempt — or since the finding — and the
+                            // issue no longer applies (good poster set,
+                            // source relinked, airing refreshed), the
+                            // recomputed repair must not undo that fix.
+                            // The predicates do file I/O, so this runs
+                            // with the repair on IO.
+                            val app = getApplication<Application>()
                             val repaired = withContext(Dispatchers.IO) {
-                                repairHealthIssue(snapshot, issue.kind) {
-                                    episodeFileReadable(it)
+                                val stillApplies = healthIssueStillApplies(
+                                    item = snapshot,
+                                    kind = issue.kind,
+                                    localPosterExists = {
+                                        PosterStore.fileFor(app, it) != null
+                                    },
+                                    episodeFileReadable = {
+                                        episodeFileReadable(it)
+                                    }
+                                )
+                                if (!stillApplies) {
+                                    null
+                                } else {
+                                    repairHealthIssue(snapshot, issue.kind) {
+                                        episodeFileReadable(it)
+                                    }
                                 }
-                            }
+                            } ?: break
                             val current = items.firstOrNull { it.id == issue.primaryId }
                             when {
                                 current == null -> break
@@ -2402,6 +2462,13 @@ internal suspend fun <T> runStartupLoad(
         onFailure()
     }
 }
+
+/**
+ * How long a delete stays undoable: the Undo snackbar's Long duration.
+ * The ViewModel expiry timer (hunt8 D2) uses the same window, so the
+ * offer ends on time even when rotation kills the snackbar first.
+ */
+internal const val PENDING_DELETE_UNDO_WINDOW_MS = 10_000L
 
 /** [items] with [item] re-inserted at [index], clamped to the list. */
 internal fun restoreDeletedItem(

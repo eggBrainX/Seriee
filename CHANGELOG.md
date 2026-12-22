@@ -8,6 +8,27 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Undo expiry, Discover retry, health revalidation, migration
+  applying, export cancel safety** (hunt round 8, package C): the
+  delete-Undo window is owned by a ViewModel timer (generation +
+  delay) instead of the snackbar coroutine, so rotating the phone
+  can no longer leave a delete undoable forever or resurrect it
+  into a later Undo; a fresh Discover/chart cache no longer shields
+  a partial or failed refresh from auto-retry once the 5-minute
+  failure backoff expires (previously up to the 6-hour TTL); a
+  library-health repair revalidates that the issue still applies
+  before each attempt, so it cannot undo a manual fix (good poster,
+  relinked source, refreshed airing) made while it ran; a migration
+  apply callback for a superseded session still clears the applying
+  state, so the sheet can never stick undismissable with backup
+  actions blocked; a cancelled/failed PDF or CSV export only
+  deletes a destination that is provably still empty, never a
+  pre-existing file a provider returned for the chosen name; CSV
+  share builds its document before entering the non-cancellable
+  Write commit point (like PDF share); and the catalog-export Write
+  commit point is generation-checked atomically against guard
+  ownership changes, so a stale export can never flip another
+  process to non-cancellable.
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and
   its jobs moved from the dialog composition into the ViewModel, so
