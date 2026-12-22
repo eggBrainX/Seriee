@@ -36,6 +36,7 @@
     <string name="discover_already_added">Added</string>
     <string name="discover_load_failed">Failed to load from AniList. Check your internet connection.</string>
     <string name="discover_stale_failed">Could not refresh. Showing earlier results.</string>
+    <string name="discover_partial_failed">Could not load the full lineup. Some titles are missing.</string>
     <string name="discover_retry">Try Again</string>
     <string name="discover_empty_title">Nothing to discover yet</string>
     <string name="discover_empty_hint">The feed returned no titles. Pull down to refresh and try again.</string>
@@ -790,6 +791,7 @@
         <item>@string/changelog_107</item>
         <item>@string/changelog_110</item>
         <item>@string/changelog_111</item>
+        <item>@string/changelog_109</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1956,4 +1958,5 @@
     <string name="changelog_110">Safer Library tools: health checks no longer call Season 1 and Season 2 entries duplicates or merge entries that only connect through another title, a health fix or poster refetch never overwrites edits made while it runs and rotation no longer unlocks it, folder scan Apply rechecks every episode before assigning and reports how many really changed (a folder alias or cycle can no longer crash the scan), and screenshot import now accepts an exact title found by two sources instead of leaving it unmatched, with safer decoding of extreme images</string>
     <string name="changelog_111">Library state fixes: the Library filter block collapses again after rotating while collapsed; undoing a delete keeps its local poster, and deleting several titles in a row keeps one Undo for all of them; the save-failure banner clears after a successful restore or history clear and a new edit gets fresh save retries; automation no longer overwrites newer edits when the library keeps changing during a run; Insights daily and monthly figures roll over at midnight and follow timezone changes; sharing a list over 500 titles now warns how many will not be shared; Watch Together counts and copies only the titles actually selected</string>
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
+    <string name="changelog_109">Discover and search honesty fixes: a Seasonal Chart or This Season lineup that fails partway now says some titles are missing with a Retry instead of posing as the complete season for hours, a queued pull-to-refresh no longer force-loads a different season or mode past Data Saver, returning to a failed or still-loading season restores its failed state, partial titles and loaded count, the Data Saver hold clears when Wi-Fi returns, Data Saver judges only the network actually in use, and editing a metadata search cancels the old search instead of letting its results flicker backwards</string>
 </resources>

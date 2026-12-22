@@ -127,6 +127,8 @@ fun DiscoverScreen(
     chartResults: List<MetadataResult> = emptyList(),
     chartLoading: Boolean = false,
     chartFailed: Boolean = false,
+    chartPartialFailed: Boolean = false,
+    discoverPartialFailed: Boolean = false,
     onChartSeasonShift: (Int) -> Unit = {},
     onChartYear: (Int) -> Unit = {},
     onChartSort: (SeasonalSort) -> Unit = {},
@@ -307,6 +309,7 @@ fun DiscoverScreen(
                 results = chartResults,
                 loading = chartLoading,
                 failed = chartFailed,
+                partialFailed = chartPartialFailed,
                 matchIndex = matchIndex,
                 totalCount = chartTotalCount,
                 deferred = chartDeferred,
@@ -400,7 +403,12 @@ fun DiscoverScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            stringResource(R.string.discover_stale_failed),
+                            // Partial lineup (later page failed) is
+                            // not merely stale: say titles are missing.
+                            stringResource(
+                                if (discoverPartialFailed) R.string.discover_partial_failed
+                                else R.string.discover_stale_failed
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = p.muted,
                             modifier = Modifier.weight(1f)
@@ -542,6 +550,7 @@ private fun SeasonalChartSection(
     results: List<MetadataResult>,
     loading: Boolean,
     failed: Boolean,
+    partialFailed: Boolean = false,
     matchIndex: LibraryMatchIndex,
     totalCount: Int = 0,
     deferred: Boolean = false,
@@ -904,7 +913,13 @@ private fun SeasonalChartSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    stringResource(R.string.discover_stale_failed),
+                    // Partial lineup (later page failed) is not merely
+                    // stale: say titles are missing (hunt7 B1). The
+                    // count label above already shows loaded-of-total.
+                    stringResource(
+                        if (partialFailed) R.string.discover_partial_failed
+                        else R.string.discover_stale_failed
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = p.muted,
                     modifier = Modifier.weight(1f)

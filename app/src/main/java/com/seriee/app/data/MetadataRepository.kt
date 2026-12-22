@@ -100,36 +100,64 @@ data class SeasonalChartProgress(
 )
 
 /**
+ * Outcome of paging a seasonal lineup. [complete] is false when a
+ * later page failed and [results] is only the pages fetched before
+ * the failure: such a lineup must be shown as partial (with a retry)
+ * and must never be cached as a fresh complete lineup — doing so hid
+ * the missing titles for the whole 6 h Discover TTL (hunt7 B1).
+ * [totalCount] is AniList's season total capped at what paging can
+ * deliver, and never below the loaded count; null when unreported.
+ */
+data class SeasonalChartOutcome(
+    val results: List<MetadataResult>,
+    val complete: Boolean,
+    val totalCount: Int?,
+)
+
+/**
  * Pages a seasonal lineup, publishing the deduped partial lineup after
  * every page via [onProgress]. A later page failing keeps the pages
- * already fetched (most of the season beats an error grid); page 1
- * failing still throws. [fetchPage] returns (results, hasNextPage,
- * total). Pure apart from [fetchPage], so paging/progress rules are
- * unit-testable without the network.
+ * already fetched (most of the season beats an error grid) but marks
+ * the outcome incomplete; page 1 failing still throws, and
+ * cancellation always propagates instead of masquerading as a partial
+ * success. Reaching the [maxPages] cap counts as complete: the total
+ * is capped at what paging can deliver, so the count stays honest.
+ * [fetchPage] returns (results, hasNextPage, total). Pure apart from
+ * [fetchPage], so paging/progress rules are unit-testable without the
+ * network.
  */
 internal fun collectSeasonalChartPages(
     maxPages: Int,
     perPage: Int,
     fetchPage: (Int) -> Triple<List<MetadataResult>, Boolean, Int?>,
     onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
-): List<MetadataResult> {
+): SeasonalChartOutcome {
     val pages = mutableListOf<List<MetadataResult>>()
     val cap = maxPages.coerceAtLeast(1) * perPage.coerceAtLeast(1)
     var page = 1
+    var totalCount: Int? = null
+    var complete = true
     while (page <= maxPages.coerceAtLeast(1)) {
-        val fetched = runCatching { fetchPage(page) }.getOrElse { error ->
+        val fetched = try {
+            fetchPage(page)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (error: Exception) {
             if (page == 1) throw error
+            complete = false
             break
         }
         val (results, hasNext, total) = fetched
         pages += results
         val partial = mergeChartPages(pages)
+        totalCount = total?.takeIf { it > 0 }?.coerceAtMost(cap)
+            ?.coerceAtLeast(partial.size) ?: totalCount
         val hasMore = hasNext && results.isNotEmpty() && page < maxPages.coerceAtLeast(1)
         onProgress(
             partial,
             SeasonalChartProgress(
                 loadedCount = partial.size,
-                totalCount = total?.takeIf { it > 0 }?.coerceAtMost(cap),
+                totalCount = totalCount,
                 page = page,
                 hasMore = hasMore,
             ),
@@ -137,7 +165,12 @@ internal fun collectSeasonalChartPages(
         if (!hasMore) break
         page++
     }
-    return mergeChartPages(pages)
+    val results = mergeChartPages(pages)
+    return SeasonalChartOutcome(
+        results = results,
+        complete = complete,
+        totalCount = totalCount?.coerceAtLeast(results.size),
+    )
 }
 
 data class MetadataResult(
@@ -772,9 +805,10 @@ internal suspend fun runSearchSources(
  * inserted ahead of it when it lands — plus the names still pending.
  * The first result no longer waits for the slowest source. A failing
  * source contributes nothing and leaves the pending list; cancellation
- * still propagates. [onPartial] runs on the completing source's
- * dispatcher, so callers publishing UI state must tolerate that
- * (Compose snapshot state does).
+ * still propagates. Snapshots are published in settling order (never
+ * backwards). [onPartial] runs on the completing source's dispatcher,
+ * so callers publishing UI state must tolerate that (Compose
+ * snapshot state does), and it must not block.
  */
 internal suspend fun runSearchSourcesStreaming(
     sources: List<Pair<String, suspend () -> List<MetadataResult>>>,
@@ -791,15 +825,20 @@ internal suspend fun runSearchSourcesStreaming(
             } catch (_: Exception) {
                 emptyList()
             }
-            val snapshot = synchronized(lock) {
+            // Publish inside the lock (hunt7 B7): building the
+            // snapshot under the lock but calling onPartial outside
+            // it let an older snapshot land after a newer one,
+            // flickering the UI backwards and resurrecting pending
+            // sources. The callback only publishes UI state, so
+            // holding the lock across it cannot deadlock a source.
+            synchronized(lock) {
                 slots[index] = outcome
                 val merged = slots.filterNotNull().flatten()
                 val pending = sources.indices
                     .filter { slots[it] == null }
                     .map { sources[it].first }
-                merged to pending
+                onPartial(merged, pending)
             }
-            onPartial(snapshot.first, snapshot.second)
             outcome
         }
     }.awaitAll().flatten()
@@ -953,7 +992,7 @@ class MetadataRepository {
      */
     suspend fun discoverSeasonal(
         onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
-    ): Result<List<MetadataResult>> =
+    ): Result<SeasonalChartOutcome> =
         seasonalChart(SeasonalSelection.current(), onProgress = onProgress)
 
     /**
@@ -970,10 +1009,12 @@ class MetadataRepository {
         perPage: Int = 50,
         maxPages: Int = CHART_MAX_PAGES,
         onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
-    ): Result<List<MetadataResult>> =
+    ): Result<SeasonalChartOutcome> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                collectSeasonalChartPages(
+            // runCatching would swallow cancellation into a failure
+            // Result; a cancelled load must stay cancelled (hunt7 B1).
+            try {
+                Result.success(collectSeasonalChartPages(
                     maxPages = maxPages,
                     perPage = perPage,
                     fetchPage = { page ->
@@ -984,7 +1025,11 @@ class MetadataRepository {
                         )
                     },
                     onProgress = onProgress,
-                )
+                ))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
 

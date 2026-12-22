@@ -16,6 +16,7 @@
     <string name="discover_already_added">Sudah Ada</string>
     <string name="discover_load_failed">Gagal memuat dari AniList. Periksa koneksi internet.</string>
     <string name="discover_stale_failed">Gagal memperbarui. Menampilkan hasil sebelumnya.</string>
+    <string name="discover_partial_failed">Gagal memuat daftar lengkap. Sebagian judul belum tampil.</string>
     <string name="discover_retry">Coba Lagi</string>
     <string name="discover_empty_title">Belum ada yang bisa ditemukan</string>
     <string name="discover_empty_hint">Umpan tidak mengembalikan judul apa pun. Tarik ke bawah untuk menyegarkan dan coba lagi.</string>
@@ -778,6 +779,7 @@
         <item>@string/changelog_108</item>
         <item>@string/changelog_106</item>
         <item>@string/changelog_107</item>
+        <item>@string/changelog_109</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1936,4 +1938,5 @@
     <string name="changelog_110">Alat Library lebih aman: pemeriksaan kesehatan tidak lagi menyebut entri Season 1 dan Season 2 sebagai duplikat atau menggabungkan entri yang hanya terhubung lewat judul lain, perbaikan kesehatan atau pengambilan ulang poster tidak pernah menimpa edit yang dibuat selagi berjalan dan rotasi tidak lagi membuka kuncinya, Pasang pada pemindaian folder memeriksa ulang tiap episode sebelum memasang dan melaporkan berapa yang benar-benar berubah (alias atau siklus folder tidak lagi bisa membuat pemindaian crash), dan impor tangkapan layar kini menerima judul persis yang ditemukan dua sumber alih-alih meninggalkannya tak cocok, dengan dekode gambar ekstrem yang lebih aman</string>
     <string name="changelog_111">Perbaikan state Library: blok filter Library bisa collapse lagi setelah rotasi saat collapsed; membatalkan hapus mempertahankan poster lokalnya, dan menghapus beberapa judul berurutan mempertahankan satu Undo untuk semuanya; banner gagal menyimpan hilang setelah pemulihan atau penghapusan riwayat berhasil dan edit baru mendapat percobaan simpan ulang yang segar; automation tidak lagi menimpa edit yang lebih baru saat library terus berubah selama berjalan; angka harian dan bulanan Insights berganti saat tengah malam dan mengikuti perubahan zona waktu; membagikan list di atas 500 judul kini memperingatkan berapa yang tidak ikut dibagikan; Watch Together menghitung dan menyalin hanya judul yang benar-benar terpilih</string>
     <string name="changelog_102">Pemuatan Jelajahi dan pencarian lebih cepat: Chart Musiman dan Musim Ini menampilkan halaman AniList pertama langsung dengan hitungan terambil yang jujur selagi sisanya tiba, pencarian metadata menampilkan tiap sumber begitu menjawab dan menyebut yang masih ditunggu, Jelajahi dari keadaan dingin memakai skeleton dengan teks tahap pemuatan, dan penundaan Hemat Data tanpa cache kini menjelaskan dirinya dengan aksi Muat sekarang alih-alih terlihat kosong; semua permukaan loading mengikuti tema aktif (kotak aksen Metro, neon chamfer Cyber, kaca Glass/Liquid/Frost, border tebal Neo-Brutalist) dan membeku saat Reduce Motion</string>
+    <string name="changelog_109">Perbaikan kejujuran Jelajahi dan pencarian: daftar Chart Musiman atau Musim Ini yang gagal di tengah kini mengatakan sebagian judul belum tampil dengan tombol Coba lagi, bukan berpura-pura lengkap selama berjam-jam, pull-to-refresh yang antre tidak lagi memaksa muat musim atau mode lain melewati Hemat Data, kembali ke musim yang gagal atau masih memuat memulihkan status gagal, judul parsial, dan hitungan terambilnya, penundaan Hemat Data hilang saat Wi-Fi kembali, Hemat Data hanya menilai jaringan yang benar-benar dipakai, dan mengubah pencarian metadata membatalkan pencarian lama alih-alih membiarkan hasilnya berkedip mundur</string>
 </resources>

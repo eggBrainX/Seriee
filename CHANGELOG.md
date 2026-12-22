@@ -90,6 +90,28 @@ dialog is generated from the `changelog_*` strings in
   many titles will not be shared; Watch Together's truncation count
   and Copy use the effective candidate selection, so Copy can no
   longer produce an empty packet from a stale selection.
+- **Discover/search state honesty (hunt round 7, B1-B8)**: a Seasonal
+  Chart / This Season lineup whose later AniList page fails is now an
+  explicit partial result — shown with a "some titles are missing"
+  banner and Retry, an honest loaded-of-total count, and failure
+  backoff — instead of being cached as a complete fresh lineup for
+  the 6 h Discover TTL; cancellation during paging propagates instead
+  of masquerading as partial success. A pull-to-refresh queued during
+  a load remembers its season/mode and is dropped if the user moved
+  on, instead of force-loading the new target past Data Saver. The
+  Data Saver deferred screen clears when Wi-Fi returns even inside
+  failure backoff, and a fresh (even empty) Discover lineup is no
+  longer mislabelled deferred on metered data. Returning to a failed
+  season shows the failed state, and returning to a still-loading
+  season restores its partial titles and loaded count. Data Saver's
+  unmetered judgement only trusts the active network, not any
+  available one. Streaming metadata search publishes snapshots in
+  settling order (never backwards), and editing the query, applying
+  a result, or starting a new search cancels the superseded search
+  instead of letting it spend data/rate-limit quota to its timeouts.
+  Loading surfaces are unchanged and keep following the active theme
+  and Reduce Motion.
+
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result
   callback synchronously started the restore, but the check released

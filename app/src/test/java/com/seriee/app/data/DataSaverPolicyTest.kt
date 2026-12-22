@@ -23,6 +23,43 @@ class DataSaverPolicyTest {
     }
 
     @Test
+    fun callbackOnlyJudgesTheActiveNetwork() {
+        // Hunt7 B6: a non-active unmetered network must not green-light
+        // loads over a metered active path...
+        assertFalse(
+            DataSaverPolicy.unmeteredForCallback(
+                callbackIsActiveNetwork = false,
+                callbackNetworkUnmetered = true,
+                activeNetworkUnmetered = false,
+            )
+        )
+        // ...and a non-active metered network must not hold loads on
+        // active Wi-Fi.
+        assertTrue(
+            DataSaverPolicy.unmeteredForCallback(
+                callbackIsActiveNetwork = false,
+                callbackNetworkUnmetered = false,
+                activeNetworkUnmetered = true,
+            )
+        )
+        // The active network's own callback decides directly.
+        assertTrue(
+            DataSaverPolicy.unmeteredForCallback(
+                callbackIsActiveNetwork = true,
+                callbackNetworkUnmetered = true,
+                activeNetworkUnmetered = false,
+            )
+        )
+        assertFalse(
+            DataSaverPolicy.unmeteredForCallback(
+                callbackIsActiveNetwork = true,
+                callbackNetworkUnmetered = false,
+                activeNetworkUnmetered = true,
+            )
+        )
+    }
+
+    @Test
     fun tmdbPosterShrinksToW185() {
         assertEquals(
             "https://image.tmdb.org/t/p/w185/abc.jpg",

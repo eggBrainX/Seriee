@@ -1,6 +1,10 @@
 package com.seriee.app.data
 
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.time.LocalDate
 
@@ -407,10 +411,12 @@ class SeasonalChartTest {
             3 to Triple(listOf(result("d"), result("e")), false, 5),
         )
         val seen = mutableListOf<Pair<List<String>, SeasonalChartProgress>>()
-        val all = collectSeasonalChartPages(maxPages = 6, perPage = 2, fetchPage = { pages.getValue(it) }) { partial, progress ->
+        val outcome = collectSeasonalChartPages(maxPages = 6, perPage = 2, fetchPage = { pages.getValue(it) }) { partial, progress ->
             seen += partial.map { it.sourceId } to progress
         }
-        assertEquals(listOf("a", "b", "c", "d", "e"), all.map { it.sourceId })
+        assertTrue(outcome.complete)
+        assertEquals(5, outcome.totalCount)
+        assertEquals(listOf("a", "b", "c", "d", "e"), outcome.results.map { it.sourceId })
         // Page 1 is publishable immediately; counts are the deduped
         // partial size against AniList's total, hasMore until the end.
         assertEquals(listOf("a", "b"), seen[0].first)
@@ -422,7 +428,7 @@ class SeasonalChartTest {
     @Test
     fun `chart progress total is capped at the paging limit and later page failure keeps partial`() {
         val seen = mutableListOf<SeasonalChartProgress>()
-        val all = collectSeasonalChartPages(
+        val outcome = collectSeasonalChartPages(
             maxPages = 2,
             perPage = 2,
             fetchPage = { page ->
@@ -430,9 +436,44 @@ class SeasonalChartTest {
                 else throw IllegalStateException("timeout")
             },
         ) { _, progress -> seen += progress }
-        assertEquals(listOf("a", "b"), all.map { it.sourceId })
+        assertEquals(listOf("a", "b"), outcome.results.map { it.sourceId })
+        // Hunt7 B1: the partial is kept for display but marked
+        // incomplete, so it can never be cached as a fresh lineup.
+        assertFalse(outcome.complete)
         // Never promise more than the 2x2 cap can deliver.
         assertEquals(4, seen.single().totalCount)
+        assertEquals(4, outcome.totalCount)
+    }
+
+    @Test
+    fun `later page cancellation propagates instead of partial success`() {
+        try {
+            collectSeasonalChartPages(
+                maxPages = 6,
+                perPage = 2,
+                fetchPage = { page ->
+                    if (page == 1) Triple(listOf(result("a")), true, 5)
+                    else throw CancellationException("cancelled")
+                },
+            )
+            fail("cancellation must propagate")
+        } catch (e: CancellationException) {
+            // expected (hunt7 B1)
+        }
+    }
+
+    @Test
+    fun `page one failure still throws`() {
+        try {
+            collectSeasonalChartPages(
+                maxPages = 6,
+                perPage = 2,
+                fetchPage = { throw IllegalStateException("offline") },
+            )
+            fail("page 1 failure must throw")
+        } catch (e: IllegalStateException) {
+            assertEquals("offline", e.message)
+        }
     }
 
     @Test

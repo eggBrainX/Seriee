@@ -1078,6 +1078,8 @@ fun SerieeApp(
                                 chartResults = vm.chartDisplayResults(),
                                 chartLoading = vm.chartLoading,
                                 chartFailed = vm.chartFailed,
+                                chartPartialFailed = vm.chartPartialFailed,
+                                discoverPartialFailed = vm.discoverPartialFailed,
                                 onChartSeasonShift = vm::shiftChartSeason,
                                 onChartYear = vm::selectChartYear,
                                 onChartSort = vm::selectChartSort,

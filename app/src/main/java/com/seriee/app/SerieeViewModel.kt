@@ -778,6 +778,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val discoverSeasonal: List<MetadataResult> get() = discoverHolder.discoverSeasonal
     val discoverLoading: Boolean get() = discoverHolder.discoverLoading
     val discoverFailed: Boolean get() = discoverHolder.discoverFailed
+    val discoverPartialFailed: Boolean get() = discoverHolder.discoverPartialFailed
     val discoverDeferred: Boolean get() = discoverHolder.discoverDeferred
     val discoverProgress get() = discoverHolder.discoverProgress
 
@@ -796,6 +797,7 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     val chartTagFilter get() = discoverHolder.chartTagFilter
     val chartLoading: Boolean get() = discoverHolder.chartLoading
     val chartFailed: Boolean get() = discoverHolder.chartFailed
+    val chartPartialFailed: Boolean get() = discoverHolder.chartPartialFailed
     val chartDeferred: Boolean get() = discoverHolder.chartDeferred
     val chartProgress get() = discoverHolder.chartProgress
     fun chartDisplayResults() = discoverHolder.chartDisplayResults()
