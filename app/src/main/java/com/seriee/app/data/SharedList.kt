@@ -47,7 +47,18 @@ object SharedList {
         val poster: String = "",
     )
 
-    data class Payload(val name: String, val entries: List<Entry>)
+    /**
+     * [totalCount] is how many titles the source list held before the
+     * [MAX_ENTRIES] cap and size fitting trimmed [entries]; the dialog
+     * compares the two so an over-cap list warns instead of silently
+     * sharing a subset (issue #555). Defaults to the entry count for
+     * decoded/imported payloads.
+     */
+    data class Payload(
+        val name: String,
+        val entries: List<Entry>,
+        val totalCount: Int = entries.size
+    )
 
     /** Builds the payload for [listName] from the titles that belong to it. */
     fun payloadFor(listName: String, items: List<MediaItem>): Payload {
@@ -81,7 +92,7 @@ object SharedList {
                     }?.take(500).orEmpty(),
                 )
             }
-        return Payload(listName.take(80), entries)
+        return Payload(listName.take(80), entries, totalCount = inList.size)
     }
 
     /**
@@ -96,7 +107,9 @@ object SharedList {
         fun fits(count: Int): Boolean =
             encodeRaw(Payload(payload.name, entries.take(count)))
                 .sumOf { it.length } <= MAX_PAYLOAD_CHARS
-        if (fits(entries.size)) return Payload(payload.name, entries)
+        if (fits(entries.size)) {
+            return Payload(payload.name, entries, totalCount = payload.totalCount)
+        }
         // Binary search the largest fitting prefix: dropping one entry
         // at a time re-deflated the whole document hundreds of times.
         var lo = 0
@@ -105,7 +118,7 @@ object SharedList {
             val mid = (lo + hi + 1) / 2
             if (fits(mid)) lo = mid else hi = mid - 1
         }
-        return Payload(payload.name, entries.take(lo))
+        return Payload(payload.name, entries.take(lo), totalCount = payload.totalCount)
     }
 
     /** The full code as one string (for file/clipboard), chunked lines. */

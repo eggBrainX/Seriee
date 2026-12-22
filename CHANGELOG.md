@@ -72,6 +72,24 @@ dialog is generated from the `changelog_*` strings in
   ambiguity (a same-title remake from a different known year still
   blocks auto-add), and image decode sampling is overflow-safe for
   extreme header dimensions.
+- **Library state (hunt round 7)**: the Library filter block collapses
+  again after rotating while collapsed (the restored collapse is
+  rebuilt from a saved fraction once the block is re-measured);
+  undoing a delete keeps its local poster (the file is protected for
+  the whole Undo window) and sequential deletes stack into one Undo
+  instead of the newest snackbar dropping the previous title; the
+  write-behind save-failure banner clears when a restore or history
+  clear supersedes the failed snapshot, Retry can clear it, and a new
+  snapshot gets a fresh retry budget instead of failing instantly;
+  an automation pass whose library/config kept moving past the
+  snapshot-retry cap aborts instead of committing a stale list over
+  newer edits, and its acted records persist once the items write
+  lands (a history failure no longer blocks them); Insights
+  daily/monthly/90-day figures roll over at midnight and follow
+  timezone changes; sharing a custom list over 500 titles warns how
+  many titles will not be shared; Watch Together's truncation count
+  and Copy use the effective candidate selection, so Copy can no
+  longer produce an empty packet from a stale selection.
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result
   callback synchronously started the restore, but the check released

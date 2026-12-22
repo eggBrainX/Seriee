@@ -412,10 +412,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 var actions: List<AutomationAction> = emptyList()
+                var snapshotCurrent = false
                 // Recompute if the library/config moved under the pass
                 // (background refresh), so the preview never describes a
-                // snapshot that is already gone. Capped: after a few
-                // races the freshest snapshot wins as-is.
+                // snapshot that is already gone. If it keeps moving past
+                // the cap, report nothing rather than a stale preview
+                // (issue #555).
                 for (attempt in 0 until AUTOMATION_SNAPSHOT_ATTEMPTS) {
                     val snapshotItems = items
                     val snapshotConfig = automationConfig
@@ -424,9 +426,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                             snapshotItems, snapshotConfig, System.currentTimeMillis()
                         )
                     }
-                    if (items === snapshotItems && automationConfig === snapshotConfig) break
+                    snapshotCurrent =
+                        items === snapshotItems && automationConfig === snapshotConfig
+                    if (snapshotCurrent) break
                 }
-                onResult(actions)
+                onResult(if (snapshotCurrent) actions else emptyList())
             } finally {
                 _automationBusy.value = null
             }
@@ -464,10 +468,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         var result: AutomationRunResult? = null
         var currentConfig = automationConfig
         var now = System.currentTimeMillis()
-        // If the library keeps moving under us, the loop cap commits
-        // the pass computed from the freshest snapshot we could get
-        // rather than spinning forever; commit() still merges against
-        // storage if the version moved.
+        var snapshotCurrent = false
+        // If the library keeps moving under us, abort instead of
+        // committing the stale pass: commit() merges against storage
+        // only when the storage version moved, and a user edit that
+        // already committed leaves the version matching, so the stale
+        // list would overwrite that edit wholesale (issue #555). The
+        // next run (or cold start) redoes the pass on fresh data.
         for (attempt in 0 until AUTOMATION_SNAPSHOT_ATTEMPTS) {
             val snapshotItems = items
             currentConfig = automationConfig
@@ -475,8 +482,11 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             result = withContext(Dispatchers.Default) {
                 AutomationRules.applyTracked(snapshotItems, currentConfig, now)
             }
-            if (items === snapshotItems && automationConfig === currentConfig) break
+            snapshotCurrent =
+                items === snapshotItems && automationConfig === currentConfig
+            if (snapshotCurrent) break
         }
+        if (!snapshotCurrent) return 0
         val pass = result ?: return 0
         val actions = pass.actions
         var flushed = true
@@ -489,7 +499,9 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             // redoing them). The reverse window — items landed, acted
             // lost — only re-offers the change once. The flush blocks
             // on the writer thread, so it waits on IO, not Main.
-            flushed = withContext(Dispatchers.IO) { repo.flushPendingWrites() }
+            // Items only: a history-store failure must not block the
+            // acted records for library changes that did land.
+            flushed = withContext(Dispatchers.IO) { repo.flushPendingItems() }
         }
         // Persist the acted records even on an action-free run: pruning
         // records whose trigger lapsed is what lets a later re-trigger
@@ -500,6 +512,29 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
         if (pass.config != currentConfig && flushed) {
             _automationConfig.value = pass.config
             repo.saveAutomationConfig(pass.config)
+        } else if (pass.config != currentConfig && actions.isNotEmpty()) {
+            // The items write is still queued for write-behind retry.
+            // Persist the acted records once it lands instead of never
+            // (a later run would redo changes the user undid), but only
+            // while the changed titles still hold the pass values: a
+            // user edit/restore in between wins and the rule may act
+            // afresh (issue #555).
+            val pendingConfig = pass.config
+            val changed = pass.items.filter { it.id in actions.map { a -> a.itemId }.toSet() }
+            viewModelScope.launch {
+                repeat(AUTOMATION_ACTED_RETRY_ATTEMPTS) {
+                    delay(AUTOMATION_ACTED_RETRY_DELAY_MS)
+                    if (withContext(Dispatchers.IO) { repo.flushPendingItems() }) {
+                        if (automationActedStillApplies(items, changed) &&
+                            automationConfig == currentConfig
+                        ) {
+                            _automationConfig.value = pendingConfig
+                            repo.saveAutomationConfig(pendingConfig)
+                        }
+                        return@launch
+                    }
+                }
+            }
         }
         if (actions.isEmpty()) return 0
         // Status changes from rules (e.g. finale -> On Hold) sync to
@@ -1753,28 +1788,82 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Deletes waiting out their Undo window, oldest first. Sequential
+     * deletes stack here instead of the newest snackbar silently
+     * dropping the previous title's only way back (issue #555).
+     */
+    private val pendingDeletes = mutableListOf<Pair<MediaItem, Int>>()
+
+    /** How many deletes the current Undo offer covers. */
+    val pendingDeleteCount: Int get() = pendingDeletes.size
+
+    /**
      * Deletes a title and returns it with its former index so the UI
-     * can offer Undo (null when the id is already gone).
+     * can offer Undo (null when the id is already gone). The title
+     * joins [pendingDeletes]; its local poster is registered pending
+     * so commit()'s prune (~200 ms later) cannot delete the file out
+     * from under a later Undo.
      */
     fun delete(id: String): Pair<MediaItem, Int>? {
         val index = items.indexOfFirst { it.id == id }
         if (index < 0) return null
         val deleted = items[index]
         com.seriee.app.reminder.ReminderScheduler.cancelReminder(getApplication(), id)
+        if (deleted.poster.isNotBlank()) {
+            com.seriee.app.data.PosterStore.registerPendingPoster(deleted.poster)
+        }
+        pendingDeletes.removeAll { it.first.id == id }
+        pendingDeletes += deleted to index
         // No immediate poster delete: another item may share the same
         // posters/… path (restore/import duplicates), and process death
         // between a file delete and the async save would leave the item
         // present but posterless. commit()'s prune deletes the file once
-        // no remaining (or quarantined) entry references it.
+        // no remaining (or quarantined) entry references it and the
+        // Undo window has expired.
         commit(items.filterNot { it.id == id })
         return deleted to index
     }
 
     /** Restores a title deleted via [delete] at its former position. */
     fun undoDelete(item: MediaItem, index: Int) {
+        pendingDeletes.removeAll { it.first.id == item.id }
+        releaseDeletedPoster(item)
         if (items.any { it.id == item.id }) return
         commit(restoreDeletedItem(items, item, index))
         com.seriee.app.reminder.ReminderScheduler.scheduleReminder(getApplication(), item)
+    }
+
+    /** Restores every delete still in its Undo window, in order. */
+    fun undoPendingDeletes() {
+        if (pendingDeletes.isEmpty()) return
+        val restoring = pendingDeletes.toList()
+        pendingDeletes.clear()
+        restoring.forEach { releaseDeletedPoster(it.first) }
+        commit(restoreDeletedItems(items, restoring))
+        restoring.forEach {
+            com.seriee.app.reminder.ReminderScheduler.scheduleReminder(
+                getApplication(), it.first
+            )
+        }
+    }
+
+    /**
+     * The Undo window closed without an Undo: drop the stack, release
+     * poster protection, and prune so the files are actually reclaimed.
+     */
+    fun expirePendingDeletes() {
+        if (pendingDeletes.isEmpty()) return
+        val expired = pendingDeletes.toList()
+        pendingDeletes.clear()
+        expired.forEach { releaseDeletedPoster(it.first) }
+        scheduleMaintenance(prunePosters = true, refreshWidgets = false)
+    }
+
+    private fun releaseDeletedPoster(item: MediaItem) {
+        if (item.poster.isBlank()) return
+        // Another pending delete may share the path; keep protecting it.
+        if (pendingDeletes.any { it.first.poster == item.poster }) return
+        com.seriee.app.data.PosterStore.releasePendingPoster(item.poster)
     }
 
     // --- Library health check (issue #407) -------------------------------
@@ -2251,6 +2340,10 @@ enum class AutomationBusyKind { Preview, Run }
 /** Snapshot recomputes before an automation pass commits as-is. */
 private const val AUTOMATION_SNAPSHOT_ATTEMPTS = 4
 
+/** Acted-record persistence retries while the items write is queued. */
+private const val AUTOMATION_ACTED_RETRY_ATTEMPTS = 120
+private const val AUTOMATION_ACTED_RETRY_DELAY_MS = 5_000L
+
 /** In-app update download progress: bytes so far, total when known, failure flag. */
 data class UpdateDownloadState(
     val running: Boolean = false,
@@ -2303,4 +2396,35 @@ internal fun restoreDeletedItem(
     if (items.any { it.id == item.id }) return items
     val at = index.coerceIn(0, items.size)
     return items.toMutableList().apply { add(at, item) }
+}
+
+/**
+ * [items] with every pending delete restored at its former index.
+ * Indices were recorded against the shrinking list at each delete, so
+ * restoring in reverse delete order lands sequential deletes back in
+ * their original relative order. Titles already present are skipped
+ * (issue #555).
+ */
+internal fun restoreDeletedItems(
+    items: List<MediaItem>,
+    deleted: List<Pair<MediaItem, Int>>
+): List<MediaItem> {
+    var result = items
+    for ((item, index) in deleted.asReversed()) {
+        result = restoreDeletedItem(result, item, index)
+    }
+    return result
+}
+
+/**
+ * True while every title an automation pass changed still holds the
+ * pass value in [current] — the guard for persisting acted records
+ * after a delayed items flush (issue #555).
+ */
+internal fun automationActedStillApplies(
+    current: List<MediaItem>,
+    changedByPass: List<MediaItem>
+): Boolean {
+    val byId = current.associateBy { it.id }
+    return changedByPass.all { byId[it.id] == it }
 }

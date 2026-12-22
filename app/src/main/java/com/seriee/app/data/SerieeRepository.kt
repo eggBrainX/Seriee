@@ -1081,6 +1081,7 @@ class SerieeRepository(context: Context) {
                 // and the delayed retry / next flush can still land it.
                 pendingItems = stamped
                 ++ws.itemsVersion
+                resetWriteFailureLocked(items = true)
                 scheduleWriteRetry(items = true)
                 throw e
             }
@@ -1121,6 +1122,7 @@ class SerieeRepository(context: Context) {
         val result = synchronized(writeLock) {
             val stamped = stampAgainstCurrent(transform(loadItems()))
             pendingItems = stamped
+            resetWriteFailureLocked(items = true)
             stamped to ++ws.itemsVersion
         }
         writer.execute { flushItems(); Unit }
@@ -1139,6 +1141,7 @@ class SerieeRepository(context: Context) {
         ensureLegacyImported()
         val version = synchronized(writeLock) {
             pendingItems = stampAgainstCurrent(items)
+            resetWriteFailureLocked(items = true)
             ++ws.itemsVersion
         }
         writer.execute { flushItems(); Unit }
@@ -1162,10 +1165,28 @@ class SerieeRepository(context: Context) {
             if (ws.itemsVersion != expectedVersion) return@synchronized null
             val stamped = stampAgainstCurrent(items)
             pendingItems = stamped
+            resetWriteFailureLocked(items = true)
             ++ws.itemsVersion to stamped
         } ?: return null
         writer.execute { flushItems(); Unit }
         return queued
+    }
+
+    /**
+     * A brand-new snapshot gets a fresh retry budget and clears the
+     * exhausted-failure banner while its own retries run (issue #555):
+     * inheriting the old attempt count made the first failure of a new
+     * edit instantly "exhausted". Caller must hold [writeLock].
+     */
+    private fun resetWriteFailureLocked(items: Boolean) {
+        if (items) {
+            ws.itemsRetryAttempts = 0
+            ws.itemsWriteFailed = false
+        } else {
+            ws.historyRetryAttempts = 0
+            ws.historyWriteFailed = false
+        }
+        publishWriteFailure()
     }
 
     /**
@@ -1209,7 +1230,14 @@ class SerieeRepository(context: Context) {
 
     /** True when no items snapshot is left pending after this flush. */
     private fun flushItems(): Boolean {
-        val snapshot = synchronized(writeLock) { pendingItems } ?: return true
+        val snapshot = synchronized(writeLock) { pendingItems }
+        if (snapshot == null) {
+            // Nothing pending (a restore/clear superseded the failed
+            // snapshot): the failure banner must not outlive it, and
+            // the banner's Retry must be able to clear it (#555).
+            synchronized(writeLock) { resetWriteFailureLocked(items = true) }
+            return true
+        }
         return synchronized(writeLock) {
             // A newer snapshot (or a sync save) arrived while waiting:
             // skip, the newer one has its own task — but it is not
@@ -1426,6 +1454,24 @@ class SerieeRepository(context: Context) {
         }
     }
 
+    /**
+     * [flushPendingWrites] for the items store only: a history failure
+     * must not block callers (automation acted records) whose durability
+     * only depends on the library snapshot landing (issue #555).
+     */
+    fun flushPendingItems(): Boolean {
+        if (Thread.currentThread().name == WRITER_THREAD_NAME) return flushItems()
+        return try {
+            writer.submit(java.util.concurrent.Callable { flushItems() }).get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Log.w(TAG, "Pending items flush failed (${e.cause?.javaClass?.simpleName}); will retry on next flush")
+            false
+        }
+    }
+
     /** Watch events, newest first. */
     fun loadHistory(): List<WatchEvent> {
         ensureLegacyImported()
@@ -1452,6 +1498,7 @@ class SerieeRepository(context: Context) {
                 // instead of discarding it and the queued snapshot.
                 pendingHistory = events
                 ++ws.historyVersion
+                resetWriteFailureLocked(items = false)
                 scheduleWriteRetry(items = false)
                 throw e
             }
@@ -1510,6 +1557,7 @@ class SerieeRepository(context: Context) {
         val result = synchronized(writeLock) {
             val next = transform(loadHistory())
             pendingHistory = next
+            resetWriteFailureLocked(items = false)
             next to ++ws.historyVersion
         }
         writer.execute { flushHistory(); Unit }
@@ -1521,6 +1569,7 @@ class SerieeRepository(context: Context) {
         ensureLegacyImported()
         val version = synchronized(writeLock) {
             pendingHistory = events
+            resetWriteFailureLocked(items = false)
             ++ws.historyVersion
         }
         writer.execute { flushHistory(); Unit }
@@ -1533,6 +1582,7 @@ class SerieeRepository(context: Context) {
         val version = synchronized(writeLock) {
             if (ws.historyVersion != expectedVersion) return@synchronized null
             pendingHistory = events
+            resetWriteFailureLocked(items = false)
             ++ws.historyVersion
         } ?: return null
         writer.execute { flushHistory(); Unit }
@@ -1541,7 +1591,11 @@ class SerieeRepository(context: Context) {
 
     /** True when no history snapshot is left pending after this flush. */
     private fun flushHistory(): Boolean {
-        val snapshot = synchronized(writeLock) { pendingHistory } ?: return true
+        val snapshot = synchronized(writeLock) { pendingHistory }
+        if (snapshot == null) {
+            synchronized(writeLock) { resetWriteFailureLocked(items = false) }
+            return true
+        }
         return synchronized(writeLock) {
             if (pendingHistory !== snapshot) return@synchronized pendingHistory == null
             try {
@@ -1601,6 +1655,7 @@ class SerieeRepository(context: Context) {
             // a failed clear keeps serving the pre-clear history.
             dao.clearHistory()
             pendingHistory = null
+            resetWriteFailureLocked(items = false)
             ws.historyCache = emptyList()
             ++ws.historyVersion
         }
@@ -1739,6 +1794,10 @@ class SerieeRepository(context: Context) {
             ws.historyCache = restoredHistory
             pendingItems = null
             pendingHistory = null
+            // The restore landed both stores, so any exhausted
+            // write-behind failure it superseded is resolved (#555).
+            resetWriteFailureLocked(items = true)
+            resetWriteFailureLocked(items = false)
             // The whole library/history was replaced in one transaction, so
             // any snapshot a writer still holds is stale (#169).
             ++ws.itemsVersion

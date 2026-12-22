@@ -436,19 +436,22 @@ fun WatchTogetherDialog(
                         }
                     }
 
-                    val fittedTitles = remember(selected, vm.items) {
+                    // Count what the packet would actually carry: the
+                    // effective (reconciled) candidate selection, not
+                    // the raw selection over the whole library (#555).
+                    val fittedTitles = remember(effectiveSelected, candidates) {
                         WatchTogetherSync.fittedPacket(
                             WatchTogetherSync.packetFrom(
-                                vm.items.filter { it.id in selected },
+                                candidates.filter { it.id in effectiveSelected },
                                 System.currentTimeMillis()
                             )
                         ).titles.size
                     }
-                    if (fittedTitles < selected.size) {
+                    if (fittedTitles < effectiveSelected.size) {
                         Text(
                             stringResource(
                                 R.string.watch_together_truncated,
-                                fittedTitles, selected.size
+                                fittedTitles, effectiveSelected.size
                             ),
                             fontSize = 13.sp, color = p.dangerForeground
                         )
@@ -490,7 +493,7 @@ fun WatchTogetherDialog(
                     SecondaryButton(
                         text = stringResource(R.string.watch_together_copy),
                         onClick = {
-                            if (selected.isEmpty()) return@SecondaryButton
+                            if (effectiveSelected.isEmpty()) return@SecondaryButton
                             val clipboard = context.getSystemService(
                                 Context.CLIPBOARD_SERVICE
                             ) as ClipboardManager
