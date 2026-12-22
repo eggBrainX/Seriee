@@ -82,12 +82,12 @@ enum class ProgressBadgeKind { NewEpisode, Finale, AlmostDone, Hiatus }
  * them. Picking an entry sets both dimensions at once, so the dropdown
  * always names exactly what is shown.
  */
-data class ProgressFilterChoice(
+internal data class ProgressFilterChoice(
     val status: LibraryFilter,
     val quick: ProgressQuickFilter
 )
 
-fun progressFilterChoices(): List<ProgressFilterChoice> =
+internal fun progressFilterChoices(): List<ProgressFilterChoice> =
     listOf(ProgressFilterChoice(LibraryFilter.All, ProgressQuickFilter.All)) +
         ProgressQuickFilter.entries
             .filter { it != ProgressQuickFilter.All }
@@ -98,7 +98,7 @@ fun progressFilterChoices(): List<ProgressFilterChoice> =
 
 /** The dropdown entry matching the current state, or null for a legacy
  *  status+quick combination no single entry names. */
-fun progressFilterChoiceFor(
+internal fun progressFilterChoiceFor(
     status: LibraryFilter,
     quick: ProgressQuickFilter
 ): ProgressFilterChoice? =
