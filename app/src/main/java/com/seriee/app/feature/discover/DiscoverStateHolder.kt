@@ -9,10 +9,12 @@ import com.seriee.app.data.ChartTypeFilter
 import com.seriee.app.data.MetadataRepository
 import com.seriee.app.data.MetadataResult
 import com.seriee.app.data.RefreshPolicy
+import com.seriee.app.data.SeasonalChartOutcome
 import com.seriee.app.data.SeasonalChartProgress
 import com.seriee.app.data.SeasonalSelection
 import com.seriee.app.data.SeasonalSort
 import com.seriee.app.data.chartView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -21,10 +23,33 @@ import kotlinx.coroutines.launch
  * per-mode results, loading/failed flags, and per-mode scroll states.
  * Behavior identical to the former ViewModel members; the ViewModel
  * delegates here.
+ *
+ * Hunt round 7 (B1-B5): a lineup whose later pages failed is partial —
+ * shown with a partial-failed banner, never cached as fresh; a queued
+ * force-refresh remembers its target season/mode and is dropped if the
+ * user moved on instead of force-loading (and Data-Saver-bypassing)
+ * whatever is now on screen; deferred/failed/partial/progress state
+ * is kept per season/mode and restored on return.
  */
 internal class DiscoverStateHolder(
     private val metadataRepo: MetadataRepository,
     private val scope: CoroutineScope,
+    // Loader seams so holder state rules are unit-testable without the
+    // network; production defaults delegate to the repository.
+    private val chartLoader: suspend (
+        SeasonalSelection,
+        (List<MetadataResult>, SeasonalChartProgress) -> Unit,
+    ) -> Result<SeasonalChartOutcome> = { selection, onProgress ->
+        metadataRepo.seasonalChart(selection, onProgress = onProgress)
+    },
+    private val trendingLoader: suspend () -> Result<List<MetadataResult>> = {
+        metadataRepo.discoverTrending()
+    },
+    private val seasonalLoader: suspend (
+        (List<MetadataResult>, SeasonalChartProgress) -> Unit,
+    ) -> Result<SeasonalChartOutcome> = { onProgress ->
+        metadataRepo.discoverSeasonal(onProgress)
+    },
     /** Data saver (#18): false defers automatic loads; force bypasses. */
     private val backgroundLoadAllowed: () -> Boolean = { true },
 ) {
@@ -57,12 +82,27 @@ internal class DiscoverStateHolder(
     /** This Season partial-load progress (null when not paging). */
     var discoverProgress by mutableStateOf<SeasonalChartProgress?>(null)
         private set
+    /**
+     * This Season is showing an incomplete lineup because a later
+     * page failed (hunt7 B1): the banner must say partial, not stale,
+     * and the lineup was not cached as fresh.
+     */
+    private var seasonalPartialFailed by mutableStateOf(false)
+    val discoverPartialFailed: Boolean
+        get() = discoverMode == 1 && seasonalPartialFailed
     private val discoverLoadedAt = mutableMapOf<Int, Long>()
     private val discoverFailedAt = mutableMapOf<Int, Long>()
     private val discoverFailedModes = mutableSetOf<Int>()
+    /** In-flight paging progress per mode, restored on mode return. */
+    private val discoverProgressByMode = mutableMapOf<Int, SeasonalChartProgress>()
 
-    /** A forced refresh requested while a load was in flight (issue #289). */
-    private var pendingForceRefresh = false
+    /**
+     * Mode a forced refresh was requested for while a load was in
+     * flight (issue #289, hunt7 B2). Identity, not a boolean: if the
+     * user has since switched mode/season the queued force is dropped
+     * instead of bypassing Data Saver for a target never refreshed.
+     */
+    private var pendingForceMode: Int? = null
 
     /**
      * Held here so each Discover mode keeps its own scroll position. One
@@ -97,18 +137,43 @@ internal class DiscoverStateHolder(
         private set
     private val chartCache = mutableMapOf<String, Pair<List<MetadataResult>, Long>>()
     private val chartFailedAt = mutableMapOf<String, Long>()
+    /** Selections whose last load failed / came back partial (B4). */
+    private val chartFailedKeys = mutableSetOf<String>()
+    /**
+     * Partial lineup (results to honest total) per selection, kept
+     * while its load is still paging and after a partial failure, so
+     * leaving and returning restores it instead of a bare skeleton
+     * (B5) or an empty grid (B1/B4). Never a fresh-cache entry.
+     */
+    private val chartPartialByKey = mutableMapOf<String, Pair<List<MetadataResult>, Int?>>()
+    /** In-flight paging progress per selection, restored on return. */
+    private val chartProgressByKey = mutableMapOf<String, SeasonalChartProgress>()
 
-    /** A forced chart refresh requested while a load was in flight (#516). */
-    private var pendingChartForceRefresh = false
+    /**
+     * Selection a forced chart refresh was requested for while a load
+     * was in flight (#516, hunt7 B2); dropped if no longer on screen.
+     */
+    private var pendingChartForceSelection: SeasonalSelection? = null
+
+    /**
+     * The chart is showing an incomplete lineup (later page failed,
+     * no complete cache to fall back on): banner says partial.
+     */
+    val chartPartialFailed: Boolean
+        get() = chartFailed &&
+            chartCache[chartSelection.cacheKey] == null &&
+            chartPartialByKey[chartSelection.cacheKey] != null
 
     /**
      * Unfiltered lineup size for the "showing X of Y" honesty label.
-     * While pages are still arriving Y is AniList's season total, not
-     * the partial count — "Showing 50 of 50" mid-load would claim the
-     * lineup is complete when it is not.
+     * While pages are still arriving — and after a partial failure —
+     * Y is AniList's season total, not the partial count: "Showing 50
+     * of 50" would claim the lineup is complete when it is not (B1).
      */
     val chartTotalCount: Int
-        get() = chartProgress?.totalCount ?: chartResults.size
+        get() = (chartProgress?.totalCount
+            ?: chartPartialByKey[chartSelection.cacheKey]?.second
+            ?: chartResults.size).coerceAtLeast(chartResults.size)
 
     // Memoised chartView (#516): display results and tag options are
     // both read on every composition, and each used to re-run the
@@ -167,27 +232,35 @@ internal class DiscoverStateHolder(
         chartSelection = selection
         // Filters survive season/year changes: the active-filter summary
         // and the empty state's reset action keep a no-match grid explained.
-        chartFailed = false
+        // Failed/partial/progress state belongs to the selection (B4/B5):
+        // returning to a failed season shows failed, returning to a
+        // still-loading one restores its partial pages and count.
+        chartFailed = selection.cacheKey in chartFailedKeys
         chartDeferred = false
-        chartProgress = null
-        val cached = chartCache[selection.cacheKey]
-        chartResults = cached?.first ?: emptyList()
+        chartProgress = chartProgressByKey[selection.cacheKey]
+        chartResults = chartCache[selection.cacheKey]?.first
+            ?: chartPartialByKey[selection.cacheKey]?.first
+            ?: emptyList()
         loadChart()
     }
 
     fun loadChart(force: Boolean = false) {
         if (chartLoading) {
             // Pull-to-refresh during a load used to be swallowed; queue
-            // it like loadDiscover does (#516).
-            if (force) pendingChartForceRefresh = true
+            // it for the selection on screen now (#516, hunt7 B2). The
+            // in-flight load's own partial/progress state is untouched,
+            // so returning to a loading season keeps both (B5).
+            if (force) pendingChartForceSelection = chartSelection
             return
         }
         val selection = chartSelection
+        val key = selection.cacheKey
         val now = System.currentTimeMillis()
-        val cached = chartCache[selection.cacheKey]
+        val cached = chartCache[key]
         if (!force && cached != null && RefreshPolicy.isDiscoverCacheFresh(cached.second, now)) {
             chartResults = cached.first
             chartDeferred = false
+            chartFailed = key in chartFailedKeys
             return
         }
         // Data saver on metered data (#516): the chart auto-load used
@@ -195,53 +268,102 @@ internal class DiscoverStateHolder(
         // mode or changing season/year spent mobile data. Serve the
         // cache (possibly stale) instead; force still bypasses.
         if (!force && !backgroundLoadAllowed()) {
+            val partial = chartPartialByKey[key]
             if (cached != null) chartResults = cached.first
-            // No cache to serve: mark deferred so the UI explains the
-            // hold instead of rendering a misleading empty chart.
-            chartDeferred = cached == null
+            else if (partial != null) chartResults = partial.first
+            // No cache or partial to serve: mark deferred so the UI
+            // explains the hold instead of a misleading empty chart.
+            chartDeferred = cached == null && partial == null
+            chartFailed = key in chartFailedKeys
             return
         }
-        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[selection.cacheKey] ?: 0L, now)) return
+        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(chartFailedAt[key] ?: 0L, now)) {
+            // The gate opened (Wi-Fi back) but failure backoff still
+            // applies: clear any deferred hold so the UI shows the
+            // failed state, not a stuck Data Saver screen (B3), and
+            // restore this selection's failed flag (B4).
+            chartDeferred = false
+            chartFailed = key in chartFailedKeys
+            return
+        }
         chartLoading = true
         chartDeferred = false
         chartProgress = null
+        chartProgressByKey.remove(key)
         // Publish partial pages only into an empty grid: a refresh of
         // a full cached lineup keeps the old grid (with the progress
         // banner counting) instead of shrinking to page 1 and growing
-        // back under the user's scroll position. Partials are never
-        // written to the cache — only the final lineup is, below.
+        // back under the user's scroll position. A grid showing an
+        // earlier partial is replaced page by page — it is already
+        // known-incomplete. Partials are never written to the fresh
+        // cache — only a complete final lineup is, below.
         var publishedPartial = false
+        val replacingPartial = cached == null && chartPartialByKey[key] != null
         scope.launch {
-            metadataRepo.seasonalChart(selection) { partial, progress ->
-                if (chartSelection == selection) {
-                    if (chartResults.isEmpty() || publishedPartial) {
-                        chartResults = partial
-                        publishedPartial = true
+            try {
+                chartLoader(selection) { partial, progress ->
+                    // Keep the partial per selection even while another
+                    // season is on screen, so returning restores it (B5).
+                    chartPartialByKey[key] = partial to progress.totalCount
+                    if (progress.hasMore) chartProgressByKey[key] = progress
+                    else chartProgressByKey.remove(key)
+                    if (chartSelection == selection) {
+                        if (chartResults.isEmpty() || publishedPartial || replacingPartial) {
+                            chartResults = partial
+                            publishedPartial = true
+                        }
+                        chartProgress = if (progress.hasMore) progress else null
                     }
-                    chartProgress = if (progress.hasMore) progress else null
+                }.onSuccess { outcome ->
+                    if (outcome.complete) {
+                        chartCache[key] = outcome.results to System.currentTimeMillis()
+                        chartFailedAt.remove(key)
+                        chartFailedKeys.remove(key)
+                        chartPartialByKey.remove(key)
+                        if (chartSelection == selection) {
+                            chartResults = outcome.results
+                            chartFailed = false
+                        }
+                    } else {
+                        // Partial lineup (B1): show it with the partial
+                        // banner and retry, stamp failure backoff, and
+                        // never cache it as fresh for the 6 h TTL. A
+                        // complete cached lineup stays on screen instead
+                        // (stale banner) when one exists.
+                        chartFailedAt[key] = System.currentTimeMillis()
+                        chartFailedKeys.add(key)
+                        chartPartialByKey[key] = outcome.results to outcome.totalCount
+                        if (chartSelection == selection) {
+                            if (cached == null || publishedPartial || replacingPartial) {
+                                chartResults = outcome.results
+                            }
+                            chartFailed = true
+                        }
+                    }
+                }.onFailure {
+                    chartFailedAt[key] = System.currentTimeMillis()
+                    chartFailedKeys.add(key)
+                    if (chartSelection == selection) chartFailed = true
                 }
-            }.onSuccess {
-                chartCache[selection.cacheKey] = it to System.currentTimeMillis()
-                chartFailedAt.remove(selection.cacheKey)
-                if (chartSelection == selection) {
-                    chartResults = it
-                    chartFailed = false
-                }
-            }.onFailure {
-                chartFailedAt[selection.cacheKey] = System.currentTimeMillis()
-                if (chartSelection == selection) chartFailed = true
+            } catch (e: CancellationException) {
+                chartLoading = false
+                throw e
             }
             chartLoading = false
-            chartProgress = null
+            chartProgressByKey.remove(key)
+            if (chartSelection == selection) chartProgress = null
+            val pending = pendingChartForceSelection
+            pendingChartForceSelection = null
             when {
-                pendingChartForceRefresh -> {
-                    pendingChartForceRefresh = false
+                // Queued force runs only for the season it was asked
+                // on, while that season is still on screen (B2).
+                pending != null && pending == chartSelection && discoverMode == 2 ->
                     loadChart(force = true)
-                }
                 // Selection changed mid-load: serve the new one from
-                // cache or fetch it now (the guard above skipped it
-                // while loading).
+                // cache or fetch it now under the normal gates (the
+                // guard above skipped it while loading).
                 chartSelection != selection -> loadChart()
+                // A queued force for another season/mode is dropped.
             }
         }
     }
@@ -259,7 +381,9 @@ internal class DiscoverStateHolder(
         discoverMode = mode
         discoverFailed = mode in discoverFailedModes
         discoverDeferred = false
-        discoverProgress = null
+        // Restore this mode's in-flight paging count instead of
+        // blanking it until the next page lands.
+        discoverProgress = discoverProgressByMode[mode]
         if (mode == 2) loadChart() else loadDiscover()
     }
 
@@ -271,8 +395,16 @@ internal class DiscoverStateHolder(
         val mode = discoverMode
         if (discoverLoading) {
             // Pull-to-refresh during a load used to be swallowed; queue
-            // it so it runs when the in-flight load finishes (#289).
-            if (force) pendingForceRefresh = true
+            // it for the mode on screen now (#289, hunt7 B2).
+            if (force) pendingForceMode = mode
+            return
+        }
+        val now = System.currentTimeMillis()
+        // Fresh cache first, like the chart (B3): a lineup that loaded
+        // successfully — even an empty one — is not "deferred" just
+        // because the network turned metered afterwards.
+        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) {
+            discoverDeferred = false
             return
         }
         // Data saver on metered data: keep serving the cache instead
@@ -283,54 +415,94 @@ internal class DiscoverStateHolder(
             discoverDeferred = discoverResultsFor(mode).isEmpty()
             return
         }
-        val now = System.currentTimeMillis()
-        if (!force && RefreshPolicy.isDiscoverCacheFresh(discoverLoadedAt[mode] ?: 0L, now)) {
+        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) {
+            // Gate opened but backoff remains: clear the deferred hold
+            // so Wi-Fi returning does not leave a stuck Data Saver
+            // screen (B3); the failed state shows instead.
             discoverDeferred = false
+            discoverFailed = mode in discoverFailedModes
             return
         }
-        if (!force && RefreshPolicy.isDiscoverFailureBackedOff(discoverFailedAt[mode] ?: 0L, now)) return
         discoverLoading = true
         discoverDeferred = false
         discoverProgress = null
+        discoverProgressByMode.remove(mode)
         // Same partial rule as the chart: page 1 replaces the skeleton
         // immediately, but a refresh keeps the full old list until the
         // new lineup is complete. Partials never stamp the cache TTL.
         var publishedPartial = false
+        val replacingPartial = mode == 1 && seasonalPartialFailed
         scope.launch {
-            val res = if (mode == 0) {
-                metadataRepo.discoverTrending()
-            } else {
-                metadataRepo.discoverSeasonal { partial, progress ->
-                    if (discoverMode == mode) {
-                        if (discoverSeasonal.isEmpty() || publishedPartial) {
-                            discoverSeasonal = partial
-                            publishedPartial = true
+            try {
+                if (mode == 0) {
+                    trendingLoader().onSuccess {
+                        discoverTrending = it
+                        discoverLoadedAt[mode] = System.currentTimeMillis()
+                        discoverFailedAt.remove(mode)
+                        discoverFailedModes.remove(mode)
+                        if (discoverMode == mode) discoverFailed = false
+                    }.onFailure {
+                        // Stamp the failure for backoff and surface it even when
+                        // a cached list is shown (as a stale-data banner), so a
+                        // silent failure no longer looks like fresh data (#289).
+                        discoverFailedAt[mode] = System.currentTimeMillis()
+                        discoverFailedModes.add(mode)
+                        if (discoverMode == mode) discoverFailed = true
+                    }
+                } else {
+                    seasonalLoader { partial, progress ->
+                        if (progress.hasMore) discoverProgressByMode[mode] = progress
+                        else discoverProgressByMode.remove(mode)
+                        if (discoverMode == mode) {
+                            if (discoverSeasonal.isEmpty() || publishedPartial || replacingPartial) {
+                                discoverSeasonal = partial
+                                publishedPartial = true
+                            }
+                            discoverProgress = if (progress.hasMore) progress else null
                         }
-                        discoverProgress = if (progress.hasMore) progress else null
+                    }.onSuccess { outcome ->
+                        if (outcome.complete) {
+                            discoverSeasonal = outcome.results
+                            discoverLoadedAt[mode] = System.currentTimeMillis()
+                            discoverFailedAt.remove(mode)
+                            discoverFailedModes.remove(mode)
+                            seasonalPartialFailed = false
+                            if (discoverMode == mode) discoverFailed = false
+                        } else {
+                            // Partial lineup (B1): banner + retry +
+                            // backoff, and no fresh-cache stamp, so the
+                            // next auto-load retries instead of serving
+                            // the subset for 6 h. A complete earlier
+                            // list stays on screen (stale banner).
+                            discoverFailedAt[mode] = System.currentTimeMillis()
+                            discoverFailedModes.add(mode)
+                            if (discoverSeasonal.isEmpty() || publishedPartial || replacingPartial) {
+                                discoverSeasonal = outcome.results
+                                seasonalPartialFailed = true
+                            }
+                            if (discoverMode == mode) discoverFailed = true
+                        }
+                    }.onFailure {
+                        discoverFailedAt[mode] = System.currentTimeMillis()
+                        discoverFailedModes.add(mode)
+                        if (discoverMode == mode) discoverFailed = true
                     }
                 }
-            }
-            res.onSuccess {
-                if (mode == 0) discoverTrending = it else discoverSeasonal = it
-                discoverLoadedAt[mode] = System.currentTimeMillis()
-                discoverFailedAt.remove(mode)
-                discoverFailedModes.remove(mode)
-                if (discoverMode == mode) discoverFailed = false
-            }.onFailure {
-                // Stamp the failure for backoff and surface it even when
-                // a cached list is shown (as a stale-data banner), so a
-                // silent failure no longer looks like fresh data (#289).
-                discoverFailedAt[mode] = System.currentTimeMillis()
-                discoverFailedModes.add(mode)
-                if (discoverMode == mode) discoverFailed = true
+            } catch (e: CancellationException) {
+                discoverLoading = false
+                throw e
             }
             discoverLoading = false
-            discoverProgress = null
+            discoverProgressByMode.remove(mode)
+            if (discoverMode == mode) discoverProgress = null
+            val pending = pendingForceMode
+            pendingForceMode = null
             when {
-                pendingForceRefresh -> {
-                    pendingForceRefresh = false
+                // Queued force runs only if its mode is still on
+                // screen; a mode/season switch drops it (B2) and the
+                // new target loads under the normal gates below.
+                pending != null && pending == discoverMode ->
                     loadDiscover(force = true)
-                }
                 // The user switched modes while this load was in flight
                 // and that load was skipped by the guard — run it now.
                 discoverMode != mode -> loadDiscover()

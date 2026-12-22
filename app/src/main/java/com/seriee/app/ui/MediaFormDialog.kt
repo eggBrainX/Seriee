@@ -103,7 +103,9 @@ import com.seriee.app.data.WatchStatus
 import com.seriee.app.data.parseSeasonNumberFromText
 import com.seriee.app.reminder.ReminderScheduler
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -428,6 +430,11 @@ fun MediaFormDialog(
     // search starts: partial callbacks from a superseded search must
     // never repopulate results the user has moved on from.
     var fetchGeneration by remember { mutableStateOf(0) }
+    // The in-flight search itself (hunt7 B8): superseding a search
+    // cancels its job, not just its right to publish — otherwise the
+    // old sources keep spending data/rate-limit quota until their
+    // 15 s timeouts and can 429 the search that replaced them.
+    var fetchJob by remember { mutableStateOf<Job?>(null) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var hasSearched by remember { mutableStateOf(false) }
     val metadataRepo = remember { MetadataRepository() }
@@ -637,18 +644,26 @@ fun MediaFormDialog(
             if (!omdbKey.isNullOrBlank()) add("OMDb")
         }
         val generation = ++fetchGeneration
-        scope.launch {
-            val res = metadataRepo.search(
-                q, tmdbKey, omdbKey,
-                posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage(),
-            ) { partial, pending ->
-                // Fast sources show immediately; the pending names say
-                // who is still being waited on. Snapshot state is safe
-                // to publish from the completing source's dispatcher.
-                if (generation == fetchGeneration) {
-                    fetchResults = partial
-                    fetchPendingSources = pending
+        fetchJob?.cancel()
+        fetchJob = scope.launch {
+            val res = try {
+                metadataRepo.search(
+                    q, tmdbKey, omdbKey,
+                    posterLanguage = initial?.posterLanguage ?: keysRepo.loadPosterLanguage(),
+                ) { partial, pending ->
+                    // Fast sources show immediately; the pending names say
+                    // who is still being waited on. Snapshot state is safe
+                    // to publish from the completing source's dispatcher,
+                    // and snapshots arrive in settling order (hunt7 B7).
+                    if (generation == fetchGeneration) {
+                        fetchResults = partial
+                        fetchPendingSources = pending
+                    }
                 }
+            } catch (e: CancellationException) {
+                // Superseded (query edited, result applied, new search):
+                // stay cancelled, publish nothing.
+                throw e
             }
             withContext(Dispatchers.Main) {
                 if (generation == fetchGeneration) {
@@ -682,8 +697,11 @@ fun MediaFormDialog(
 
     fun applyFetch(r: MetadataResult) {
         // A result can be applied while slower sources are still
-        // pending; their late partials must not reopen the list.
+        // pending; cancel them so their late partials cannot reopen
+        // the list and they stop spending quota (hunt7 B8).
         fetchGeneration++
+        fetchJob?.cancel()
+        fetchJob = null
         fetchLoading = false
         fetchPendingSources = emptyList()
         title = r.title
@@ -1162,8 +1180,11 @@ fun MediaFormDialog(
                         fetchQuery = it
                         // Results belong to the previous query; editing it
                         // must not leave stale rows applyable (issue #285),
-                        // and an in-flight search for it is superseded.
+                        // and an in-flight search for it is cancelled, not
+                        // just superseded (hunt7 B8).
                         fetchGeneration++
+                        fetchJob?.cancel()
+                        fetchJob = null
                         fetchLoading = false
                         fetchPendingSources = emptyList()
                         if (fetchResults.isNotEmpty()) fetchResults = emptyList()

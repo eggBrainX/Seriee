@@ -40,6 +40,23 @@ object DataSaverPolicy {
         dataSaver && !unmetered
 
     /**
+     * Which network a connectivity callback may judge (hunt7 B6):
+     * only the active network decides whether background loads are
+     * safe. A callback for a non-active network (Wi-Fi + mobile/VPN
+     * up together) must fall back to the active network's state —
+     * judging the callback's own network let a non-active unmetered
+     * network green-light loads over the metered active path, and a
+     * non-active metered one hold loads on active Wi-Fi.
+     */
+    fun unmeteredForCallback(
+        callbackIsActiveNetwork: Boolean,
+        callbackNetworkUnmetered: Boolean,
+        activeNetworkUnmetered: Boolean,
+    ): Boolean =
+        if (callbackIsActiveNetwork) callbackNetworkUnmetered
+        else activeNetworkUnmetered
+
+    /**
      * Smaller CDN variant of a known poster URL, or the URL unchanged
      * when no smaller variant is known. Only the size segment of
      * well-known poster CDNs is rewritten; host, path and query are
@@ -116,9 +133,15 @@ object UnmeteredNetwork {
                     request,
                     object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
-                            // Judge the callback's own network, not
-                            // whatever happens to be active right now.
-                            _unmetered.value = cm.isUnmetered(network)
+                            // Only the active network may decide
+                            // (hunt7 B6): this callback fires for
+                            // every INTERNET network, including ones
+                            // that are up but not carrying traffic.
+                            _unmetered.value = DataSaverPolicy.unmeteredForCallback(
+                                callbackIsActiveNetwork = network == cm.activeNetwork,
+                                callbackNetworkUnmetered = cm.isUnmetered(network),
+                                activeNetworkUnmetered = appContext.isUnmeteredNetwork(),
+                            )
                         }
 
                         override fun onLost(network: Network) {
@@ -131,11 +154,11 @@ object UnmeteredNetwork {
                             network: Network,
                             capabilities: NetworkCapabilities,
                         ) {
-                            _unmetered.value = if (network == cm.activeNetwork) {
-                                capabilities.isUnmetered()
-                            } else {
-                                appContext.isUnmeteredNetwork()
-                            }
+                            _unmetered.value = DataSaverPolicy.unmeteredForCallback(
+                                callbackIsActiveNetwork = network == cm.activeNetwork,
+                                callbackNetworkUnmetered = capabilities.isUnmetered(),
+                                activeNetworkUnmetered = appContext.isUnmeteredNetwork(),
+                            )
                         }
                     },
                 )
