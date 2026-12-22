@@ -170,7 +170,9 @@ class DiscoverStateHolderTest {
             if (calls == 1) gate.await()
             complete("a")
         })
-        holder.loadChart()
+        // Entering Chart mode starts the gated load; the queued
+        // pull-to-refresh targets the season still on screen.
+        holder.selectDiscoverMode(2)
         holder.loadChart(force = true)
         gate.complete(Unit)
         assertEquals(2, calls)
