@@ -183,7 +183,9 @@ internal fun clampedYearRange(
  * still carries it (case-insensitive, matching the filter predicate).
  */
 internal fun prunedNameFilter(selected: String?, available: List<String>): String? =
-    selected?.takeIf { sel -> available.any { it.equals(sel, ignoreCase = true) } }
+    selected?.takeIf { sel ->
+        available.any { it.trim().equals(sel.trim(), ignoreCase = true) }
+    }
 
 /**
  * Shelf view sections (#532): titles grouped by watch status in
@@ -199,6 +201,20 @@ internal fun <T> shelfGroups(
             .takeIf { it.isNotEmpty() }
             ?.let { status to it }
     }
+
+/**
+ * Flattened shelf order (hunt8 D7): the ids in the exact order Shelf
+ * view renders them — status sections in [WatchStatus] order, incoming
+ * order inside each. Shelf Move up/down must swap within this order,
+ * not the collection-row order: Shelf ignores collection grouping, so
+ * the row order can name non-neighbours or hide members inside a
+ * collapsed collection that Shelf is showing.
+ */
+internal fun <T> shelfMoveOrder(
+    items: List<T>,
+    statusOf: (T) -> WatchStatus,
+    idOf: (T) -> String
+): List<String> = shelfGroups(items, statusOf).flatMap { (_, section) -> section.map(idOf) }
 
 /**
  * Display label for a stored year filter, or null when no year filter is
@@ -556,6 +572,11 @@ fun LibraryScreen(
     // applyVisibleOrder in the holder.
     val visibleRowOrder = remember(rows) {
         rows.filterIsInstance<LibraryEntry.Single>().map { it.item.id }
+    }
+    // Shelf renders status sections ignoring collections (hunt8 D7), so
+    // its accessibility moves follow the flattened shelf order instead.
+    val shelfOrder = remember(displayed) {
+        shelfMoveOrder(displayed, { it.status }, { it.id })
     }
 
     val topInset = padding.calculateTopPadding()
@@ -1224,7 +1245,7 @@ fun LibraryScreen(
                                                 moveDownLabel = moveDownLabel,
                                                 currentOrder = { displayed.map { it.id } },
                                                 onCommit = onReorder,
-                                                moveOrder = { visibleRowOrder }
+                                                moveOrder = { shelfOrder }
                                             )
                                     )
                                 }

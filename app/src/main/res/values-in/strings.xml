@@ -787,6 +787,7 @@
         <item>@string/changelog_115</item>
         <item>@string/changelog_118</item>
         <item>@string/changelog_114</item>
+        <item>@string/changelog_117</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1999,4 +2000,5 @@
     <string name="progress_remaining_hours_minutes">Sisa sekitar %1$dj %2$dm</string>
     <string name="progress_day_no_upcoming">Tidak ada episode mendatang</string>
     <string name="changelog_118">Poles Progress: seksi dan filter cepat kini menghormati status tontonan (judul selesai dan dijeda punya seksi tertutup sendiri), hero Lanjut Nonton menyebut season dan episode berikutnya yang sebenarnya, grup hari berurutan menurut tanggal, penundaan berlaku sampai besok pagi dengan Urungkan dan aksi TalkBack, filter cepat menampilkan jumlah dan tetap terlihat saat scroll, aksi header berlabel, badge, countdown, dan sisa waktu hanya menghitung episode yang sudah tayang, selesai season dirayakan dengan confetti, dan titik, chip, serta hero mengikuti temamu di font besar</string>
+    <string name="changelog_117">Perbaikan Kalender, Pustaka, dan automation: tab Kalender dan ekspor .ics-nya kini sepakat — judul Selesai dan Dropped tidak lagi tampil sebagai akan tayang dan episode proyeksi mingguan bisa diekspor; filter tag dan list cocok dengan judul yang tag atau list tersimpannya punya spasi berlebih, dan automation tidak lagi menggandakan list Favorites yang ber-spasi; override automation yang terlupakan selagi sakelar utama mati tidak lagi memblokir aturan selamanya setelah terpicu lagi; hasil ekspor PDF dan CSV serta lembar bagikan menunggu aplikasi terbuka alih-alih muncul di atas layar kunci; Pindah naik/turun di tampilan Shelf bertukar dengan tetangga yang benar-benar kamu lihat; dan hasil Pratinjau serta Jalankan automation bertahan saat memutar layar atau membuka ulang dialog</string>
 </resources>

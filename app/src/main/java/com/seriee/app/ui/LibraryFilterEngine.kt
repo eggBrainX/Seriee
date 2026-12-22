@@ -75,6 +75,12 @@ internal fun filterLibraryItems(
     yearMax: Float
 ): List<MediaItem> {
     val needle = query.trim().lowercase()
+    // Tag/list chips are built from trimmed values (hunt8 D4), so the
+    // predicate must trim both sides too: a title stored with a padded
+    // " Action " tag has to match the Action chip it produced, instead
+    // of the chip selecting a value that matches nothing.
+    val tagNeedle = tagFilter?.trim()
+    val listNeedle = listFilter?.trim()
     val yearFilterActive = yearMin != 0f || yearMax != 0f
     val ratingNarrowed = ratingMin > 0f || ratingMax < 5f
     val needLowerTitles = needle.isNotEmpty() || sortBy == LibrarySort.TITLE
@@ -93,8 +99,8 @@ internal fun filterLibraryItems(
             2 -> if (item.type != MediaType.Movie) continue
         }
         if (!statusFilter.matches(item)) continue
-        if (tagFilter != null && item.tags.none { it.equals(tagFilter, ignoreCase = true) }) continue
-        if (listFilter != null && item.lists.none { it.equals(listFilter, ignoreCase = true) }) continue
+        if (tagNeedle != null && item.tags.none { it.trim().equals(tagNeedle, ignoreCase = true) }) continue
+        if (listNeedle != null && item.lists.none { it.trim().equals(listNeedle, ignoreCase = true) }) continue
         if (ratingNarrowed && item.rating == 0) continue
         if (item.rating.toFloat() !in ratingMin..ratingMax) continue
         if (yearFilterActive) {

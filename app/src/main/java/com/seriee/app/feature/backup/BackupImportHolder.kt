@@ -287,6 +287,16 @@ internal class BackupImportHolder(
     fun consumePendingProcessNotice(): ProcessNotice? =
         pendingProcessNotice.also { pendingProcessNotice = null }
 
+    /**
+     * Posts a terminal notice for a process owned outside this holder
+     * (PDF/CSV catalog export in the ViewModel, hunt8 D6), so its result
+     * is shown by the shell while unlocked — never toasted from a sheet
+     * composition that rotation, sheet close or re-lock already took.
+     */
+    internal fun postProcessNotice(notice: ProcessNotice) {
+        pendingProcessNotice = notice
+    }
+
     /** Acquires the guard and publishes [state]; returns the generation. */
     private fun beginProcess(state: ProcessStatusState): Long =
         synchronized(processOwnershipLock) {

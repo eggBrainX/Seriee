@@ -187,4 +187,35 @@ class LibraryFilterEngineTest {
         )
         assertEquals(listOf("b", "c", "a"), filter(list, sortBy = LibrarySort.PROGRESS))
     }
+
+    @Test
+    fun paddedTagAndListValuesMatchTheirTrimmedChips() {
+        // Hunt8 D4: chips are built trimmed, so the predicate trims too.
+        val list = listOf(
+            item("a", tags = listOf(" Action "), lists = listOf("  Faves")),
+            item("b", tags = listOf("Drama"), lists = listOf("Other")),
+        )
+        assertEquals(listOf("a"), filter(list, tagFilter = "Action"))
+        assertEquals(listOf("a"), filter(list, listFilter = "faves"))
+        assertEquals(listOf("a"), filter(list, tagFilter = "  action "))
+        assertEquals("Action", prunedNameFilter(" Action ", listOf("Action")))
+        assertEquals(null, prunedNameFilter("Gone", listOf("Action")))
+    }
+
+    @Test
+    fun shelfMoveOrderFollowsStatusSectionsNotCollectionRows() {
+        // Hunt8 D7: Shelf renders status sections; moves swap there.
+        val list = listOf(
+            item("a", status = WatchStatus.Completed),
+            item("b", status = WatchStatus.Watching),
+            item("c", status = WatchStatus.Watching),
+            item("d", status = WatchStatus.PlanToWatch),
+        )
+        // WatchStatus declaration order: Watching, Completed, PlanToWatch…
+        assertEquals(
+            listOf("b", "c", "a", "d"),
+            shelfMoveOrder(list, { it.status }, { it.id }),
+        )
+    }
+
 }

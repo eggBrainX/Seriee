@@ -822,7 +822,75 @@ fun SerieeApp(
     LaunchedEffect(pendingProcessNotice) {
         val notice = pendingProcessNotice ?: return@LaunchedEffect
         vm.consumePendingProcessNotice()
+        // Catalog share (hunt8 D6): the render job only produced the
+        // file; the chooser opens here, while unlocked and composed,
+        // never over the app-lock gate or from a destroyed activity.
+        if (notice.isCatalogShare) {
+            val file = File(notice.sharePath!!)
+            val isPdf = notice.kind == com.seriee.app.data.ProcessKind.EXPORT_PDF
+            val uri = FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = if (isPdf) "application/pdf" else "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    processNoticeResources.getString(
+                        if (isPdf) R.string.pdf_share_text else R.string.csv_share_text
+                    )
+                )
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching {
+                context.startActivity(
+                    Intent.createChooser(
+                        intent,
+                        processNoticeResources.getString(
+                            if (isPdf) R.string.share_pdf_button
+                            else R.string.share_csv_button
+                        )
+                    )
+                )
+            }.onFailure {
+                Toast.makeText(
+                    context,
+                    processNoticeResources.getString(
+                        if (isPdf) R.string.pdf_export_failed
+                        else R.string.csv_export_failed,
+                        it.localizedMessage ?: "",
+                    ),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            return@LaunchedEffect
+        }
         val message = when {
+            // PDF/CSV catalog results (hunt8 D6) get their own wording
+            // instead of falling through to the restore strings.
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_PDF &&
+                notice.cancelled ->
+                processNoticeResources.getString(R.string.pdf_export_cancelled)
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_CSV &&
+                notice.cancelled ->
+                processNoticeResources.getString(R.string.csv_export_cancelled)
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_PDF &&
+                notice.success -> processNoticeResources.getString(
+                R.string.pdf_export_success, notice.count,
+            )
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_CSV &&
+                notice.success -> processNoticeResources.getString(
+                R.string.csv_export_success, notice.count,
+            )
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_PDF ->
+                processNoticeResources.getString(
+                    R.string.pdf_export_failed, notice.message ?: "",
+                )
+            notice.kind == com.seriee.app.data.ProcessKind.EXPORT_CSV ->
+                processNoticeResources.getString(
+                    R.string.csv_export_failed, notice.message ?: "",
+                )
             notice.kind == com.seriee.app.data.ProcessKind.EXPORT_BACKUP &&
                 notice.success -> processNoticeResources.getString(
                 if (notice.fullBackup) {

@@ -237,9 +237,10 @@ fun BackupRestoreDialog(
     // PDF/CSV run as guarded holder processes (hunt7 B): the shared
     // process card above shows steps/page progress with safe cancel,
     // and the global banner keeps them visible when this sheet is
-    // closed or the phone rotates — neither kills the render.
-    val pdfCancelledText = stringResource(R.string.pdf_export_cancelled)
-    val csvCancelledText = stringResource(R.string.csv_export_cancelled)
+    // closed or the phone rotates — neither kills the render. Their
+    // terminal results (and share sheets) are reported by the shell
+    // from the holder notice while unlocked (hunt8 D6), never from
+    // callbacks captured by this sheet.
 
     // Optional export password (issue #405): plain remember only, so the
     // secret never lands in saved-instance-state. The pending flag is
@@ -355,18 +356,7 @@ fun BackupRestoreDialog(
     ) { uri ->
         exportBusy = false
         if (uri != null) {
-            vm.startPdfCatalogExport(
-                context, uri, pdfPendingScope,
-                onCancelled = {
-                    Toast.makeText(context, pdfCancelledText, Toast.LENGTH_LONG).show()
-                },
-            ) { result ->
-                result.onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.pdf_export_success, count), Toast.LENGTH_LONG).show()
-                }.onFailure { err ->
-                    Toast.makeText(context, context.getString(R.string.pdf_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                }
-            }
+            vm.startPdfCatalogExport(uri, pdfPendingScope)
         }
     }
 
@@ -404,23 +394,7 @@ fun BackupRestoreDialog(
                                         )
                                     } else {
                                         exportBusy = false
-                                        vm.startPdfCatalogShare(
-                                            context, scope,
-                                            onCancelled = {
-                                                Toast.makeText(context, pdfCancelledText, Toast.LENGTH_LONG).show()
-                                            },
-                                        ) { result ->
-                                            result.onFailure { err ->
-                                                Toast.makeText(
-                                                    context,
-                                                    resources.getString(
-                                                        R.string.pdf_export_failed,
-                                                        err.localizedMessage ?: ""
-                                                    ),
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            }
-                                        }
+                                        vm.startPdfCatalogShare(scope)
                                     }
                                 }
                                 .padding(vertical = 10.dp),
@@ -458,18 +432,7 @@ fun BackupRestoreDialog(
     ) { uri ->
         exportBusy = false
         if (uri != null) {
-            vm.startCsvCatalogExport(
-                context, uri,
-                onCancelled = {
-                    Toast.makeText(context, csvCancelledText, Toast.LENGTH_LONG).show()
-                },
-            ) { result ->
-                result.onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.csv_export_success, count), Toast.LENGTH_LONG).show()
-                }.onFailure { err ->
-                    Toast.makeText(context, context.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                }
-            }
+            vm.startCsvCatalogExport(uri)
         }
     }
 
@@ -907,16 +870,7 @@ fun BackupRestoreDialog(
                             modifier = Modifier.weight(1f),
                             enabled = !backupBusy
                         ) {
-                            vm.startCsvCatalogShare(
-                                context,
-                                onCancelled = {
-                                    Toast.makeText(context, csvCancelledText, Toast.LENGTH_LONG).show()
-                                },
-                            ) { result ->
-                                result.onFailure { err ->
-                                    Toast.makeText(context, resources.getString(R.string.csv_export_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-                                }
-                            }
+                            vm.startCsvCatalogShare()
                         }
                     }
                 }

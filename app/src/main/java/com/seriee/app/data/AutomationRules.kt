@@ -258,7 +258,24 @@ object AutomationRules {
         nowMillis: Long,
     ): AutomationRunResult {
         if (!config.masterEnabled || config.enabledRules.isEmpty()) {
-            return AutomationRunResult(items, emptyList(), config)
+            // Hunt8 D5: even a pass that cannot act must forget acted
+            // records whose trigger lapsed while the master switch was
+            // off (rating 5 -> 4 -> 5, say). Returning the config
+            // untouched kept the stale record, so the first pass after
+            // re-enabling mistook the re-trigger for the old manual
+            // override and never acted again. The caller persists the
+            // pruned config exactly like an action-free active run.
+            val byId = items.associateBy { it.id }
+            val pruned = config.acted.filter { record ->
+                byId[record.itemId]?.let { item ->
+                    triggerInputsHold(record.rule, item, nowMillis)
+                } == true
+            }.toSet()
+            return AutomationRunResult(
+                items,
+                emptyList(),
+                if (pruned == config.acted) config else config.copy(acted = pruned),
+            )
         }
         var current = items
         val actions = mutableListOf<AutomationAction>()
@@ -441,17 +458,20 @@ object AutomationRules {
                 }
 
             AutomationRule.TopRatedFavorites ->
-                if (item.lists.none { it.equals(FAVORITES_LIST, ignoreCase = true) }) {
+                // Trimmed comparison (hunt8 D4): a padded " Favorites "
+                // list is already Favorites — appending a second,
+                // unpadded copy would duplicate it in every list UI.
+                if (item.lists.none { it.trim().equals(FAVORITES_LIST, ignoreCase = true) }) {
                     item.copy(lists = item.lists + FAVORITES_LIST)
                 } else {
                     item
                 }
 
             AutomationRule.CompletedLeavesWatchlist ->
-                if (item.lists.any { it.equals(WATCHLIST_LIST, ignoreCase = true) }) {
+                if (item.lists.any { it.trim().equals(WATCHLIST_LIST, ignoreCase = true) }) {
                     item.copy(
                         lists = item.lists.filterNot {
-                            it.equals(WATCHLIST_LIST, ignoreCase = true)
+                            it.trim().equals(WATCHLIST_LIST, ignoreCase = true)
                         }
                     )
                 } else {

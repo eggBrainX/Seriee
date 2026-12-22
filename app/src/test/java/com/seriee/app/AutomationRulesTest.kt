@@ -262,4 +262,60 @@ class AutomationRulesTest {
         // The live override still stands: no re-adding Favorites.
         assertTrue(result.actions.isEmpty())
     }
+
+    @Test
+    fun paddedFavoritesAndWatchlistAreNotDuplicatedOrKept() {
+        // Hunt8 D4: trimmed list comparisons in automation.
+        val items = listOf(
+            item(rating = 5, lists = listOf(" Favorites ")),
+            item(
+                id = "2",
+                status = WatchStatus.Completed,
+                lists = listOf(" Watchlist ", "Best"),
+            ),
+        )
+        val cfg = config(
+            AutomationRule.TopRatedFavorites,
+            AutomationRule.CompletedLeavesWatchlist,
+        )
+        val (updated, actions) = AutomationRules.apply(items, cfg, now)
+        assertEquals(listOf(" Favorites "), updated[0].lists)
+        assertEquals(listOf("Best"), updated[1].lists)
+        assertEquals(1, actions.size)
+    }
+
+    @Test
+    fun actedRecordLapsingWhileMasterOffIsPrunedAndRetriggerActs() {
+        // Hunt8 D5: act -> manual undo -> master off -> trigger lapses
+        // and re-triggers -> master on must act again, not honour the
+        // stale override record forever.
+        val cfg = config(AutomationRule.TopRatedFavorites)
+        val first = AutomationRules.applyTracked(listOf(item(rating = 5)), cfg, now)
+        assertEquals(listOf("Favorites"), first.items[0].lists)
+        // Manual undo, then master off while the rating drops to 4.
+        val undone = listOf(first.items[0].copy(lists = emptyList(), rating = 4))
+        val masterOff = first.config.copy(masterEnabled = false)
+        val pruned = AutomationRules.applyTracked(undone, masterOff, now + day)
+        assertTrue(pruned.actions.isEmpty())
+        assertEquals(undone, pruned.items)
+        assertTrue(
+            "lapsed record must be pruned even while master is off",
+            pruned.config.acted.isEmpty(),
+        )
+        // Rating back to 5 and master back on: a fresh trigger.
+        val retriggered = listOf(undone[0].copy(rating = 5))
+        val second = AutomationRules.applyTracked(
+            retriggered,
+            pruned.config.copy(masterEnabled = true),
+            now + 2 * day,
+        )
+        assertEquals(listOf("Favorites"), second.items[0].lists)
+        assertEquals(1, second.actions.size)
+        // A still-holding trigger keeps its record while master is off:
+        // the manual override must survive a master toggle alone.
+        val stillHolding = listOf(first.items[0].copy(lists = emptyList()))
+        val kept = AutomationRules.applyTracked(stillHolding, masterOff, now + day)
+        assertEquals(first.config.acted, kept.config.acted)
+    }
+
 }

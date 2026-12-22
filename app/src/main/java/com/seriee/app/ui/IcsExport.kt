@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
+import com.seriee.app.data.OngoingSeasonRules
 import com.seriee.app.data.WatchStatus
 import java.io.File
 import java.io.FileOutputStream
@@ -50,20 +51,27 @@ internal data class CalendarEventCandidate(
 )
 
 /**
- * Titles that belong in an export at [nowMillis]: a known future instant
- * (earliest of next-airing / release, mirroring the Calendar tab so a
- * stale past nextAirAt never hides a future release), excluding Completed
- * and Dropped like the other airing surfaces. Soonest first.
+ * The one candidate derivation shared by the Calendar tab and the .ics
+ * export (hunt8 D3): titles with a known upcoming instant at/after
+ * [nowMillis] — the weekly-projected next airing when the stored one has
+ * passed, else the earliest of next-airing / release, so a stale past
+ * nextAirAt never hides a future release — excluding Completed and
+ * Dropped like the other airing surfaces. Soonest first. The tab passes
+ * start-of-today as [nowMillis] so episodes airing earlier today stay
+ * visible; the export picker uses the same reading, so what the tab
+ * shows is exactly what can be exported.
  */
 internal fun upcomingCalendarEvents(
     items: List<MediaItem>,
-    nowMillis: Long
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault()
 ): List<CalendarEventCandidate> =
     items.mapNotNull { item ->
         if (item.status == WatchStatus.Completed || item.status == WatchStatus.Dropped) {
             return@mapNotNull null
         }
-        val at = listOfNotNull(item.nextAirAt, item.releaseDate)
+        val projected = OngoingSeasonRules.projectedNextAir(item, nowMillis, zone)
+        val at = listOfNotNull(projected, item.nextAirAt, item.releaseDate)
             .filter { it >= nowMillis }
             .minOrNull() ?: return@mapNotNull null
         CalendarEventCandidate(

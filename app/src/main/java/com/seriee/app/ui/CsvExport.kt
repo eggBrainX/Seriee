@@ -1,11 +1,7 @@
 package com.seriee.app.ui
 
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
-import androidx.core.content.FileProvider
 import com.seriee.app.R
 import com.seriee.app.ShareFiles
 import com.seriee.app.data.MediaItem
@@ -185,15 +181,18 @@ suspend fun writeCollectionCsv(
 
 /**
  * Renders the collection CSV into the cache (on [Dispatchers.IO]) and
- * opens the share sheet back on the caller's dispatcher.
+ * returns the file — it deliberately does NOT open the share sheet
+ * (hunt8 D6): the shell launches the chooser from the holder's process
+ * notice, only while unlocked, so a render finishing behind the
+ * app-lock gate never pops it over the gate.
  */
-suspend fun shareCollectionCsv(
+suspend fun renderCollectionCsvShareFile(
     context: Context,
     items: List<MediaItem>,
     onWriting: () -> Unit = {}
-): Result<Unit> =
+): Result<File> =
     runCatching {
-        val file = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             // Build before the commit point (hunt8 C17, like PDF
             // share): entering Write first refused cancel during
             // the build for no reason.
@@ -206,13 +205,4 @@ suspend fun shareCollectionCsv(
             FileOutputStream(target).use { out -> out.write(bytes) }
             target
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.csv_share_text))
-            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_csv_button)))
     }.onFailure { if (it is CancellationException) throw it }

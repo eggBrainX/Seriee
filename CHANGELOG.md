@@ -97,6 +97,25 @@ dialog is generated from the `changelog_*` strings in
   of overflowing from ~16 episodes, the badge/countdown/remaining row
   wraps instead of clipping, and the header goal chip shares the weekly
   goal state and Mon-Sun week count with the goal block below it.
+- **Calendar/tag/automation/PDF-lock/Shelf fixes** (hunt round 8,
+  package D): the Calendar tab and the .ics export share one candidate
+  derivation, so Completed/Dropped titles no longer show as upcoming
+  (or become the "Next up" hero) and weekly-projected episodes are
+  exportable; tag/list filter chips match padded stored values
+  (trimmed on both sides) and automation's Favorites/Watchlist checks
+  trim too, so a padded " Favorites " is never duplicated; acted
+  records whose trigger lapses while the automation master switch is
+  off are pruned on that pass, so a later re-trigger acts again
+  instead of honouring a stale manual override forever; PDF/CSV
+  catalog terminal results route through the holder process notice
+  (shown only while unlocked, with PDF/CSV wording) and share renders
+  hand their file to the notice so the shell opens the share sheet
+  unlocked instead of the render job popping it over the app-lock
+  gate; Shelf manual-reorder accessibility moves follow the flattened
+  shelf-section order instead of the collection-row order; and the
+  automation Preview/Run-now results live in the ViewModel (preview
+  invalidated by a library/config change), so rotation or dialog
+  dismiss/reopen no longer loses them.
 
 - **Migration/PDF/CSV survive rotation, sheet close and app lock;
   cancel can no longer lie** (hunt7 B): the QR-migration session and

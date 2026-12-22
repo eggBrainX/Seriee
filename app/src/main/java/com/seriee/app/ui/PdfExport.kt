@@ -1,8 +1,6 @@
 package com.seriee.app.ui
 
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,7 +14,6 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.TextPaint
 import android.text.TextUtils
-import androidx.core.content.FileProvider
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.seriee.app.R
@@ -56,7 +53,7 @@ import kotlinx.coroutines.withContext
  * app theme is, so it prints and archives well. Scoping, grouping and
  * pagination are pure logic in `data/PdfCatalog.kt`; this file only draws
  * the planned pages. Written either to a user-picked document
- * ([writeCollectionPdf]) or to the cache for sharing ([shareCollectionPdf]).
+ * ([writeCollectionPdf]) or to the cache for sharing ([renderCollectionPdfShareFile]).
  */
 /** Hard catalog cap: PdfDocument retains all pages until writeTo(). */
 private const val MAX_PDF_TITLES = 2_000
@@ -445,16 +442,23 @@ internal fun deleteEmptyExportDocument(context: Context, uri: Uri) {
     }
 }
 
-/** Renders the catalog PDF for [scope] into the cache on IO, then opens the share sheet. */
-suspend fun shareCollectionPdf(
+/**
+ * Renders the catalog PDF for [scope] into the cache on IO and returns
+ * the file — it deliberately does NOT open the share sheet (hunt8 D6):
+ * a long render finishing after rotation, sheet close or re-lock must
+ * not pop a chooser over the app-lock gate from a dead composition.
+ * The shell launches the sheet from the holder's process notice, only
+ * while unlocked.
+ */
+suspend fun renderCollectionPdfShareFile(
     context: Context,
     items: List<MediaItem>,
     scope: PdfCatalogScope = PdfCatalogScope.All,
     onProgress: (PdfExportProgress) -> Unit = {},
     onWriting: () -> Unit = {}
-): Result<Unit> =
+): Result<File> =
     runCatching {
-        val file = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             val document = buildCatalogPdf(context, items, scope, onProgress)
             currentCoroutineContext().ensureActive()
             onWriting()
@@ -467,18 +471,5 @@ suspend fun shareCollectionPdf(
             } finally {
                 document.close()
             }
-        }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.pdf_share_text))
-            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        withContext(Dispatchers.Main) {
-            context.startActivity(
-                Intent.createChooser(intent, context.getString(R.string.share_pdf_button))
-            )
         }
     }.onFailure { if (it is CancellationException) throw it }

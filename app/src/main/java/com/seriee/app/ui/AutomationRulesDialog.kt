@@ -15,10 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -29,7 +26,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.seriee.app.R
 import com.seriee.app.AutomationBusyKind
 import com.seriee.app.SerieeViewModel
-import com.seriee.app.data.AutomationAction
 import com.seriee.app.data.AutomationRule
 import java.text.DateFormat
 import java.util.Date
@@ -48,8 +44,12 @@ fun AutomationRulesDialog(
 ) {
     val p = LocalPalette.current
     val config = vm.automationConfig
-    var preview by remember { mutableStateOf<List<AutomationAction>?>(null) }
-    var lastRunCount by remember { mutableStateOf<Int?>(null) }
+    // Preview / run result live in the ViewModel (hunt8 D8): rotation
+    // or closing and reopening this dialog mid-pass no longer loses
+    // them, and a library change under the open dialog invalidates a
+    // stale preview instead of leaving it on screen.
+    val preview = vm.automationPreview
+    val lastRunCount = vm.automationLastRunCount
     // Background pass in flight (issue #536): every control that could
     // change what the pass computes — or queue a second pass — locks
     // until it lands, and a status row says what is happening.
@@ -113,7 +113,6 @@ fun AutomationRulesDialog(
                     checked = config.masterEnabled,
                     enabled = controlsEnabled,
                     onCheckedChange = {
-                        preview = null
                         vm.setAutomationMasterEnabled(it)
                     },
                 )
@@ -126,7 +125,6 @@ fun AutomationRulesDialog(
                         checked = rule in config.enabledRules,
                         enabled = config.masterEnabled && controlsEnabled,
                         onCheckedChange = {
-                            preview = null
                             vm.setAutomationRuleEnabled(rule, it)
                         },
                     )
@@ -141,20 +139,13 @@ fun AutomationRulesDialog(
                 ) {
                     PrimaryButton(
                         text = stringResource(R.string.automation_preview),
-                        onClick = {
-                            preview = null
-                            vm.previewAutomation { preview = it }
-                        },
+                        onClick = { vm.previewAutomation() },
                         enabled = controlsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                     PrimaryButton(
                         text = stringResource(R.string.automation_run_now),
-                        onClick = {
-                            preview = null
-                            lastRunCount = null
-                            vm.runAutomationNow { lastRunCount = it }
-                        },
+                        onClick = { vm.runAutomationNow(recordResult = true) },
                         enabled = controlsEnabled,
                         modifier = Modifier.weight(1f),
                     )
