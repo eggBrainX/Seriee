@@ -345,8 +345,11 @@ fun ProgressScreen(
     val displayed = remember(quickDisplayed, smartOrder, dragState.order) {
         if (smartOrder) quickDisplayed else quickDisplayed.inDragOrder(dragState.order)
     }
-    val quickCounts = remember(baseDisplayed, snoozedUntil, dayKey) {
-        val visible = baseDisplayed.filter { (snoozedUntil[it.id] ?: 0L) <= now }
+    // Counts for the filter dropdown beside Search: quick-filter entries
+    // count the whole (unsnoozed) library, like the status entries do,
+    // because picking one resets the other dimension.
+    val quickDropdownCounts = remember(list, snoozedUntil, dayKey) {
+        val visible = list.filter { (snoozedUntil[it.id] ?: 0L) <= now }
         ProgressQuickFilter.entries.associateWith { f ->
             visible.count { it.matchesQuickFilter(f, now) }
         }
@@ -602,37 +605,6 @@ fun ProgressScreen(
                 }
             }
         }
-        item(key = "progress-quick", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ProgressQuickFilterRow(quickFilter, quickCounts) { quickFilter = it }
-                if (snoozedCount > 0) {
-                    Row(
-                        Modifier.heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) {
-                                val ids = snoozedUntil.keys
-                                snoozedUntil = emptyMap()
-                                uiPrefs.edit().apply {
-                                    ids.forEach { remove("snooze_" + it) }
-                                }.apply()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            stringResource(R.string.progress_snoozed_count, snoozedCount),
-                            fontSize = 12.sp, color = p.muted
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.progress_show_snoozed),
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            color = p.primaryForeground
-                        )
-                    }
-                }
-            }
-        }
-
         // Search, the status filter and the progress lock share one sticky
         // row so the controls stay reachable while the list scrolls. The
         // opaque background matches the screen, so cards slide cleanly
@@ -796,13 +768,44 @@ fun ProgressScreen(
                                 }
                             }
                         }
+                        // One dropdown beside Search for every filter:
+                        // All / New episode / Almost done / Not started
+                        // first, then the status filters. No chip row.
+                        val quickLabels = mapOf(
+                            ProgressQuickFilter.All to stringResource(R.string.filter_all),
+                            ProgressQuickFilter.NewEpisode to stringResource(R.string.progress_filter_new),
+                            ProgressQuickFilter.AlmostDone to stringResource(R.string.progress_filter_almost),
+                            ProgressQuickFilter.NotStarted to stringResource(R.string.progress_filter_not_started)
+                        )
+                        val choiceLabel: (ProgressFilterChoice) -> String = { choice ->
+                            if (choice.quick != ProgressQuickFilter.All) {
+                                quickLabels.getValue(choice.quick)
+                            } else {
+                                filterOptions.firstOrNull { it.first == choice.status }?.second ?: ""
+                            }
+                        }
+                        val choiceCount: (ProgressFilterChoice) -> Int = { choice ->
+                            if (choice.quick != ProgressQuickFilter.All) {
+                                quickDropdownCounts[choice.quick] ?: 0
+                            } else {
+                                filterCounts[choice.status] ?: 0
+                            }
+                        }
+                        val selectedChoice = progressFilterChoiceFor(filter, quickFilter)
                         DropdownField(
                             label = "",
-                            valueLabel = filterOptions.firstOrNull { it.first == filter }?.second ?: "",
-                            options = filterOptions.map { (filter, label) -> filter to "$label (${filterCounts[filter] ?: 0})" },
-                            onSelect = { filter = it },
-                            selectedValue = filter,
-                            accessibleLabel = stringResource(R.string.filter_status_label),
+                            valueLabel = selectedChoice?.let(choiceLabel)
+                                ?: ((filterOptions.firstOrNull { it.first == filter }?.second ?: "") +
+                                    " · " + quickLabels.getValue(quickFilter)),
+                            options = progressFilterChoices().map { choice ->
+                                choice to "${choiceLabel(choice)} (${choiceCount(choice)})"
+                            },
+                            onSelect = { choice ->
+                                filter = choice.status
+                                quickFilter = choice.quick
+                            },
+                            selectedValue = selectedChoice,
+                            accessibleLabel = stringResource(R.string.progress_filter_label),
                             dense = stripSlim,
                             modifier = Modifier
                                 .weight(1.3f)
@@ -931,7 +934,7 @@ fun ProgressScreen(
                         ctaLabel = stringResource(R.string.add_first_title),
                         onCta = onAdd,
                         mascot = true,
-                        modifier = Modifier.padding(top = 20.dp)
+                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
                     )
                 } else {
                     EmptyState(
@@ -949,7 +952,7 @@ fun ProgressScreen(
                         secondaryCtaLabel = stringResource(R.string.add),
                         onSecondaryCta = onAdd,
                         notFound = true,
-                        modifier = Modifier.padding(top = 20.dp)
+                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
                     )
                 }
             }
@@ -1194,7 +1197,7 @@ fun ProgressScreen(
                     IconButton(onClick = { pillFilterOpen = true }) {
                         Icon(
                             Icons.Filled.FilterList,
-                            contentDescription = stringResource(R.string.filter_status_label),
+                            contentDescription = stringResource(R.string.progress_filter_label),
                             tint = p.text,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1212,20 +1215,37 @@ fun ProgressScreen(
                         border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null
                     ) {
                         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-                        filterOptions.forEach { (option, label) ->
+                        val pillQuickLabels = mapOf(
+                            ProgressQuickFilter.All to stringResource(R.string.filter_all),
+                            ProgressQuickFilter.NewEpisode to stringResource(R.string.progress_filter_new),
+                            ProgressQuickFilter.AlmostDone to stringResource(R.string.progress_filter_almost),
+                            ProgressQuickFilter.NotStarted to stringResource(R.string.progress_filter_not_started)
+                        )
+                        progressFilterChoices().forEach { choice ->
+                            val label = if (choice.quick != ProgressQuickFilter.All) {
+                                pillQuickLabels.getValue(choice.quick)
+                            } else {
+                                filterOptions.firstOrNull { it.first == choice.status }?.second ?: ""
+                            }
+                            val count = if (choice.quick != ProgressQuickFilter.All) {
+                                quickDropdownCounts[choice.quick] ?: 0
+                            } else {
+                                filterCounts[choice.status] ?: 0
+                            }
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "$label (${filterCounts[option] ?: 0})",
+                                        "$label ($count)",
                                         color = p.text,
                                         fontWeight = if (p.isNeoBrutalist) FontWeight.Bold else FontWeight.Normal
                                     )
                                 },
                                 onClick = {
-                                    filter = option
+                                    filter = choice.status
+                                    quickFilter = choice.quick
                                     pillFilterOpen = false
                                 },
-                                leadingIcon = if (option == filter) {
+                                leadingIcon = if (choice == progressFilterChoiceFor(filter, quickFilter)) {
                                     {
                                         Icon(
                                             Icons.Filled.Check,

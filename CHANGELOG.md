@@ -8,6 +8,17 @@ dialog is generated from the `changelog_*` strings in
 
 ### Fixed
 
+- **Progress header duplication and filter placement**: streak and
+  weekly-goal chips now show only while the Progress header is
+  collapsed (the expanded streak card already shows both, so they no
+  longer appear twice); the All / New episode / Almost done / Not
+  started quick filters moved from a chip row into the filter dropdown
+  beside Search — quick entries first with counts, status filters
+  below them, same menu in the floating pill — and picking an entry
+  sets both filter dimensions; the empty-state Add CTA gets bottom
+  reserve and less top padding so the floating tab bar no longer
+  clips it.
+
 - **Undo expiry, Discover retry, health revalidation, migration
   applying, export cancel safety** (hunt round 8, package C): the
   delete-Undo window is owned by a ViewModel timer (generation +
