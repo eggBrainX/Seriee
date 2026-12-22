@@ -15,7 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,8 +77,9 @@ internal fun Modifier.themedLoadingSurface(p: SeriePalette): Modifier {
 /**
  * Themed indeterminate loading row: palette spinner (static under
  * Reduce Motion via [SerieeCircularProgress]) + label on the theme
- * surface, announced as one TalkBack node. Sits over the custom
- * background like every other card.
+ * surface, announced as one polite TalkBack live region (merged
+ * descendants; the spinner itself carries no semantics, hunt7 D8).
+ * Sits over the custom background like every other card.
  */
 @Composable
 internal fun SerieeLoadingRow(
@@ -90,11 +94,14 @@ internal fun SerieeLoadingRow(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .themedLoadingSurface(p)
-            .semantics { contentDescription = text }
+            .semantics(mergeDescendants = true) {
+                contentDescription = text
+                liveRegion = LiveRegionMode.Polite
+            }
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         SerieeCircularProgress(
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(20.dp).clearAndSetSemantics {},
             color = themedLoadingAccent(p),
             strokeWidth = 2.5.dp
         )

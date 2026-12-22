@@ -1535,6 +1535,21 @@ private fun LibraryFilterDropdownsRow(
  * opens a picker. It replaces the old Grid/List quick buttons, which
  * Egi removed after device testing — the cycle/picker covers them.
  */
+/**
+ * Which toolbar labels fit: (view label, tools label). At 125%
+ * display size (~288dp logical) or large font, the labelled View +
+ * Tools buttons overflow the row and push Share off-screen
+ * (hunt7 P1). The View label drops first (its mode stays in the
+ * TalkBack description); the Tools label — the one Egi asked to
+ * keep labelled — drops only when even that cannot fit. Icons and
+ * 48dp targets never shrink.
+ */
+internal fun libraryToolbarLabels(maxWidthDp: Float, fontScale: Float): Pair<Boolean, Boolean> {
+    val showView = maxWidthDp >= 340f && fontScale < 1.3f
+    val showTools = maxWidthDp >= 300f && fontScale < 1.6f
+    return showView to showTools
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryToolbarRow(
@@ -1561,16 +1576,21 @@ private fun LibraryToolbarRow(
     // density, so the picker re-provides this scaled density.
     val scaledDensity = LocalDensity.current
     val viewLabel = stringResource(viewMode.labelRes)
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    BoxWithConstraints(modifier) {
+        val (showViewLabel, showToolsLabel) = libraryToolbarLabels(
+            maxWidthDp = maxWidth.value,
+            fontScale = LocalDensity.current.fontScale
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         // Left: view controls.
         Box {
             LibraryToolbarButton(
                 icon = libraryViewModeIcon(viewMode),
-                label = viewLabel,
+                label = if (showViewLabel) viewLabel else null,
                 contentDescription = stringResource(
                     R.string.library_view_button_desc, viewLabel
                 ),
@@ -1641,7 +1661,11 @@ private fun LibraryToolbarRow(
         Box {
             LibraryToolbarButton(
                 icon = Icons.Filled.Build,
-                label = stringResource(R.string.library_tools),
+                label = if (showToolsLabel) {
+                    stringResource(R.string.library_tools)
+                } else {
+                    null
+                },
                 contentDescription = stringResource(R.string.library_tools_title),
                 selected = false,
                 onClick = { toolsMenuOpen = true },
@@ -1754,6 +1778,7 @@ private fun LibraryToolbarRow(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -1927,7 +1952,8 @@ private fun LibraryToolbarButton(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = foreground,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

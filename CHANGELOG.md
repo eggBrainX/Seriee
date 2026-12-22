@@ -111,6 +111,27 @@ dialog is generated from the `changelog_*` strings in
   instead of letting it spend data/rate-limit quota to its timeouts.
   Loading surfaces are unchanged and keep following the active theme
   and Reduce Motion.
+- **Calendar, reminder dialog, and large-display polish (hunt7 F)**:
+  the week-strip jump counts the loading row, so tapping a date
+  while grouping runs lands on the right day; the "Next up" hero
+  hides when every entry already aired today instead of showing a
+  0-minute countdown; the selected date/month reset to today after
+  midnight or process death instead of reopening stale. Settings
+  search "Scan episode folder" switches to Library like the other
+  moved tools. The continue-watching reminder dialog joins
+  `shellDialogOpen`, uses the themed dialog surface (Metro square,
+  Cyber chamfer, Neo thick border, Glass rounded) with a selectable
+  day-pill group, and refreshes its notifications-off warning on
+  resume. `SerieeLoadingRow` is one polite TalkBack live region.
+  The Library toolbar drops its View/Tools labels only when 125%
+  display size or large font would overflow the row (icons, 48dp
+  targets, and TalkBack labels stay), and Settings tiles grow past
+  their minimum height instead of clipping text at font scale 2.0.
+  A missing/corrupt custom-background photo clears the backdrop to
+  the theme background and hides its sliders behind a "photo not
+  found" note instead of showing a stale picture. A failure in the
+  post-load startup step now lands on the Retry state instead of
+  crashing, with `isLoaded` flipping only after that step succeeds.
 
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result
