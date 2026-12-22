@@ -792,6 +792,7 @@
         <item>@string/changelog_110</item>
         <item>@string/changelog_111</item>
         <item>@string/changelog_109</item>
+        <item>@string/changelog_112</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -944,6 +945,7 @@
     <string name="settings_custom_background">Custom background</string>
     <string name="settings_custom_background_desc">Use your own photo behind every theme, with blur and dim so text stays readable</string>
     <string name="settings_custom_background_reset">Reset to theme default</string>
+    <string name="settings_custom_background_missing">Your background photo could not be found, so the theme background is shown. Pick a photo again or reset to the theme default.</string>
     <string name="tabs_shown">Tabs shown</string>
     <string name="tabs_hidden">Tabs hidden while scrolling</string>
     <string name="settings_data_saver">Data saver</string>
@@ -1959,4 +1961,5 @@
     <string name="changelog_111">Library state fixes: the Library filter block collapses again after rotating while collapsed; undoing a delete keeps its local poster, and deleting several titles in a row keeps one Undo for all of them; the save-failure banner clears after a successful restore or history clear and a new edit gets fresh save retries; automation no longer overwrites newer edits when the library keeps changing during a run; Insights daily and monthly figures roll over at midnight and follow timezone changes; sharing a list over 500 titles now warns how many will not be shared; Watch Together counts and copies only the titles actually selected</string>
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
     <string name="changelog_109">Discover and search honesty fixes: a Seasonal Chart or This Season lineup that fails partway now says some titles are missing with a Retry instead of posing as the complete season for hours, a queued pull-to-refresh no longer force-loads a different season or mode past Data Saver, returning to a failed or still-loading season restores its failed state, partial titles and loaded count, the Data Saver hold clears when Wi-Fi returns, Data Saver judges only the network actually in use, and editing a metadata search cancels the old search instead of letting its results flicker backwards</string>
+    <string name="changelog_112">Calendar and polish fixes: tapping a week-strip date while the calendar is still loading now lands on the right day, the Next up hero no longer shows an episode that already aired today, and the calendar reopens on today after midnight instead of a stale date; Settings search for Scan episode folder now switches to Library like the other tools; the continue-watching reminder dialog follows your theme (Metro, Cyber, Glass, Neo-Brutalist) and its notifications warning refreshes when you return from system settings; loading rows are announced once by TalkBack; the Library toolbar fits 125% display size and large fonts, Settings tiles grow instead of clipping text at the largest font, a missing custom-background photo no longer leaves a stale picture or active-looking sliders, and a startup hiccup after loading offers Retry instead of crashing</string>
 </resources>

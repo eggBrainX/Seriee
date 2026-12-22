@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,6 +128,34 @@ internal fun countdownParts(now: Long, at: Long): Triple<Long, Long, Long> {
     return Triple(minutes / (24 * 60), (minutes / 60) % 24, minutes % 60)
 }
 
+/**
+ * The hero entry: the first entry still in the future. Entries that
+ * already aired today stay in the agenda but must not pose as "Next
+ * up" with a clamped 0-minute countdown (hunt7 D5), so there is no
+ * fallback to the first entry when everything is in the past.
+ */
+internal fun nextCalendarEntry(entries: List<CalendarEntry>, now: Long): CalendarEntry? =
+    entries.firstOrNull { it.at >= now }
+
+/**
+ * Fixed LazyColumn items before the day sections: header, controls,
+ * the loading row while a grouping pass runs, the hero when present,
+ * and the week strip. The week-strip jump index must count the
+ * loading row too, or a tap during loading lands one section early
+ * (hunt7 D4).
+ */
+internal fun calendarFixedItemCount(hasHero: Boolean, loading: Boolean): Int =
+    2 + (if (loading) 1 else 0) + (if (hasHero) 1 else 0) + 1
+
+/**
+ * True when a saved Calendar selection belongs to an earlier day
+ * than [today] (midnight rollover, process death overnight, timezone
+ * change) and must reset to today instead of opening on a stale
+ * date/month (hunt7 D6). An unparseable anchor counts as stale.
+ */
+internal fun calendarSelectionStale(anchorText: String, today: LocalDate): Boolean =
+    runCatching { LocalDate.parse(anchorText) }.getOrNull() != today
+
 /** Tile shape following the active theme, like Settings tiles. */
 private fun calendarTileShape(p: SeriePalette): Shape = when {
     p.isMetro -> RoundedCornerShape(0.dp)
@@ -203,13 +232,22 @@ fun CalendarScreen(
     val month = remember(monthText, today) {
         runCatching { YearMonth.parse(monthText) }.getOrDefault(YearMonth.from(today))
     }
+    // Day the selection was made on. Restoring after midnight (or
+    // living across it) resets selection + month to the new today;
+    // a same-day restore keeps the user's picked date (hunt7 D6).
+    var selectionAnchorText by rememberSaveable { mutableStateOf(today.toString()) }
+    LaunchedEffect(today) {
+        if (calendarSelectionStale(selectionAnchorText, today)) {
+            selectedDateText = today.toString()
+            monthText = YearMonth.from(today).toString()
+            selectionAnchorText = today.toString()
+        }
+    }
 
     val allEntries = remember(state) { state.grouped.values.flatten() }
     val entries = remember(allEntries, filter) { filterCalendarEntries(allEntries, filter) }
     val grouped = remember(entries) { entries.groupBy { it.date } }
-    val nextEntry = remember(entries, now) {
-        entries.firstOrNull { it.at >= now } ?: entries.firstOrNull()
-    }
+    val nextEntry = remember(entries, now) { nextCalendarEntry(entries, now) }
     val entriesByDate = grouped
 
     // Computed from start-of-day (the cache key); the exact-now cut is
@@ -228,11 +266,16 @@ fun CalendarScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Fixed items before the day sections: header, controls, hero,
-    // week strip (agenda) — the jump index must match the layout below.
-    val fixedItems = 2 + (if (nextEntry != null) 1 else 0) + 1
+    // Fixed items before the day sections: header, controls, loading
+    // row (while grouping), hero, week strip (agenda) — the jump
+    // index must match the layout below, loading row included.
+    val fixedItems = calendarFixedItemCount(
+        hasHero = nextEntry != null,
+        loading = calendarPending
+    )
     fun jumpToDate(date: LocalDate) {
         selectedDateText = date.toString()
+        selectionAnchorText = today.toString()
         val target = grouped.keys.firstOrNull { !it.isBefore(date) } ?: return
         var index = fixedItems
         for ((day, dayEntries) in grouped) {
@@ -382,6 +425,7 @@ fun CalendarScreen(
                     onSelect = { date ->
                         selectedDateText = date.toString()
                         monthText = YearMonth.from(date).toString()
+                        selectionAnchorText = today.toString()
                     }
                 )
             }

@@ -47,16 +47,22 @@ fun ThemeBackdropImage(modifier: Modifier = Modifier) {
     // Quantised so slider drags reuse cache entries instead of minting a
     // new blurred bitmap per fractional dp.
     val blurDp = backdrop.blurDp.roundToInt().toFloat()
-    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Keyed by path: picking a different photo drops the old bitmap
+    // immediately, so a missing/corrupt new file can never leave the
+    // previous photo on screen under the new setting (hunt7 P4).
+    // A blur-only change keeps the current bitmap until the re-blur
+    // lands, so dragging the slider never flashes the photo away.
+    var bitmap by remember(backdrop.path) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(backdrop.path, blurDp) {
         // Brief debounce: a slider drag settles before we pay for a blur.
         delay(120)
         val loaded = withContext(Dispatchers.IO) {
             runCatching { loadBackdropBitmap(backdrop.path, blurDp) }.getOrNull()
         }
-        // Only replace on success — a transient read failure (or the file
-        // being swapped mid-drag) keeps the last good backdrop up.
-        if (loaded != null) bitmap = loaded
+        // Assign even on failure: a file that vanished or went corrupt
+        // clears the backdrop back to the theme background instead of
+        // showing a stale photo the settings no longer point at.
+        bitmap = loaded
     }
     val image = bitmap ?: return
 

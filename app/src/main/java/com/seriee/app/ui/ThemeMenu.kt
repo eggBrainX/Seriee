@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,7 +81,6 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -143,6 +143,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import java.io.File
 import com.seriee.app.R
 import com.seriee.app.debug.AppLogger
 import com.seriee.app.SerieeViewModel
@@ -2232,14 +2236,19 @@ private fun SettingsTileGrid(entries: List<SettingsTileEntry>) {
     ) {
         settingsTileRows(entries.map { if (it.wide) 2 else 1 }).forEach { row ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                // Intrinsic height so both tiles in a row stretch to
+                // the taller one when large font grows a tile past
+                // its minimum height (hunt7 P3).
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 row.forEach { index ->
                     SettingsTile(
                         entry = entries[index],
                         index = index,
-                        modifier = Modifier.weight(if (entries[index].wide) 2f else 1f)
+                        modifier = Modifier
+                            .weight(if (entries[index].wide) 2f else 1f)
+                            .fillMaxHeight()
                     )
                 }
                 if (row.size == 1 && !entries[row[0]].wide) {
@@ -2298,7 +2307,10 @@ private fun SettingsTile(entry: SettingsTileEntry, index: Int, modifier: Modifie
     }
     Column(
         modifier = modifier
-            .height(if (entry.wide) 88.dp else 104.dp)
+            // Minimum, not fixed: at font scale 2.0 the title/value
+            // need more than 104dp and a fixed height clipped them
+            // vertically (hunt7 P3). The tile grows instead.
+            .heightIn(min = if (entry.wide) 88.dp else 104.dp)
             .focusRing(p.accentForeground, shape)
             .then(
                 when {
@@ -2401,6 +2413,12 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val extras = vm.customExtras
+    // The configured photo can vanish under us (restore with a stale
+    // path, file deleted outside the app). Sliders must not pretend
+    // it is still active (hunt7 P4).
+    val imageMissing = remember(extras.imagePath) {
+        extras.imagePath != null && !File(extras.imagePath).isFile
+    }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -2429,7 +2447,8 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                 label = stringResource(
                     when {
                         vm.backgroundImporting -> R.string.loading_background_importing
-                        extras.imagePath == null -> R.string.studio_pick_image
+                        extras.imagePath == null || imageMissing ->
+                            R.string.studio_pick_image
                         else -> R.string.studio_change_image
                     }
                 ),
@@ -2450,7 +2469,15 @@ private fun CustomBackgroundControls(vm: SerieeViewModel) {
                 ) { vm.removeCustomBackgroundImage() }
             }
         }
-        if (extras.imagePath != null) {
+        if (imageMissing) {
+            Text(
+                stringResource(R.string.settings_custom_background_missing),
+                fontSize = 11.sp,
+                color = p.muted,
+                lineHeight = 15.sp
+            )
+        }
+        if (extras.imagePath != null && !imageMissing) {
             BackgroundSlider(
                 label = stringResource(
                     R.string.studio_image_dim, (extras.imageDim * 100).roundToInt()
@@ -3170,6 +3197,11 @@ internal fun ThemePreview(palette: SeriePalette) {
  * dropdown (moved out of Settings). Clear copy: remind if not
  * continued within X days since the last episode watched, with a
  * fictional-title example notification.
+ *
+ * Themed [Dialog] surface like the Countdown picker (Metro square,
+ * Cyber chamfer, Neo thick border, Glass rounded) instead of a
+ * default Material AlertDialog that ignored the active theme
+ * (hunt7 P5).
  */
 @Composable
 internal fun ContinueWatchingReminderDialog(
@@ -3178,16 +3210,62 @@ internal fun ContinueWatchingReminderDialog(
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    AlertDialog(
+    // Re-read the notifications permission on resume: returning from
+    // system settings must clear (or show) the warning without
+    // reopening the dialog (hunt7 P5).
+    var resumeTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val lifecycle = lifecycleOwner?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val notificationsEnabled = remember(resumeTick) {
+        ReminderScheduler.notificationsEnabled(context)
+    }
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_stale_reminder)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = themedLoadingShape(p, 24.dp),
+            color = p.surface,
+            border = if (p.isNeoBrutalist) BorderStroke(2.5.dp, p.border) else null,
+            shadowElevation = if (p.isNeoBrutalist) 0.dp else 8.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+        ) {
+            Column(
+                Modifier
+                    .heightIn(
+                        max = minOf(
+                            760.dp,
+                            LocalConfiguration.current.screenHeightDp.dp * 0.90f
+                        ).coerceAtLeast(120.dp)
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 16.dp)
+            ) {
+                Text(
+                    stringResource(R.string.settings_stale_reminder),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.continue_reminder_explain),
                     fontSize = 13.sp,
                     color = p.muted,
-                    lineHeight = 18.sp
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 SwitchRow(
                     title = stringResource(R.string.settings_stale_reminder),
@@ -3203,7 +3281,7 @@ internal fun ContinueWatchingReminderDialog(
                         selected = vm.staleWatchingReminderDays,
                         onSelect = vm::setStaleWatchingReminderDays
                     )
-                    if (!ReminderScheduler.notificationsEnabled(context)) {
+                    if (!notificationsEnabled) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -3236,7 +3314,8 @@ internal fun ContinueWatchingReminderDialog(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .padding(horizontal = 20.dp)
+                        .clip(themedLoadingShape(p, 16.dp))
                         .background(p.accentSoft)
                         .padding(16.dp)
                 ) {
@@ -3257,14 +3336,17 @@ internal fun ContinueWatchingReminderDialog(
                         lineHeight = 19.sp
                     )
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
+                Row(
+                    Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.close), color = p.accentForeground)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -3285,10 +3367,13 @@ private fun StaleWatchingReminderDaysRow(
             color = p.text
         )
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup()
+        ) {
             listOf(7, 14, 21, 30).forEach { days ->
                 val isSelected = days == selected
-                val pillShape = RoundedCornerShape(10.dp)
+                val pillShape = themedLoadingShape(p, 10.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -3328,7 +3413,8 @@ private fun StaleWatchingReminderDaysRow(
                             isSelected -> p.foregroundOnTint(p.accent, p.accentSoft.alpha)
                             else -> p.text
                         },
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

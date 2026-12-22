@@ -1472,8 +1472,13 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
                         itemsState.value = loaded.items
                         historyState.value = loaded.history
                         _libraryLoadIssue.value = repo.loadIssue()
-                        isLoaded = true
+                        // isLoaded flips last: if the post-load step
+                        // throws, runStartupLoad routes to the error
+                        // state and Retry can run again (its guard
+                        // keys on isLoaded) instead of crashing with
+                        // the library half-announced (hunt7 C10).
                         onDataLoaded(app, loaded.items)
+                        isLoaded = true
                     },
                     onFailure = { startupLoadFailed = true }
                 )
@@ -2368,10 +2373,13 @@ data class BackupImportResult(
 
 /**
  * Runs one startup load attempt: [onSuccess] with the loaded data, or
- * [onFailure] when the load throws. Cancellation propagates — a
- * cancelled scope is not a load failure and must not flash the error
- * state. Pure seam so the failure/retry contract is unit-testable
- * without a device or a real database.
+ * [onFailure] when the load — or the post-load step inside
+ * [onSuccess] — throws, so a prefs/auto-backup/scheduler failure
+ * lands on the same Retry state instead of crashing startup
+ * (hunt7 C10). Cancellation propagates — a cancelled scope is not a
+ * load failure and must not flash the error state. Pure seam so the
+ * failure/retry contract is unit-testable without a device or a
+ * real database.
  */
 internal suspend fun <T> runStartupLoad(
     load: suspend () -> T,
@@ -2386,7 +2394,13 @@ internal suspend fun <T> runStartupLoad(
         onFailure()
         return
     }
-    onSuccess(loaded)
+    try {
+        onSuccess(loaded)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onFailure()
+    }
 }
 
 /** [items] with [item] re-inserted at [index], clamped to the list. */

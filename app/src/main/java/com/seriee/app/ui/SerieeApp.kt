@@ -884,6 +884,7 @@ fun SerieeApp(
         shell.showNotifications ||
         shell.showLibraryRecovery || shell.showSpinWheel || shell.showLibraryHealth ||
         shell.showAutomation || shell.showSharedList || showFolderScan || showCountdownWidget ||
+        showContinueReminder ||
         vm.showChangelog || vm.updateInfo != null || shell.showDebugOverlay ||
         pendingCrash != null
     // Back ladder (issue #349): screens' own BackHandlers (Progress/Library
@@ -1180,7 +1181,10 @@ fun SerieeApp(
                 onCheckUpdates = { vm.checkForUpdates(context, manual = true) },
                 onOpenThemeStudio = { shell.showThemeStudio = true },
                 onOpenAutomation = { shell.showAutomation = true },
-                onOpenFolderScan = { showFolderScan = true }
+                onOpenFolderScan = {
+                    goToTab(1)
+                    showFolderScan = true
+                }
             )
         }
 

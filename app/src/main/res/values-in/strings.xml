@@ -780,6 +780,8 @@
         <item>@string/changelog_106</item>
         <item>@string/changelog_107</item>
         <item>@string/changelog_109</item>
+        <item>@string/changelog_106</item>
+        <item>@string/changelog_112</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -932,6 +934,7 @@
     <string name="settings_custom_background">Latar kustom</string>
     <string name="settings_custom_background_desc">Pakai fotomu sendiri di belakang semua tema, dengan blur dan lapisan agar teks tetap terbaca</string>
     <string name="settings_custom_background_reset">Reset ke bawaan tema</string>
+    <string name="settings_custom_background_missing">Foto latarmu tidak ditemukan, jadi latar tema yang ditampilkan. Pilih foto lagi atau reset ke bawaan tema.</string>
     <string name="tabs_shown">Tab ditampilkan</string>
     <string name="tabs_hidden">Tab disembunyikan saat scroll</string>
     <string name="settings_data_saver">Hemat data</string>
@@ -1939,4 +1942,5 @@
     <string name="changelog_111">Perbaikan state Library: blok filter Library bisa collapse lagi setelah rotasi saat collapsed; membatalkan hapus mempertahankan poster lokalnya, dan menghapus beberapa judul berurutan mempertahankan satu Undo untuk semuanya; banner gagal menyimpan hilang setelah pemulihan atau penghapusan riwayat berhasil dan edit baru mendapat percobaan simpan ulang yang segar; automation tidak lagi menimpa edit yang lebih baru saat library terus berubah selama berjalan; angka harian dan bulanan Insights berganti saat tengah malam dan mengikuti perubahan zona waktu; membagikan list di atas 500 judul kini memperingatkan berapa yang tidak ikut dibagikan; Watch Together menghitung dan menyalin hanya judul yang benar-benar terpilih</string>
     <string name="changelog_102">Pemuatan Jelajahi dan pencarian lebih cepat: Chart Musiman dan Musim Ini menampilkan halaman AniList pertama langsung dengan hitungan terambil yang jujur selagi sisanya tiba, pencarian metadata menampilkan tiap sumber begitu menjawab dan menyebut yang masih ditunggu, Jelajahi dari keadaan dingin memakai skeleton dengan teks tahap pemuatan, dan penundaan Hemat Data tanpa cache kini menjelaskan dirinya dengan aksi Muat sekarang alih-alih terlihat kosong; semua permukaan loading mengikuti tema aktif (kotak aksen Metro, neon chamfer Cyber, kaca Glass/Liquid/Frost, border tebal Neo-Brutalist) dan membeku saat Reduce Motion</string>
     <string name="changelog_109">Perbaikan kejujuran Jelajahi dan pencarian: daftar Chart Musiman atau Musim Ini yang gagal di tengah kini mengatakan sebagian judul belum tampil dengan tombol Coba lagi, bukan berpura-pura lengkap selama berjam-jam, pull-to-refresh yang antre tidak lagi memaksa muat musim atau mode lain melewati Hemat Data, kembali ke musim yang gagal atau masih memuat memulihkan status gagal, judul parsial, dan hitungan terambilnya, penundaan Hemat Data hilang saat Wi-Fi kembali, Hemat Data hanya menilai jaringan yang benar-benar dipakai, dan mengubah pencarian metadata membatalkan pencarian lama alih-alih membiarkan hasilnya berkedip mundur</string>
+    <string name="changelog_112">Perbaikan Kalender dan poles: mengetuk tanggal di strip minggu saat kalender masih memuat kini mendarat di hari yang benar, hero Berikutnya tidak lagi menampilkan episode yang sudah tayang hari ini, dan kalender membuka kembali di hari ini setelah tengah malam alih-alih tanggal basi; pencarian Pengaturan untuk Pindai folder episode kini berpindah ke Pustaka seperti alat lain; dialog pengingat lanjut menonton mengikuti temamu (Metro, Cyber, Glass, Neo-Brutalist) dan peringatan notifikasinya segar saat kamu kembali dari pengaturan sistem; baris loading diumumkan sekali oleh TalkBack; toolbar Pustaka muat di ukuran tampilan 125% dan font besar, tile Pengaturan membesar alih-alih memotong teks di font terbesar, foto latar kustom yang hilang tidak lagi meninggalkan gambar basi atau slider yang terlihat aktif, dan gangguan startup setelah pemuatan menawarkan Coba lagi alih-alih crash</string>
 </resources>
