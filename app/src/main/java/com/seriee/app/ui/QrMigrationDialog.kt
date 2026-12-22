@@ -616,6 +616,7 @@ fun QrMigrationDialog(
             applyMode.replace,
             applyPassword.toCharArray(),
             reportNotice = false,
+            fromMigration = true,
         ) { result ->
             // Only a superseded session's result is dropped, but the
             // applying flags clear either way (hunt8 C7) or the sheet

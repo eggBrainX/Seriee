@@ -65,7 +65,84 @@ class StorePersistOrderingTest {
         assertEquals(true, commitResult)
 
         val values = synchronized(persisted) { persisted.map { it["value"] as Int } }
-        assertEquals(listOf(1, 2, 3), values)
+        // Hunt8 D1: the queued apply (2) is superseded by the commit (3)
+        // behind it, so it coalesces away instead of rewriting the whole
+        // snapshot; the commit still persists its own (newer) snapshot.
+        assertEquals(listOf(1, 3), values)
+    }
+
+    @Test
+    fun `rapid applies coalesce to the newest queued snapshot`() {
+        val persisted = Collections.synchronizedList(mutableListOf<Map<String, Any?>>())
+        val firstPersistEntered = CountDownLatch(1)
+        val releaseFirstPersist = CountDownLatch(1)
+        var persistCalls = 0
+        val prefs = SnapshotSharedPreferences(initial = emptyMap(), persist = { snap ->
+            synchronized(persisted) {
+                persistCalls++
+                if (persistCalls == 1) {
+                    firstPersistEntered.countDown()
+                    releaseFirstPersist.await(5, TimeUnit.SECONDS)
+                }
+                persisted.add(snap)
+            }
+            true
+        })
+
+        prefs.edit().putInt("value", 1).apply()
+        assertTrue(firstPersistEntered.await(5, TimeUnit.SECONDS))
+        // Slider-style burst queued behind the in-flight write.
+        for (value in 2..50) prefs.edit().putInt("value", value).apply()
+        releaseFirstPersist.countDown()
+        // A commit after the burst must not wait behind 49 whole-file
+        // rewrites, and must itself be durable when it returns.
+        assertTrue(prefs.edit().putInt("value", 51).commit())
+
+        val values = synchronized(persisted) { persisted.map { it["value"] as Int } }
+        assertEquals(listOf(1, 51), values)
+    }
+
+    @Test
+    fun `commit superseded by a newer apply persists the newer snapshot`() {
+        val persisted = Collections.synchronizedList(mutableListOf<Map<String, Any?>>())
+        val firstPersistEntered = CountDownLatch(1)
+        val releaseFirstPersist = CountDownLatch(1)
+        var persistCalls = 0
+        val prefs = SnapshotSharedPreferences(initial = emptyMap(), persist = { snap ->
+            synchronized(persisted) {
+                persistCalls++
+                if (persistCalls == 1) {
+                    firstPersistEntered.countDown()
+                    releaseFirstPersist.await(5, TimeUnit.SECONDS)
+                }
+                persisted.add(snap)
+            }
+            true
+        })
+
+        prefs.edit().putInt("value", 1).apply()
+        assertTrue(firstPersistEntered.await(5, TimeUnit.SECONDS))
+        var commitResult: Boolean? = null
+        val commitThread = Thread {
+            commitResult = prefs.edit().putInt("value", 2).commit()
+        }
+        commitThread.start()
+        // Wait until the commit edit has landed in memory (generation 2),
+        // then supersede it with a newer apply before releasing write 1.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (prefs.getInt("value", 0) != 2 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+        assertEquals(2, prefs.getInt("value", 0))
+        prefs.edit().putInt("value", 3).apply()
+        releaseFirstPersist.countDown()
+        commitThread.join(5_000)
+        assertFalse(commitThread.isAlive)
+        assertEquals(true, commitResult)
+        // The commit returned only once a snapshot covering its edit was
+        // durable: the newer one it was superseded by.
+        val values = synchronized(persisted) { persisted.map { it["value"] as Int } }
+        assertEquals(listOf(1, 3), values)
     }
 
     @Test

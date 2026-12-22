@@ -795,6 +795,7 @@
         <item>@string/changelog_112</item>
         <item>@string/changelog_113</item>
         <item>@string/changelog_116</item>
+        <item>@string/changelog_115</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -822,6 +823,7 @@
     <string name="process_pdf_title">Exporting PDF catalog</string>
     <string name="process_csv_title">Exporting CSV</string>
     <string name="process_busy">Another process is still running. Wait for it to finish, then try again.</string>
+    <string name="error_restore_preview_stale">That backup file changed, or the confirmation expired. Pick the file again to restore it.</string>
     <string name="process_progress_detail">%1$d%% · %2$s of %3$s</string>
     <string name="process_progress_files">%1$d%% · %2$d of %3$d files</string>
     <string name="process_progress_pages">%1$d%% · %2$d of %3$d pages</string>
@@ -1994,4 +1996,5 @@
     <string name="progress_stats_week">%1$d episodes this week</string>
     <string name="changelog_113">Progress redesigned: greeting header with streak and goal chips, Continue Watching hero, Tonight/Watching/Not started sections, episode dots, status badges, countdowns, quick filters, swipe to mark or snooze, card density, and season-complete confetti — all following your theme</string>
     <string name="changelog_116">Undo, Discover, health, migration and export fixes: a deleted title\'s Undo window now ends on time even if you rotate the phone, so an old delete can no longer reappear in a later Undo; Discover and the seasonal chart retry a partial or failed refresh after a short wait instead of serving the older lineup for hours; a library-health repair no longer undoes a fix you made by hand while it was running; the phone-migration sheet can no longer get stuck on Applying; and cancelling a PDF or CSV export can never delete a file that was already there, with share exports staying cancellable until the file is actually written</string>
+    <string name="changelog_115">Settings, restore and automation safety: rapid settings changes (sliders, colours, scale) now save as one newest snapshot instead of queueing a full rewrite per tick, so the latest settings reach disk sooner and saving cannot stall behind a backlog; a Replace confirmation or encrypted-backup password prompt expires after 30 minutes and is refused if the picked file changed since it was checked, instead of restoring a different file than the one described; confirming while a phone-to-phone migration, automation run or automatic backup is busy waits with the confirmation kept instead of running at the same time or losing it; restored automation settings apply immediately instead of reverting on the next toggle, and automation no longer runs or toggles against a library mid-restore or mid-migration</string>
 </resources>

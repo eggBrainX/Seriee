@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seriee.app.R
+import com.seriee.app.feature.backup.PendingConfirmResult
 import com.seriee.app.data.AutoBackupInterval
 import com.seriee.app.data.AutoBackupRules
 import com.seriee.app.data.PdfCatalogScope
@@ -212,6 +213,11 @@ fun BackupRestoreDialog(
     // Migration owns the library/files while transferring/applying:
     // backup actions wait for it, exactly as it waits for them.
     val backupBusy = exportBusy || processStatus != null || vm.migrationBusy
+    // Pending confirmations wait for the same work (hunt8 A1/A7):
+    // confirming against a migration/automation/auto-backup used to
+    // run concurrently or lose the pending state to a busy refusal.
+    val pendingConfirmBusy = backupBusy || vm.autoBackupRunning ||
+        vm.automationBusy != null
     // Pending replace-restore confirmation and the encrypted-file
     // password prompt render straight from holder state
     // (vm.pendingReplacePreview / vm.pendingEncryptedCheck), so
@@ -491,36 +497,16 @@ fun BackupRestoreDialog(
         }
     }
 
-    fun runImport(
-        uri: android.net.Uri,
-        replace: Boolean,
-        password: CharArray? = null
-    ) {
-        // Result via the holder notice (hunt7 A10), shown by the
-        // shell while unlocked; no sheet dismissal from here.
-        vm.importBackup(context, uri, replace = replace, password = password)
-    }
-
     // Import launcher. Merge runs straight away; Replace first reads
     // the incoming title count and asks for confirmation (issue
     // #291) — a wrong tap in the picker must never wipe the library
     // unannounced. Encrypted backups (issue #405) ask for their
     // password first, in both modes; the holder keeps the password
     // (memory only) across the replace preview so it is typed once
-    // (hunt7 A2). The mode is frozen when the file is picked
-    // (hunt7 A13): switching the radio during the check cannot
-    // change what this file does.
-    fun proceedImport(uri: android.net.Uri, replace: Boolean, password: CharArray?) {
-        if (!replace) {
-            runImport(uri, replace = false, password = password)
-        } else {
-            // Holder-owned preview with busy status + cancel; success
-            // lands in vm.pendingReplacePreview and the password copy
-            // stays in the holder for the confirmation.
-            vm.startPreviewBackupTitleCount(context, uri, password)
-        }
-    }
-
+    // (hunt7 A2), and confirms both pending states itself so busy
+    // work can neither race nor consume them (hunt8 A1/A7). The mode
+    // is frozen when the file is picked (hunt7 A13): switching the
+    // radio during the check cannot change what this file does.
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -1367,31 +1353,32 @@ fun BackupRestoreDialog(
     // still has the password typed before the preview (hunt7 A2).
     val pendingPreview = vm.pendingReplacePreview
     if (pendingPreview != null) {
-        val (pendingUri, pendingCount) = pendingPreview
         AlertDialog(
-            onDismissRequest = {
-                vm.consumePendingReplacePreview()
-                vm.clearPendingReplacePassword()
-            },
+            onDismissRequest = { vm.cancelPendingReplacePreview() },
             title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.restore_replace_confirm_message,
-                        vm.items.size,
-                        pendingCount
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.restore_replace_confirm_message,
+                            vm.items.size,
+                            pendingPreview.count
+                        )
                     )
-                )
+                    if (pendingConfirmBusy) {
+                        Text(
+                            stringResource(R.string.process_busy),
+                            fontSize = 12.sp,
+                            color = p.muted
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    vm.consumePendingReplacePreview()
-                    runImport(
-                        android.net.Uri.parse(pendingUri),
-                        replace = true,
-                        password = vm.consumePendingReplacePassword()
-                    )
-                }) {
+                TextButton(
+                    enabled = !pendingConfirmBusy,
+                    onClick = { vm.confirmPendingReplacePreview(context) }
+                ) {
                     Text(
                         stringResource(R.string.restore_replace_confirm),
                         color = p.dangerForeground
@@ -1399,10 +1386,7 @@ fun BackupRestoreDialog(
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    vm.consumePendingReplacePreview()
-                    vm.clearPendingReplacePassword()
-                }) {
+                TextButton(onClick = { vm.cancelPendingReplacePreview() }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -1415,7 +1399,7 @@ fun BackupRestoreDialog(
     if (pendingCheck != null) {
         AlertDialog(
             onDismissRequest = {
-                vm.consumePendingEncryptedCheck()
+                vm.cancelPendingEncryptedCheck()
                 restorePassword = ""
             },
             containerColor = p.surface,
@@ -1433,6 +1417,14 @@ fun BackupRestoreDialog(
                         color = p.muted,
                         lineHeight = 17.sp
                     )
+                    if (pendingConfirmBusy) {
+                        Text(
+                            stringResource(R.string.process_busy),
+                            fontSize = 12.sp,
+                            color = p.muted,
+                            lineHeight = 17.sp
+                        )
+                    }
                     SField(
                         value = restorePassword,
                         onChange = { restorePassword = it },
@@ -1445,16 +1437,17 @@ fun BackupRestoreDialog(
             },
             confirmButton = {
                 TextButton(
-                    enabled = restorePassword.isNotEmpty(),
+                    enabled = restorePassword.isNotEmpty() &&
+                        !pendingConfirmBusy,
                     onClick = {
-                        val password = restorePassword.toCharArray()
-                        restorePassword = ""
-                        vm.consumePendingEncryptedCheck()
-                        proceedImport(
-                            android.net.Uri.parse(pendingCheck.uri),
-                            replace = pendingCheck.replace,
-                            password = password
+                        // Holder confirms (hunt8 A7): a busy refusal
+                        // keeps the prompt and the typed password.
+                        val result = vm.confirmPendingEncryptedCheck(
+                            context, restorePassword.toCharArray()
                         )
+                        if (result != PendingConfirmResult.Busy) {
+                            restorePassword = ""
+                        }
                     }
                 ) {
                     Text(
@@ -1465,7 +1458,7 @@ fun BackupRestoreDialog(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    vm.consumePendingEncryptedCheck()
+                    vm.cancelPendingEncryptedCheck()
                     restorePassword = ""
                 }) {
                     Text(stringResource(R.string.cancel), color = p.muted)
