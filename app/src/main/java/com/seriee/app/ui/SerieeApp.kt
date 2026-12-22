@@ -800,12 +800,16 @@ fun SerieeApp(
     // toasting title counts over it — and reporting never dismisses
     // the backup sheet, reopened or not.
     val pendingProcessNotice = vm.pendingProcessNotice
+    // Configuration-aware resources for the toast below (lint
+    // LocalContextGetResourceValueCall).
+    val processNoticeResources =
+        androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(pendingProcessNotice) {
         val notice = pendingProcessNotice ?: return@LaunchedEffect
         vm.consumePendingProcessNotice()
         val message = when {
             notice.kind == com.seriee.app.data.ProcessKind.EXPORT_BACKUP &&
-                notice.success -> context.getString(
+                notice.success -> processNoticeResources.getString(
                 if (notice.fullBackup) {
                     R.string.backup_success_zip
                 } else {
@@ -814,20 +818,20 @@ fun SerieeApp(
                 notice.count,
             )
             notice.kind == com.seriee.app.data.ProcessKind.EXPORT_BACKUP ->
-                context.getString(R.string.backup_failed, notice.message ?: "")
+                processNoticeResources.getString(R.string.backup_failed, notice.message ?: "")
             notice.success -> {
                 val base = if (notice.skipped > 0) {
-                    context.getString(
+                    processNoticeResources.getString(
                         R.string.restore_success_with_skipped,
                         notice.count,
                         notice.skipped,
                     )
                 } else {
-                    context.getString(R.string.restore_success, notice.count)
+                    processNoticeResources.getString(R.string.restore_success, notice.count)
                 }
                 val withConflicts =
                     if (notice.deletionsKept > 0 || notice.ambiguousKept > 0) {
-                        base + " " + context.getString(
+                        base + " " + processNoticeResources.getString(
                             R.string.restore_merge_conflict_summary,
                             notice.deletionsKept,
                             notice.ambiguousKept,
@@ -837,12 +841,12 @@ fun SerieeApp(
                     }
                 if (notice.warning) {
                     withConflicts + " " +
-                        context.getString(R.string.restore_success_with_warning)
+                        processNoticeResources.getString(R.string.restore_success_with_warning)
                 } else {
                     withConflicts
                 }
             }
-            else -> context.getString(
+            else -> processNoticeResources.getString(
                 R.string.restore_failed, notice.message ?: "",
             )
         }
