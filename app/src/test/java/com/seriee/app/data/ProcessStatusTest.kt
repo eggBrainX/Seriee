@@ -125,19 +125,56 @@ class ProcessStatusTest {
     }
 
     @Test
-    fun `stale guard recovers only when its job is dead`() {
+    fun `stale guard recovers only when its job completed`() {
         val guard = ProcessGuard()
         guard.tryAcquire()
         // A live job keeps its guard however long it runs.
-        assertFalse(guard.releaseIfStale(jobActive = true))
+        assertFalse(guard.releaseIfStale(jobCompleted = false))
         assertTrue(guard.isHeld)
-        // A dead job's guard is orphaned and clears for the retry.
-        assertTrue(guard.releaseIfStale(jobActive = false))
+        // A cancelled-but-unwinding job is not completed: its cleanup
+        // may still delete staging, so the guard must stay held.
+        assertFalse(guard.releaseIfStale(jobCompleted = false))
+        assertTrue(guard.isHeld)
+        // A completed job's guard is orphaned and clears for the retry.
+        assertTrue(guard.releaseIfStale(jobCompleted = true))
         assertFalse(guard.isHeld)
         assertTrue(guard.tryAcquire() != null)
         // Idle guard: nothing to recover.
         val idle = ProcessGuard()
-        assertFalse(idle.releaseIfStale(jobActive = false))
+        assertFalse(idle.releaseIfStale(jobCompleted = true))
+    }
+
+    @Test
+    fun `progress detail never exceeds its total`() {
+        val state = ProcessStatusState.restore()
+            .advanceTo(ProcessStep.DECRYPT, doneBytes = 250, totalBytes = 100)
+        assertEquals(100L, state.doneBytes)
+        assertEquals(100, state.percent)
+        val progressed = state.withProgress(10_000, 100)
+        assertEquals(100L, progressed.doneBytes)
+        // No total: done is reported as-is, percent stays unknown.
+        val indeterminate = state.withProgress(10_000, null)
+        assertEquals(10_000L, indeterminate.doneBytes)
+        assertNull(indeterminate.percent)
+    }
+
+    @Test
+    fun `cancelling state offers no further cancel`() {
+        val cancelling = ProcessStatusState.restore().withCancelling()
+        assertTrue(cancelling.cancelling)
+        assertFalse(cancelling.cancellable)
+    }
+
+    @Test
+    fun `throttle reset lets the next step report immediately`() {
+        var now = 0L
+        val throttle = ProcessProgressThrottle(minIntervalMs = 120) { now }
+        assertTrue(throttle.shouldReport(500, 1000)) // 50% of step one
+        // Same percent in the next step would be throttled away...
+        assertFalse(throttle.shouldReport(500, 1000))
+        // ...until the step change resets the throttle.
+        throttle.reset()
+        assertTrue(throttle.shouldReport(500, 1000))
     }
 
     @Test
@@ -162,6 +199,30 @@ class ProcessStatusTest {
         assertTrue(reports.all { it.second == expectedTotal })
         assertEquals(expectedTotal, reports.last().first)
         assertTrue(reports.zipWithNext().all { (a, b) -> b.first >= a.first })
+    }
+
+    @Test
+    fun `archive completion reports the planned total when a file shrank`() {
+        val root = temporaryFolder.newFolder()
+        val files = File(root, "files").apply { mkdirs() }
+        File(files, "posters").mkdirs()
+        val poster = File(files, "posters/a.jpg").apply { writeBytes(ByteArray(300) { 7 }) }
+        val backupJson = ByteArray(100) { 1 }
+        val extrasJson = ByteArray(50) { 2 }
+        val themePreset = ByteArray(10) { 3 }
+        val planned = planFullBackupExport(
+            files, backupJson.size.toLong(), extrasJson.size.toLong(),
+        )
+        // File shrinks between planning and writing.
+        poster.writeBytes(ByteArray(10) { 7 })
+        val reports = mutableListOf<Pair<Long, Long>>()
+        writeFullBackupArchive(
+            ByteArrayOutputStream(), backupJson, extrasJson, themePreset, planned,
+            onProgress = { done, total -> reports += done to total },
+        )
+        val expectedTotal = 100L + 50L + 10L + 300L
+        assertEquals(expectedTotal to expectedTotal, reports.last())
+        assertTrue(reports.all { it.first <= it.second })
     }
 
     @Test

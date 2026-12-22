@@ -19,6 +19,7 @@ import com.seriee.app.data.BackupCryptoFormatException
 import com.seriee.app.data.BackupPasswordException
 import com.seriee.app.data.BackupTooLargeException
 import com.seriee.app.data.BackupDataTooLargeException
+import com.seriee.app.data.BackupMergeOutcome
 import com.seriee.app.data.BackupExportException
 import com.seriee.app.data.BackupExportRefusal
 import com.seriee.app.data.CustomThemeExtras
@@ -37,8 +38,10 @@ import com.seriee.app.data.TraktImportClient
 import com.seriee.app.data.MediaItem
 import com.seriee.app.data.MigrationSendPhase
 import com.seriee.app.data.ParsedBackup
+import com.seriee.app.data.PendingEncryptedCheck
 import com.seriee.app.data.ProcessCommitGate
 import com.seriee.app.data.ProcessGuard
+import com.seriee.app.data.ProcessNotice
 import com.seriee.app.data.ProcessKind
 import com.seriee.app.data.ProcessProgressUnit
 import com.seriee.app.data.ProcessProgressThrottle
@@ -115,6 +118,13 @@ internal class BackupImportHolder(
     private var backupImportJob: Job? = null
 
     /**
+     * Generation owning [backupImportInProgress]/[backupImportJob], so
+     * a finishing restore's `finally` can never clear the flags of
+     * the next process (hunt7 A18).
+     */
+    private var backupImportGeneration = -1L
+
+    /**
      * Shared process status (issue #535): restore, restore preview/check
      * and manual backup export publish their steps/percent here, in the
      * holder, so the state survives the backup sheet closing (the
@@ -162,6 +172,49 @@ internal class BackupImportHolder(
     fun consumePendingReplacePreview(): Pair<String, Int>? =
         pendingReplacePreview.also { pendingReplacePreview = null }
 
+    /**
+     * Password for the pending Replace preview/confirmation, kept in
+     * the holder (memory only, wiped on consume/cancel/failure) so
+     * confirming Replace still has it after the preview — the sheet
+     * used to wipe its copy right after starting the preview, which
+     * made every encrypted Replace fail with "password required"
+     * (hunt7 A2). Survives sheet close/rotation like the preview.
+     */
+    private var pendingReplacePassword: CharArray? = null
+
+    /** Takes the held Replace password (caller owns wiping it). */
+    fun consumePendingReplacePassword(): CharArray? =
+        pendingReplacePassword.also { pendingReplacePassword = null }
+
+    /** Drops and wipes the held Replace password (cancel/failure). */
+    fun clearPendingReplacePassword() {
+        pendingReplacePassword?.fill('\u0000')
+        pendingReplacePassword = null
+    }
+
+    /**
+     * Encrypted-check result waiting for the sheet to prompt for the
+     * password (hunt7 A3): held here so closing the sheet or rotating
+     * during the check does not lose it.
+     */
+    var pendingEncryptedCheck by mutableStateOf<PendingEncryptedCheck?>(null)
+        internal set
+
+    fun consumePendingEncryptedCheck(): PendingEncryptedCheck? =
+        pendingEncryptedCheck.also { pendingEncryptedCheck = null }
+
+    /**
+     * Terminal process result waiting for the shell to show it while
+     * unlocked (hunt7 A10): replaces sheet-bound result callbacks, so
+     * a result never closes a reopened sheet or toasts over the
+     * app-lock gate.
+     */
+    var pendingProcessNotice by mutableStateOf<ProcessNotice?>(null)
+        internal set
+
+    fun consumePendingProcessNotice(): ProcessNotice? =
+        pendingProcessNotice.also { pendingProcessNotice = null }
+
     /** Acquires the guard and publishes [state]; returns the generation. */
     private fun beginProcess(state: ProcessStatusState): Long {
         val generation = processGuard.tryAcquire()
@@ -194,20 +247,42 @@ internal class BackupImportHolder(
      * A live job is never timed out, however long it runs.
      */
     private fun clearStaleProcess() {
+        // Only a completed job's guard is stale (hunt7 A18): a
+        // cancelled job is inactive while it unwinds, and releasing
+        // then would let the next process start into staging the old
+        // cleanup/rollback is still deleting. No job at all while a
+        // status is published is orphaned by definition.
         val job = processJob ?: backupImportJob
-        if (processStatus != null && processGuard.releaseIfStale(job?.isActive == true)) {
+        if (processStatus != null &&
+            processGuard.releaseIfStale(jobCompleted = job == null || job.isCompleted)
+        ) {
             processStatus = null
             processJob = null
             processCancelRequested = false
         }
-        if (backupImportInProgress && backupImportJob?.isActive != true) {
+        if (backupImportInProgress && backupImportJob?.isCompleted == true) {
             backupImportInProgress = false
             backupImportJob = null
         }
     }
 
+    /**
+     * True while another library-owning operation blocks a new holder
+     * process (hunt7 A4): an import apply committing/merging, or an
+     * auto-backup archiving the library and its files. Starting a
+     * restore/export against either could overwrite or archive a
+     * mixed state.
+     */
+    private fun libraryBusyWithOtherWork(): Boolean =
+        _importState.value.phase == ImportPhase.Applying ||
+            autoBackupRunning.get()
+
     private fun updateProcess(transform: (ProcessStatusState) -> ProcessStatusState) {
-        processStatus = processStatus?.let(transform)
+        val before = processStatus ?: return
+        val after = transform(before)
+        // A step change starts a fresh percent scale (hunt7 A14).
+        if (after.currentStep != before.currentStep) progressThrottle.reset()
+        processStatus = after
     }
 
     /** Cancellation checkpoint for blocking IO loops. */
@@ -234,16 +309,23 @@ internal class BackupImportHolder(
      */
     fun cancelProcess(): Boolean {
         // A banner whose job already died must still be dismissible:
-        // cancelling it clears the stale guard (recovery path).
+        // cancelling it clears the stale guard (recovery path). A job
+        // still unwinding keeps its guard (hunt7 A18): repeated taps
+        // only re-report the cancelling state.
         val hadStatus = processStatus != null
         clearStaleProcess()
         val state = processStatus ?: return hadStatus
+        if (state.cancelling) return true
         if (!state.cancellable) return false
         // Atomic against Write-entry (hunt7 B): if the write already
         // committed, this cancel loses even if the card had not yet
         // recomposed with cancellable=false.
         if (!processGate.requestCancel()) return false
         processCancelRequested = true
+        // Visible cancelling state (hunt7 A16): a blocking provider
+        // call cannot be force-killed, so the card/banner must show
+        // the cancel was accepted while the job unwinds.
+        updateProcess { it.withCancelling() }
         (processJob ?: backupImportJob)?.cancel()
         return true
     }
@@ -436,6 +518,10 @@ internal class BackupImportHolder(
     }
 
     private val autoBackupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** UI mirror of [autoBackupRunning]: auto-backup controls lock while it runs. */
+    var autoBackupRunningState by mutableStateOf(false)
+        internal set
 
     private val constructedAtMs = System.currentTimeMillis()
 
@@ -721,6 +807,15 @@ internal class BackupImportHolder(
         val state = _importState.value
         val preview = state.preview ?: return
         if (state.phase == ImportPhase.Applying) return
+        // Guard coverage (hunt7 A4): applying against a library/files
+        // mid-restore (or mid auto-backup archive) could commit a
+        // pre-restore snapshot over the restored library. Refuse and
+        // keep the preview so the user can retry when it finishes.
+        clearStaleProcess()
+        if (processStatus != null || autoBackupRunning.get()) {
+            _importState.value = state.copy(error = ImportError.ProcessBusy)
+            return
+        }
         val mode = state.mode
         val existing = itemsProvider()
         val generation = importGeneration.incrementAndGet()
@@ -927,7 +1022,18 @@ internal class BackupImportHolder(
             force = force
         )
         if (!due) return
+        // Guard coverage (hunt7 A4): never archive a library/files
+        // mid-restore or mid import-apply — the result would be a
+        // mixed snapshot stamped as a healthy backup. Skipped runs do
+        // not stamp, so the next trigger retries.
+        clearStaleProcess()
+        if (processStatus != null ||
+            _importState.value.phase == ImportPhase.Applying
+        ) {
+            return
+        }
         if (!autoBackupRunning.compareAndSet(false, true)) return
+        autoBackupRunningState = true
         // Snapshot after the load guard so the export is one consistent
         // library even if the user edits while the write is in flight.
         val snapshotItems = itemsProvider()
@@ -1055,6 +1161,7 @@ internal class BackupImportHolder(
                 repo.saveAutoBackupFailureCount(failures)
             } finally {
                 autoBackupRunning.set(false)
+                autoBackupRunningState = false
             }
         }
     }
@@ -1168,6 +1275,11 @@ internal class BackupImportHolder(
         val temp = java.io.File.createTempFile("seriee-export-", ".bin", app.cacheDir)
         try {
             temp.outputStream().use(build)
+            // Final-window checkpoint (hunt7 A5): a cancel accepted
+            // while the payload was building must stop here, before
+            // the destination is opened/truncated — after this point
+            // Write is non-cancellable and the file will land.
+            if (reportProcess) processCheckpoint()
             if (reportProcess) {
                 // Write step: the destination is touched from here, so
                 // cancel turns off (a cancelled copy would leave a
@@ -1255,11 +1367,36 @@ internal class BackupImportHolder(
                     jsonBytes
                 } else {
                     if (reportProcess) {
-                        updateProcess { it.advanceTo(ProcessStep.ENCRYPT) }
+                        // Payload size is known, so Encrypt is
+                        // determinate like the full-backup path
+                        // (hunt7 A14), and its progress callback is
+                        // the cancellation checkpoint.
+                        updateProcess {
+                            it.advanceTo(
+                                ProcessStep.ENCRYPT,
+                                totalBytes = jsonBytes.size.toLong()
+                                    .takeIf { size -> size > 0 },
+                            )
+                        }
                         processCheckpoint()
                     }
                     try {
-                        BackupCrypto.encrypt(jsonBytes, password)
+                        val out = java.io.ByteArrayOutputStream()
+                        BackupCrypto.encrypt(
+                            java.io.ByteArrayInputStream(jsonBytes),
+                            out,
+                            password,
+                            onProgress = if (reportProcess) {
+                                { done ->
+                                    reportProcessBytes(
+                                        done, jsonBytes.size.toLong(),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                        out.toByteArray()
                     } finally {
                         password.fill('\u0000')
                     }
@@ -1426,16 +1563,25 @@ internal class BackupImportHolder(
         uri: Uri,
         full: Boolean,
         password: CharArray?,
-        onResult: (Result<Int>) -> Unit,
+        onResult: (Result<Int>) -> Unit = {},
     ) {
         clearStaleProcess()
-        if (processStatus != null) {
+        if (processStatus != null || libraryBusyWithOtherWork()) {
             password?.fill('\u0000')
-            onResult(
-                Result.failure(
-                    IllegalStateException(app.getString(R.string.error_import_in_progress))
-                )
+            val message = app.getString(
+                if (autoBackupRunning.get()) {
+                    R.string.error_auto_backup_in_progress
+                } else {
+                    R.string.error_import_in_progress
+                }
             )
+            pendingProcessNotice = ProcessNotice(
+                kind = ProcessKind.EXPORT_BACKUP,
+                success = false,
+                fullBackup = full,
+                message = message,
+            )
+            onResult(Result.failure(IllegalStateException(message)))
             return
         }
         val generation = beginProcess(
@@ -1460,9 +1606,31 @@ internal class BackupImportHolder(
             } finally {
                 endProcess(generation)
             }
-            // Callback after the guard is released: it may start the
-            // next process (or dismiss the sheet) synchronously.
-            result?.let { withContext(Dispatchers.Main) { onResult(it) } }
+            // Result lands in the holder notice (hunt7 A10), shown by
+            // the shell while unlocked; it never dismisses a sheet.
+            // A cancelled export (destination untouched) reports
+            // nothing, as before.
+            result?.let { outcome ->
+                pendingProcessNotice = outcome.fold(
+                    onSuccess = { count ->
+                        ProcessNotice(
+                            kind = ProcessKind.EXPORT_BACKUP,
+                            success = true,
+                            count = count,
+                            fullBackup = full,
+                        )
+                    },
+                    onFailure = { error ->
+                        ProcessNotice(
+                            kind = ProcessKind.EXPORT_BACKUP,
+                            success = false,
+                            fullBackup = full,
+                            message = error.localizedMessage ?: "",
+                        )
+                    },
+                )
+                onResult(outcome)
+            }
         }
     }
 
@@ -1476,10 +1644,24 @@ internal class BackupImportHolder(
     fun startEncryptedCheck(
         context: Context,
         uri: Uri,
-        onResult: (Boolean) -> Unit,
+        replace: Boolean,
+        onResult: (Boolean) -> Unit = {},
     ) {
         clearStaleProcess()
-        if (processStatus != null) return
+        if (processStatus != null || libraryBusyWithOtherWork()) {
+            pendingProcessNotice = ProcessNotice(
+                kind = ProcessKind.RESTORE_PREVIEW,
+                success = false,
+                message = app.getString(
+                    if (autoBackupRunning.get()) {
+                        R.string.error_auto_backup_in_progress
+                    } else {
+                        R.string.error_import_in_progress
+                    }
+                ),
+            )
+            return
+        }
         val generation = beginProcess(
             ProcessStatusState(
                 kind = ProcessKind.RESTORE_PREVIEW,
@@ -1498,11 +1680,25 @@ internal class BackupImportHolder(
             } finally {
                 endProcess(generation)
             }
-            // The callback starts the restore (or password prompt)
-            // synchronously, so the guard must already be released —
-            // releasing in a finally AFTER the callback made every
-            // restore fail against its own check.
-            encrypted?.let { withContext(Dispatchers.Main) { onResult(it) } }
+            // The hand-off runs after the guard is released —
+            // releasing in a finally AFTER it made every restore fail
+            // against its own check. Plain files go straight to the
+            // restore here in the holder (mode frozen at pick time),
+            // so closing the sheet/rotating during the check cannot
+            // lose it; encrypted files wait in
+            // [pendingEncryptedCheck] for the sheet to prompt for the
+            // password on (re)open (hunt7 A3/A13).
+            encrypted?.let { isEncrypted ->
+                if (isEncrypted) {
+                    pendingEncryptedCheck =
+                        PendingEncryptedCheck(uri.toString(), replace)
+                } else if (replace) {
+                    startPreviewBackupTitleCount(context, uri, null)
+                } else {
+                    importBackup(context, uri, replace = false)
+                }
+                onResult(isEncrypted)
+            }
         }
     }
 
@@ -1510,13 +1706,31 @@ internal class BackupImportHolder(
         context: Context,
         uri: Uri,
         password: CharArray?,
-        onFailure: (Throwable) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
     ) {
         clearStaleProcess()
-        if (processStatus != null) {
+        if (processStatus != null || libraryBusyWithOtherWork()) {
             password?.fill('\u0000')
+            clearPendingReplacePassword()
+            pendingProcessNotice = ProcessNotice(
+                kind = ProcessKind.RESTORE_PREVIEW,
+                success = false,
+                message = app.getString(
+                    if (autoBackupRunning.get()) {
+                        R.string.error_auto_backup_in_progress
+                    } else {
+                        R.string.error_import_in_progress
+                    }
+                ),
+            )
             return
         }
+        // Keep a copy for the Replace confirmation (hunt7 A2): the
+        // preview consumes [password] itself, and confirming must not
+        // need the user to type it again. Wiped on confirm/cancel/
+        // failure.
+        clearPendingReplacePassword()
+        pendingReplacePassword = password?.copyOf()
         val generation = beginProcess(ProcessStatusState.restorePreview())
         processJob = scope.launch {
             var failure: Throwable? = null
@@ -1528,11 +1742,20 @@ internal class BackupImportHolder(
                     .onFailure { error -> failure = error }
             } catch (error: CancellationException) {
                 password?.fill('\u0000')
+                clearPendingReplacePassword()
                 failure = null
             } finally {
                 endProcess(generation)
             }
-            failure?.let { withContext(Dispatchers.Main) { onFailure(it) } }
+            failure?.let { error ->
+                clearPendingReplacePassword()
+                pendingProcessNotice = ProcessNotice(
+                    kind = ProcessKind.RESTORE_PREVIEW,
+                    success = false,
+                    message = error.localizedMessage ?: "",
+                )
+                onFailure(error)
+            }
         }
     }
 
@@ -1629,7 +1852,11 @@ internal class BackupImportHolder(
                     BackupCrypto.decrypt(
                         encrypted, plain, password, maxPlain,
                         onProgress = if (reportProcess) {
-                            { done -> reportProcessBytes(done + offset, sourceSize) }
+                            // done counts ciphertext after the header;
+                            // withProgress coerces it to the source
+                            // total, and completion below reports the
+                            // full total (hunt7 A14).
+                            { done -> reportProcessBytes(done, sourceSize) }
                         } else {
                             null
                         },
@@ -1658,6 +1885,11 @@ internal class BackupImportHolder(
             password.fill('\u0000')
         }
         if (reportProcess) {
+            // Decrypt is complete: its step reaches 100% before
+            // Check starts instead of stalling at the header/tag gap.
+            sourceSize?.let { total ->
+                updateProcess { it.withProgress(total, total) }
+            }
             updateProcess {
                 it.advanceTo(
                     ProcessStep.CHECK,
@@ -1738,18 +1970,37 @@ internal class BackupImportHolder(
         uri: Uri,
         replace: Boolean,
         password: CharArray? = null,
-        onResult: (Result<BackupImportResult>) -> Unit
+        // QR migration reports through its own Done/error UI; the
+        // shell notice would duplicate it.
+        reportNotice: Boolean = true,
+        onResult: (Result<BackupImportResult>) -> Unit = {},
     ) {
         clearStaleProcess()
-        if (backupImportInProgress || processStatus != null) {
-            onResult(Result.failure(IllegalStateException(
-                app.getString(R.string.error_import_in_progress)
-            )))
+        if (backupImportInProgress || processStatus != null ||
+            libraryBusyWithOtherWork()
+        ) {
+            password?.fill('\u0000')
+            val message = app.getString(
+                if (autoBackupRunning.get()) {
+                    R.string.error_auto_backup_in_progress
+                } else {
+                    R.string.error_import_in_progress
+                }
+            )
+            if (reportNotice) {
+                pendingProcessNotice = ProcessNotice(
+                    kind = ProcessKind.RESTORE,
+                    success = false,
+                    message = message,
+                )
+            }
+            onResult(Result.failure(IllegalStateException(message)))
             return
         }
         backupImportInProgress = true
         restorePostCommitWarning = false
         val generation = beginProcess(ProcessStatusState.restore())
+        backupImportGeneration = generation
         backupImportJob = scope.launch {
             var importResult: Result<BackupImportResult>? = null
             // Staging lives in filesDir/.restore-staging (excluded from
@@ -1859,30 +2110,56 @@ internal class BackupImportHolder(
                         // lag a widget/automation save, and the version
                         // check at data commit is what stops this
                         // restore overwriting an edit made meanwhile.
-                        val (storedItems, itemsVersion) =
-                            withContext(Dispatchers.IO) { repo.loadItemsWithVersion() }
-                        val (storedHistory, historyVersion) =
-                            withContext(Dispatchers.IO) { repo.loadHistoryWithVersion() }
-                        val previousItems = storedItems
-                        // Field-wise merge (issue #292): a same-ID local
-                        // title is merged with the backup copy instead of
-                        // being overwritten wholesale, so newer local
-                        // progress/notes never regress. Deletion
-                        // tombstones (#387) keep deliberate deletions
-                        // deleted; the conflict counts ride along to the
-                        // result summary. Replace stays exact.
-                        val mergeOutcome = if (replace) null else
-                            mergeBackupItemsWithSummary(storedItems, imported)
-                        val finalItems = (mergeOutcome?.items ?: imported)
-                            .distinctBy { it.id }
-                        // A backup without a history field (pre-history
-                        // format) keeps the current history, like an absent
-                        // streak; only an explicit history replaces or merges.
-                        val historyOutcome = WatchHistoryRules.restoreOutcome(
-                            current = storedHistory,
-                            imported = prepared.parsed.payload.history,
-                            replace = replace
-                        )
+                        // Check is complete (staging + parse done):
+                        // reach 100% before moving on, even when the
+                        // ZIP reader never consumed the central
+                        // directory at the file tail (hunt7 A14).
+                        processStatus?.totalBytes?.let { total ->
+                            updateProcess { it.withProgress(total, total) }
+                        }
+                        // Merge/history computation on IO (hunt7
+                        // A12): a large library must not freeze the
+                        // UI (and the cancel tap) on Main.
+                        val mergeData = withContext(Dispatchers.IO) {
+                            processCheckpoint()
+                            val (storedItems, itemsVersion) =
+                                repo.loadItemsWithVersion()
+                            val (storedHistory, historyVersion) =
+                                repo.loadHistoryWithVersion()
+                            val mergeOutcome = if (replace) null else
+                                mergeBackupItemsWithSummary(storedItems, imported)
+                            val finalItems = (mergeOutcome?.items ?: imported)
+                                .distinctBy { it.id }
+                            val historyOutcome = WatchHistoryRules.restoreOutcome(
+                                current = storedHistory,
+                                imported = prepared.parsed.payload.history,
+                                replace = replace
+                            )
+                            RestoreMergeData(
+                                previousItems = storedItems,
+                                itemsVersion = itemsVersion,
+                                historyVersion = historyVersion,
+                                mergeOutcome = mergeOutcome,
+                                finalItems = finalItems,
+                                historyOutcome = historyOutcome,
+                            )
+                        }
+                        val previousItems = mergeData.previousItems
+                        val itemsVersion = mergeData.itemsVersion
+                        val historyVersion = mergeData.historyVersion
+                        // Field-wise merge (issue #292) ran on IO
+                        // above: a same-ID local title is merged with
+                        // the backup copy instead of being overwritten
+                        // wholesale, so newer local progress/notes
+                        // never regress. Deletion tombstones (#387)
+                        // keep deliberate deletions deleted; the
+                        // conflict counts ride along to the result
+                        // summary. Replace stays exact. A backup
+                        // without a history field keeps the current
+                        // history, like an absent streak.
+                        val mergeOutcome = mergeData.mergeOutcome
+                        val finalItems = mergeData.finalItems
+                        val historyOutcome = mergeData.historyOutcome
                         val restoredHistory = historyOutcome.events
 
                         var dataCommitted = false
@@ -1898,6 +2175,7 @@ internal class BackupImportHolder(
                                         progressUnit = ProcessProgressUnit.FILES,
                                     )
                                 }
+                                processCheckpoint()
                                 try {
                                     staged.commitFiles(replace = replace) { done, total ->
                                         processCheckpoint()
@@ -1924,12 +2202,21 @@ internal class BackupImportHolder(
                                 // merging an old backup cannot silently
                                 // regress them. Replace applies the
                                 // backup's copies, as its label promises.
-                                // Apply step: data commit point. No
-                                // cancel from here; the card/banner
-                                // switch to "don't close Seriee".
-                                updateProcess {
-                                    it.advanceTo(ProcessStep.APPLY, cancellable = false)
-                                }
+                                // Final-window checkpoint (hunt7 A5):
+                                // a cancel accepted during Copy must
+                                // stop here and roll back, never commit
+                                // silently after the user cancelled.
+                                processCheckpoint()
+                                // Apply step: data commit point. Entered
+                                // atomically against cancel through the
+                                // commit gate (hunt7 B), so a cancel
+                                // accepted after the checkpoint above
+                                // still aborts (and rolls back) instead
+                                // of racing the cancellable flip and
+                                // committing; once entered, no cancel
+                                // is offered and the card/banner switch
+                                // to "don't close Seriee".
+                                enterProcessCommitStep(ProcessStep.APPLY)
                                 val resolvedExtras = if (!replace) null else
                                     staged.extrasJson?.let { raw ->
                                         CustomThemeExtras.fromJson(raw)
@@ -2022,29 +2309,61 @@ internal class BackupImportHolder(
                         // Reminder re-arming and the backup nudge are side
                         // effects of a restore that already succeeded; their
                         // failure must not flip the reported result.
-                        runCatching {
+                        try {
                             // No ghost alarms after restore (issue #153):
                             // cancel alarms of titles the restore removed,
                             // then run every final title through the
                             // scheduler — it cancels for disabled/muted/
                             // completed/dropped and arms the rest, so a
                             // restored reminderEnabled=false also clears
-                            // any alarm the old copy had armed.
+                            // any alarm the old copy had armed. On IO
+                            // with Apply progress (hunt7 A12): thousands
+                            // of alarm calls must not freeze Main or sit
+                            // indeterminate.
                             val finalIds = finalItems.map { it.id }.toSet()
-                            previousItems.forEach { old ->
-                                if (old.id !in finalIds && old.reminderEnabled) {
+                            val reminderCancels = previousItems.filter { old ->
+                                old.id !in finalIds && old.reminderEnabled
+                            }
+                            val reminderTotal =
+                                reminderCancels.size + finalItems.size
+                            withContext(Dispatchers.IO) {
+                                var done = 0
+                                fun reportReminder() {
+                                    if (reminderTotal > 0) {
+                                        updateProcess { state ->
+                                            state.advanceTo(
+                                                ProcessStep.APPLY,
+                                                doneBytes = done.toLong(),
+                                                totalBytes = reminderTotal.toLong(),
+                                                cancellable = false,
+                                                progressUnit =
+                                                    ProcessProgressUnit.FILES,
+                                            )
+                                        }
+                                    }
+                                }
+                                reportReminder()
+                                reminderCancels.forEach { old ->
                                     com.seriee.app.reminder.ReminderScheduler
                                         .cancelReminder(app, old.id)
+                                    done++
+                                    reportReminder()
                                 }
-                            }
-                            finalItems.forEach { item ->
-                                com.seriee.app.reminder.ReminderScheduler
-                                    .scheduleReminder(app, item)
+                                finalItems.forEach { item ->
+                                    com.seriee.app.reminder.ReminderScheduler
+                                        .scheduleReminder(app, item)
+                                    done++
+                                    reportReminder()
+                                }
                             }
                             maybeTriggerBackupReminder(
                                 finalItems.size, importedDelta = imported.size
                             )
-                        }.onFailure { restorePostCommitWarning = true }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Throwable) {
+                            restorePostCommitWarning = true
+                        }
 
                         Result.success(
                             BackupImportResult(
@@ -2079,15 +2398,44 @@ internal class BackupImportHolder(
                 }
                 throw error
             } finally {
-                backupImportInProgress = false
-                backupImportJob = null
+                // Generation-aware (hunt7 A18): only the owning
+                // restore clears its flags; a late finally must never
+                // clear the next process's.
+                if (backupImportGeneration == generation) {
+                    backupImportInProgress = false
+                    backupImportJob = null
+                }
                 endProcess(generation)
             }
-            // Result callback only after every guard is released, so a
-            // retry (or the next restore) started from it is not
-            // rejected by this restore's own guard. On cancellation
-            // the rethrow above skips this, as before.
-            importResult?.let { withContext(Dispatchers.Main) { onResult(it) } }
+            // Result lands in the holder notice after every guard is
+            // released (hunt7 A10): the shell shows it while unlocked
+            // and never dismisses a sheet for it. On a pre-commit
+            // cancellation the rethrow above skips this, as before —
+            // and the final-window checkpoint means an accepted
+            // cancel can no longer have committed silently (A5).
+            importResult?.let { outcome ->
+                if (reportNotice) pendingProcessNotice = outcome.fold(
+                    onSuccess = { result ->
+                        ProcessNotice(
+                            kind = ProcessKind.RESTORE,
+                            success = true,
+                            count = result.restoredCount,
+                            skipped = result.skippedTotal,
+                            deletionsKept = result.deletionsKept,
+                            ambiguousKept = result.ambiguousKept,
+                            warning = restorePostCommitWarning,
+                        )
+                    },
+                    onFailure = { error ->
+                        ProcessNotice(
+                            kind = ProcessKind.RESTORE,
+                            success = false,
+                            message = error.localizedMessage ?: "",
+                        )
+                    },
+                )
+                onResult(outcome)
+            }
         }
         processJob = backupImportJob
     }
@@ -2106,4 +2454,14 @@ internal const val SETTINGS_SNAPSHOT_KEY = "serieeSettings"
 internal data class PreparedBackup(
     val staged: StagedBackup,
     val parsed: ParsedBackup
+)
+
+/** Restore merge/history computed on IO before the Copy/Apply steps. */
+internal data class RestoreMergeData(
+    val previousItems: List<MediaItem>,
+    val itemsVersion: Long,
+    val historyVersion: Long,
+    val mergeOutcome: BackupMergeOutcome?,
+    val finalItems: List<MediaItem>,
+    val historyOutcome: WatchHistoryRules.TrimOutcome,
 )

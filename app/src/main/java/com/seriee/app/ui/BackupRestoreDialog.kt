@@ -212,10 +212,10 @@ fun BackupRestoreDialog(
     // Migration owns the library/files while transferring/applying:
     // backup actions wait for it, exactly as it waits for them.
     val backupBusy = exportBusy || processStatus != null || vm.migrationBusy
-    // Pending replace-restore awaiting confirmation: picked file + the
-    // incoming title count read from it (issue #291).
-    var pendingReplaceUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingReplaceCount by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Pending replace-restore confirmation and the encrypted-file
+    // password prompt render straight from holder state
+    // (vm.pendingReplacePreview / vm.pendingEncryptedCheck), so
+    // closing the sheet or rotating cannot lose them (hunt7 A2/A3).
     // Read via stringResource (configuration-aware) for use in click lambdas.
     val streakResetDoneText = stringResource(R.string.streak_reset_done)
     val chooseFolderFirstText = stringResource(R.string.auto_backup_choose_folder_first)
@@ -246,13 +246,9 @@ fun BackupRestoreDialog(
     val exportPasswordValid =
         backupPasswordValid(exportPasswordEnabled, exportPassword, exportPasswordConfirm)
 
-    // Encrypted restore awaiting its password, plus the password kept
-    // (in memory only) across the replace-count preview so the user
-    // types it once.
-    var pendingPasswordUri by remember { mutableStateOf<String?>(null) }
-    var pendingPasswordReplace by remember { mutableStateOf(false) }
+    // Typed restore password (memory only; the holder keeps the
+    // confirmed copy across the Replace preview, hunt7 A2).
     var restorePassword by remember { mutableStateOf("") }
-    var pendingRestorePassword by remember { mutableStateOf<CharArray?>(null) }
 
     // Auto-backup password dialog.
     var showAutoPasswordDialog by remember { mutableStateOf(false) }
@@ -306,25 +302,10 @@ fun BackupRestoreDialog(
         // Holder-owned job: closing the sheet no longer cancels the
         // export; the global banner keeps it visible (issue #535).
         exportBusy = false
-        vm.startBackupExport(context, uri, full, password) { result ->
-            result.onSuccess { count ->
-                Toast.makeText(
-                    context,
-                    context.getString(
-                        if (full) R.string.backup_success_zip else R.string.backup_success,
-                        count
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.backup_failed, err.localizedMessage ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
+        // Result is reported by the shell from the holder notice
+        // (hunt7 A10): it never closes this (or a reopened) sheet and
+        // never toasts over the app-lock gate.
+        vm.startBackupExport(context, uri, full, password)
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -510,76 +491,33 @@ fun BackupRestoreDialog(
         }
     }
 
-    // Captured in composition so the async result callback does not query
-    // resources through LocalContext (lint LocalContextGetResourceValueCall);
-    // sentinel counts are swapped for the real ones in the callback.
-    val mergeConflictSummaryTemplate = stringResource(
-        R.string.restore_merge_conflict_summary, 111111, 222222
-    )
-
     fun runImport(
         uri: android.net.Uri,
         replace: Boolean,
         password: CharArray? = null
     ) {
-        vm.importBackup(context, uri, replace = replace, password = password) { result ->
-            result.onSuccess { outcome ->
-                val base = if (outcome.skippedTotal > 0) {
-                    context.getString(R.string.restore_success_with_skipped, outcome.restoredCount, outcome.skippedTotal)
-                } else {
-                    context.getString(R.string.restore_success, outcome.restoredCount)
-                }
-                // Merge conflict summary (#387): say when deletions were
-                // honoured, and when values from a pre-tombstone backup
-                // were kept because a deletion could not be proven.
-                val withConflicts = if (outcome.deletionsKept > 0 || outcome.ambiguousKept > 0) {
-                    base + " " + mergeConflictSummaryTemplate
-                        .replace("111111", outcome.deletionsKept.toString())
-                        .replace("222222", outcome.ambiguousKept.toString())
-                } else base
-                // Data landed but a post-commit step (theme/settings)
-                // failed: success, with the warning said out loud.
-                val message = if (vm.restorePostCommitWarning) {
-                    withConflicts + " " + context.getString(
-                        R.string.restore_success_with_warning
-                    )
-                } else withConflicts
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                onDismiss()
-            }.onFailure { err ->
-                Toast.makeText(context, context.getString(R.string.restore_failed, err.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
-            }
-        }
+        // Result via the holder notice (hunt7 A10), shown by the
+        // shell while unlocked; no sheet dismissal from here.
+        vm.importBackup(context, uri, replace = replace, password = password)
     }
 
-    // Import launcher. Merge runs straight away; Replace first reads the
-    // incoming title count and asks for confirmation (issue #291) — a
-    // wrong tap in the picker must never wipe the library unannounced.
-    // Encrypted backups (issue #405) ask for their password first, in
-    // both modes; the password is kept in memory only across the
-    // replace preview so it is typed once.
-    fun proceedImport(uri: android.net.Uri, replace: Boolean) {
+    // Import launcher. Merge runs straight away; Replace first reads
+    // the incoming title count and asks for confirmation (issue
+    // #291) — a wrong tap in the picker must never wipe the library
+    // unannounced. Encrypted backups (issue #405) ask for their
+    // password first, in both modes; the holder keeps the password
+    // (memory only) across the replace preview so it is typed once
+    // (hunt7 A2). The mode is frozen when the file is picked
+    // (hunt7 A13): switching the radio during the check cannot
+    // change what this file does.
+    fun proceedImport(uri: android.net.Uri, replace: Boolean, password: CharArray?) {
         if (!replace) {
-            runImport(uri, replace = false, password = pendingRestorePassword?.copyOf())
-            pendingRestorePassword?.fill('\u0000')
-            pendingRestorePassword = null
+            runImport(uri, replace = false, password = password)
         } else {
-            // Holder-owned preview with busy status + cancel (audit
-            // A2); success lands in vm.pendingReplacePreview so it
-            // survives the sheet closing during the preview.
-            vm.startPreviewBackupTitleCount(
-                context, uri, pendingRestorePassword?.copyOf()
-            ) { err ->
-                pendingRestorePassword?.fill('\u0000')
-                pendingRestorePassword = null
-                Toast.makeText(
-                    context,
-                    context.getString(
-                        R.string.restore_failed, err.localizedMessage ?: ""
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            // Holder-owned preview with busy status + cancel; success
+            // lands in vm.pendingReplacePreview and the password copy
+            // stays in the holder for the confirmation.
+            vm.startPreviewBackupTitleCount(context, uri, password)
         }
     }
 
@@ -587,27 +525,11 @@ fun BackupRestoreDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            vm.startEncryptedCheck(context, uri) { encrypted ->
-                if (encrypted) {
-                    restorePassword = ""
-                    pendingPasswordReplace = replaceMode
-                    pendingPasswordUri = uri.toString()
-                } else {
-                    proceedImport(uri, replace = replaceMode)
-                }
-            }
-        }
-    }
-
-    // Consume a finished Replace preview (also after reopening the
-    // sheet while it was running) into the confirmation dialog state.
-    val pendingPreview = vm.pendingReplacePreview
-    LaunchedEffect(pendingPreview) {
-        if (pendingPreview != null) {
-            vm.consumePendingReplacePreview()?.let { (uri, count) ->
-                pendingReplaceUri = uri
-                pendingReplaceCount = count
-            }
+            // Plain files hand straight to the restore in the holder;
+            // encrypted files wait in vm.pendingEncryptedCheck for
+            // the password prompt below, even if this sheet closes or
+            // rotates during the check (hunt7 A3).
+            vm.startEncryptedCheck(context, uri, replace = replaceMode)
         }
     }
 
@@ -1028,6 +950,7 @@ fun BackupRestoreDialog(
                         )
                         val autoBackupLabel = stringResource(R.string.auto_backup_title)
                         Switch(
+                            enabled = !backupBusy && !vm.autoBackupRunning,
                             checked = vm.autoBackupEnabled,
                             onCheckedChange = { wanted ->
                                 if (wanted && vm.autoBackupFolderUri.isBlank()) {
@@ -1087,14 +1010,16 @@ fun BackupRestoreDialog(
                     }
                     BackupActionButton(
                         text = stringResource(R.string.auto_backup_pick_folder),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy && !vm.autoBackupRunning
                     ) {
                         autoBackupFolderLauncher.launch(null)
                     }
                     if (vm.autoBackupFolderUri.isNotBlank()) {
                         BackupActionButton(
                             text = stringResource(R.string.auto_backup_detach_folder),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !backupBusy && !vm.autoBackupRunning
                         ) {
                             runCatching {
                                 context.contentResolver.releasePersistableUriPermission(
@@ -1134,7 +1059,8 @@ fun BackupRestoreDialog(
                                     R.string.auto_backup_password_set
                                 }
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !backupBusy && !vm.autoBackupRunning
                         ) {
                             autoPassword = ""
                             autoPasswordConfirm = ""
@@ -1143,7 +1069,8 @@ fun BackupRestoreDialog(
                         if (vm.autoBackupPasswordSet) {
                             BackupActionButton(
                                 text = stringResource(R.string.auto_backup_password_remove),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                enabled = !backupBusy && !vm.autoBackupRunning
                             ) {
                                 vm.setAutoBackupPassword(null)
                                 Toast.makeText(
@@ -1189,6 +1116,7 @@ fun BackupRestoreDialog(
                                         )
                                         .selectable(
                                             selected = isSelected,
+                                            enabled = !backupBusy && !vm.autoBackupRunning,
                                             role = Role.RadioButton
                                         ) { vm.updateAutoBackupInterval(option) }
                                         .heightIn(min = 48.dp)
@@ -1278,7 +1206,7 @@ fun BackupRestoreDialog(
                                     }
                                 )
                                 .heightIn(min = 48.dp)
-                                .selectable(selected = !replaceMode, role = Role.RadioButton) { vm.setRestoreReplaceMode(false) }
+                                .selectable(selected = !replaceMode, enabled = !backupBusy, role = Role.RadioButton) { vm.setRestoreReplaceMode(false) }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1322,7 +1250,7 @@ fun BackupRestoreDialog(
                                     }
                                 )
                                 .heightIn(min = 48.dp)
-                                .selectable(selected = replaceMode, role = Role.RadioButton) { vm.setRestoreReplaceMode(true) }
+                                .selectable(selected = replaceMode, enabled = !backupBusy, role = Role.RadioButton) { vm.setRestoreReplaceMode(true) }
                                 .padding(horizontal = if (p.isNeoBrutalist) 8.dp else 0.dp, vertical = if (p.isNeoBrutalist) 8.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1434,15 +1362,16 @@ fun BackupRestoreDialog(
 }
     }
 
-    val pendingUri = pendingReplaceUri
-    val pendingCount = pendingReplaceCount
-    if (pendingUri != null && pendingCount != null) {
+    // Replace confirmation renders from holder state: it survives
+    // the sheet closing/rotating during the preview, and the holder
+    // still has the password typed before the preview (hunt7 A2).
+    val pendingPreview = vm.pendingReplacePreview
+    if (pendingPreview != null) {
+        val (pendingUri, pendingCount) = pendingPreview
         AlertDialog(
             onDismissRequest = {
-                pendingReplaceUri = null
-                pendingReplaceCount = null
-                pendingRestorePassword?.fill('\u0000')
-                pendingRestorePassword = null
+                vm.consumePendingReplacePreview()
+                vm.clearPendingReplacePassword()
             },
             title = { Text(stringResource(R.string.restore_replace_confirm_title)) },
             text = {
@@ -1456,15 +1385,12 @@ fun BackupRestoreDialog(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    pendingReplaceUri = null
-                    pendingReplaceCount = null
+                    vm.consumePendingReplacePreview()
                     runImport(
                         android.net.Uri.parse(pendingUri),
                         replace = true,
-                        password = pendingRestorePassword?.copyOf()
+                        password = vm.consumePendingReplacePassword()
                     )
-                    pendingRestorePassword?.fill('\u0000')
-                    pendingRestorePassword = null
                 }) {
                     Text(
                         stringResource(R.string.restore_replace_confirm),
@@ -1474,10 +1400,8 @@ fun BackupRestoreDialog(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    pendingReplaceUri = null
-                    pendingReplaceCount = null
-                    pendingRestorePassword?.fill('\u0000')
-                    pendingRestorePassword = null
+                    vm.consumePendingReplacePreview()
+                    vm.clearPendingReplacePassword()
                 }) {
                     Text(stringResource(R.string.cancel))
                 }
@@ -1485,12 +1409,13 @@ fun BackupRestoreDialog(
         )
     }
 
-    // Password prompt for an encrypted restore (issue #405).
-    val passwordUri = pendingPasswordUri
-    if (passwordUri != null) {
+    // Password prompt for an encrypted restore (issue #405), from
+    // holder state so it survives sheet close/rotation (hunt7 A3).
+    val pendingCheck = vm.pendingEncryptedCheck
+    if (pendingCheck != null) {
         AlertDialog(
             onDismissRequest = {
-                pendingPasswordUri = null
+                vm.consumePendingEncryptedCheck()
                 restorePassword = ""
             },
             containerColor = p.surface,
@@ -1522,12 +1447,13 @@ fun BackupRestoreDialog(
                 TextButton(
                     enabled = restorePassword.isNotEmpty(),
                     onClick = {
-                        pendingRestorePassword = restorePassword.toCharArray()
+                        val password = restorePassword.toCharArray()
                         restorePassword = ""
-                        pendingPasswordUri = null
+                        vm.consumePendingEncryptedCheck()
                         proceedImport(
-                            android.net.Uri.parse(passwordUri),
-                            replace = pendingPasswordReplace
+                            android.net.Uri.parse(pendingCheck.uri),
+                            replace = pendingCheck.replace,
+                            password = password
                         )
                     }
                 ) {
@@ -1539,7 +1465,7 @@ fun BackupRestoreDialog(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    pendingPasswordUri = null
+                    vm.consumePendingEncryptedCheck()
                     restorePassword = ""
                 }) {
                     Text(stringResource(R.string.cancel), color = p.muted)

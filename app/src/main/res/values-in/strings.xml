@@ -776,6 +776,8 @@
         <item>@string/changelog_101</item>
         <item>@string/changelog_104</item>
         <item>@string/changelog_108</item>
+        <item>@string/changelog_106</item>
+        <item>@string/changelog_107</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -809,6 +811,8 @@
     <string name="process_cancel">Batalkan proses</string>
     <string name="process_dont_close">Jangan tutup Seriee sampai proses ini selesai</string>
     <string name="process_banner_open">Ketuk untuk membuka backup dan pemulihan</string>
+    <string name="process_cancelling">Membatalkan… menyelesaikan langkah saat ini dengan aman</string>
+    <string name="error_auto_backup_in_progress">Backup otomatis masih berjalan. Coba lagi sebentar lagi.</string>
 
     <!-- Statuses: On Hold / Dropped -->
     <string name="status_on_hold">Ditunda</string>
@@ -1139,6 +1143,7 @@
     <string name="import_error_file_invalid">File itu bukan ekspor MyAnimeList yang valid</string>
     <string name="import_error_cancelled">Impor dibatalkan</string>
     <string name="import_error_unknown">Impor gagal. Coba lagi.</string>
+    <string name="import_error_process_busy">Pemulihan, ekspor, atau backup otomatis masih berjalan. Tunggu sampai selesai, lalu terapkan impor lagi.</string>
     <string name="import_no_entries">Tidak ada entri di daftar itu</string>
     <string name="import_source_trakt">Trakt</string>
     <string name="import_source_simkl">Simkl</string>
@@ -1925,5 +1930,6 @@
     <string name="changelog_105">Poles loading dan keamanan: startup lambat kini menampilkan progres setelah splash dan menawarkan Coba lagi bila pustaka tidak bisa dibaca, Kalender, Insights, dan Koleksi dihitung di latar dengan status memuat, penyimpanan yang tidak sampai ke storage menampilkan banner coba lagi alih-alih gagal diam-diam, penghapusan judul bisa diurungkan, dan poster yang ditunda Hemat Data diberi label alih-alih terlihat kosong, dan setiap permukaan loading mengikuti bentuk dan warna temamu</string>
     <string name="changelog_106">Memperbaiki pemulihan backup yang gagal dengan \"Pemulihan lain masih berjalan\": pemeriksaan file kini melepas status sibuknya sebelum menyerahkan ke pemulihan, proses yang tertinggal job mati membersihkan dirinya alih-alih memblokir setiap percobaan ulang, dan kartu proses berjalan beserta tombol batalnya juga tampil di samping tombol pulihkan</string>
     <string name="changelog_108">Migrasi, PDF, dan CSV tidak lagi mati saat ponsel diputar, sheet ditutup, atau aplikasi terkunci: migrasi antar ponsel mempertahankan sesinya dan selalu melaporkan saat library yang diterima sudah diterapkan, ekspor PDF/CSV menampilkan kartu langkah dan banner yang sama seperti ekspor backup dengan batal yang aman, ekspor yang dibatalkan tidak lagi meninggalkan file kosong atau melaporkan batal setelah file lengkap tertulis, kartu bagikan mendekode poster besar seukuran kartu alih-alih ukuran penuh, membatalkan unduhan pembaruan tidak lagi bisa mengunci dialognya, dan pemindai QR menawarkan coba lagi alih-alih menyiapkan kamera selamanya</string>
+    <string name="changelog_107">Perbaikan keamanan pemulihan dan ekspor backup: Replace terenkripsi kini selesai dengan kata sandi yang kamu ketik sekali, menutup sheet atau memutar layar saat pemeriksaan file tidak lagi menghilangkan prompt kata sandi atau pemulihannya, pembatalan yang diterima tidak lagi bisa commit diam-diam di langkah terakhir, impor dan backup otomatis menunggu selagi pemulihan atau ekspor berjalan (dan sebaliknya), hasil dilaporkan setelah kunci dibuka alih-alih di atas layar kunci dan tidak pernah menutup sheet yang dibuka lagi, pembatalan menunjukkan kemajuannya, dan pekerjaan merge serta pengingat pemulihan tidak lagi membekukan aplikasi</string>
     <string name="changelog_102">Pemuatan Jelajahi dan pencarian lebih cepat: Chart Musiman dan Musim Ini menampilkan halaman AniList pertama langsung dengan hitungan terambil yang jujur selagi sisanya tiba, pencarian metadata menampilkan tiap sumber begitu menjawab dan menyebut yang masih ditunggu, Jelajahi dari keadaan dingin memakai skeleton dengan teks tahap pemuatan, dan penundaan Hemat Data tanpa cache kini menjelaskan dirinya dengan aksi Muat sekarang alih-alih terlihat kosong; semua permukaan loading mengikuti tema aktif (kotak aksen Metro, neon chamfer Cyber, kaca Glass/Liquid/Frost, border tebal Neo-Brutalist) dan membeku saat Reduce Motion</string>
 </resources>

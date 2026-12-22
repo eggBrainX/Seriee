@@ -28,6 +28,27 @@ dialog is generated from the `changelog_*` strings in
   progress/cancel transitions are atomic and a stale failure clears
   when the update dialog is dismissed, and the QR scanner's
   Preparing state times out into Failed with retry.
+- **Restore/backup process-guard fixes (hunt round 7)**: encrypted
+  Replace no longer loses the typed password between the title-count
+  preview and confirmation; the encrypted-check hand-off, password
+  prompt, Replace confirmation and terminal results live in the
+  holder, so closing the sheet or rotating cannot lose them, results
+  are reported after unlock (never over the app-lock gate) and never
+  dismiss a reopened sheet; a stale guard is only recovered from a
+  *completed* job, so cancelling cannot release the guard while
+  cleanup/rollback is still unwinding, and cancelling now shows a
+  visible state; import-apply and auto-backup refuse/defer while a
+  restore/export process runs and vice versa, with auto-backup
+  controls locked meanwhile; a cancel accepted in the final window
+  (restore Copy→Apply, export before Write) stops before the commit
+  point instead of committing silently; Merge/Replace mode is frozen
+  at file-pick time, locked during a process, and reset when the
+  sheet is reopened from the banner; restore merge/history and
+  reminder re-arming run off the main thread with Apply progress;
+  process percent detail never exceeds its total, Decrypt/Check/
+  Archive steps complete at 100%, plain encrypted export reports a
+  determinate Encrypt percent, and the progress throttle resets per
+  step.
 
 - **Restore no longer fails against its own file check**: picking a
   backup ran the encrypted check as a holder process whose result

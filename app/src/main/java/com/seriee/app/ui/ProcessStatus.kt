@@ -331,7 +331,18 @@ internal fun ProcessStatusCard(
             color = p.muted,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (state.cancellable) {
+        if (state.cancelling) {
+            // Cancel accepted, job unwinding (a blocking provider
+            // call cannot be force-killed): say so instead of
+            // leaving the tap looking ignored (hunt7 A16). The bar
+            // above keeps the theme/Reduce-Motion behaviour.
+            Text(
+                stringResource(R.string.process_cancelling),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.warningForeground,
+            )
+        } else if (state.cancellable) {
             TextButton(
                 onClick = onCancel,
                 shape = RoundedCornerShape(8.dp),
@@ -404,7 +415,12 @@ internal fun ProcessStatusBanner(
                     color = p.text,
                 )
                 Text(
-                    if (detail != null) "$currentLabel — $detail" else currentLabel,
+                    when {
+                        state.cancelling ->
+                            stringResource(R.string.process_cancelling)
+                        detail != null -> "$currentLabel — $detail"
+                        else -> currentLabel
+                    },
                     fontSize = 11.sp,
                     color = p.muted,
                     modifier = Modifier.semantics {

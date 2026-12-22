@@ -54,6 +54,13 @@ data class ProcessStatusState(
     val cancellable: Boolean = true,
     /** Unit of [doneBytes]/[totalBytes] (Copy counts files, not bytes). */
     val progressUnit: ProcessProgressUnit = ProcessProgressUnit.BYTES,
+    /**
+     * A cancel was accepted and the job is unwinding. A blocking
+     * provider/SAF call cannot be force-killed safely, so the card
+     * says "cancelling" instead of pretending the tap did nothing —
+     * and the guard stays held until the job actually completes.
+     */
+    val cancelling: Boolean = false,
 ) {
     init {
         require(steps.isNotEmpty()) { "a process needs at least one step" }
@@ -89,14 +96,24 @@ data class ProcessStatusState(
         progressUnit: ProcessProgressUnit = ProcessProgressUnit.BYTES,
     ): ProcessStatusState = copy(
         currentStep = step,
-        doneBytes = doneBytes,
+        // Detail text must never claim more done than the total
+        // (decrypt/archive reporters can over-count by a header or a
+        // file that grew after planning).
+        doneBytes = doneBytes.coerceIn(0L, totalBytes ?: Long.MAX_VALUE),
         totalBytes = totalBytes,
         cancellable = cancellable,
         progressUnit = progressUnit,
     )
 
     fun withProgress(doneBytes: Long, totalBytes: Long?): ProcessStatusState =
-        copy(doneBytes = doneBytes.coerceAtLeast(0L), totalBytes = totalBytes)
+        copy(
+            doneBytes = doneBytes.coerceIn(0L, totalBytes ?: Long.MAX_VALUE),
+            totalBytes = totalBytes,
+        )
+
+    /** Cancel accepted: no further cancel offered, unwinding shown. */
+    fun withCancelling(): ProcessStatusState =
+        copy(cancellable = false, cancelling = true)
 
     fun withSteps(newSteps: List<ProcessStep>, current: ProcessStep): ProcessStatusState =
         copy(steps = newSteps, currentStep = current, doneBytes = 0L, totalBytes = null)
@@ -175,6 +192,16 @@ class ProcessProgressThrottle(
     private var lastReportMs = Long.MIN_VALUE
     private var lastPercent = -1
 
+    /**
+     * A new step starts a fresh percent scale: without a reset the
+     * first report of the next step can be throttled away by the
+     * previous step's percent/timestamp, leaving the card at 0%.
+     */
+    fun reset() {
+        lastReportMs = Long.MIN_VALUE
+        lastPercent = -1
+    }
+
     fun shouldReport(doneBytes: Long, totalBytes: Long?): Boolean {
         if (totalBytes == null || totalBytes <= 0L) return false
         val percent = ((doneBytes.coerceIn(0L, totalBytes) * 100) / totalBytes).toInt()
@@ -227,13 +254,16 @@ class ProcessGuard {
 
     /**
      * Recovery for a guard orphaned by a dead job (cancelled scope,
-     * process recreation, a terminal path that never ran): when the
-     * owning job is no longer active the guard is stale and clears.
-     * A live job always keeps its guard, however long it runs — a
-     * 200 MB restore must never be timed out from under the user.
+     * process recreation, a terminal path that never ran): only a
+     * *completed* job's guard is stale. A cancelled job is not
+     * completed while it unwinds — its cleanup/rollback is still
+     * running on IO, and releasing here would let the next process
+     * start into staging the old cleanup then deletes. A live job
+     * always keeps its guard, however long it runs — a 200 MB
+     * restore must never be timed out from under the user.
      */
-    fun releaseIfStale(jobActive: Boolean): Boolean {
-        if (activeGeneration == null || jobActive) return false
+    fun releaseIfStale(jobCompleted: Boolean): Boolean {
+        if (activeGeneration == null || !jobCompleted) return false
         activeGeneration = null
         return true
     }
@@ -281,3 +311,37 @@ class ProcessCommitGate {
     val isCancelRequested: Boolean get() = synchronized(lock) { cancelRequested }
     val isCommitted: Boolean get() = synchronized(lock) { committed }
 }
+
+/**
+ * Encrypted-check result waiting for the backup sheet: the picked
+ * file proved encrypted, so the sheet must prompt for its password
+ * (in the mode frozen at pick time) when it is next composed. Held
+ * in the holder, not in sheet composition, so closing the sheet or
+ * rotating during the check cannot lose the prompt.
+ */
+data class PendingEncryptedCheck(val uri: String, val replace: Boolean)
+
+/**
+ * Terminal result of a holder process, held until the shell can show
+ * it unlocked. Replaces result callbacks bound to the sheet
+ * composition that started the process: those closed whichever sheet
+ * was open at completion (including one reopened from the banner)
+ * and toasted over the app-lock gate. The shell consumes this once,
+ * only while unlocked, and never dismisses the sheet for it.
+ */
+data class ProcessNotice(
+    val kind: ProcessKind,
+    val success: Boolean,
+    /** Titles exported/restored on success. */
+    val count: Int = 0,
+    /** Restore entries skipped while parsing. */
+    val skipped: Int = 0,
+    val deletionsKept: Int = 0,
+    val ambiguousKept: Int = 0,
+    /** Data landed but a post-commit step failed. */
+    val warning: Boolean = false,
+    /** Export was the full ZIP variant (success wording). */
+    val fullBackup: Boolean = false,
+    /** Failure detail, already localized where the holder knows how. */
+    val message: String? = null,
+)
