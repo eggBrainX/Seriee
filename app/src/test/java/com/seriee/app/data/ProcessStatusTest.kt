@@ -98,6 +98,49 @@ class ProcessStatusTest {
     }
 
     @Test
+    fun `guard releases before callback so next process can start`() {
+        // Regression: the encrypted check's callback synchronously
+        // starts the restore; releasing after the callback rejected
+        // that restore with "another restore is still running".
+        val guard = ProcessGuard()
+        val check = guard.tryAcquire()!!
+        assertNull(guard.tryAcquire())
+        assertTrue(guard.release(check))
+        val restore = guard.tryAcquire()
+        assertTrue(restore != null && restore != check)
+    }
+
+    @Test
+    fun `finishing process cannot release the next process guard`() {
+        val guard = ProcessGuard()
+        val first = guard.tryAcquire()!!
+        assertTrue(guard.release(first))
+        val second = guard.tryAcquire()!!
+        // The first process's finally runs late: must not clear second.
+        assertFalse(guard.release(first))
+        assertTrue(guard.isHeld)
+        assertEquals(second, guard.activeGeneration)
+        assertTrue(guard.release(second))
+        assertFalse(guard.isHeld)
+    }
+
+    @Test
+    fun `stale guard recovers only when its job is dead`() {
+        val guard = ProcessGuard()
+        guard.tryAcquire()
+        // A live job keeps its guard however long it runs.
+        assertFalse(guard.releaseIfStale(jobActive = true))
+        assertTrue(guard.isHeld)
+        // A dead job's guard is orphaned and clears for the retry.
+        assertTrue(guard.releaseIfStale(jobActive = false))
+        assertFalse(guard.isHeld)
+        assertTrue(guard.tryAcquire() != null)
+        // Idle guard: nothing to recover.
+        val idle = ProcessGuard()
+        assertFalse(idle.releaseIfStale(jobActive = false))
+    }
+
+    @Test
     fun `archive write reports done against the planned total`() {
         val root = temporaryFolder.newFolder()
         val files = File(root, "files").apply { mkdirs() }

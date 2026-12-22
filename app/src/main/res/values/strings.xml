@@ -785,6 +785,7 @@
         <item>@string/changelog_103</item>
         <item>@string/changelog_101</item>
         <item>@string/changelog_104</item>
+        <item>@string/changelog_106</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1934,5 +1935,6 @@
     <string name="title_deleted">Deleted \"%1$s\"</string>
     <string name="poster_deferred_data_saver">Data saver</string>
     <string name="changelog_105">Loading and safety polish: a slow startup now shows progress after the splash and offers Retry if the library cannot be read, Calendar, Insights and Collections compute in the background with a loading state, a save that cannot reach storage shows a retry banner instead of failing silently, deleting a title can be undone, and posters deferred by Data Saver are labelled instead of looking empty, and every loading surface follows your theme shape and colours</string>
+    <string name="changelog_106">Fixed backup restore failing with \"Another restore is still running\": the file check now releases its busy state before handing over to the restore, a process left behind by a dead job clears itself instead of blocking every retry, and the running-process card with its cancel button also shows next to the restore button</string>
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
 </resources>

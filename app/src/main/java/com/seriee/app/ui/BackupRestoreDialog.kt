@@ -1422,6 +1422,18 @@ fun BackupRestoreDialog(
                         }
                     }
 
+                    // The status card also lives here, next to the pick
+                    // button: the sheet-top copy is off-screen when the
+                    // user is scrolled to Restore, which made a running
+                    // (or stuck) process invisible exactly where the
+                    // "another restore is running" error appeared.
+                    processStatus?.let { status ->
+                        ProcessStatusCard(
+                            state = status,
+                            onCancel = { vm.cancelProcess() },
+                        )
+                    }
+
                     if (p.isNeoBrutalist) {
                         NeoBrutalistBox(
                             onClick = {
