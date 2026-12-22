@@ -167,7 +167,7 @@ fun ProgressScreen(
     val uiContext = LocalContext.current
     val uiPrefs = remember { uiContext.getSharedPreferences("seriee_progress_ui", 0) }
     var headerCollapsed by rememberSaveable { mutableStateOf(uiPrefs.getBoolean("collapsed", false)) }
-    var density by rememberSaveable {
+    var cardDensity by rememberSaveable {
         mutableStateOf(if (uiPrefs.getBoolean("compact", false)) ProgressDensity.Compact else ProgressDensity.Comfortable)
     }
     var snoozedUntil by remember {
@@ -449,11 +449,11 @@ fun ProgressScreen(
                     },
                     onSpin = onSpinWheel,
                     onMarathon = { marathonOpen = !marathonOpen },
-                    density = density,
+                    density = cardDensity,
                     onToggleDensity = {
-                        density = if (density == ProgressDensity.Compact)
+                        cardDensity = if (cardDensity == ProgressDensity.Compact)
                             ProgressDensity.Comfortable else ProgressDensity.Compact
-                        uiPrefs.edit().putBoolean("compact", density == ProgressDensity.Compact).apply()
+                        uiPrefs.edit().putBoolean("compact", cardDensity == ProgressDensity.Compact).apply()
                     }
                 )
                 if (!headerCollapsed) {
@@ -822,7 +822,7 @@ fun ProgressScreen(
                         progressLocked = progressLocked,
                         catchup = catchupPredictions[item.id],
                         smartReason = if (smartOrder) smartReasons[item.id] ?: SmartReason.None else SmartReason.None,
-                        density = density,
+                        density = cardDensity,
                         onSnooze = {
                             val until = now + 86_400_000L
                             snoozedUntil = snoozedUntil + (item.id to until)
