@@ -785,6 +785,7 @@
         <item>@string/changelog_113</item>
         <item>@string/changelog_116</item>
         <item>@string/changelog_115</item>
+        <item>@string/changelog_118</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1951,7 +1952,7 @@
     <string name="progress_greeting_morning">Selamat pagi</string>
     <string name="progress_greeting_afternoon">Selamat siang</string>
     <string name="progress_greeting_evening">Selamat malam</string>
-    <string name="progress_new_today">%1$d episode baru tayang hari ini</string>
+    <string name="progress_new_today">%1$d judul dengan episode baru hari ini</string>
     <string name="progress_streak_chip">Streak %1$d hari</string>
     <string name="progress_goal_chip">Target %1$d/%2$d minggu ini</string>
     <string name="progress_density">Kepadatan kartu</string>
@@ -1978,4 +1979,21 @@
     <string name="changelog_113">Progress didesain ulang: header sapaan dengan chip streak dan target, hero Lanjut Nonton, seksi Malam ini/Sedang ditonton/Belum mulai, titik episode, badge status, countdown, filter cepat, geser untuk tandai atau tunda, kepadatan kartu, dan confetti selesai season — semua mengikuti tema</string>
     <string name="changelog_116">Perbaikan Undo, Discover, kesehatan library, migrasi, dan ekspor: jendela Undo judul yang dihapus kini berakhir tepat waktu meski HP diputar, jadi hapusan lama tidak bisa muncul lagi di Undo berikutnya; Discover dan chart musiman mencoba lagi refresh yang parsial atau gagal setelah jeda singkat, bukan menyajikan daftar lama selama berjam-jam; perbaikan kesehatan library tidak lagi membatalkan perbaikan manual yang kamu buat saat prosesnya berjalan; sheet migrasi antar-HP tidak bisa lagi macet di status Menerapkan; dan membatalkan ekspor PDF atau CSV tidak akan pernah menghapus file yang sudah ada, dengan ekspor bagikan tetap bisa dibatalkan sampai file benar-benar ditulis</string>
     <string name="changelog_115">Keamanan pengaturan, restore, dan otomatisasi: perubahan pengaturan yang cepat (slider, warna, skala) sekarang disimpan sebagai satu snapshot terbaru, bukan antrean tulis ulang penuh per gerakan, jadi pengaturan terbaru lebih cepat tersimpan dan penyimpanan tidak tertahan antrean; konfirmasi Ganti atau prompt password backup terenkripsi kedaluwarsa setelah 30 menit dan ditolak jika file yang dipilih berubah sejak diperiksa, bukan memulihkan file lain dari yang dijelaskan; konfirmasi saat migrasi antar-HP, otomatisasi, atau backup otomatis sedang berjalan akan menunggu dengan konfirmasi tetap tersimpan, bukan berjalan bersamaan atau hilang; pengaturan otomatisasi hasil restore langsung berlaku, bukan kembali lagi pada toggle berikutnya, dan otomatisasi tidak lagi berjalan atau diubah saat pustaka sedang di-restore atau dimigrasi</string>
+    <string name="progress_greeting_night">Selamat malam</string>
+    <string name="progress_expand_header">Perluas header</string>
+    <string name="progress_state_expanded">Terbuka</string>
+    <string name="progress_state_collapsed">Tertutup</string>
+    <string name="progress_density_value">Kepadatan: %1$s</string>
+    <string name="progress_density_comfortable">Nyaman</string>
+    <string name="progress_density_compact">Ringkas</string>
+    <string name="progress_section_finished_paused">Selesai &amp; dijeda</string>
+    <string name="progress_snooze_action">Tunda sampai besok</string>
+    <string name="progress_snoozed_count">%1$d ditunda sampai besok</string>
+    <string name="progress_show_snoozed">Tampilkan yang ditunda</string>
+    <string name="progress_countdown_today">Episode berikutnya hari ini</string>
+    <string name="progress_countdown_tomorrow">Episode berikutnya besok</string>
+    <string name="progress_remaining_hours">Sisa sekitar %1$dj</string>
+    <string name="progress_remaining_hours_minutes">Sisa sekitar %1$dj %2$dm</string>
+    <string name="progress_day_no_upcoming">Tidak ada episode mendatang</string>
+    <string name="changelog_118">Poles Progress: seksi dan filter cepat kini menghormati status tontonan (judul selesai dan dijeda punya seksi tertutup sendiri), hero Lanjut Nonton menyebut season dan episode berikutnya yang sebenarnya, grup hari berurutan menurut tanggal, penundaan berlaku sampai besok pagi dengan Urungkan dan aksi TalkBack, filter cepat menampilkan jumlah dan tetap terlihat saat scroll, aksi header berlabel, badge, countdown, dan sisa waktu hanya menghitung episode yang sudah tayang, selesai season dirayakan dengan confetti, dan titik, chip, serta hero mengikuti temamu di font besar</string>
 </resources>

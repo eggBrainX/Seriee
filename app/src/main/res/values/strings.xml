@@ -796,6 +796,7 @@
         <item>@string/changelog_113</item>
         <item>@string/changelog_116</item>
         <item>@string/changelog_115</item>
+        <item>@string/changelog_118</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1970,7 +1971,7 @@
     <string name="progress_greeting_morning">Good morning</string>
     <string name="progress_greeting_afternoon">Good afternoon</string>
     <string name="progress_greeting_evening">Good evening</string>
-    <string name="progress_new_today">%1$d new episode(s) aired today</string>
+    <string name="progress_new_today">%1$d title(s) with a new episode today</string>
     <string name="progress_streak_chip">%1$d-day streak</string>
     <string name="progress_goal_chip">Goal %1$d/%2$d this week</string>
     <string name="progress_density">Card density</string>
@@ -1997,4 +1998,21 @@
     <string name="changelog_113">Progress redesigned: greeting header with streak and goal chips, Continue Watching hero, Tonight/Watching/Not started sections, episode dots, status badges, countdowns, quick filters, swipe to mark or snooze, card density, and season-complete confetti — all following your theme</string>
     <string name="changelog_116">Undo, Discover, health, migration and export fixes: a deleted title\'s Undo window now ends on time even if you rotate the phone, so an old delete can no longer reappear in a later Undo; Discover and the seasonal chart retry a partial or failed refresh after a short wait instead of serving the older lineup for hours; a library-health repair no longer undoes a fix you made by hand while it was running; the phone-migration sheet can no longer get stuck on Applying; and cancelling a PDF or CSV export can never delete a file that was already there, with share exports staying cancellable until the file is actually written</string>
     <string name="changelog_115">Settings, restore and automation safety: rapid settings changes (sliders, colours, scale) now save as one newest snapshot instead of queueing a full rewrite per tick, so the latest settings reach disk sooner and saving cannot stall behind a backlog; a Replace confirmation or encrypted-backup password prompt expires after 30 minutes and is refused if the picked file changed since it was checked, instead of restoring a different file than the one described; confirming while a phone-to-phone migration, automation run or automatic backup is busy waits with the confirmation kept instead of running at the same time or losing it; restored automation settings apply immediately instead of reverting on the next toggle, and automation no longer runs or toggles against a library mid-restore or mid-migration</string>
+    <string name="progress_greeting_night">Good night</string>
+    <string name="progress_expand_header">Expand header</string>
+    <string name="progress_state_expanded">Expanded</string>
+    <string name="progress_state_collapsed">Collapsed</string>
+    <string name="progress_density_value">Density: %1$s</string>
+    <string name="progress_density_comfortable">Comfortable</string>
+    <string name="progress_density_compact">Compact</string>
+    <string name="progress_section_finished_paused">Finished &amp; paused</string>
+    <string name="progress_snooze_action">Snooze until tomorrow</string>
+    <string name="progress_snoozed_count">%1$d snoozed until tomorrow</string>
+    <string name="progress_show_snoozed">Show snoozed</string>
+    <string name="progress_countdown_today">Next episode today</string>
+    <string name="progress_countdown_tomorrow">Next episode tomorrow</string>
+    <string name="progress_remaining_hours">About %1$dh left</string>
+    <string name="progress_remaining_hours_minutes">About %1$dh %2$dm left</string>
+    <string name="progress_day_no_upcoming">No upcoming episode</string>
+    <string name="changelog_118">Progress polish: sections and quick filters now respect watch status (finished and paused titles get their own collapsed section), the Continue Watching hero names the real next season and episode, day groups run in date order, snoozing lasts until tomorrow morning with Undo and a TalkBack action, quick filters show counts and stay visible while scrolling, header actions are labelled, badges, countdowns and remaining time count only aired episodes, season finishes celebrate with confetti, and dots, chips and the hero follow your theme at large fonts</string>
 </resources>
