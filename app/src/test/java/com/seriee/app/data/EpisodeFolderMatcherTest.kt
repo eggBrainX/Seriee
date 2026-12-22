@@ -381,4 +381,106 @@ class EpisodeFolderMatcherTest {
         }
     }
 
+    private fun withEpisodeFile(
+        base: MediaItem,
+        episode: Int,
+        uri: String
+    ): MediaItem = base.copy(
+        seasons = listOf(
+            Season(
+                number = 1, currentEp = 0, totalEp = 12,
+                episodes = listOf(EpisodeFile(episode, uri, "ep$episode.mkv"))
+            )
+        )
+    )
+
+    @Test
+    fun `apply revalidates stale proposals and counts only real changes`() {
+        val items = listOf(item("1", "Moonlit Harbor"))
+        val matched = EpisodeFolderMatcher.match(
+            listOf(
+                file("Moonlit Harbor S01E01.mkv"),
+                file("Moonlit Harbor S01E02.mkv"),
+                file("Moonlit Harbor S01E03.mkv")
+            ),
+            items
+        )
+        assertEquals(3, matched.proposals.size)
+        // After the scan: E1 got a different file elsewhere, E2 got
+        // exactly the proposed file, E3 is still empty.
+        var current = withEpisodeFile(items[0], 1, "content://elsewhere/e1.mkv")
+        current = current.copy(
+            seasons = listOf(
+                current.seasons[0].copy(
+                    episodes = current.seasons[0].episodes +
+                        EpisodeFile(2, matched.proposals[1].file.uri, "e2.mkv")
+                )
+            )
+        )
+        val (updated, changed) =
+            EpisodeFolderMatcher.apply(listOf(current), matched.proposals)
+        // Only E3 actually changed; the stale New for E1 must not
+        // overwrite the newer file, and E2 is not counted again.
+        assertEquals(1, changed)
+        val episodes = updated[0].seasons[0].episodes.associateBy { it.number }
+        assertEquals("content://elsewhere/e1.mkv", episodes[1]?.uri)
+        assertEquals(matched.proposals[1].file.uri, episodes[2]?.uri)
+        assertEquals(matched.proposals[2].file.uri, episodes[3]?.uri)
+    }
+
+    @Test
+    fun `apply conflict replaces only the file shown at scan time`() {
+        val base = withEpisodeFile(item("1", "Moonlit Harbor"), 1, "content://old/e1.mkv")
+        val matched = EpisodeFolderMatcher.match(
+            listOf(file("Moonlit Harbor S01E01.mkv")),
+            listOf(base)
+        )
+        val proposal = matched.proposals.single()
+        assertEquals(EpisodeFolderMatcher.ProposalState.Conflict, proposal.state)
+        assertEquals("content://old/e1.mkv", proposal.existingUri)
+        // Same file still in place: the opted-in replace applies.
+        val (replaced, changed) = EpisodeFolderMatcher.apply(listOf(base), listOf(proposal))
+        assertEquals(1, changed)
+        assertEquals(proposal.file.uri, replaced[0].seasons[0].episodes.single().uri)
+        // A third file assigned since the scan is left alone.
+        val third = withEpisodeFile(item("1", "Moonlit Harbor"), 1, "content://third/e1.mkv")
+        val (kept, keptChanged) = EpisodeFolderMatcher.apply(listOf(third), listOf(proposal))
+        assertEquals(0, keptChanged)
+        assertEquals("content://third/e1.mkv", kept[0].seasons[0].episodes.single().uri)
+    }
+
+    @Test
+    fun `apply two checked copies of one episode changes nothing`() {
+        val items = listOf(item("1", "Moonlit Harbor"))
+        val matched = EpisodeFolderMatcher.match(
+            listOf(
+                file("Moonlit Harbor S01E01 720p.mkv", "a/Moonlit Harbor S01E01 720p.mkv"),
+                file("Moonlit Harbor S01E01 1080p.mkv", "b/Moonlit Harbor S01E01 1080p.mkv")
+            ),
+            items
+        )
+        assertEquals(2, matched.proposals.size)
+        val (updated, changed) = EpisodeFolderMatcher.apply(items, matched.proposals)
+        assertEquals(0, changed)
+        assertTrue(updated[0].seasons[0].episodes.isEmpty())
+        // One copy alone applies and counts once.
+        val (_, singleChanged) =
+            EpisodeFolderMatcher.apply(items, listOf(matched.proposals.first()))
+        assertEquals(1, singleChanged)
+    }
+
+    @Test
+    fun `match dedupes identical file uris from provider aliases`() {
+        val items = listOf(item("1", "Moonlit Harbor"))
+        val same = file("Moonlit Harbor S01E01.mkv")
+        val alias = same.copy(relativePath = "Alias/Moonlit Harbor S01E01.mkv")
+        val unknown = file("Unknown Harbor S01E01.mkv")
+        val result = EpisodeFolderMatcher.match(
+            listOf(same, alias, unknown, unknown.copy(relativePath = "Alias/x.mkv")),
+            items
+        )
+        assertEquals(1, result.proposals.size)
+        assertEquals(1, result.unmatched.size)
+    }
+
 }

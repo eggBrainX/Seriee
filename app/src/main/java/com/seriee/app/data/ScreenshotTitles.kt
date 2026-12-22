@@ -127,4 +127,84 @@ object ScreenshotTitles {
      */
     fun isConfidentMatch(best: Double, runnerUp: Double): Boolean =
         best >= MATCH_THRESHOLD && best - runnerUp >= 0.08
+
+    /**
+     * Picks the one hit a candidate may auto-add, or null when no hit
+     * is confident. Hits that describe the SAME work — the same
+     * source+id repeated, or the same matched title and type from
+     * different sources with compatible years (AniList and TMDB both
+     * returning the exact title) — corroborate each other and do not
+     * count as each other's runner-up: requiring a margin between
+     * them left exact matches unmatched precisely because two
+     * sources agreed. A genuinely different work (another title, a
+     * different type, or the same title from a different known year —
+     * a remake) still has to be beaten by the margin.
+     */
+    fun confidentMatch(candidate: String, hits: List<MetadataResult>): MetadataResult? {
+        if (hits.isEmpty()) return null
+        data class Scored(
+            val hit: MetadataResult,
+            val score: Double,
+            val matchedTitle: String,
+            val exactMainTitle: Boolean,
+            val index: Int
+        )
+        val scored = hits.mapIndexed { index, hit ->
+            val titles = listOf(hit.title) + hit.altTitles
+            val bestTitle = titles.maxByOrNull { similarity(candidate, it) } ?: hit.title
+            Scored(
+                hit = hit,
+                score = similarity(candidate, bestTitle),
+                matchedTitle = normalize(bestTitle),
+                exactMainTitle = normalize(hit.title) == normalize(candidate),
+                index = index
+            )
+        }
+        // Deterministic winner among corroborating hits: best score,
+        // an exact main-title match over an alt-title one, a hit with
+        // a poster over one without, then the search's own order.
+        val best = scored.minWithOrNull(
+            compareByDescending<Scored> { it.score }
+                .thenByDescending { it.exactMainTitle }
+                .thenByDescending { it.hit.posterUrl.isNotBlank() }
+                .thenBy { it.index }
+        ) ?: return null
+        fun sameWork(other: Scored): Boolean {
+            val a = best.hit
+            val b = other.hit
+            if (a.sourceId.isNotBlank() &&
+                a.source.equals(b.source, ignoreCase = true) &&
+                a.sourceId == b.sourceId
+            ) {
+                return true
+            }
+            val yearsCompatible = a.year.isBlank() || b.year.isBlank() || a.year == b.year
+            return other.matchedTitle == best.matchedTitle &&
+                b.type == a.type && yearsCompatible
+        }
+        val runnerUp = scored
+            .filter { it !== best && !sameWork(it) }
+            .maxOfOrNull { it.score } ?: 0.0
+        return if (isConfidentMatch(best.score, runnerUp)) best.hit else null
+    }
+
+    /**
+     * Power-of-two decode sample bringing both sides to at most
+     * [maxSide] px. Computed in [Long] with a hard cap: the naive
+     * `while (width / sample > max) sample *= 2` overflows [Int] for
+     * crafted/extreme header dimensions and then never terminates
+     * (or samples by a negative size). Non-positive dimensions (a
+     * corrupt header) sample by 1; the caller rejects those first.
+     */
+    fun sampleSize(width: Int, height: Int, maxSide: Int = 2048): Int {
+        if (width <= 0 || height <= 0 || maxSide <= 0) return 1
+        var sample = 1L
+        val maxSample = 1L shl 20
+        while (sample < maxSample &&
+            (width / sample > maxSide || height / sample > maxSide)
+        ) {
+            sample *= 2
+        }
+        return sample.toInt()
+    }
 }

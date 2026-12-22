@@ -39,17 +39,61 @@ class LibraryHealthTest {
     }
 
     @Test
-    fun duplicatesByTitleAndLinkageMergeIntoOneGroup() {
+    fun duplicatesByTitleAndLinkageAreSeparateGroups() {
+        // A duplicates B by title and C by linkage; B and C are not
+        // duplicates of each other, so no single merge may delete
+        // all three — the findings resolve one merge at a time.
         val a = item(id = "a", title = "Frieren!", source = "AniList", sourceId = "1")
         val b = item(id = "b", title = "frieren", currentEp = 9,
             seasons = listOf(Season(1, currentEp = 9, totalEp = 28)))
         val c = item(id = "c", title = "Other", source = "AniList", sourceId = "1")
         val issues = analyzeLibraryHealth(listOf(a, b, c), now = now)
             .filter { it.kind == HealthIssueKind.DuplicateTitle }
-        assertEquals(1, issues.size)
-        assertEquals(setOf("a", "b", "c"), issues.single().itemIds.toSet())
-        // Survivor = furthest progress.
-        assertEquals("b", issues.single().primaryId)
+        assertEquals(2, issues.size)
+        assertEquals(
+            setOf(setOf("a", "b"), setOf("a", "c")),
+            issues.map { it.itemIds.toSet() }.toSet()
+        )
+        // Survivor of the title group = furthest progress.
+        val titleGroup = issues.single { it.itemIds.toSet() == setOf("a", "b") }
+        assertEquals("b", titleGroup.primaryId)
+    }
+
+    @Test
+    fun sameTitleDifferentSeasonsAreNotDuplicates() {
+        // Season 1 and Season 2 entries with the same base title are
+        // kept per season on purpose; merging them would delete one.
+        val s1 = item(
+            id = "s1", title = "Moonlit Harbor",
+            seasons = listOf(Season(1, currentEp = 12, totalEp = 12))
+        )
+        val s2 = item(
+            id = "s2", title = "Moonlit Harbor",
+            seasons = listOf(Season(2, currentEp = 3, totalEp = 12))
+        )
+        val issues = analyzeLibraryHealth(listOf(s1, s2), now = now)
+            .filter { it.kind == HealthIssueKind.DuplicateTitle }
+        assertTrue(issues.isEmpty())
+        // The merge backstop refuses a stale cross-season group too.
+        assertEquals(listOf(s1, s2), mergeDuplicateGroup(listOf(s1, s2), listOf("s1", "s2")))
+    }
+
+    @Test
+    fun sameTitleDifferentLinkedSeasonsAreNotDuplicates() {
+        val base = item(id = "a", title = "Moonlit Harbor", source = "AniList", sourceId = "10")
+        val s1 = base.copy(linkedSeason = 1)
+        val s2 = item(id = "b", title = "Moonlit Harbor", source = "AniList", sourceId = "11")
+            .copy(linkedSeason = 2)
+        val issues = analyzeLibraryHealth(listOf(s1, s2), now = now)
+            .filter { it.kind == HealthIssueKind.DuplicateTitle }
+        assertTrue(issues.isEmpty())
+        // Same linked season + same linkage is still one duplicate group,
+        // reported once even though both rules find it.
+        val copy = s1.copy(id = "c")
+        val dupes = analyzeLibraryHealth(listOf(s1, copy), now = now)
+            .filter { it.kind == HealthIssueKind.DuplicateTitle }
+        assertEquals(1, dupes.size)
+        assertEquals(setOf("a", "c"), dupes.single().itemIds.toSet())
     }
 
     @Test
@@ -221,17 +265,21 @@ class LibraryHealthTest {
     }
 
     @Test
-    fun duplicateUnionIsTransitive() {
-        // A-B share a title, C-D share a title, B-C share linkage:
-        // one group of four, not two overlapping groups.
+    fun duplicateGroupsAreNotUnionedTransitively() {
+        // A-B share a title, C-D share a title, B-C share linkage.
+        // A and D connect only through intermediaries; one merge
+        // must never delete all four.
         val a = item(id = "a", title = "Alpha")
         val b = item(id = "b", title = "Alpha", source = "AniList", sourceId = "7")
         val c = item(id = "c", title = "Beta", source = "AniList", sourceId = "7")
         val d = item(id = "d", title = "Beta")
         val issues = analyzeLibraryHealth(listOf(a, b, c, d), now = now)
             .filter { it.kind == HealthIssueKind.DuplicateTitle }
-        assertEquals(1, issues.size)
-        assertEquals(setOf("a", "b", "c", "d"), issues.single().itemIds.toSet())
+        assertEquals(
+            setOf(setOf("a", "b"), setOf("b", "c"), setOf("c", "d")),
+            issues.map { it.itemIds.toSet() }.toSet()
+        )
+        assertTrue(issues.none { it.itemIds.size > 2 })
     }
 
     @Test

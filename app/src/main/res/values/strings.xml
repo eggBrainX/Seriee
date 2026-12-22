@@ -788,6 +788,7 @@
         <item>@string/changelog_106</item>
         <item>@string/changelog_108</item>
         <item>@string/changelog_107</item>
+        <item>@string/changelog_110</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1822,6 +1823,7 @@
     <string name="folder_scan_reason_ambiguous">Matches more than one title</string>
     <string name="folder_scan_apply">Assign %1$d</string>
     <string name="folder_scan_applied">%1$d episode file(s) assigned as available offline</string>
+    <string name="folder_scan_applied_partial">%1$d episode file(s) assigned as available offline; %2$d skipped because the library changed since the scan</string>
     <string name="folder_scan_failed">Could not read that folder. Pick it again.</string>
     <string name="restore_success_with_warning">Some theme or settings could not be applied.</string>
     <string name="auto_backup_json_only_fallback">The last automatic backup could only save your data as JSON — posters, theme and settings were left out because the full backup is too large to restore. Remove some custom posters or theme images.</string>
@@ -1949,5 +1951,6 @@
     <string name="changelog_106">Fixed backup restore failing with \"Another restore is still running\": the file check now releases its busy state before handing over to the restore, a process left behind by a dead job clears itself instead of blocking every retry, and the running-process card with its cancel button also shows next to the restore button</string>
     <string name="changelog_108">Migration, PDF and CSV no longer die when you rotate the phone, close the sheet or the app locks: a phone migration keeps its session and always reports when the received library was applied, PDF/CSV exports show the same step card and banner as backup export with a safe cancel, a cancelled export no longer leaves an empty file or reports cancelled after writing the complete file, share cards decode big posters at card size instead of full size, cancelling an update download can no longer lock its dialog, and the QR scanner offers retry instead of preparing the camera forever</string>
     <string name="changelog_107">Backup restore and export safety fixes: encrypted Replace now completes with the password you typed once, closing the sheet or rotating during the file check no longer loses the password prompt or the restore, an accepted cancel can no longer commit silently at the last step, import and automatic backup wait while a restore or export runs (and the other way round), results are reported after unlock instead of over the lock screen and never close a reopened sheet, cancelling shows its progress, and restore merge and reminder work no longer freezes the app</string>
+    <string name="changelog_110">Safer Library tools: health checks no longer call Season 1 and Season 2 entries duplicates or merge entries that only connect through another title, a health fix or poster refetch never overwrites edits made while it runs and rotation no longer unlocks it, folder scan Apply rechecks every episode before assigning and reports how many really changed (a folder alias or cycle can no longer crash the scan), and screenshot import now accepts an exact title found by two sources instead of leaving it unmatched, with safer decoding of extreme images</string>
     <string name="changelog_102">Faster Discover and search loading: the Seasonal Chart and This Season show the first AniList page right away with an honest loaded count while the rest arrives, metadata search shows each source as it answers and names the ones still pending, cold-start Discover uses a skeleton with loading stage text, and a Data Saver hold with no cache now explains itself with a Load now action instead of looking empty; every loading surface follows the active theme (Metro accent squares, Cyber chamfered neon, Glass/Liquid/Frost glass, Neo-Brutalist thick borders) and freezes under Reduce Motion</string>
 </resources>

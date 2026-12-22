@@ -216,6 +216,15 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var knownHistoryVersion = -1L
 
+    /**
+     * Title id with a Library-health fix/refetch in flight, owned by
+     * the view model so it survives rotation: dialog-local `remember`
+     * forgot a running fix on rotate and let a second fix start on
+     * the same title, with the older one committing last.
+     */
+    var healthFixBusyId by mutableStateOf<String?>(null)
+        private set
+
     private val itemsState = mutableStateOf<List<MediaItem>>(emptyList())
     var items: List<MediaItem>
         get() = itemsState.value
@@ -640,6 +649,12 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
             if (current != null &&
                 (current.posterLanguage ?: settings.posterLanguage) != language
             ) {
+                return@launch
+            }
+            if (current != null && current.poster != item.poster) {
+                // The poster was changed by hand while the fetch ran —
+                // never overwrite the newer manual choice with this
+                // older fetch, and do not claim none was found.
                 return@launch
             }
             if (url.isNullOrBlank() || current == null) {
@@ -1809,45 +1824,100 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * Applies the confirmed one-tap repair for [issue]. [onResult]
      * runs on the main thread AFTER the repair has been committed
      * (true), or with false when nothing was committed (title gone,
-     * repair turned out to be a no-op, or it failed) — callers must
-     * not toast "fixed" or rescan before this fires, or the rescan
-     * races the repair and briefly re-lists the same issue.
+     * repair turned out to be a no-op, the finding went stale, or it
+     * failed) — callers must not toast "fixed" or rescan before this
+     * fires, or the rescan races the repair and briefly re-lists the
+     * same issue.
+     *
+     * One health fix at a time ([healthFixBusyId], view-model owned
+     * so rotation cannot unlock it), and a repair never commits a
+     * stale snapshot over newer edits: if the title changed while
+     * the repair ran, the repair is recomputed from the current
+     * title once, and abandoned (false, rescan shows the finding
+     * again) if it keeps changing.
      */
     fun applyHealthFix(issue: HealthIssue, onResult: (Boolean) -> Unit = {}) {
+        if (healthFixBusyId != null) {
+            onResult(false)
+            return
+        }
         when (issue.kind) {
             HealthIssueKind.DuplicateTitle -> {
-                val removed = issue.itemIds.drop(1)
-                removed.forEach {
-                    com.seriee.app.reminder.ReminderScheduler
-                        .cancelReminder(getApplication(), it)
+                // Revalidate against the current library: the group
+                // must still be reported as one duplicate finding.
+                // A stale confirmation (group already merged, a copy
+                // deleted, seasons edited apart) commits nothing and
+                // reports false instead of a false "fixed".
+                val stillDuplicate = analyzeLibraryHealth(items).any {
+                    it.kind == HealthIssueKind.DuplicateTitle &&
+                        it.itemIds.toSet() == issue.itemIds.toSet()
                 }
-                commit(mergeDuplicateGroup(items, issue.itemIds))
-                onResult(true)
-            }
-            else -> {
-                val item = items.firstOrNull { it.id == issue.primaryId } ?: run {
+                val merged = if (stillDuplicate) {
+                    mergeDuplicateGroup(items, issue.itemIds)
+                } else {
+                    items
+                }
+                if (!stillDuplicate || merged == items) {
                     onResult(false)
                     return
                 }
-                // The broken-file repair re-opens every episode file —
-                // binder I/O that must not run on the click (main) thread.
+                healthFixBusyId = issue.primaryId
+                try {
+                    issue.itemIds.drop(1).forEach {
+                        com.seriee.app.reminder.ReminderScheduler
+                            .cancelReminder(getApplication(), it)
+                    }
+                    commit(merged)
+                } finally {
+                    healthFixBusyId = null
+                }
+                onResult(true)
+            }
+            else -> {
+                if (items.none { it.id == issue.primaryId }) {
+                    onResult(false)
+                    return
+                }
+                healthFixBusyId = issue.primaryId
                 viewModelScope.launch {
-                    val repaired = try {
-                        withContext(Dispatchers.IO) {
-                            repairHealthIssue(item, issue.kind) { episodeFileReadable(it) }
+                    var committed = false
+                    try {
+                        // The broken-file repair re-opens every episode
+                        // file — binder I/O that must not run on the
+                        // click (main) thread.
+                        for (attempt in 0 until 2) {
+                            val snapshot = items.firstOrNull { it.id == issue.primaryId }
+                                ?: break
+                            val repaired = withContext(Dispatchers.IO) {
+                                repairHealthIssue(snapshot, issue.kind) {
+                                    episodeFileReadable(it)
+                                }
+                            }
+                            val current = items.firstOrNull { it.id == issue.primaryId }
+                            when {
+                                current == null -> break
+                                // Edited while repairing: recompute
+                                // from the newer title instead of
+                                // overwriting the edit.
+                                current != snapshot -> continue
+                                repaired == snapshot -> break
+                                else -> {
+                                    commit(items.map {
+                                        if (it.id == snapshot.id) repaired else it
+                                    })
+                                    committed = true
+                                    break
+                                }
+                            }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
+                        healthFixBusyId = null
                         throw e
                     } catch (_: Exception) {
-                        onResult(false)
-                        return@launch
+                        committed = false
                     }
-                    if (repaired != item) {
-                        commit(items.map { if (it.id == item.id) repaired else it })
-                        onResult(true)
-                    } else {
-                        onResult(false)
-                    }
+                    healthFixBusyId = null
+                    onResult(committed)
                 }
             }
         }
@@ -1857,40 +1927,61 @@ class SerieeViewModel(app: Application) : AndroidViewModel(app) {
      * Refetches a missing/broken poster from the metadata sources.
      * Prefers an exact source+id match, then same title + type; only a
      * result with a poster URL is applied. [onResult] runs on the main
-     * thread with true when a poster was set.
+     * thread with true when a poster was set. A poster (or title /
+     * linkage) changed while the search ran is never overwritten by
+     * the older search: the refetch reports false and the rescan
+     * shows the current state.
      */
     fun refetchPoster(id: String, onResult: (Boolean) -> Unit) {
         val item = items.firstOrNull { it.id == id } ?: run {
             onResult(false)
             return
         }
+        if (healthFixBusyId != null) {
+            onResult(false)
+            return
+        }
+        healthFixBusyId = id
         viewModelScope.launch {
-            val results = metadataRepo.search(item.title, tmdbKey, omdbKey)
-                .getOrNull().orEmpty()
-            val match = results.firstOrNull {
-                it.posterUrl.isNotBlank() &&
-                    item.sourceId.isNotBlank() &&
-                    it.source.equals(item.source, ignoreCase = true) &&
-                    it.sourceId == item.sourceId
-            } ?: results.firstOrNull {
-                // Exact title (or a known alternate title) + type only:
-                // a same-type first hit is usually the wrong poster.
-                it.posterUrl.isNotBlank() && it.type == item.type &&
-                    (it.title.equals(item.title, ignoreCase = true) ||
-                        item.altTitles.any { alt -> alt.equals(it.title, ignoreCase = true) })
+            var applied = false
+            try {
+                val results = metadataRepo.search(item.title, tmdbKey, omdbKey)
+                    .getOrNull().orEmpty()
+                val match = results.firstOrNull {
+                    it.posterUrl.isNotBlank() &&
+                        item.sourceId.isNotBlank() &&
+                        it.source.equals(item.source, ignoreCase = true) &&
+                        it.sourceId == item.sourceId
+                } ?: results.firstOrNull {
+                    // Exact title (or a known alternate title) + type only:
+                    // a same-type first hit is usually the wrong poster.
+                    it.posterUrl.isNotBlank() && it.type == item.type &&
+                        (it.title.equals(item.title, ignoreCase = true) ||
+                            item.altTitles.any { alt -> alt.equals(it.title, ignoreCase = true) })
+                }
+                val current = items.firstOrNull { it.id == id }
+                if (match != null && current != null &&
+                    current.poster == item.poster &&
+                    current.title == item.title &&
+                    current.type == item.type &&
+                    current.source == item.source &&
+                    current.sourceId == item.sourceId
+                ) {
+                    if (current.poster != match.posterUrl) {
+                        commit(items.map {
+                            if (it.id == id) current.copy(poster = match.posterUrl) else it
+                        })
+                    }
+                    applied = true
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                healthFixBusyId = null
+                throw e
+            } catch (_: Exception) {
+                applied = false
             }
-            if (match == null) {
-                onResult(false)
-                return@launch
-            }
-            val current = items.firstOrNull { it.id == id } ?: run {
-                onResult(false)
-                return@launch
-            }
-            commit(items.map {
-                if (it.id == id) current.copy(poster = match.posterUrl) else it
-            })
-            onResult(true)
+            healthFixBusyId = null
+            onResult(applied)
         }
     }
 

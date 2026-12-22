@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,27 @@ import com.seriee.app.R
 import com.seriee.app.SerieeViewModel
 import com.seriee.app.data.HealthIssue
 import com.seriee.app.data.HealthIssueKind
+
+/** Pending confirmation as [kind, count, itemId...] so rotation keeps it. */
+private val HealthIssueSaver = listSaver<HealthIssue?, String>(
+    save = { issue ->
+        if (issue == null) emptyList()
+        else listOf(issue.kind.name, issue.count.toString()) + issue.itemIds
+    },
+    restore = { saved ->
+        if (saved.size < 3) {
+            null
+        } else {
+            runCatching {
+                HealthIssue(
+                    kind = HealthIssueKind.valueOf(saved[0]),
+                    itemIds = saved.drop(2),
+                    count = saved[1].toInt()
+                )
+            }.getOrNull()
+        }
+    }
+)
 
 /**
  * Library health check (issue #407): scans the library, lists every
@@ -51,11 +74,18 @@ fun LibraryHealthDialog(
     val p = LocalPalette.current
     val context = LocalContext.current
     var issues by remember { mutableStateOf<List<HealthIssue>?>(null) }
-    var pendingFix by remember { mutableStateOf<HealthIssue?>(null) }
-    var pendingClear by remember { mutableStateOf<HealthIssue?>(null) }
-    var refetchingId by remember { mutableStateOf<String?>(null) }
-    // A non-poster repair in flight (its toast waits for the commit).
-    var repairingId by remember { mutableStateOf<String?>(null) }
+    // Confirmations survive rotation; a rescan that no longer lists
+    // the finding clears them below instead of applying stale state.
+    var pendingFix by rememberSaveable(stateSaver = HealthIssueSaver) {
+        mutableStateOf<HealthIssue?>(null)
+    }
+    var pendingClear by rememberSaveable(stateSaver = HealthIssueSaver) {
+        mutableStateOf<HealthIssue?>(null)
+    }
+    // Fix/refetch in flight is view-model state, not dialog state:
+    // rotation must not unlock a running fix and let a second one
+    // start on the same title.
+    val busyId = vm.healthFixBusyId
     // A rescan over an already-shown list: the old list stays visible
     // (never blanked) but is labelled as being rechecked and its fix
     // buttons lock until the fresh result lands.
@@ -88,15 +118,21 @@ fun LibraryHealthDialog(
         }
     }
 
+    // A finished rescan invalidates a confirmation for a finding it
+    // no longer lists (fixed elsewhere, title edited/deleted).
+    LaunchedEffect(issues) {
+        val current = issues ?: return@LaunchedEffect
+        if (pendingFix != null && pendingFix !in current) pendingFix = null
+        if (pendingClear != null && pendingClear !in current) pendingClear = null
+    }
+
     // Shared repair path: lock the rows, wait for the view model to
     // commit, and only then toast + rescan. Toasting/rescanning on
     // click raced the IO repair and briefly re-listed the fixed issue.
     fun applyFix(issue: HealthIssue, title: String) {
-        if (refetchingId != null || repairingId != null || rescanning) return
-        repairingId = issue.primaryId
+        if (busyId != null || rescanning) return
         vm.applyHealthFix(issue) { committed ->
             if (disposed) return@applyHealthFix
-            repairingId = null
             if (committed) {
                 Toast.makeText(
                     context,
@@ -144,7 +180,8 @@ fun LibraryHealthDialog(
                                 val marker = if (copyId == issue.primaryId) "✓ " else "• "
                                 Text(
                                     "$marker${copy.title} — " +
-                                        "${copy.watchedEpisodes}/${copy.totalEpisodes}",
+                                        "${copy.watchedEpisodes}/${copy.totalEpisodes}" +
+                                        (copy.linkedSeason?.let { " • S$it" } ?: ""),
                                     color = p.text,
                                     fontSize = 13.sp,
                                     lineHeight = 19.sp
@@ -159,7 +196,7 @@ fun LibraryHealthDialog(
                     pendingFix = null
                     // One fix at a time, and none while a rescan is
                     // replacing the list the fix came from.
-                    if (refetchingId != null || repairingId != null || rescanning) {
+                    if (busyId != null || rescanning) {
                         return@TextButton
                     }
                     if (issue.kind == HealthIssueKind.MissingPoster ||
@@ -167,10 +204,8 @@ fun LibraryHealthDialog(
                     ) {
                         // Poster fixes refetch first; clearing is the
                         // secondary action on the row itself.
-                        refetchingId = issue.primaryId
                         vm.refetchPoster(issue.primaryId) { ok ->
                             if (disposed) return@refetchPoster
-                            refetchingId = null
                             if (ok) {
                                 Toast.makeText(
                                     context,
@@ -184,6 +219,9 @@ fun LibraryHealthDialog(
                                     refetchFailed.format(item?.title.orEmpty()),
                                     Toast.LENGTH_LONG
                                 ).show()
+                                // The title may have changed under the
+                                // search; show current findings.
+                                scanTick++
                             }
                         }
                     } else {
@@ -269,10 +307,10 @@ fun LibraryHealthDialog(
                 val current = issues
                 // Rescan/repair header: the previous list stays on
                 // screen below, clearly marked as not final yet.
-                if (current != null && (rescanning || repairingId != null)) {
+                if (current != null && (rescanning || busyId != null)) {
                     ToolIndeterminateProgress(
                         label = stringResource(
-                            if (repairingId != null) R.string.health_repairing
+                            if (busyId != null) R.string.health_repairing
                             else R.string.health_rescanning
                         ),
                         small = true
@@ -315,15 +353,14 @@ fun LibraryHealthDialog(
                                 HealthIssueRow(
                                     vm = vm,
                                     issue = issue,
-                                    refetching = refetchingId == issue.primaryId,
+                                    refetching = busyId == issue.primaryId,
                                     // While a refetch, a repair or a
                                     // rescan runs, every row's fix buttons
                                     // lock: concurrent fixes could mutate
                                     // the title being worked on, and a fix
                                     // from the stale pre-rescan list could
                                     // act on an issue that no longer exists.
-                                    fixEnabled = refetchingId == null &&
-                                        repairingId == null && !rescanning,
+                                    fixEnabled = busyId == null && !rescanning,
                                     onFix = { pendingFix = issue },
                                     onClearPoster = { pendingClear = issue },
                                     onOpen = { onOpenTitle(issue.primaryId) }
