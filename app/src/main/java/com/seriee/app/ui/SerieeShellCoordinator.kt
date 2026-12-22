@@ -126,18 +126,29 @@ internal class SerieeShellCoordinator(
                 )
             },
             restore = { saved ->
-                SerieeShellCoordinator(pagerState, scope, exceptionHandler, saved[0] as Int).apply {
-                    showForm = saved[1] as Boolean
-                    editingId = (saved[2] as String).ifEmpty { null }
-                    detailId = (saved[3] as String).ifEmpty { null }
-                    showBackupRestore = saved[4] as Boolean
-                    showApiKeys = saved[5] as Boolean
-                    showAbout = saved[6] as Boolean
-                    showThemeStudio = saved[7] as Boolean
-                    showImport = saved[8] as Boolean
-                    showNotifications = saved[9] as Boolean
-                    showLibraryRecovery = saved[10] as Boolean
-                    showDebugOverlay = saved[11] as Boolean
+                // Validate unchecked casts (hunt8 D15): corrupt or
+                // downgrade saved state must restore defaults, not
+                // crash or land on an out-of-range tab.
+                fun boolAt(index: Int): Boolean =
+                    saved.getOrNull(index) as? Boolean ?: false
+                fun stringAt(index: Int): String? =
+                    (saved.getOrNull(index) as? String)?.ifEmpty { null }
+                val restoredTab =
+                    (saved.getOrNull(0) as? Int)?.coerceIn(0, 4) ?: 0
+                SerieeShellCoordinator(
+                    pagerState, scope, exceptionHandler, restoredTab
+                ).apply {
+                    showForm = boolAt(1)
+                    editingId = stringAt(2)
+                    detailId = stringAt(3)
+                    showBackupRestore = boolAt(4)
+                    showApiKeys = boolAt(5)
+                    showAbout = boolAt(6)
+                    showThemeStudio = boolAt(7)
+                    showImport = boolAt(8)
+                    showNotifications = boolAt(9)
+                    showLibraryRecovery = boolAt(10)
+                    showDebugOverlay = boolAt(11)
                     // Appended after the original group (#426/#418/#448):
                     // older saved state has none of these and restores closed.
                     showAutomation = saved.getOrNull(12) as? Boolean ?: false

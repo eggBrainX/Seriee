@@ -2,7 +2,10 @@ package com.seriee.app.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -126,10 +129,10 @@ data class SeasonalChartOutcome(
  * [fetchPage], so paging/progress rules are unit-testable without the
  * network.
  */
-internal fun collectSeasonalChartPages(
+internal suspend fun collectSeasonalChartPages(
     maxPages: Int,
     perPage: Int,
-    fetchPage: (Int) -> Triple<List<MetadataResult>, Boolean, Int?>,
+    fetchPage: suspend (Int) -> Triple<List<MetadataResult>, Boolean, Int?>,
     onProgress: (List<MetadataResult>, SeasonalChartProgress) -> Unit = { _, _ -> },
 ): SeasonalChartOutcome {
     val pages = mutableListOf<List<MetadataResult>>()
@@ -853,7 +856,7 @@ internal suspend fun <T, R> List<T>.mapBoundedParallel(
     block: suspend (T) -> R,
 ): List<R> = coroutineScope {
     val gate = Semaphore(limit)
-    map { item -> async { gate.withPermit { block(item) } } }.awaitAll()
+    map { item -> async { gate.withPermit { ensureActive(); block(item) } } }.awaitAll()
 }
 
 /**
@@ -932,6 +935,8 @@ class MetadataRepository {
                 System.currentTimeMillis(),
             )
             tvmazeAiring(show.status.orEmpty(), schedule)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -982,7 +987,16 @@ class MetadataRepository {
     suspend fun discoverTrending(): Result<List<MetadataResult>> = withContext(Dispatchers.IO) {
         // isAdult false: Discover never fetches adult titles, so counts,
         // badges and tag options only ever see the filtered set.
-        runCatching { anilistPage("""sort: TRENDING_DESC, isAdult: false""") }
+        // Cancellation must stay cancellation (hunt8 C11), like
+        // seasonalChart: runCatching turned it into a failure Result
+        // and the holder stamped backoff for a cancelled load.
+        try {
+            Result.success(anilistPage("""sort: TRENDING_DESC, isAdult: false"""))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     /**
@@ -1033,10 +1047,10 @@ class MetadataRepository {
             }
         }
 
-    private fun anilistPage(args: String, perPage: Int = 20): List<MetadataResult> =
+    private suspend fun anilistPage(args: String, perPage: Int = 20): List<MetadataResult> =
         anilistPageResult(args, perPage = perPage, page = 1).first
 
-    private fun anilistPageResult(
+    private suspend fun anilistPageResult(
         args: String,
         perPage: Int = 20,
         page: Int = 1,
@@ -1045,7 +1059,7 @@ class MetadataRepository {
         return results to hasNext
     }
 
-    private fun anilistPageWithTotal(
+    private suspend fun anilistPageWithTotal(
         args: String,
         perPage: Int = 20,
         page: Int = 1,
@@ -1071,7 +1085,7 @@ class MetadataRepository {
         return parseAniListPageWithTotal(postJsonText("https://graphql.anilist.co", body), "")
     }
 
-    private fun searchAniList(query: String): List<MetadataResult> {
+    private suspend fun searchAniList(query: String): List<MetadataResult> {
         val body = encodeGraphQlRequest("""
                 query (${'$'}search: String) {
                   Page(page: 1, perPage: 10) {
@@ -1152,7 +1166,7 @@ class MetadataRepository {
         }.filterNotNull()
     }
 
-    private fun fetchTvmazeEpisodes(showId: String): TvmazeSchedule {
+    private suspend fun fetchTvmazeEpisodes(showId: String): TvmazeSchedule {
         val safeShowId = validTvmazeShowId(showId)
             ?: return TvmazeSchedule(emptyList(), 0, null, null, null)
         return parseTvmazeSchedule(
@@ -1305,7 +1319,7 @@ class MetadataRepository {
     }
 
     /** Episode count of one season via ?i=&Season=n (Episodes array length), or null. */
-    private fun fetchOmdbSeasonEpisodeCount(encodedKey: String, imdbId: String, season: Int): Int? {
+    private suspend fun fetchOmdbSeasonEpisodeCount(encodedKey: String, imdbId: String, season: Int): Int? {
         return runCatching {
             val json = getJson<OmdbSeasonDto>("https://www.omdbapi.com/?apikey=$encodedKey&i=${URLEncoder.encode(imdbId, "UTF-8")}&Season=$season")
             if (!json.Response.equals("True", ignoreCase = true)) return@runCatching null
@@ -1330,7 +1344,7 @@ class MetadataRepository {
      * when the preference is Original, the key/id is unusable, or TMDB has
      * no poster in that language (caller falls back to the primary poster).
      */
-    private fun tmdbPosterUrl(key: String, type: String, id: String, language: PosterLanguage): String? {
+    private suspend fun tmdbPosterUrl(key: String, type: String, id: String, language: PosterLanguage): String? {
         val code = language.tmdbCode ?: return null
         if (id.isBlank() || key.isBlank()) return null
         return try {
@@ -1340,6 +1354,8 @@ class MetadataRepository {
             )
             selectTmdbPosterPath(images.posters, language)
                 ?.let { "https://image.tmdb.org/t/p/w500$it" }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -1350,7 +1366,7 @@ class MetadataRepository {
      * the fallback when [tmdbPosterUrl] has no localized variant (or the
      * preference is Original), mirroring search's poster_path fallback.
      */
-    private fun tmdbPrimaryPosterUrl(key: String, type: String, id: String): String? =
+    private suspend fun tmdbPrimaryPosterUrl(key: String, type: String, id: String): String? =
         try {
             val detail = getJson<TmdbItemDto>(
                 "https://api.themoviedb.org/3/$type/${URLEncoder.encode(id, "UTF-8")}" +
@@ -1358,6 +1374,8 @@ class MetadataRepository {
             )
             detail.poster_path?.takeIf { it.isNotBlank() }
                 ?.let { "https://image.tmdb.org/t/p/w500$it" }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -1419,13 +1437,15 @@ class MetadataRepository {
                 }
                 else -> null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
     }
 
     /** (season_number, episode_count) pairs, e.g. (4, 19) for Season 4. */
-    private fun fetchTmdbSeasons(key: String, tvId: String): List<Pair<Int, Int>> {
+    private suspend fun fetchTmdbSeasons(key: String, tvId: String): List<Pair<Int, Int>> {
         return try {
             val detail = getJson<TmdbSeasonsDto>("https://api.themoviedb.org/3/tv/${URLEncoder.encode(tvId, "UTF-8")}?api_key=${URLEncoder.encode(key, "UTF-8")}")
             val out = mutableListOf<Pair<Int, Int>>()
@@ -1436,12 +1456,14 @@ class MetadataRepository {
                 if (epCount > 0) out.add(seasonNumber to epCount)
             }
             out.sortedBy { it.first }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
     }
 
-    private fun fetchTmdbProviders(key: String, type: String, id: String, region: String): List<StreamCandidate> {
+    private suspend fun fetchTmdbProviders(key: String, type: String, id: String, region: String): List<StreamCandidate> {
         return try {
             val json = getJson<TmdbProvidersDto>(
                 "https://api.themoviedb.org/3/$type/${URLEncoder.encode(id, "UTF-8")}/watch/providers?api_key=${URLEncoder.encode(key, "UTF-8")}&region=${URLEncoder.encode(region, "UTF-8")}"
@@ -1456,6 +1478,8 @@ class MetadataRepository {
                 if (name.isNotBlank() && url.isNotBlank()) out.add(StreamCandidate(name, url))
             }
             out
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -1468,7 +1492,29 @@ class MetadataRepository {
      * Size-bounded while reading; [decodeNetworkJson] applies the depth cap
      * before the typed parser sees the text.
      */
-    private fun getJsonText(urlStr: String): String {
+    /**
+     * Runs a blocking HTTP exchange that cancellation actually
+     * interrupts (hunt8 C5): cancelling the coroutine disconnects
+     * the connection, so a superseded search stops spending data /
+     * rate-limit quota instead of running to its 15 s timeout.
+     */
+    private suspend fun <T> cancellableHttp(
+        conn: HttpURLConnection,
+        block: () -> T,
+    ): T {
+        val job = currentCoroutineContext()[Job]
+        val handle = job?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) conn.disconnect()
+        }
+        try {
+            currentCoroutineContext().ensureActive()
+            return block()
+        } finally {
+            handle?.dispose()
+        }
+    }
+
+    private suspend fun getJsonText(urlStr: String): String {
         val cached = HttpConditionalCache.get(urlStr)
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         // TMDB/OMDb URLs carry the API key: never follow a redirect
@@ -1483,30 +1529,34 @@ class MetadataRepository {
         // of downloading it again. Credentialed URLs are never cached.
         cached?.etag?.let { conn.setRequestProperty("If-None-Match", it) }
         cached?.lastModified?.let { conn.setRequestProperty("If-Modified-Since", it) }
-        val code = conn.responseCode
-        if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
+        return cancellableHttp(conn) {
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
+                conn.disconnect()
+                return@cancellableHttp cached.body
+            }
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { it.readBoundedText() }.orEmpty()
+            if (code in 200..299) {
+                HttpConditionalCache.put(
+                    urlStr,
+                    conn.getHeaderField("ETag"),
+                    conn.getHeaderField("Last-Modified"),
+                    text,
+                )
+            }
             conn.disconnect()
-            return cached.body
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code: ${text.take(500)}")
+            }
+            text
         }
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.use { it.readBoundedText() }.orEmpty()
-        if (code in 200..299) {
-            HttpConditionalCache.put(
-                urlStr,
-                conn.getHeaderField("ETag"),
-                conn.getHeaderField("Last-Modified"),
-                text,
-            )
-        }
-        conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
-        return text
     }
 
-    private inline fun <reified T> getJson(urlStr: String): T =
+    private suspend inline fun <reified T> getJson(urlStr: String): T =
         decodeNetworkJson(getJsonText(urlStr))
 
-    private fun postJsonText(urlStr: String, body: String): String {
+    private suspend fun postJsonText(urlStr: String, body: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         // AniList GraphQL POST: a 3xx is an error, not a replay target.
         if (isCredentialBearingUrl(urlStr)) conn.disableRedirects()
@@ -1516,15 +1566,19 @@ class MetadataRepository {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("Accept", "application/json")
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.use { it.readBoundedText() }.orEmpty()
-        conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(500)}")
-        return text
+        return cancellableHttp(conn) {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { it.readBoundedText() }.orEmpty()
+            conn.disconnect()
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code: ${text.take(500)}")
+            }
+            text
+        }
     }
 
-    private inline fun <reified T> postJson(urlStr: String, body: String): T =
+    private suspend inline fun <reified T> postJson(urlStr: String, body: String): T =
         decodeNetworkJson(postJsonText(urlStr, body))
 }

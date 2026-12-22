@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,17 +45,22 @@ internal class ComputationKey(private val parts: List<Any?>) {
  * so the cache cannot pin old libraries.
  */
 internal object ComputationCache {
-    private val entries = HashMap<String, Pair<ComputationKey, Any?>>()
+    // Weakly held (hunt8 D13): a strong one-entry cache pinned the
+    // last library/history snapshot for the process lifetime, even
+    // after a clear/lock. The key's list parts are weak too, via
+    // the entry pair being the only strong holder being removed.
+    private val entries =
+        HashMap<String, java.lang.ref.WeakReference<Pair<ComputationKey, Any?>>>()
 
     @Synchronized
     fun get(slot: String, key: ComputationKey): Pair<Boolean, Any?> {
-        val entry = entries[slot] ?: return false to null
+        val entry = entries[slot]?.get() ?: return false to null
         return if (entry.first == key) true to entry.second else false to null
     }
 
     @Synchronized
     fun put(slot: String, key: ComputationKey, value: Any?) {
-        entries[slot] = key to value
+        entries[slot] = java.lang.ref.WeakReference(key to value)
     }
 
     @Synchronized
@@ -89,7 +95,17 @@ internal fun <T> rememberBackgroundComputed(
             result = key to (cached as T?)
             return@LaunchedEffect
         }
-        val computed = withContext(Dispatchers.Default) { compute() }
+        // A throwing compute must not crash the tab (hunt8 D13):
+        // keep the previous result (or the loading/empty state)
+        // and mark this key settled so it does not retry-loop.
+        val computed = try {
+            withContext(Dispatchers.Default) { compute() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            result = key to result?.second
+            return@LaunchedEffect
+        }
         ComputationCache.put(slot, key, computed)
         result = key to computed
     }

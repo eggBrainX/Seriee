@@ -1275,24 +1275,35 @@ fun SerieeApp(
                         end = 16.dp + cutoutEnd
                     )
             ) {
+                // Library-issue and write-failure banners stack
+                // (hunt8 D14): a write-behind failure (newest changes
+                // only in memory) must not hide behind a quarantine
+                // issue. The backup reminder stays lowest priority.
                 val loadIssue = vm.libraryLoadIssue
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.onSizeChanged {
+                        shell.bannerHeightPx = it.height
+                    }
+                ) {
                 if (loadIssue != null) {
                     LibraryIssueBanner(
                         issue = loadIssue,
-                        modifier = Modifier.onSizeChanged { shell.bannerHeightPx = it.height },
                         onRecover = { shell.showLibraryRecovery = true }
                     )
-                } else if (vm.writeSaveFailed) {
+                }
+                if (vm.writeSaveFailed) {
                     WriteFailureBanner(
-                        modifier = Modifier.onSizeChanged { shell.bannerHeightPx = it.height },
                         onRetry = vm::retryPendingWrites
                     )
-                } else if (vm.showBackupReminder) {
+                }
+                if (loadIssue == null && !vm.writeSaveFailed &&
+                    vm.showBackupReminder
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
-                            .onSizeChanged { shell.bannerHeightPx = it.height }
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(if (p.isNeoBrutalist) 8.dp else 16.dp))
                             .background(p.card)
@@ -1356,6 +1367,7 @@ fun SerieeApp(
                         }
                     }
                 }
+                }
             }
         }
 
@@ -1373,7 +1385,12 @@ fun SerieeApp(
                     .padding(
                         start = 16.dp + cutoutStart,
                         end = 16.dp + cutoutEnd,
-                        bottom = navBarBottom + 92.dp,
+                        // Clear the delete-Undo snackbar when both
+                        // are up (hunt8 D14): same slot overlapped
+                        // and covered the banner's cancel/open.
+                        bottom = navBarBottom + if (
+                            deleteSnackbarHostState.currentSnackbarData != null
+                        ) 164.dp else 92.dp,
                     ),
             )
         }
@@ -1735,8 +1752,16 @@ fun SerieeApp(
     }
 
     if (shell.showSpinWheel && !appLocked) {
+        // Spin skips snoozed titles (hunt8 area-B low): snooze is
+        // "not now", and the wheel reading vm.items ignored it.
+        val spinNow = System.currentTimeMillis()
+        val spinPrefs = remember {
+            context.getSharedPreferences("seriee_progress_ui", 0)
+        }
         SpinWheelDialog(
-            items = vm.items,
+            items = vm.items.filter { item ->
+                spinPrefs.getLong("snooze_" + item.id, 0L) <= spinNow
+            },
             onDismiss = { shell.showSpinWheel = false },
             onOpen = { id ->
                 shell.showSpinWheel = false

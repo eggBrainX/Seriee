@@ -409,7 +409,14 @@ object AutomationRules {
         }
 
         AutomationRule.ComingSoonAired ->
-            item.airingStarted || (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis
+            // Status term (hunt8 D15): without it the trigger never
+            // lapsed while airingStarted, so manually returning a
+            // title to Coming Soon was blocked forever by the old
+            // acted record. Leaving Coming Soon lapses the record;
+            // returning re-triggers as a fresh decision.
+            item.status == WatchStatus.ComingSoon &&
+                (item.airingStarted ||
+                    (item.lastAiredAt ?: Long.MAX_VALUE) <= nowMillis)
     }
 
     /**

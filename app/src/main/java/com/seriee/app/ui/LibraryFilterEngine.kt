@@ -82,7 +82,12 @@ internal fun filterLibraryItems(
     val tagNeedle = tagFilter?.trim()
     val listNeedle = listFilter?.trim()
     val yearFilterActive = yearMin != 0f || yearMax != 0f
-    val ratingNarrowed = ratingMin > 0f || ratingMax < 5f
+    // Normalise a corrupt/restored range (hunt8 D15) and clamp the
+    // item rating too: a crafted rating outside 0..5 must not hide
+    // a title even on the full range.
+    val ratingLo = ratingMin.coerceIn(0f, 5f)
+    val ratingHi = ratingMax.coerceIn(ratingLo, 5f)
+    val ratingNarrowed = ratingLo > 0f || ratingHi < 5f
     val needLowerTitles = needle.isNotEmpty() || sortBy == LibrarySort.TITLE
     val lowerTitles = if (needLowerTitles) HashMap<String, String>(list.size) else null
     val yearByTimestamp = if (yearFilterActive) HashMap<Long, Int>() else null
@@ -102,7 +107,7 @@ internal fun filterLibraryItems(
         if (tagNeedle != null && item.tags.none { it.trim().equals(tagNeedle, ignoreCase = true) }) continue
         if (listNeedle != null && item.lists.none { it.trim().equals(listNeedle, ignoreCase = true) }) continue
         if (ratingNarrowed && item.rating == 0) continue
-        if (item.rating.toFloat() !in ratingMin..ratingMax) continue
+        if (item.rating.coerceIn(0, 5).toFloat() !in ratingLo..ratingHi) continue
         if (yearFilterActive) {
             val ts = item.releaseDate ?: continue
             val yr = yearByTimestamp!!.getOrPut(ts) { releaseYearOf(ts) }.toFloat()

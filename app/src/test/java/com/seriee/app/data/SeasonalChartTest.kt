@@ -1,6 +1,7 @@
 package com.seriee.app.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -404,7 +405,7 @@ class SeasonalChartTest {
     }
 
     @Test
-    fun `chart pages publish progressively with honest counts`() {
+    fun `chart pages publish progressively with honest counts`() = runBlocking {
         val pages = mapOf(
             1 to Triple(listOf(result("a"), result("b")), true, 5),
             2 to Triple(listOf(result("b"), result("c")), true, 5),
@@ -426,7 +427,7 @@ class SeasonalChartTest {
     }
 
     @Test
-    fun `chart progress total is capped at the paging limit and later page failure keeps partial`() {
+    fun `chart progress total is capped at the paging limit and later page failure keeps partial`() = runBlocking {
         val seen = mutableListOf<SeasonalChartProgress>()
         val outcome = collectSeasonalChartPages(
             maxPages = 2,
@@ -446,7 +447,7 @@ class SeasonalChartTest {
     }
 
     @Test
-    fun `later page cancellation propagates instead of partial success`() {
+    fun `later page cancellation propagates instead of partial success`() = runBlocking {
         try {
             collectSeasonalChartPages(
                 maxPages = 6,
@@ -463,7 +464,7 @@ class SeasonalChartTest {
     }
 
     @Test
-    fun `page one failure still throws`() {
+    fun `page one failure still throws`() = runBlocking {
         try {
             collectSeasonalChartPages(
                 maxPages = 6,

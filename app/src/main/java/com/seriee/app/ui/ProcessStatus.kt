@@ -99,15 +99,15 @@ private fun processProgressDetail(state: ProcessStatusState): String? {
         stringResource(
             R.string.process_progress_files,
             percent,
-            state.doneBytes.toInt(),
-            total.toInt(),
+            state.doneBytes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            total.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         )
     } else if (state.progressUnit == ProcessProgressUnit.PAGES) {
         stringResource(
             R.string.process_progress_pages,
             percent,
-            state.doneBytes.toInt(),
-            total.toInt(),
+            state.doneBytes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            total.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         )
     } else {
         stringResource(
@@ -121,10 +121,15 @@ private fun processProgressDetail(state: ProcessStatusState): String? {
 
 internal fun formatProcessBytes(bytes: Long): String {
     val kb = 1024.0
+    val safe = bytes.coerceAtLeast(0L)
     return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format(java.util.Locale.US, "%.0f KB", bytes / kb)
-        else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (kb * kb))
+        safe < 1024 -> "$safe B"
+        safe < 1024 * 1024 ->
+            String.format(java.util.Locale.US, "%.0f KB", safe / kb)
+        safe < 1024L * 1024 * 1024 ->
+            String.format(java.util.Locale.US, "%.1f MB", safe / (kb * kb))
+        else ->
+            String.format(java.util.Locale.US, "%.2f GB", safe / (kb * kb * kb))
     }
 }
 

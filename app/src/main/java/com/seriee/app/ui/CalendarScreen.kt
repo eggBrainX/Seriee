@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -256,10 +257,12 @@ fun CalendarScreen(
         calendarComputed?.second.orEmpty().filter { it.at >= now }
     }
     var showExport by rememberSaveable { mutableStateOf(false) }
+    var exportSession by rememberSaveable { mutableIntStateOf(0) }
     if (showExport) {
         CalendarExportDialog(
             candidates = exportCandidates,
             zone = zone,
+            session = exportSession,
             onDismiss = { showExport = false }
         )
     }
@@ -306,7 +309,7 @@ fun CalendarScreen(
                     modifier = Modifier.weight(1f)
                 )
                 if (exportCandidates.isNotEmpty()) {
-                    TextButton(onClick = { showExport = true }) {
+                    TextButton(onClick = { exportSession++; showExport = true }) {
                         Icon(
                             imageVector = Icons.Filled.IosShare,
                             contentDescription = null,
@@ -930,12 +933,15 @@ internal fun groupCalendarEntries(
 private fun CalendarExportDialog(
     candidates: List<CalendarEventCandidate>,
     zone: ZoneId,
+    session: Int = 0,
     onDismiss: () -> Unit
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var excludedIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    // Session-keyed (hunt8 D9): cancelled exclusions do not
+    // resurrect on reopen; rotation within a session keeps them.
+    var excludedIds by rememberSaveable(session) { mutableStateOf<List<String>>(emptyList()) }
     var includeReminder by rememberSaveable { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
 

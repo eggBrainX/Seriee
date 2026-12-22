@@ -281,11 +281,23 @@ internal class BackupImportHolder(
      * a result never closes a reopened sheet or toasts over the
      * app-lock gate.
      */
-    var pendingProcessNotice by mutableStateOf<ProcessNotice?>(null)
-        internal set
+    // A queue, not a single slot (hunt8 A10): a terminal result
+    // produced behind the app-lock gate must not be overwritten by a
+    // later busy rejection/result before unlock. The shell consumes
+    // the head one at a time while unlocked.
+    private var processNoticeQueue by mutableStateOf<List<ProcessNotice>>(emptyList())
+
+    val pendingProcessNotice: ProcessNotice?
+        get() = processNoticeQueue.firstOrNull()
+
+    private fun enqueueProcessNotice(notice: ProcessNotice) {
+        processNoticeQueue = processNoticeQueue + notice
+    }
 
     fun consumePendingProcessNotice(): ProcessNotice? =
-        pendingProcessNotice.also { pendingProcessNotice = null }
+        processNoticeQueue.firstOrNull().also {
+            if (it != null) processNoticeQueue = processNoticeQueue.drop(1)
+        }
 
     /**
      * Posts a terminal notice for a process owned outside this holder
@@ -414,11 +426,11 @@ internal class BackupImportHolder(
     }
 
     private fun pendingStaleNotice(kind: ProcessKind) {
-        pendingProcessNotice = ProcessNotice(
+        enqueueProcessNotice(ProcessNotice(
             kind = kind,
             success = false,
             message = app.getString(R.string.error_restore_preview_stale),
-        )
+        ))
     }
 
     /**
@@ -446,11 +458,11 @@ internal class BackupImportHolder(
         }
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
-            pendingProcessNotice = ProcessNotice(
+            enqueueProcessNotice(ProcessNotice(
                 kind = ProcessKind.RESTORE,
                 success = false,
                 message = busyMessage(),
-            )
+            ))
             return PendingConfirmResult.Busy
         }
         pendingConfirmInFlight = true
@@ -471,11 +483,11 @@ internal class BackupImportHolder(
                     }
                     processStatus != null || libraryBusyWithOtherWork() -> {
                         // Keep the confirmation + password for a retry.
-                        pendingProcessNotice = ProcessNotice(
+                        enqueueProcessNotice(ProcessNotice(
                             kind = ProcessKind.RESTORE,
                             success = false,
                             message = busyMessage(),
-                        )
+                        ))
                     }
                     else -> {
                         pendingReplaceExpiryJob?.cancel()
@@ -528,11 +540,11 @@ internal class BackupImportHolder(
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
             password.fill('\u0000')
-            pendingProcessNotice = ProcessNotice(
+            enqueueProcessNotice(ProcessNotice(
                 kind = ProcessKind.RESTORE,
                 success = false,
                 message = busyMessage(),
-            )
+            ))
             return PendingConfirmResult.Busy
         }
         pendingConfirmInFlight = true
@@ -557,11 +569,11 @@ internal class BackupImportHolder(
                     }
                     processStatus != null || libraryBusyWithOtherWork() -> {
                         password.fill('\u0000')
-                        pendingProcessNotice = ProcessNotice(
+                        enqueueProcessNotice(ProcessNotice(
                             kind = ProcessKind.RESTORE,
                             success = false,
                             message = busyMessage(),
-                        )
+                        ))
                     }
                     else -> {
                         pendingEncryptedExpiryJob?.cancel()
@@ -729,6 +741,37 @@ internal class BackupImportHolder(
         }
 
     /** Source size via SAF, for honest determinate percent; null if unknown. */
+    /** Raw document size including 0 (queryUriSize hides 0 as null). */
+    private fun queryUriSizeRaw(context: Context, uri: Uri): Long? = runCatching {
+        context.contentResolver.query(
+            uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+    }.getOrNull()
+
+    /**
+     * Removes a picker-created empty export destination after a
+     * cancel/failure (hunt8 A8): a 0-byte file must not look like a
+     * real backup. Only deletes when the document is still empty
+     * AND was not a non-empty pre-existing file the user picked to
+     * overwrite (that file is already the user's; deleting it would
+     * compound the failure).
+     */
+    private fun deleteEmptyExportDestination(
+        context: Context,
+        uri: Uri,
+        initialSize: Long?,
+    ) {
+        if (initialSize != null && initialSize > 0L) return
+        if (queryUriSizeRaw(context, uri) != 0L) return
+        runCatching {
+            android.provider.DocumentsContract.deleteDocument(
+                context.contentResolver, uri
+            )
+        }
+    }
+
     private fun queryUriSize(context: Context, uri: Uri): Long? = runCatching {
         context.contentResolver.query(
             uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null
@@ -1934,12 +1977,12 @@ internal class BackupImportHolder(
         if (processStatus != null || libraryBusyWithOtherWork()) {
             password?.fill('\u0000')
             val message = busyMessage()
-            pendingProcessNotice = ProcessNotice(
+            enqueueProcessNotice(ProcessNotice(
                 kind = ProcessKind.EXPORT_BACKUP,
                 success = false,
                 fullBackup = full,
                 message = message,
-            )
+            ))
             onResult(Result.failure(IllegalStateException(message)))
             return
         }
@@ -1949,6 +1992,7 @@ internal class BackupImportHolder(
                 encrypted = password != null && password.isNotEmpty(),
             )
         )
+        val initialDestinationSize = queryUriSizeRaw(context, uri)
         processJob = scope.launch {
             var result: Result<Int>? = null
             try {
@@ -1959,8 +2003,10 @@ internal class BackupImportHolder(
                 }
             } catch (error: CancellationException) {
                 // Explicit cancel: destination untouched (cancel turns
-                // off at Write), nothing to report.
+                // off at Write), nothing to report — but remove the
+                // picker-created empty file (hunt8 A8).
                 password?.fill('\u0000')
+                deleteEmptyExportDestination(context, uri, initialDestinationSize)
                 result = null
             } finally {
                 endProcess(generation)
@@ -1969,8 +2015,11 @@ internal class BackupImportHolder(
             // the shell while unlocked; it never dismisses a sheet.
             // A cancelled export (destination untouched) reports
             // nothing, as before.
+            if (result?.isFailure == true) {
+                deleteEmptyExportDestination(context, uri, initialDestinationSize)
+            }
             result?.let { outcome ->
-                pendingProcessNotice = outcome.fold(
+                enqueueProcessNotice(outcome.fold(
                     onSuccess = { count ->
                         ProcessNotice(
                             kind = ProcessKind.EXPORT_BACKUP,
@@ -1987,7 +2036,7 @@ internal class BackupImportHolder(
                             message = error.localizedMessage ?: "",
                         )
                     },
-                )
+                ))
                 onResult(outcome)
             }
         }
@@ -2014,11 +2063,11 @@ internal class BackupImportHolder(
     ) {
         clearStaleProcess()
         if (processStatus != null || libraryBusyWithOtherWork()) {
-            pendingProcessNotice = ProcessNotice(
+            enqueueProcessNotice(ProcessNotice(
                 kind = ProcessKind.RESTORE_PREVIEW,
                 success = false,
                 message = busyMessage(),
-            )
+            ))
             onResult(null)
             return
         }
@@ -2037,6 +2086,7 @@ internal class BackupImportHolder(
             // Fingerprint before reading, so a file swapped during the
             // check mismatches at confirm time (hunt8 A2).
             var fingerprint: Pair<Long?, Long?> = null to null
+            var checkFailure: Throwable? = null
             try {
                 fingerprint = withContext(Dispatchers.IO) {
                     queryUriFingerprint(context, uri)
@@ -2046,6 +2096,10 @@ internal class BackupImportHolder(
             } catch (error: CancellationException) {
                 cancelled = true
                 encrypted = null
+            } catch (error: Throwable) {
+                // Unreadable file (hunt8 A6): name the failure instead
+                // of treating it as a plain backup.
+                checkFailure = error
             } finally {
                 endProcess(generation)
             }
@@ -2058,6 +2112,14 @@ internal class BackupImportHolder(
             // lose it; encrypted files wait in
             // [pendingEncryptedCheck] for the sheet to prompt for the
             // password on (re)open (hunt7 A3/A13).
+            checkFailure?.let { error ->
+                enqueueProcessNotice(ProcessNotice(
+                    kind = ProcessKind.RESTORE_PREVIEW,
+                    success = false,
+                    message = error.localizedMessage
+                        ?: app.getString(R.string.error_read_backup),
+                ))
+            }
             encrypted?.let { isEncrypted ->
                 if (isEncrypted) {
                     setPendingEncryptedCheck(
@@ -2092,11 +2154,11 @@ internal class BackupImportHolder(
             // password is wiped, and [onFailure] always runs.
             password?.fill('\u0000')
             val message = busyMessage()
-            pendingProcessNotice = ProcessNotice(
+            enqueueProcessNotice(ProcessNotice(
                 kind = ProcessKind.RESTORE_PREVIEW,
                 success = false,
                 message = message,
-            )
+            ))
             onFailure(IllegalStateException(message))
             return
         }
@@ -2148,31 +2210,38 @@ internal class BackupImportHolder(
             }
             failure?.let { error ->
                 clearPendingReplacePassword()
-                pendingProcessNotice = ProcessNotice(
+                enqueueProcessNotice(ProcessNotice(
                     kind = ProcessKind.RESTORE_PREVIEW,
                     success = false,
                     message = error.localizedMessage ?: "",
-                )
+                ))
                 onFailure(error)
             }
         }
     }
 
-    /** True when the picked file is a password-encrypted backup (#405). */
+    /**
+     * True when the picked file is a password-encrypted backup (#405).
+     * A read failure throws (hunt8 A6): reporting an unreadable .enc
+     * as "plain" skipped the password prompt and failed later with a
+     * generic error, looping on retry while the provider was flaky.
+     */
     suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean =
         withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    val prefix = ByteArray(BackupCrypto.MAGIC.size)
-                    var offset = 0
-                    while (offset < prefix.size) {
-                        val read = input.read(prefix, offset, prefix.size - offset)
-                        if (read < 0) break
-                        offset += read
-                    }
-                    BackupCrypto.isEncrypted(prefix.copyOf(offset))
-                } ?: false
-            }.getOrDefault(false)
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException(
+                    app.getString(R.string.error_read_backup)
+                )
+            input.use { stream ->
+                val prefix = ByteArray(BackupCrypto.MAGIC.size)
+                var offset = 0
+                while (offset < prefix.size) {
+                    val read = stream.read(prefix, offset, prefix.size - offset)
+                    if (read < 0) break
+                    offset += read
+                }
+                BackupCrypto.isEncrypted(prefix.copyOf(offset))
+            }
         }
 
     /**
@@ -2191,8 +2260,15 @@ internal class BackupImportHolder(
         tempDir: java.io.File,
         reportProcess: Boolean = false,
     ): Triple<java.io.InputStream, java.io.File?, Long?> {
-        val input = context.contentResolver.openInputStream(uri)?.buffered()
-            ?: error(app.getString(R.string.error_read_backup))
+        val input = try {
+            context.contentResolver.openInputStream(uri)?.buffered()
+        } catch (error: Throwable) {
+            password?.fill('\u0000')
+            throw error
+        } ?: run {
+            password?.fill('\u0000')
+            error(app.getString(R.string.error_read_backup))
+        }
         val prefix = ByteArray(BackupCrypto.MAGIC.size)
         var offset = 0
         while (offset < prefix.size) {
@@ -2202,6 +2278,10 @@ internal class BackupImportHolder(
         }
         val sourceSize = if (reportProcess) queryUriSize(context, uri) else null
         if (!BackupCrypto.isEncrypted(prefix.copyOf(offset))) {
+            // The file turned out plain (hunt8 A9): a held password
+            // copy must not linger unwiped just because decrypt
+            // never ran.
+            password?.fill('\u0000')
             if (reportProcess) {
                 // Plain file: Decrypt never happens, so it leaves the
                 // step list instead of showing as done.
@@ -2385,11 +2465,11 @@ internal class BackupImportHolder(
             password?.fill('\u0000')
             val message = busyMessage()
             if (reportNotice) {
-                pendingProcessNotice = ProcessNotice(
+                enqueueProcessNotice(ProcessNotice(
                     kind = ProcessKind.RESTORE,
                     success = false,
                     message = message,
-                )
+                ))
             }
             onResult(Result.failure(IllegalStateException(message)))
             return
@@ -2821,7 +2901,7 @@ internal class BackupImportHolder(
             // and the final-window checkpoint means an accepted
             // cancel can no longer have committed silently (A5).
             importResult?.let { outcome ->
-                if (reportNotice) pendingProcessNotice = outcome.fold(
+                if (reportNotice) enqueueProcessNotice(outcome.fold(
                     onSuccess = { result ->
                         ProcessNotice(
                             kind = ProcessKind.RESTORE,
@@ -2840,7 +2920,7 @@ internal class BackupImportHolder(
                             message = error.localizedMessage ?: "",
                         )
                     },
-                )
+                ))
                 onResult(outcome)
             }
         }

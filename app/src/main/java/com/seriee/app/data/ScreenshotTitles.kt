@@ -132,8 +132,9 @@ object ScreenshotTitles {
      * Picks the one hit a candidate may auto-add, or null when no hit
      * is confident. Hits that describe the SAME work — the same
      * source+id repeated, or the same matched title and type from
-     * different sources with compatible years (AniList and TMDB both
-     * returning the exact title) — corroborate each other and do not
+     * different sources with agreeing years or exact main titles
+     * (AniList and TMDB both returning the exact title) —
+     * corroborate each other and do not
      * count as each other's runner-up: requiring a margin between
      * them left exact matches unmatched precisely because two
      * sources agreed. A genuinely different work (another title, a
@@ -178,9 +179,19 @@ object ScreenshotTitles {
             ) {
                 return true
             }
-            val yearsCompatible = a.year.isBlank() || b.year.isBlank() || a.year == b.year
+            // Corroboration needs positive agreement (hunt8 C4): a
+            // missing year is absence of evidence, not agreement —
+            // a same-title remake with no year on one source must
+            // not corroborate. Either both years are known and
+            // equal, or both hits match the candidate by their
+            // exact main title (not a shared alt title).
+            val yearsAgree = a.year.isNotBlank() && a.year == b.year
+            val yearsDiffer = a.year.isNotBlank() && b.year.isNotBlank() &&
+                a.year != b.year
+            val exactMainTitles = best.exactMainTitle && other.exactMainTitle
             return other.matchedTitle == best.matchedTitle &&
-                b.type == a.type && yearsCompatible
+                b.type == a.type &&
+                (yearsAgree || (exactMainTitles && !yearsDiffer))
         }
         val runnerUp = scored
             .filter { it !== best && !sameWork(it) }

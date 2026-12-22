@@ -58,77 +58,93 @@ import kotlinx.coroutines.withContext
  * instance state risks TransactionTooLargeException, and a rescan is
  * one tap from the restored folder URI.
  */
+internal const val EPISODE_SCAN_SAVER_VERSION = "v2"
+
+/**
+ * Versioned flat encoding (hunt8 C10): a version header plus exact
+ * length validation, so saved state written by an older format
+ * (e.g. 9-field proposals across an app update) is discarded for a
+ * rescan instead of restoring misaligned proposals.
+ */
+internal fun encodeEpisodeScanResult(
+    result: EpisodeFolderMatcher.Result?,
+): List<String> {
+    if (result == null ||
+        result.proposals.size + result.unmatched.size > MAX_SAVED_RESULT_ROWS
+    ) {
+        return emptyList()
+    }
+    return buildList {
+        add(EPISODE_SCAN_SAVER_VERSION)
+        add(result.proposals.size.toString())
+        add(result.unmatched.size.toString())
+        result.proposals.forEach { proposal ->
+            add(proposal.itemId)
+            add(proposal.itemTitle)
+            add(proposal.season.toString())
+            add(proposal.episode.toString())
+            add(proposal.file.uri)
+            add(proposal.file.displayName)
+            add(proposal.file.relativePath)
+            add(proposal.score.toString())
+            add(proposal.state.name)
+            add(proposal.existingUri.orEmpty())
+        }
+        result.unmatched.forEach { unmatched ->
+            add(unmatched.file.uri)
+            add(unmatched.file.displayName)
+            add(unmatched.file.relativePath)
+            add(unmatched.reason.name)
+        }
+    }
+}
+
+internal fun decodeEpisodeScanResult(
+    saved: List<String>,
+): EpisodeFolderMatcher.Result? {
+    if (saved.size < 3 || saved[0] != EPISODE_SCAN_SAVER_VERSION) return null
+    return runCatching {
+        var index = 1
+        fun next(): String = saved[index++]
+        val proposalCount = next().toInt()
+        val unmatchedCount = next().toInt()
+        require(proposalCount in 0..MAX_SAVED_RESULT_ROWS)
+        require(unmatchedCount in 0..MAX_SAVED_RESULT_ROWS)
+        require(saved.size == 3 + proposalCount * 10 + unmatchedCount * 4)
+        val proposals = List(proposalCount) {
+            EpisodeFolderMatcher.Proposal(
+                itemId = next(),
+                itemTitle = next(),
+                season = next().toInt(),
+                episode = next().toInt(),
+                file = EpisodeFolderMatcher.ScannedEpisodeFile(
+                    uri = next(),
+                    displayName = next(),
+                    relativePath = next(),
+                ),
+                score = next().toDouble(),
+                state = EpisodeFolderMatcher.ProposalState.valueOf(next()),
+                existingUri = next().ifEmpty { null },
+            )
+        }
+        val unmatched = List(unmatchedCount) {
+            EpisodeFolderMatcher.Unmatched(
+                file = EpisodeFolderMatcher.ScannedEpisodeFile(
+                    uri = next(),
+                    displayName = next(),
+                    relativePath = next(),
+                ),
+                reason = EpisodeFolderMatcher.UnmatchedReason.valueOf(next()),
+            )
+        }
+        EpisodeFolderMatcher.Result(proposals, unmatched)
+    }.getOrNull()
+}
+
 private val EpisodeScanResultSaver =
     listSaver<EpisodeFolderMatcher.Result?, String>(
-        save = { result ->
-            if (result == null ||
-                result.proposals.size + result.unmatched.size > MAX_SAVED_RESULT_ROWS
-            ) {
-                emptyList()
-            } else {
-                buildList {
-                    add(result.proposals.size.toString())
-                    add(result.unmatched.size.toString())
-                    result.proposals.forEach { proposal ->
-                        add(proposal.itemId)
-                        add(proposal.itemTitle)
-                        add(proposal.season.toString())
-                        add(proposal.episode.toString())
-                        add(proposal.file.uri)
-                        add(proposal.file.displayName)
-                        add(proposal.file.relativePath)
-                        add(proposal.score.toString())
-                        add(proposal.state.name)
-                        add(proposal.existingUri.orEmpty())
-                    }
-                    result.unmatched.forEach { unmatched ->
-                        add(unmatched.file.uri)
-                        add(unmatched.file.displayName)
-                        add(unmatched.file.relativePath)
-                        add(unmatched.reason.name)
-                    }
-                }
-            }
-        },
-        restore = { saved ->
-            if (saved.size < 2) {
-                null
-            } else {
-                runCatching {
-                    var index = 0
-                    fun next(): String = saved[index++]
-                    val proposalCount = next().toInt()
-                    val unmatchedCount = next().toInt()
-                    val proposals = List(proposalCount) {
-                        EpisodeFolderMatcher.Proposal(
-                            itemId = next(),
-                            itemTitle = next(),
-                            season = next().toInt(),
-                            episode = next().toInt(),
-                            file = EpisodeFolderMatcher.ScannedEpisodeFile(
-                                uri = next(),
-                                displayName = next(),
-                                relativePath = next(),
-                            ),
-                            score = next().toDouble(),
-                            state = EpisodeFolderMatcher.ProposalState.valueOf(next()),
-                            existingUri = next().ifEmpty { null },
-                        )
-                    }
-                    val unmatched = List(unmatchedCount) {
-                        EpisodeFolderMatcher.Unmatched(
-                            file = EpisodeFolderMatcher.ScannedEpisodeFile(
-                                uri = next(),
-                                displayName = next(),
-                                relativePath = next(),
-                            ),
-                            reason = EpisodeFolderMatcher.UnmatchedReason.valueOf(next()),
-                        )
-                    }
-                    EpisodeFolderMatcher.Result(proposals, unmatched)
-                }.getOrNull()
-            }
-        },
+        save = { encodeEpisodeScanResult(it) },
+        restore = { decodeEpisodeScanResult(it) },
     )
 
 private val EpisodeScanCheckedSaver = listSaver<Set<String>, String>(
@@ -474,9 +490,14 @@ fun EpisodeFolderScanDialog(
                 // Episodes, not rows: two copies of one episode are
                 // one assignment, and the label must not promise more
                 // changes than Apply can make.
+                // Pass every checked copy to the matcher (hunt8 C9):
+                // distinctBy here kept the first copy and bypassed
+                // its two-copies-cancel-out ambiguity rule. The
+                // label counts distinct episodes.
                 val accepted = result!!.proposals
                     .filter { proposalKey(it) in checked }
-                    .distinctBy { Triple(it.itemId, it.season, it.episode) }
+                val acceptedEpisodes = accepted
+                    .distinctBy { Triple(it.itemId, it.season, it.episode) }.size
                 TextButton(
                     enabled = accepted.isNotEmpty(),
                     onClick = {
@@ -485,7 +506,7 @@ fun EpisodeFolderScanDialog(
                         // that actually changed, plus any skipped
                         // because the library moved since the scan.
                         val count = vm.applyScannedEpisodeFiles(accepted)
-                        val skipped = accepted.size - count
+                        val skipped = acceptedEpisodes - count
                         Toast.makeText(
                             context,
                             if (skipped > 0) {
@@ -499,7 +520,7 @@ fun EpisodeFolderScanDialog(
                     }
                 ) {
                     Text(
-                        stringResource(R.string.folder_scan_apply, accepted.size),
+                        stringResource(R.string.folder_scan_apply, acceptedEpisodes),
                         color = p.primaryForeground
                     )
                 }

@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -387,6 +388,43 @@ fun progressBadgeKind(item: MediaItem, now: Long): ProgressBadgeKind? {
     }
 }
 
+enum class ProgressGreeting { Morning, Afternoon, Evening, Night }
+
+/** Greeting by hour; late night gets its own variant (area-B low). */
+fun progressGreetingForHour(hour: Int): ProgressGreeting = when (hour) {
+    in 4..10 -> ProgressGreeting.Morning
+    in 11..17 -> ProgressGreeting.Afternoon
+    in 18..22 -> ProgressGreeting.Evening
+    else -> ProgressGreeting.Night
+}
+
+/**
+ * Episode-dot scaling (area-B low): [displayTotal] dots (capped),
+ * [filled] watched dots and the [current] index (-1 when complete).
+ * 1/100 shows a filled dot; 99/100 does not show all filled.
+ */
+data class EpisodeDotsState(
+    val displayTotal: Int,
+    val filled: Int,
+    val current: Int,
+)
+
+fun episodeDotsState(totalEpisodes: Int, watchedEpisodes: Int): EpisodeDotsState {
+    val total = totalEpisodes.coerceAtLeast(1)
+    val watched = watchedEpisodes.coerceIn(0, total)
+    val displayTotal = total.coerceAtMost(24)
+    if (watched >= total) {
+        return EpisodeDotsState(displayTotal, displayTotal, -1)
+    }
+    var filled = kotlin.math.round(
+        watched.toDouble() * displayTotal / total
+    ).toInt()
+    if (watched > 0 && filled == 0) filled = 1
+    // Never all-filled before completion; current needs a dot.
+    filled = filled.coerceAtMost(displayTotal - 1)
+    return EpisodeDotsState(displayTotal, filled, filled)
+}
+
 @Composable
 fun themeCardShape() = RoundedCornerShape(
     when {
@@ -420,11 +458,15 @@ fun ProgressGreetingHeader(
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(
-                        when (hour) {
-                            in 0..3 -> R.string.progress_greeting_night
-                            in 4..10 -> R.string.progress_greeting_morning
-                            in 11..17 -> R.string.progress_greeting_afternoon
-                            else -> R.string.progress_greeting_evening
+                        when (progressGreetingForHour(hour)) {
+                            ProgressGreeting.Morning ->
+                                R.string.progress_greeting_morning
+                            ProgressGreeting.Afternoon ->
+                                R.string.progress_greeting_afternoon
+                            ProgressGreeting.Evening ->
+                                R.string.progress_greeting_evening
+                            ProgressGreeting.Night ->
+                                R.string.progress_greeting_night
                         }
                     ),
                     fontSize = if (p.isMetro) 34.sp else 26.sp,
@@ -434,7 +476,7 @@ fun ProgressGreetingHeader(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    if (newToday > 0) stringResource(R.string.progress_new_today, newToday)
+                    if (newToday > 0) pluralStringResource(R.plurals.progress_new_today, newToday, newToday)
                     else stringResource(R.string.active_progress_subtitle),
                     fontSize = 12.sp, color = p.muted,
                     maxLines = 2, overflow = TextOverflow.Ellipsis

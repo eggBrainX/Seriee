@@ -785,7 +785,9 @@
         <item>@string/changelog_100</item>
         <item>@string/changelog_103</item>
         <item>@string/changelog_101</item>
+        <item>@string/changelog_102</item>
         <item>@string/changelog_104</item>
+        <item>@string/changelog_105</item>
         <item>@string/changelog_106</item>
         <item>@string/changelog_108</item>
         <item>@string/changelog_107</item>
@@ -799,6 +801,7 @@
         <item>@string/changelog_118</item>
         <item>@string/changelog_114</item>
         <item>@string/changelog_117</item>
+        <item>@string/changelog_119</item>
     </string-array>
 
     <!-- ViewModel messages -->
@@ -1973,7 +1976,10 @@
     <string name="progress_greeting_morning">Good morning</string>
     <string name="progress_greeting_afternoon">Good afternoon</string>
     <string name="progress_greeting_evening">Good evening</string>
-    <string name="progress_new_today">%1$d title(s) with a new episode today</string>
+    <plurals name="progress_new_today">
+        <item quantity="one">%1$d title with a new episode today</item>
+        <item quantity="other">%1$d titles with a new episode today</item>
+    </plurals>
     <string name="progress_streak_chip">%1$d-day streak</string>
     <string name="progress_goal_chip">Goal %1$d/%2$d this week</string>
     <string name="progress_density">Card density</string>
@@ -1993,7 +1999,10 @@
     <string name="progress_badge_finale">Finale soon</string>
     <string name="progress_badge_hiatus">On hiatus</string>
     <string name="progress_badge_almost">Almost done</string>
-    <string name="progress_countdown_days">Next episode in %1$d day(s)</string>
+    <plurals name="progress_countdown_days">
+        <item quantity="one">Next episode in %1$d day</item>
+        <item quantity="other">Next episode in %1$d days</item>
+    </plurals>
     <string name="progress_remaining">About %1$d min left</string>
     <string name="progress_snoozed">Snoozed until tomorrow</string>
     <string name="progress_stats_week">%1$d episodes this week</string>
@@ -2020,4 +2029,5 @@
     <string name="progress_day_no_upcoming">No upcoming episode</string>
     <string name="changelog_118">Progress polish: sections and quick filters now respect watch status (finished and paused titles get their own collapsed section), the Continue Watching hero names the real next season and episode, day groups run in date order, snoozing lasts until tomorrow morning with Undo and a TalkBack action, quick filters show counts and stay visible while scrolling, header actions are labelled, badges, countdowns and remaining time count only aired episodes, season finishes celebrate with confetti, and dots, chips and the hero follow your theme at large fonts</string>
     <string name="changelog_117">Calendar, Library and automation fixes: the Calendar tab and its .ics export now agree — Completed and Dropped titles no longer appear as upcoming and weekly-projected episodes are exportable; tag and list filters match titles whose stored tag or list has stray spaces, and automation no longer duplicates a padded Favorites list; an automation override forgotten while the master switch was off no longer blocks the rule forever after it re-triggers; PDF and CSV export results and share sheets wait until the app is unlocked instead of appearing over the lock screen; Shelf view Move up/down swaps with the neighbour you actually see; and automation Preview and Run results survive rotating or reopening the dialog</string>
+    <string name="changelog_119">Assorted fixes: What's New in Indonesian no longer repeats an entry or hides two others, and two loading entries are listed again; an unreadable encrypted backup now says so instead of pretending to be plain, a cancelled backup export no longer leaves an empty file that looks like a backup, and process results queue instead of overwriting each other behind the lock; screenshot import no longer auto-adds a same-title remake on a missing year, cancelling a search stops its network requests, Data Saver notices when Wi-Fi becomes the active network, duplicate detection recognises a single-season copy, folder-scan Apply skips ambiguous duplicate copies and old scan results are discarded after an update, Discover loads no longer pile up in parallel, migration and QR hints clean up after themselves, and share cards decode posters at card size; dialog drafts no longer resurrect after cancel, retrying startup skips the splash replay, Settings search survives rotation, Insights activity counts episodes only, banners stack instead of hiding each other, and Progress gets a night greeting, honest new-today counts, denser compact cards and spin that skips snoozed titles</string>
 </resources>
