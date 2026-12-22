@@ -796,7 +796,7 @@ fun ProgressScreen(
                             } else null
                         )
                     }
-                    if (section != ProgressSection.NotStarted || showNotStarted || quickFilter == ProgressQuickFilter.NotStarted) {
+                    if (section != ProgressSection.NotStarted || showNotStarted || quickFilter == ProgressQuickFilter.NotStarted || (sectioned[ProgressSection.Watching].isNullOrEmpty() && sectioned[ProgressSection.Tonight].isNullOrEmpty())) {
                         // Ongoing titles sub-group by their next air day.
                         val dayGroups = sectionItems.groupBy { item ->
                             item.nextAirAt?.let { at ->
